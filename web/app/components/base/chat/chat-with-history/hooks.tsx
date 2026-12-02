@@ -18,6 +18,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useAppFavicon } from '@/hooks/use-app-favicon'
 import { changeLanguage } from '@/i18n/client'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   AppSourceType,
   delConversation,
@@ -197,6 +198,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     userId: isInstalledApp ? userId : appData?.end_user_id,
   })
   const [newConversationId, setNewConversationId] = useState('')
+  const [conversationSession, setConversationSession] = useState(0)
   const chatShouldReloadKey = useMemo(() => {
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
@@ -252,7 +254,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
   )
   const queryClient = useQueryClient()
   const invalidateShareConversations = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: shareQueryKeys.conversations })
+    void invalidateQueryKeys(queryClient, [shareQueryKeys.conversations])
   }, [queryClient])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
@@ -495,6 +497,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     [handleConversationIdInfoChange, setClearChatList],
   )
   const handleNewConversation = useCallback(async () => {
+    setConversationSession((session) => session + 1)
     currentChatInstanceRef.current.handleStop()
     setShowNewConversationItemInList(true)
     const conversationInputs: Record<string, any> = {}
@@ -698,6 +701,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     handleNewConversationCompleted,
     newConversationId,
     chatShouldReloadKey,
+    conversationSession,
     handleFeedback,
     currentChatInstanceRef,
     sidebarCollapseState,

@@ -1,5 +1,4 @@
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
@@ -9,6 +8,7 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { installFakeApi } from '@/test/fake-api'
@@ -31,7 +31,7 @@ async function setup(listUrl: string) {
       console: {
         apps: { get: () => noApps, starred: { get: () => noApps } },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
-        features: { get: () => zGetFeaturesResponse.parse({}) },
+        features: { get: () => createFeaturesFixture() },
         tags: { get: () => [] },
         workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
       },
@@ -110,13 +110,23 @@ it('closes a creation dialog when browser Back leaves its entry', async () => {
   await expect.element(templates).not.toBeInTheDocument()
 })
 
-it('closes a dialog opened from a link in place, keeping Back to the previous page', async () => {
-  const { screen, goBack } = await setup('/apps?create=blank&mode=workflow')
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await expect.element(blank.getByRole('heading', { name: 'Workflow', level: 4 })).toBeVisible()
+it.each([
+  { mode: 'workflow', selectedType: 'Workflow', otherType: 'Chatflow' },
+  { mode: 'advanced-chat', selectedType: 'Chatflow', otherType: 'Workflow' },
+])(
+  'preselects $selectedType from a creation link and closes in place, keeping Back to the previous page',
+  async ({ mode, selectedType, otherType }) => {
+    const { screen, goBack } = await setup(`/apps?create=blank&mode=${mode}`)
+    const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
+    // Both type cards are always visible; the preview heading reflects the actual selection.
+    await expect.element(blank.getByRole('heading', { name: selectedType, level: 4 })).toBeVisible()
+    await expect
+      .element(blank.getByRole('heading', { name: otherType, level: 4 }))
+      .not.toBeInTheDocument()
 
-  await userEvent.keyboard('{Escape}')
-  await expect.element(blank).not.toBeInTheDocument()
-  await expect.poll(currentUrl).toBe('/apps')
-  await goBack('/previous-page')
-})
+    await userEvent.keyboard('{Escape}')
+    await expect.element(blank).not.toBeInTheDocument()
+    await expect.poll(currentUrl).toBe('/apps')
+    await goBack('/previous-page')
+  },
+)

@@ -11,10 +11,8 @@ import {
 } from '@/app/components/workflow/hooks/use-workflow'
 import { useWorkflowStore } from '@/app/components/workflow/store'
 import { reportRequestError } from '@/app/query-error-toast'
-import { API_PREFIX } from '@/config'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleClient } from '@/service/console'
-import { postWithKeepalive } from '@/service/fetch'
 import { usePipelineRefreshDraft } from './use-pipeline-refresh-draft'
 
 const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
@@ -48,7 +46,6 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
       })
       return {
         pipelineId,
-        url: `/rag/pipelines/${pipelineId}/workflows/draft`,
         params: {
           graph: {
             nodes: producedNodes,
@@ -71,7 +68,16 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     if (getNodesReadOnly()) return
     const postParams = getPostParams()
 
-    if (postParams) postWithKeepalive(`${API_PREFIX}${postParams.url}`, postParams.params)
+    if (postParams)
+      void safe(
+        consoleClient.rag.pipelines.byPipelineId.workflows.draft.post(
+          {
+            params: { pipeline_id: postParams.pipelineId },
+            body: postParams.params,
+          },
+          { context: { keepalive: true } },
+        ),
+      )
   }, [getPostParams, getNodesReadOnly])
 
   const performSync = useCallback(

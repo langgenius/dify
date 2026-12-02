@@ -221,6 +221,12 @@ export type IterationNodeRunPayload = {
 
 export type GeneratedAppResponse = ShallowJsonValue
 
+export type TestCredentialsNotReadyError = ErrorResponse & {
+  code: 'test_credentials_not_ready'
+  details?: TestCredentialReadiness
+  status: 400
+}
+
 export type LoopNodeRunPayload = {
   inputs?: {
     [key: string]: unknown
@@ -660,6 +666,12 @@ export type AppExportResponse = {
 export type RosterAgentPackageExportFailedError = ErrorResponse & {
   code: 'roster_agent_package_export_failed'
   status: 500
+}
+
+export type ExternalTraceCaptureResponse = {
+  invocation_id: string
+  targets: Array<ExternalTraceTargetCaptureResponse>
+  targets_frozen: boolean
 }
 
 export type AppMessageFeedbackPayload = {
@@ -1393,6 +1405,21 @@ export type EnvironmentVariableUpdatePayload = {
   patch?: boolean
 }
 
+export type ExternalWorkflowRebindPayload = {
+  expected_hash: string
+  include_matching?: boolean
+  target_agent_id: string
+}
+
+export type ExternalWorkflowRebindResponse = {
+  binding_epochs: {
+    [key: string]: string | null
+  }
+  hash: string
+  node_ids: Array<string>
+  workflow_id: string
+}
+
 export type WorkflowFeaturesPayload = {
   features: WorkflowFeaturesConfigPayload
 }
@@ -1585,6 +1612,11 @@ export type OutputPreviewView = {
 export type NodeOutputNotDeclaredError = ErrorResponse & {
   code: 'node_output_not_declared'
   status: 404
+}
+
+export type TestCredentialPreflightResponse = {
+  credentials: Array<TestCredentialState>
+  readonly ready: boolean
 }
 
 export type DraftWorkflowTriggerRunPayload = {
@@ -1913,6 +1945,11 @@ export type ShallowJsonValue =
   | Array<unknown>
   | null
 
+export type TestCredentialReadiness = {
+  credentials: Array<TestCredentialState>
+  readonly ready: boolean
+}
+
 export type AgentConfigVersionResponse = {
   id: string
   kind: 'build_draft' | 'draft' | 'snapshot'
@@ -2092,6 +2129,19 @@ export type ConversationVariableResponse = {
   value_type: string
 }
 
+export type ExternalTraceTargetCaptureResponse = {
+  capture_content: boolean
+  capture_policy: ExternalTraceCapturePolicy | null
+  config_revision: string
+  delivery_state: string | null
+  payload_revision: number | null
+  provider: string
+  reasons: Array<ExternalTraceCaptureReason>
+  status: ExternalTraceCaptureStatus
+  target_id: string
+  target_kind: ExternalTraceTargetKind
+}
+
 export type AgentThought = {
   answer?: string | null
   chain_id?: string | null
@@ -2158,16 +2208,14 @@ export type RetrievalSourceMetadata = {
   dataset_id?: string | null
   dataset_name?: string | null
   doc_metadata?: {
-    [key: string]: unknown
+    [key: string]: JsonValue
   } | null
   document_asset_id?: string | null
   document_id?: string | null
   document_name?: string | null
   document_revision?: number | null
   document_version?: number | null
-  files?: Array<{
-    [key: string]: unknown
-  }> | null
+  files?: Array<AttachmentInfoDict> | null
   hit_count?: number | null
   index_node_hash?: string | null
   knowledge_fs_citation?: KnowledgeFsCitation | null
@@ -2889,6 +2937,14 @@ export type NodeOutputStatus =
 
 export type DeclaredOutputType = 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
 
+export type TestCredentialState = {
+  check: TestCredentialCheck | null
+  credential_id: string | null
+  node_id: string
+  node_ids: Array<string>
+  status: TestCredentialStatus
+}
+
 export type WorkflowDraftVariableWithoutValueResponse = {
   description: string
   edited: boolean
@@ -3203,6 +3259,28 @@ export type SimpleMessageDetail = {
   query: string
 }
 
+export type ExternalTraceCapturePolicy = {
+  source_app_capture_content: boolean | null
+  target_capture_content: boolean
+  version: 1
+}
+
+export type ExternalTraceCaptureReason =
+  | 'content_not_available'
+  | 'legacy_snapshot_unavailable'
+  | 'payload_budget_exceeded'
+  | 'redaction_unavailable'
+  | 'source_app_disabled'
+  | 'target_content_disabled'
+
+export type ExternalTraceCaptureStatus =
+  | 'content_included'
+  | 'metadata_only'
+  | 'pending'
+  | 'unknown'
+
+export type ExternalTraceTargetKind = 'app' | 'asset'
+
 export type AgentToolActivity = {
   call_limit?: ToolCallLimitMetadata | null
   error?: string | null
@@ -3247,6 +3325,15 @@ export type HumanInputFormSubmissionData = {
 }
 
 export type ExecutionContentType = 'human_input'
+
+export type AttachmentInfoDict = {
+  extension: string
+  id: string
+  mime_type: string | null
+  name: string
+  size: number
+  source_url: string
+}
 
 export type KnowledgeFsCitation = {
   artifact_hash: string
@@ -3794,6 +3881,20 @@ export type CheckResultView = {
   passed: boolean
   reason?: string | null
 }
+
+export type TestCredentialCheck = {
+  reason_code: string | null
+  retryable: boolean
+  status: CredentialCheckStatus
+}
+
+export type TestCredentialStatus =
+  | 'connected'
+  | 'disconnected'
+  | 'incompatible'
+  | 'invalid'
+  | 'reconnect_required'
+  | 'temporarily_unavailable'
 
 export type AppAgentPromptResponse = {
   first_prompt?: string
@@ -4440,6 +4541,8 @@ export type AgentComposerKnowledgeDatasetCandidateResponse = {
   name?: string | null
 }
 
+export type CredentialCheckStatus = 'invalid' | 'temporarily_unavailable' | 'unsupported' | 'valid'
+
 export type ToolProviderType =
   | 'api'
   | 'app'
@@ -4703,6 +4806,12 @@ export type MessageTemplateTestResponseWritable = {
 
 export type GeneratedAppResponseWritable = ShallowJsonValue
 
+export type TestCredentialsNotReadyErrorWritable = ErrorResponse & {
+  code: 'test_credentials_not_ready'
+  details?: TestCredentialReadinessWritable
+  status: 400
+}
+
 export type WorkflowCommentBasicListWritable = {
   data: Array<WorkflowCommentBasicWritable>
 }
@@ -4767,6 +4876,10 @@ export type ComposerSavePayloadWritable = {
   soul_lock?: ComposerSoulLockPayload
   variant: ComposerVariant
   version_note?: string | null
+}
+
+export type TestCredentialPreflightResponseWritable = {
+  credentials: Array<TestCredentialState>
 }
 
 export type AppPartialWritable = {
@@ -4837,6 +4950,10 @@ export type RecentAppResponseWritable = {
   name: string
   permission_keys?: Array<string>
   updated_at: number
+}
+
+export type TestCredentialReadinessWritable = {
+  credentials: Array<TestCredentialState>
 }
 
 export type WorkflowCommentBasicWritable = {
@@ -5389,6 +5506,7 @@ export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunDa
 }
 
 export type PostAppsByAppIdAdvancedChatWorkflowsDraftIterationNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -5415,6 +5533,7 @@ export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunData = 
 }
 
 export type PostAppsByAppIdAdvancedChatWorkflowsDraftLoopNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -5440,7 +5559,7 @@ export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunData = {
 }
 
 export type PostAppsByAppIdAdvancedChatWorkflowsDraftRunErrors = {
-  400: ErrorResponse
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
@@ -6791,6 +6910,30 @@ export type GetAppsByAppIdExportResponses = {
 
 export type GetAppsByAppIdExportResponse =
   GetAppsByAppIdExportResponses[keyof GetAppsByAppIdExportResponses]
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureData = {
+  body?: never
+  path: {
+    app_id: string
+    invocation_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/external-agent-invocations/{invocation_id}/trace-capture'
+}
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureErrors = {
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureError =
+  GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureErrors[keyof GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureErrors]
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponses = {
+  200: ExternalTraceCaptureResponse
+}
+
+export type GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponse =
+  GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponses[keyof GetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponses]
 
 export type PostAppsByAppIdFeedbacksData = {
   body: AppMessageFeedbackPayload
@@ -8767,6 +8910,30 @@ export type PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses = {
 export type PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponse =
   PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses[keyof PostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponses]
 
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindData = {
+  body: ExternalWorkflowRebindPayload
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/draft/external-agent-bindings/{node_id}/rebind'
+}
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindErrors = {
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindError =
+  PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindErrors[keyof PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindErrors]
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponses = {
+  200: ExternalWorkflowRebindResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponse =
+  PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponses[keyof PostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponses]
+
 export type PostAppsByAppIdWorkflowsDraftFeaturesData = {
   body: WorkflowFeaturesPayload
   path: {
@@ -8902,6 +9069,7 @@ export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftIterationNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -8928,6 +9096,7 @@ export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftLoopNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -9176,6 +9345,7 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -9279,6 +9449,7 @@ export type PostAppsByAppIdWorkflowsDraftRunData = {
 }
 
 export type PostAppsByAppIdWorkflowsDraftRunErrors = {
+  400: TestCredentialsNotReadyError | ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
@@ -9427,6 +9598,29 @@ export type GetAppsByAppIdWorkflowsDraftSystemVariablesResponses = {
 
 export type GetAppsByAppIdWorkflowsDraftSystemVariablesResponse =
   GetAppsByAppIdWorkflowsDraftSystemVariablesResponses[keyof GetAppsByAppIdWorkflowsDraftSystemVariablesResponses]
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/draft/test-credentials/preflight'
+}
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightErrors = {
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightError =
+  PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightErrors[keyof PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightErrors]
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponses = {
+  200: TestCredentialPreflightResponse
+}
+
+export type PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponse =
+  PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponses[keyof PostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponses]
 
 export type PostAppsByAppIdWorkflowsDraftTriggerRunData = {
   body: DraftWorkflowTriggerRunPayload

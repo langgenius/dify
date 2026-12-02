@@ -10,10 +10,14 @@ from machinery.context import RequestContext
 from models.account import Account
 from models.agent import AgentConfigDraftType
 from models.model import App
+from repositories.agent.agent_debug_conversations import (
+    find_current_agent_preview_conversation,
+    get_or_create_agent_debug_conversation,
+    stage_agent_preview_rotation,
+)
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from repositories.app.console_repository import console_app_actor
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.roster_service import AgentRosterService
 
 
 class AgentConsoleConversationMissingError(Exception):
@@ -39,6 +43,12 @@ class _GenerateAgentChat(Protocol):
         ...
 
 
+class _CollectRetiredBindings(Protocol):
+    def __call__(self, *, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+        """Schedule collection of committed retired bindings in the supplied tenant."""
+        ...
+
+
 class AgentConsoleRuntime:
     """Own the ORM compatibility boundary for Console Agent chat generation."""
 
@@ -48,11 +58,13 @@ class AgentConsoleRuntime:
         session_factory: sessionmaker[Session],
         preview_enabled: Callable[[], bool],
         generate: _GenerateAgentChat,
+        collect_resources: _CollectRetiredBindings,
     ) -> None:
         """Use the supplied sessions, deployment policy, and generation engine for debug runs."""
         self._sessions = session_factory
         self._preview_enabled = preview_enabled
         self._generate = generate
+        self._collect_resources = collect_resources
 
     def generate_chat(
         self,
@@ -63,7 +75,11 @@ class AgentConsoleRuntime:
         draft_type: AgentConfigDraftType,
         conversation_id: str | None,
     ) -> Mapping[str, object] | Iterable[str]:
-        """Check preview eligibility, select the account's conversation, and commit generation preparation."""
+        """Resolve the admitted editor's debug conversation and commit generation preparation.
+
+        Build and new Preview mappings commit before generation. A Preview's
+        prior Binding is retired in the same commit and scheduled afterward.
+        """
         tenant_id = context.active_workspace_id
         account_id = context.account_id
         with self._sessions(expire_on_commit=False) as session:
@@ -72,18 +88,30 @@ class AgentConsoleRuntime:
                 raise AgentAppNotFoundError
             if draft_type == AgentConfigDraftType.DRAFT and not self._preview_enabled():
                 raise AgentConsolePreviewDisabledError
-            roster = AgentRosterService(session)
             if draft_type == AgentConfigDraftType.DEBUG_BUILD:
-                resolved = roster.get_or_create_build_conversation(
-                    tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
+                resolved = get_or_create_agent_debug_conversation(
+                    session,
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    backing_app_id=app.id,
+                    account_id=account_id,
+                    draft_type=AgentConfigDraftType.DEBUG_BUILD,
                 )
+                session.commit()
             elif not conversation_id:
-                resolved = roster.rotate_preview_conversation(
-                    tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
-                )
+                try:
+                    resolved, retired_binding_id = stage_agent_preview_rotation(
+                        session, tenant_id=tenant_id, agent_id=agent_id, app_id=app.id, account_id=account_id
+                    )
+                    session.commit()
+                except Exception:
+                    session.rollback()
+                    raise
+                if retired_binding_id is not None:
+                    self._collect_resources(tenant_id=tenant_id, binding_ids=(retired_binding_id,))
             else:
-                resolved = roster.get_current_preview_conversation(
-                    tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
+                resolved = find_current_agent_preview_conversation(
+                    session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
                 )
             if resolved is None or (conversation_id and conversation_id != resolved):
                 raise AgentConsoleConversationMissingError

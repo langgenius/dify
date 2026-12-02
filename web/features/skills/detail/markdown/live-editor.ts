@@ -44,7 +44,7 @@ export function renderMarkdownLiveEditorContent(root: HTMLDivElement, body: stri
     referenceElement.dataset.referenceMarkdown = markdown
     referenceElement.dataset.referencePath = segment.path
     referenceElement.className =
-      'relative inline-flex cursor-pointer flex-col items-start px-0.5 py-px align-baseline outline-none focus-visible:rounded-[5px] focus-visible:ring-2 focus-visible:ring-state-accent-solid'
+      'relative inline-flex flex-col items-start px-0.5 py-px align-baseline outline-none focus-visible:rounded-[5px] focus-visible:ring-2 focus-visible:ring-state-accent-solid'
     referenceElement.tabIndex = 0
     referenceElement.setAttribute('role', 'button')
 

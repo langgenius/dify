@@ -59,10 +59,7 @@ const TypeSelector: FC<Props> = ({
         {label}
       </SelectLabel>
       <SelectTrigger
-        className={cn(
-          'h-9 rounded-lg px-2 text-sm',
-          readonly ? 'cursor-not-allowed' : 'cursor-pointer',
-        )}
+        className={cn('h-9 rounded-lg px-2 text-sm', readonly && 'cursor-not-allowed')}
         title={selectedItem?.name}
       >
         <div className="flex min-w-0 items-center justify-between">

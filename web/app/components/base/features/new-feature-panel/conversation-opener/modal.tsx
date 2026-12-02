@@ -220,8 +220,10 @@ const OpeningSettingModal = ({
                   onBlur={() => setFocusID(null)}
                 />
 
-                <div
-                  className="absolute inset-e-1.5 top-1/2 block translate-y-[-50%] cursor-pointer rounded-md p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive"
+                <button
+                  type="button"
+                  aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                  className="absolute inset-e-1.5 top-1/2 block translate-y-[-50%] rounded-md p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                   onClick={() => {
                     setTempSuggestedQuestions(
                       tempSuggestedQuestions.filter((_, i) => getItemKey(index) !== i),
@@ -234,26 +236,27 @@ const OpeningSettingModal = ({
                     className="i-ri-delete-bin-line size-3.5"
                     data-testid={`delete-question-${question}`}
                   />
-                </div>
+                </button>
               </div>
             )
           })}
         </ReactSortable>
         {tempSuggestedQuestions.length < MAX_QUESTION_NUM && (
-          <div
+          <button
+            type="button"
             onClick={() => {
               const nextIndex = tempSuggestedQuestions.length
               setDeletingID(null)
               setAutoFocusQuestionID(nextIndex)
               setTempSuggestedQuestions([...tempSuggestedQuestions, ''])
             }}
-            className="mt-1 flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-components-button-tertiary-bg px-3 text-components-button-tertiary-text hover:bg-components-button-tertiary-bg-hover"
+            className="mt-1 flex h-9 w-full items-center gap-2 rounded-lg bg-components-button-tertiary-bg px-3 text-start text-components-button-tertiary-text hover:bg-components-button-tertiary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           >
             <span className="i-ri-add-line size-4" />
             <div className="system-sm-medium text-[13px]">
               {t(($) => $['variableConfig.addOption'], { ns: 'appDebug' })}
             </div>
-          </div>
+          </button>
         )}
       </div>
     )

@@ -55,6 +55,7 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRu
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
 from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
+from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_text, system_variable_selector
 from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
@@ -79,6 +80,7 @@ from graphon.nodes.question_classifier.entities import QuestionClassifierNodeDat
 from graphon.nodes.tool.entities import ToolProviderType
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
+from services.file_service import UploadFileCreator
 from services.human_input_v2.composition import WorkflowHumanInputRuntime
 from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter import (
     KnowledgeFSAutomaticMetadataFilterExtractor,
@@ -86,9 +88,11 @@ from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter impo
 from services.knowledge_fs.knowledge_retrieval_v2.entities import KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
 
 if TYPE_CHECKING:
+    from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from graphon.runtime import InitParams, RuntimeState
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 LATEST_VERSION = "latest"
 _START_NODE_TYPES: frozenset[NodeType] = frozenset(
@@ -109,6 +113,8 @@ class DifyGraphInitContext:
     graph_config: Mapping[str, Any]
     run_context: Mapping[str, Any]
     call_depth: int
+    knowledge_retrieval: "KnowledgeRetriever"
+    knowledge_index_files: UploadFileCreator
     execution_driver: "WorkflowRunDriver | None" = None
 
     def to_graph_init_params(self) -> "InitParams":
@@ -157,6 +163,16 @@ def resolve_workflow_node_class(
     node_data: Mapping[str, Any] | BaseNodeData | None = None,
 ) -> type[Node]:
     """Resolve the production node class for the requested type/version."""
+    if node_type == BuiltinNodeTypes.AGENT and node_data is not None:
+        kind = node_data.get("agent_node_kind")
+        if kind == "external_a2a":
+            from adapters.external_agents.workflow_node import ExternalAgentNode
+
+            if node_version != "2":
+                raise ValueError("External Agent nodes require version=2.")
+            return ExternalAgentNode
+        if kind not in {None, "dify_agent"}:
+            raise ValueError(f"Unsupported Agent node kind: {kind}")
     node_mapping = get_node_type_classes_mapping().get(node_type)
     if not node_mapping:
         raise ValueError(f"No class mapping found for node type: {node_type}")
@@ -328,12 +344,14 @@ class DifyNodeFactory(NodeFactory):
         use_workflow_tool_containers: bool = True,
         workflow_tools: dict[str, "WorkflowTool"] | None = None,
     ) -> "DifyNodeFactory":
-        """Bridge Dify's explicit init context into the current `graphon` API."""
+        """Construct the node factory from the graph's explicit runtime dependencies."""
         return cls(
             init_params=graph_init_context.to_graph_init_params(),
             runtime_state=runtime_state,
             human_input_run_context=human_input_run_context,
             use_workflow_tool_containers=use_workflow_tool_containers,
+            knowledge_retrieval=graph_init_context.knowledge_retrieval,
+            knowledge_index_files=graph_init_context.knowledge_index_files,
             execution_driver=graph_init_context.execution_driver,
             workflow_tools=workflow_tools,
         )
@@ -342,22 +360,28 @@ class DifyNodeFactory(NodeFactory):
         self,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
+        knowledge_retrieval: "KnowledgeRetriever",
+        knowledge_index_files: UploadFileCreator,
         human_input_run_context: Mapping[str, Any] | DifyRunContext | None = None,
         use_workflow_tool_containers: bool = True,
         workflow_tools: dict[str, "WorkflowTool"] | None = None,
         execution_driver: "WorkflowRunDriver | None" = None,
+        external_agent_dependencies: "ExternalAgentNodeDependencies | None" = None,
         root_runtime_state: "RuntimeState | None" = None,
         root_graph_config: Mapping[str, Any] | None = None,
     ) -> None:
-        """Compose nodes for one frame while retaining graph-wide lineage.
+        """Compose frame-local nodes while retaining root lineage and captured ports.
 
-        Pre: init params and runtime state belong to the same workflow run.
-        None denotes the root frame. Post: child factories retain the root's
-        public container ledger so Agent parallel scopes can be reconstructed
-        after scheduling and pause/resume without sharing branch resources.
+        Pre: init params and runtime state belong to the same run; External
+        graphs require an admitted application context or already captured ports.
+        Post: children retain root lineage and External ports without resolving
+        Flask-local state; graphs without External nodes stay context-free.
+
         """
         self.init_params = init_params
         self.runtime_state = runtime_state
+        self._knowledge_retrieval = knowledge_retrieval
+        self._knowledge_index_files = knowledge_index_files
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
         self._dify_context = self._resolve_dify_context(init_params.run_context)
@@ -371,6 +395,11 @@ class DifyNodeFactory(NodeFactory):
                 if isinstance(human_input_run_context, DifyRunContext)
                 else self._resolve_dify_context(human_input_run_context)
             )
+        )
+        self._external_agent_dependencies = (
+            external_agent_dependencies
+            if external_agent_dependencies is not None
+            else self._capture_external_agent_dependencies()
         )
         self._code_executor: CodeExecutorProtocol = DefaultWorkflowCodeExecutor()
         self._code_limits = CodeNodeLimits(
@@ -411,7 +440,12 @@ class DifyNodeFactory(NodeFactory):
         )
         self.workflow_tools = workflow_tools if workflow_tools is not None else {}
         self._tool_runtime = DifyToolNodeRuntime(
-            self._dify_context, execution_driver=execution_driver, workflow_tools=self.workflow_tools
+            self._dify_context,
+            knowledge_retrieval=knowledge_retrieval,
+            execution_driver=execution_driver,
+            workflow_tools=self.workflow_tools,
+            graph=init_params.graph_config,
+            workflow_id=init_params.workflow_id,
         )
         self._http_request_file_manager = file_manager
         self._document_extractor_unstructured_api_config = UnstructuredApiConfig(
@@ -434,20 +468,61 @@ class DifyNodeFactory(NodeFactory):
         self._agent_runtime_support = AgentRuntimeSupport()
         self._agent_message_transformer = AgentMessageTransformer(session_factory.create_session)
 
+    def _capture_external_agent_dependencies(self) -> "ExternalAgentNodeDependencies | None":
+        """Capture narrow ports while the root graph still owns its app context.
+
+        Only an explicit External marker in the complete graph admits this
+        lookup. Unsupported cross-App tool delegation fails before resolving
+        services. Graphs without that External profile perform no Flask lookup.
+        """
+        nodes = self.init_params.graph_config.get("nodes", [])
+        has_external = isinstance(nodes, list | tuple) and any(
+            isinstance(node, Mapping)
+            and isinstance(node.get("data"), Mapping | BaseNodeData)
+            and node["data"].get("type") == BuiltinNodeTypes.AGENT
+            and str(node["data"].get("version")) == "2"
+            and node["data"].get("agent_node_kind") == "external_a2a"
+            for node in nodes
+        )
+        if not has_external:
+            return None
+
+        from adapters.external_agents.workflow_node import (
+            ExternalAgentNodeDependencies,
+            ensure_supported_workflow_owner,
+        )
+        from extensions.ext_application_services import application_services
+
+        ensure_supported_workflow_owner(self._dify_context, self._human_input_run_context.app_id)
+        external = application_services().external_agents
+        return ExternalAgentNodeDependencies(
+            service=external.runtime,
+            store=external.repository,
+            bindings=external.repository,
+            usage=external.execution_usage,
+            now=external.clock.now,
+            enqueue=external.enqueue,
+            enabled=external.enabled,
+            root_app_id=self._human_input_run_context.app_id,
+        )
+
     @override
     def with_runtime_state(self, runtime_state: "RuntimeState") -> "DifyNodeFactory":
-        """Rebind one child frame, preserving the owning run's lineage ledger.
+        """Rebind a child frame while preserving root lineage and captured ports.
 
-        Pre: the supplied child belongs to this factory's run. Post: only frame
-        runtime services are rebound; the root container ledger is retained.
+        Pre: the child belongs to this factory's run. Post: frame runtime
+        services are rebound; root identity, ledger and External ports remain.
         """
         return DifyNodeFactory(
             init_params=self.init_params,
             runtime_state=runtime_state,
+            knowledge_retrieval=self._knowledge_retrieval,
+            knowledge_index_files=self._knowledge_index_files,
             human_input_run_context=self._human_input_run_context,
             use_workflow_tool_containers=self._use_workflow_tool_containers,
             workflow_tools=self.workflow_tools,
             execution_driver=self._execution_driver,
+            external_agent_dependencies=self._external_agent_dependencies,
             root_runtime_state=self._root_runtime_state,
             root_graph_config=self._root_graph_config,
         )
@@ -461,6 +536,14 @@ class DifyNodeFactory(NodeFactory):
     @property
     def execution_driver(self) -> "WorkflowRunDriver | None":
         return self._execution_driver
+
+    @property
+    def knowledge_retrieval(self) -> "KnowledgeRetriever":
+        return self._knowledge_retrieval
+
+    @property
+    def knowledge_index_files(self) -> UploadFileCreator:
+        return self._knowledge_index_files
 
     @property
     def human_input_run_context(self) -> DifyRunContext:
@@ -492,6 +575,30 @@ class DifyNodeFactory(NodeFactory):
         adapted_node_config, typed_node_config, node_class, resolved_node_data = self._validate_node_config(node_config)
         node_id = typed_node_config["id"]
         node_data = typed_node_config["data"]
+        if node_data.get("agent_node_kind") == "external_a2a":
+            from adapters.external_agents.workflow_node import ensure_supported_workflow_owner
+
+            ensure_supported_workflow_owner(self._dify_context, self._human_input_run_context.app_id)
+            # Graphon's permissive boundary accepts historical coercing defaults.
+            # Revalidate External defaults from the untouched scoped graph so a
+            # string number/JSON text cannot become a typed External fallback.
+            scoped_nodes = self.init_params.graph_config.get("nodes", [])
+            raw_node = next(
+                (
+                    item
+                    for item in scoped_nodes
+                    if isinstance(item, Mapping) and item.get("id") == typed_node_config["id"]
+                ),
+                None,
+            )
+            raw_data = raw_node.get("data") if isinstance(raw_node, Mapping) else adapted_node_config.get("data")
+            if isinstance(raw_data, Mapping):
+                from adapters.external_agents.workflow_node import ExternalAgentNodeData
+
+                external_data = node_data.model_dump(exclude_unset=True)
+                external_data["default_value"] = raw_data.get("default_value")
+                node_data = ExternalAgentNodeData.model_validate(external_data)
+                typed_node_config["data"] = node_data
         node_type = node_data.type
         if node_type == BuiltinNodeTypes.LLM:
             resolved_node_data = self._resolve_llm_model_reference(cast(LLMNodeData, resolved_node_data))
@@ -543,6 +650,12 @@ class DifyNodeFactory(NodeFactory):
                 "unstructured_api_config": self._document_extractor_unstructured_api_config,
                 "http_client": self._remote_file_http_client,
             },
+            BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: lambda: {
+                "retrieval": self._knowledge_retrieval,
+            },
+            KNOWLEDGE_INDEX_NODE_TYPE: lambda: {
+                "files": self._knowledge_index_files,
+            },
             BuiltinNodeTypes.QUESTION_CLASSIFIER: lambda: self._build_llm_compatible_node_init_kwargs(
                 node_class=node_class,
                 node_data=resolved_node_data,
@@ -577,7 +690,9 @@ class DifyNodeFactory(NodeFactory):
             },
         }
         node_init_kwargs = node_init_kwargs_factories.get(node_type, lambda: {})()
-        constructor_node_data = resolved_node_data.model_dump(mode="python", by_alias=True)
+        constructor_node_data = resolved_node_data.model_dump(
+            mode="python", by_alias=True, exclude_unset=resolved_node_data.get("agent_node_kind") == "external_a2a"
+        )
         node = node_class(
             node_id=node_id,
             data=constructor_node_data,
@@ -674,6 +789,12 @@ class DifyNodeFactory(NodeFactory):
         return node_data.model_copy(update={"model": resolved_model})
 
     def _build_agent_node_init_kwargs(self, *, node_class: type[Node]) -> dict[str, object]:
+        from adapters.external_agents.workflow_node import ExternalAgentNode
+
+        if node_class is ExternalAgentNode:
+            if self._external_agent_dependencies is None:
+                raise ValueError("External node dependencies were not captured by the admitted root graph.")
+            return {"dependencies": self._external_agent_dependencies}
         if issubclass(node_class, DifyAgentNode):
             from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendRunRequestBuilder
             from clients.agent_backend.factory import create_agent_backend_run_client

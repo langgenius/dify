@@ -1,7 +1,6 @@
 import type { SchemaRoot } from '../../../types'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { createStore, useStore } from 'zustand'
-import { VisualEditorContext } from './context'
 
 type VisualEditorStore = {
   hoveringProperty: string | null
@@ -25,6 +24,10 @@ export const createVisualEditorStore = () =>
     backupSchema: null,
     setBackupSchema: (schema: SchemaRoot | null) => set({ backupSchema: schema }),
   }))
+
+type VisualEditorStoreApi = ReturnType<typeof createVisualEditorStore>
+
+export const VisualEditorContext = createContext<VisualEditorStoreApi | null>(null)
 
 export const useVisualEditorStore = <T>(selector: (state: VisualEditorStore) => T): T => {
   const store = use(VisualEditorContext)

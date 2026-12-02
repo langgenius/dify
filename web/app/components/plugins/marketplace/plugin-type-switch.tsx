@@ -93,7 +93,7 @@ const PluginTypeSwitch = ({ className, variant = 'default' }: PluginTypeSwitchPr
               type="button"
               aria-pressed={isActive}
               className={cn(
-                'flex h-8 cursor-pointer appearance-none items-center gap-1.5 rounded-lg border border-transparent px-2.5 system-md-medium whitespace-nowrap outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                'flex h-8 appearance-none items-center gap-1.5 rounded-lg border border-transparent px-2.5 system-md-medium whitespace-nowrap outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
                 isHero
                   ? 'text-text-primary-on-surface'
                   : isHome

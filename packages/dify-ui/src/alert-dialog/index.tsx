@@ -119,11 +119,20 @@ function AlertDialogBody({ className, ...props }: AlertDialogBodyProps) {
   return <div className={cn('px-6', className)} {...props} />
 }
 
-type AlertDialogFooterProps = React.ComponentProps<'div'>
+type AlertDialogFooterProps = React.ComponentProps<'div'> & {
+  spacing?: 'default' | 'compact'
+}
 
-function AlertDialogFooter({ className, ...props }: AlertDialogFooterProps) {
+function AlertDialogFooter({ className, spacing = 'default', ...props }: AlertDialogFooterProps) {
   return (
-    <div className={cn('flex shrink-0 items-center justify-end gap-2 p-6', className)} {...props} />
+    <div
+      className={cn(
+        'flex shrink-0 items-center justify-end gap-2 px-6',
+        spacing === 'compact' ? 'py-4' : 'py-6',
+        className,
+      )}
+      {...props}
+    />
   )
 }
 
@@ -150,19 +159,14 @@ function AlertDialogCancelButton({
 
 type AlertDialogConfirmButtonProps = ButtonProps
 
-function AlertDialogConfirmButton({
-  variant = 'primary',
-  tone = 'destructive',
-  className,
-  ...props
-}: AlertDialogConfirmButtonProps) {
+function AlertDialogConfirmButton(props: AlertDialogConfirmButtonProps) {
+  const { className, ...rest } =
+    props.variant === 'secondary-accent' || props.variant === 'ghost-accent'
+      ? props
+      : { ...props, variant: props.variant ?? 'primary', tone: props.tone ?? 'destructive' }
+
   return (
-    <Button
-      variant={variant}
-      tone={tone}
-      className={(state) => cn('min-w-20', resolveClassName(className, state))}
-      {...props}
-    />
+    <Button {...rest} className={(state) => cn('min-w-20', resolveClassName(className, state))} />
   )
 }
 

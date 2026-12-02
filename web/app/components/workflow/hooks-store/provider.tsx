@@ -1,10 +1,8 @@
 import type { Shape } from './store'
-import { createContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from 'reactflow'
-import { createHooksStore } from './store'
+import { createHooksStore, HooksStoreContext } from './store'
 
-type HooksStore = ReturnType<typeof createHooksStore>
-export const HooksStoreContext = createContext<HooksStore | null | undefined>(null)
 type HooksStoreContextProviderProps = Partial<Shape> & {
   children: React.ReactNode
 }

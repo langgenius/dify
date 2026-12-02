@@ -7,14 +7,16 @@ type Props = {
   readonly status: string
   readonly children?: React.ReactNode
   readonly copyContent?: string
+  readonly announceChanges?: boolean
 }
 
-const StatusContainer: FC<Props> = ({ status, children, copyContent }) => {
+const StatusContainer: FC<Props> = ({ status, children, copyContent, announceChanges = true }) => {
   const isCopyable = copyContent !== undefined
 
   return (
     <div
       role="status"
+      aria-live={announceChanges ? undefined : 'off'}
       className={cn(
         'group/status relative rounded-lg border border-workflow-display-disabled-border-1 px-3 py-2.5 system-xs-regular break-all',
         isCopyable && 'focus-within:pe-10 hover:pe-10 [@media(hover:none)]:pe-10',

@@ -1,17 +1,11 @@
 import type { FC } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/types'
 import type { CommonNodeType, Node } from '../types'
-import { createContext, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { reportRequestError } from '@/app/query-error-toast'
 import { fetchDatasets } from '@/service/datasets'
 import { BlockEnum } from '../types'
-import { createDatasetsDetailStore } from './store'
-
-type DatasetsDetailStoreApi = ReturnType<typeof createDatasetsDetailStore>
-
-type DatasetsDetailContextType = DatasetsDetailStoreApi | undefined
-
-export const DatasetsDetailContext = createContext<DatasetsDetailContextType>(undefined)
+import { createDatasetsDetailStore, DatasetsDetailContext } from './store'
 
 type DatasetsDetailProviderProps = {
   nodes: Node[]

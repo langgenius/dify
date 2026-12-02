@@ -6,6 +6,10 @@ import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps
 import { act, waitFor } from '@testing-library/react'
 import { use, useLayoutEffect } from 'react'
 import { useEdges, useNodes } from 'reactflow'
+import { onTestFinished } from 'vite-plus/test'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { createExternalAgentAsset } from '@/test/console/external-agents'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -386,6 +390,29 @@ it('copies selected nodes with their internal connections and pastes an independ
   expect(result.current.edges).toHaveLength(3)
 })
 
+it('keeps the selected agent while requesting a fresh binding for a pasted external node', async () => {
+  const asset = createExternalAgentAsset()
+  const source = createNode({
+    id: 'source',
+    data: {
+      type: BlockEnum.AgentV2,
+      ...createExternalAgentWorkflowPreviewData(asset),
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: asset.id,
+        binding_epoch: 'source-epoch',
+      },
+    },
+  })
+  const { result } = await paste([source], [], { nodes: [source] })
+  const original = result.current.nodes.find((node) => node.id === source.id)
+  const pasted = result.current.nodes.find((node) => node.id !== source.id)
+  expect(original?.data).toMatchObject({ agent_binding: { binding_epoch: 'source-epoch' } })
+  expect(pasted?.data).toMatchObject({
+    agent_binding: { agent_id: asset.id, binding_epoch: undefined },
+  })
+})
+
 it.each([
   { titles: ['Existing'], expected: 'Clipboard' },
   { titles: ['Clipboard', 'Clipboard (1)'], expected: 'Clipboard (2)' },
@@ -540,6 +567,66 @@ it.each(['add', 'replace'] as const)(
 
     act(() => result.current.handleNodeAdd({ nodeType: BlockEnum.HumanInputV2 }, {}))
     expect(result.current.nodes).toHaveLength(count)
+  },
+)
+
+it.each(['insert', 'replace'] as const)(
+  '%s an external agent in the workflow graph and syncs its configuration and connections',
+  async (command) => {
+    const externalAgentData = createExternalAgentWorkflowPreviewData(createExternalAgentAsset())
+    const { result, sync } = setup({
+      nodes:
+        command === 'insert'
+          ? [codeNode('a'), codeNode('b')]
+          : [codeNode('a'), codeNode('target', { data: { selected: true } }), codeNode('b')],
+      edges:
+        command === 'insert'
+          ? [createEdge({ source: 'a', target: 'b' })]
+          : [
+              createEdge({ source: 'a', target: 'target' }),
+              createEdge({ source: 'target', target: 'b' }),
+            ],
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+
+    act(() => {
+      if (command === 'insert') {
+        result.current.handleNodeAdd(
+          { nodeType: BlockEnum.AgentV2, pluginDefaultValue: externalAgentData },
+          { prevNodeId: 'a', nextNodeId: 'b' },
+        )
+      } else {
+        result.current.handleNodeChange('target', BlockEnum.AgentV2, 'source', externalAgentData)
+      }
+    })
+    await act(async () => vi.advanceTimersByTimeAsync(5000))
+    expect(sync).toHaveBeenCalledOnce()
+
+    const externalAgents = result.current.nodes.filter((node) =>
+      isExternalAgentWorkflowPreviewData(node.data),
+    )
+    expect(externalAgents).toHaveLength(1)
+    const externalAgent = externalAgents[0]!
+    expect(externalAgent.data).toMatchObject({
+      ...externalAgentData,
+      type: BlockEnum.Agent,
+      selected: true,
+    })
+    expect(externalAgent.data).not.toHaveProperty('_isTempNode')
+    expect(result.current.nodes.map((node) => node.id).sort()).toEqual(
+      ['a', 'b', externalAgent.id].sort(),
+    )
+    expect(result.current.edges).toHaveLength(2)
+    expect(result.current.edges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'a', target: externalAgent.id }),
+        expect.objectContaining({ source: externalAgent.id, target: 'b' }),
+      ]),
+    )
+    expect(createAgent).not.toHaveBeenCalled()
   },
 )
 
