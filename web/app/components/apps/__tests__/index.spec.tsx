@@ -113,10 +113,14 @@ const marketplaceTemplate = {
   },
 } satisfies Awaited<ReturnType<typeof marketplaceClient.templateDetail>>
 
-// Warm the lazy TryApp chunk once outside per-test timeouts so cold module loading under coverage does not flake in CI.
 beforeAll(async () => {
-  await import('../../explore/try-app')
-}, 15_000)
+  // Preload lazy dynamic chunks before timed tests so cold module transforms run during suite setup.
+  await Promise.all([
+    import('@/app/components/app/create-from-dsl-modal/dsl-confirm-modal'),
+    import('@/app/components/explore/try-app'),
+    import('../import-from-marketplace-template-modal'),
+  ])
+}, 30_000)
 
 beforeEach(() => {
   api.params = new URLSearchParams()
@@ -179,11 +183,7 @@ async function setup({
 const openCreate = async (user: ReturnType<typeof userEvent.setup>, preview = false) => {
   await user.click(await screen.findByRole('button', { name: 'Sample App' }))
   if (preview) {
-    const previewDialog = await screen.findByRole(
-      'dialog',
-      { name: 'Sample App' },
-      { timeout: 5000 },
-    )
+    const previewDialog = await screen.findByRole('dialog', { name: 'Sample App' })
     await user.click(
       await within(previewDialog).findByRole('button', {
         name: 'explore.tryApp.createFromSampleApp',

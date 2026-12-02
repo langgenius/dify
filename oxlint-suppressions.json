@@ -1300,11 +1300,6 @@
       "count": 5
     }
   },
-  "web/app/components/plugins/plugin-item/index.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/types.ts": {
     "typescript/no-explicit-any": {
       "count": 8
