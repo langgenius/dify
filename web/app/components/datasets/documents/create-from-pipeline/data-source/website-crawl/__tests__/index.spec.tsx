@@ -15,8 +15,7 @@ import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { createPipelineVariable } from '@/test/pipeline-variables'
-import { createDataSourceStore } from '../../store'
-import { DataSourceContext } from '../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../store'
 import WebsiteCrawl from '../index'
 
 const streamEvents = vi.hoisted(() => vi.fn<typeof import('@/service/event-stream').streamEvents>())

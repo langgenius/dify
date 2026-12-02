@@ -1,8 +1,12 @@
+import type { WebAppSiteResponse } from '@dify/contracts/api/web/types.gen'
 import { QueryClient, QueryClientProvider, queryOptions, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCESS_TOKEN_LOCAL_STORAGE_NAME } from '@/config'
+import { consoleQuery } from '@/service/console'
+import { webAppInfoQueryOptions } from '@/service/share-queries'
 import { getWebAppAccessToken, setWebAppAccessToken } from '@/service/webapp-auth'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import AuthSessionBoundary from '../auth-session-boundary'
 
 vi.mock('@/next/navigation', () => ({
@@ -53,6 +57,25 @@ function AppContent() {
     </>
   )
 }
+
+function SiteConsumer() {
+  const { data } = useQuery(webAppInfoQueryOptions())
+  return <output aria-label="End user">{data?.end_user_id ?? 'Loading site'}</output>
+}
+
+const createSiteResponse = (endUserId: string): WebAppSiteResponse => ({
+  app_id: 'app-id',
+  can_replace_logo: false,
+  custom_config: null,
+  enable_site: true,
+  end_user_id: endUserId,
+  mode: 'chat',
+  plan: 'basic',
+  site: {
+    chat_color_theme_inverted: false,
+    title: 'Chat App',
+  },
+})
 
 describe('Web App account session boundary', () => {
   let queryClient: QueryClient
@@ -147,5 +170,72 @@ describe('Web App account session boundary', () => {
     expect(await screen.findByText('Account B')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Conversation draft' })).toHaveValue('')
     expect(screen.queryByText('Account A')).not.toBeInTheDocument()
+  })
+
+  it('clears and isolates cached /site queries with end_user_id across a cross-tab account switch while keeping consoleQuery entries', async ({
+    onTestFinished,
+  }) => {
+    const previousPath = window.location.pathname
+    window.history.replaceState({}, '', '/chat/app-code')
+    onTestFinished(() => window.history.replaceState({}, '', previousPath))
+
+    // Match production getQueryClient() five-minute freshness window.
+    const freshClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } },
+    })
+    onTestFinished(() => freshClient.clear())
+
+    const systemFeaturesOptions = consoleQuery.systemFeatures.get.queryOptions()
+    const systemFeatures = createSystemFeaturesFixture()
+    freshClient.setQueryData(systemFeaturesOptions.queryKey, systemFeatures)
+
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(createSiteResponse('end-user-a')))
+      .mockResolvedValueOnce(Response.json(createSiteResponse('end-user-b')))
+
+    render(
+      <QueryClientProvider client={freshClient}>
+        <AuthSessionBoundary>
+          <SiteConsumer />
+        </AuthSessionBoundary>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'End user' })).toHaveTextContent('end-user-a'),
+    )
+    const accountASiteOptions = webAppInfoQueryOptions()
+    expect(freshClient.getQueryData(accountASiteOptions.queryKey)?.end_user_id).toBe('end-user-a')
+
+    act(() => {
+      localStorage.setItem(ACCESS_TOKEN_LOCAL_STORAGE_NAME, 'B')
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: ACCESS_TOKEN_LOCAL_STORAGE_NAME,
+          oldValue: 'A',
+          newValue: 'B',
+          storageArea: localStorage,
+        }),
+      )
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'End user' })).toHaveTextContent('end-user-b'),
+    )
+    expect(freshClient.getQueryData(accountASiteOptions.queryKey)).toBeUndefined()
+    expect(freshClient.getQueryData(webAppInfoQueryOptions().queryKey)?.end_user_id).toBe(
+      'end-user-b',
+    )
+    expect(freshClient.getQueryData(systemFeaturesOptions.queryKey)).toEqual(systemFeatures)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const readAuthHeader = (callIndex: number) => {
+      const [input, options] = fetch.mock.calls[callIndex]!
+      return input instanceof Request
+        ? input.headers.get('Authorization')
+        : new Headers(options?.headers).get('Authorization')
+    }
+    expect(readAuthHeader(0)).toBe('Bearer A')
+    expect(readAuthHeader(1)).toBe('Bearer B')
   })
 })

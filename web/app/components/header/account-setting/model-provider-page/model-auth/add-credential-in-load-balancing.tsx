@@ -14,8 +14,8 @@ import {
   ConfigurationMethodEnum,
   ModelModalModeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { Authorized } from '@/app/components/header/account-setting/model-provider-page/model-auth'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
+import Authorized from './authorized'
 
 type AddCredentialInLoadBalancingProps = {
   provider: ModelProvider

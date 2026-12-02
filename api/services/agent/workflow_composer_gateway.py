@@ -3,19 +3,12 @@
 from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
-from repositories.workflow_agent_composer_queries import (
-    read_workflow_agent_impact,
-    require_workflow_composer_target,
-)
+from repositories.workflow_agent_composer_queries import require_workflow_composer_target
 from services.agent.composer_service import AgentComposerService
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.composer_validator import ComposerConfigValidator
-from services.agent.workflow_composer_store import WorkflowAgentImpact, WorkflowComposerTarget
-from services.entities.agent_entities import (
-    ComposerCandidatesResponse,
-    ComposerSavePayload,
-    WorkflowComposerCopyFromRosterPayload,
-)
+from services.agent.workflow_composer_store import WorkflowComposerTarget
+from services.entities.agent_entities import ComposerCandidatesResponse, ComposerSavePayload
 
 
 class WorkflowComposerGateway:
@@ -45,29 +38,6 @@ class WorkflowComposerGateway:
                 payload=payload,
             )
 
-    def copy_from_roster(
-        self,
-        context: RequestContext,
-        target: WorkflowComposerTarget,
-        *,
-        node_id: str,
-        payload: WorkflowComposerCopyFromRosterPayload,
-    ) -> dict[str, object]:
-        """Commit the owned inline Agent and its binding as one unit."""
-        tenant_id = context.active_workspace_id
-        with self._sessions.begin() as session:
-            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
-            return AgentComposerService.copy_workflow_composer_from_roster(
-                session=session,
-                tenant_id=tenant_id,
-                app_id=app_id,
-                node_id=node_id,
-                account_id=context.account_id,
-                source_agent_id=payload.source_agent_id,
-                source_snapshot_id=payload.source_snapshot_id,
-                idempotency_key=payload.idempotency_key,
-            )
-
     def validate(
         self, context: RequestContext, target: WorkflowComposerTarget, *, payload: ComposerSavePayload
     ) -> dict[str, object]:
@@ -93,12 +63,3 @@ class WorkflowComposerGateway:
             )
         tools = list_workspace_dify_tools(tenant_id=tenant_id, user_id=context.account_id)
         return AgentComposerService.attach_workflow_candidate_tools(response, tools)
-
-    def impact(
-        self, context: RequestContext, target: WorkflowComposerTarget, *, snapshot_id: str | None
-    ) -> WorkflowAgentImpact:
-        """Return affected bindings of the tenant snapshot, or the empty impact for no selection."""
-        tenant_id = context.active_workspace_id
-        with self._sessions() as session:
-            require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
-            return read_workflow_agent_impact(session, tenant_id=tenant_id, current_snapshot_id=snapshot_id or None)

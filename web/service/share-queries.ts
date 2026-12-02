@@ -1,18 +1,15 @@
 import type { WebAppAddress } from './webapp-address'
 import type { LegacyHumanInputFormData as HumanInputFormData } from '@/features/human-input/form/types'
-import type { AppConversationData, ConversationItem } from '@/models/share'
+import type { AccessMode } from '@/models/access-control'
+import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { ORPCError } from '@orpc/client'
 import { mutationOptions, queryOptions, skipToken, useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import {
   AppSourceType,
-  fetchAppInfo,
-  fetchAppMeta,
   fetchChatList,
   fetchConversations,
   generationConversationName,
-  getAppAccessModeByAppCode,
-  getHumanInputForm,
   submitHumanInputForm,
 } from './share'
 import { webAppQuery } from './webapp'
@@ -55,11 +52,10 @@ export class EnvironmentConversationNotFoundError extends Error {
   }
 }
 
+// Keep shared dual-surface (webApp + installedApp) conversation keys here so chat hooks
+// can invalidate across both transports via `shareQueryKeys.conversations`; single-surface
+// WebApp queries use `webAppQuery` (scoped automatically by `withWebAppQueryScope`).
 export const shareQueryKeys = {
-  appAccessMode: (address: WebAppAddress | null, code: string | null) =>
-    [NAME_SPACE, 'appAccessMode', address, code] as const,
-  appInfo: (address: WebAppAddress | null) => [NAME_SPACE, address, 'appInfo'] as const,
-  appMeta: (address: WebAppAddress | null) => [NAME_SPACE, address, 'appMeta'] as const,
   conversations: [NAME_SPACE, 'conversations'] as const,
   conversationList: (address: WebAppAddress | null, params: ShareConversationsParams) =>
     [NAME_SPACE, 'conversations', address, params] as const,
@@ -67,21 +63,31 @@ export const shareQueryKeys = {
     [NAME_SPACE, 'chatList', address, params] as const,
   conversationName: (address: WebAppAddress | null, params: ShareConversationNameParams) =>
     [NAME_SPACE, 'conversationName', address, params] as const,
-  humanInputForm: (token: string) => [NAME_SPACE, 'humanInputForm', token] as const,
 }
 
+const getWebAppAddressContext = () => {
+  const address = resolveWebAppAddress()
+  return address ? { address } : undefined
+}
+
+const getWebAppQueryContext = () => ({
+  ...getWebAppAddressContext(),
+  authSession: getWebAppAuthSessionSnapshot(),
+})
+
 export const webAppAccessModeQueryOptions = (code: string | null) =>
-  queryOptions({
-    queryKey: shareQueryKeys.appAccessMode(resolveWebAppAddress(), code),
-    queryFn: code ? () => getAppAccessModeByAppCode(code) : skipToken,
+  webAppQuery.webapp.accessMode.get.queryOptions({
+    input: code ? { query: { appCode: code } } : skipToken,
+    context: getWebAppQueryContext(),
+    select: (data) => data as { accessMode: AccessMode },
     staleTime: 0, // backend change the access mode may cause the logic error. Because /permission API is no cached.
     gcTime: 0,
   })
 
 export const webAppInfoQueryOptions = () =>
-  queryOptions({
-    queryKey: shareQueryKeys.appInfo(resolveWebAppAddress()),
-    queryFn: () => fetchAppInfo(),
+  webAppQuery.site.get.queryOptions({
+    context: getWebAppQueryContext(),
+    select: (data) => data as unknown as AppData,
   })
 
 export const useGetWebAppParams = (address: WebAppAddress) => {
@@ -92,7 +98,6 @@ export const useGetWebAppParams = (address: WebAppAddress) => {
   )
   return useQuery(
     webAppQuery.parameters.get.queryOptions({
-      queryKey: [...webAppQuery.parameters.get.queryKey(), address, authSession],
       context: { address, authSession },
       select: selectWebAppParameters,
       staleTime: 0,
@@ -117,7 +122,6 @@ export const useGetWebAppAccountStatus = (address: WebAppAddress) => {
   return useQuery(
     webAppQuery.login.status.get.queryOptions({
       input,
-      queryKey: [...webAppQuery.login.status.get.queryKey({ input }), address, authSession],
       context: { address, authSession },
       meta: { errorToast: false },
       staleTime: 0,
@@ -128,9 +132,11 @@ export const useGetWebAppAccountStatus = (address: WebAppAddress) => {
 }
 
 export const webAppMetaQueryOptions = () =>
-  queryOptions({
-    queryKey: shareQueryKeys.appMeta(resolveWebAppAddress()),
-    queryFn: () => fetchAppMeta(AppSourceType.webApp),
+  webAppQuery.meta.get.queryOptions({
+    context: getWebAppQueryContext(),
+    select: (data): AppMeta => ({
+      tool_icons: (data.tool_icons ?? {}) as AppMeta['tool_icons'],
+    }),
   })
 
 export const shareConversationsQueryOptions = (
@@ -209,11 +215,12 @@ export const shareConversationNameQueryOptions = (
 }
 
 export const humanInputFormQueryOptions = (token: string) =>
-  queryOptions<HumanInputFormData>({
-    queryKey: shareQueryKeys.humanInputForm(token),
-    queryFn: () => getHumanInputForm(token),
-    enabled: !!token,
+  webAppQuery.form.humanInput.byFormToken.get.queryOptions({
+    input: token ? { params: { form_token: token } } : skipToken,
+    // Human-input forms are standalone token-addressed public pages, independent of WebApp accounts.
+    context: getWebAppAddressContext(),
     retry: false,
+    select: (data) => data as unknown as HumanInputFormData,
   })
 
 type SubmitHumanInputFormParams = {

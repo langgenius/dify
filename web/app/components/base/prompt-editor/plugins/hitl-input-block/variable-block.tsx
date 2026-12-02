@@ -1,5 +1,5 @@
-import type { UpdateWorkflowNodesMapPayload } from '../workflow-variable-block'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../types'
+import type { UpdateWorkflowNodesMapPayload } from '../workflow-variable-block/commands'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import {
   PreviewCard,
@@ -24,8 +24,9 @@ import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/v
 import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils'
-import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block'
-import { HITLInputNode } from './node'
+import { hasRegisteredNodeType } from '../../utils'
+import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block/commands'
+import { HITL_INPUT_NODE_TYPE } from './commands'
 
 type HITLInputVariableBlockComponentProps = {
   variables: string[]
@@ -90,7 +91,7 @@ const HITLInputVariableBlockComponent = ({
   }, [variables, node, environmentVariables, conversationVariables, isRagVar, ragVariables])
 
   useEffect(() => {
-    if (!editor.hasNodes([HITLInputNode]))
+    if (!hasRegisteredNodeType(editor, HITL_INPUT_NODE_TYPE))
       throw new Error('HITLInputNodePlugin: HITLInputNode not registered on editor')
 
     return mergeRegister(

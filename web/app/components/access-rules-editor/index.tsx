@@ -251,7 +251,7 @@ function AccessRulesEditor({
                   ACCESS_RULE_TABLE_GRID,
                 )}
               >
-                <th scope="col" className="font-inherit flex items-center gap-3">
+                <th scope="col" className="flex items-center gap-3">
                   <Checkbox
                     aria-label={t(($) => $['operation.selectAll'], { ns: 'common' })}
                     parent={selectableAccountIds.length > 0}
@@ -260,12 +260,10 @@ function AccessRulesEditor({
                   />
                   <span>{t(($) => $['accessRule.collaborator'], { ns: 'permission' })}</span>
                 </th>
-                <th scope="col" className="font-inherit">
+                <th scope="col">
                   {t(($) => $['accessRule.accessPermission'], { ns: 'permission' })}
                 </th>
-                <th scope="col" className="font-inherit">
-                  {t(($) => $['accessRule.actions'], { ns: 'permission' })}
-                </th>
+                <th scope="col">{t(($) => $['accessRule.actions'], { ns: 'permission' })}</th>
               </tr>
             </thead>
             <tbody

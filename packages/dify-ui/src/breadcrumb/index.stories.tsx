@@ -17,7 +17,6 @@ const meta = {
   component: Breadcrumb,
   parameters: {
     layout: 'centered',
-    a11y: { config: { rules: [{ id: 'color-contrast', enabled: true }] } },
     docs: {
       description: {
         component:
@@ -267,8 +266,13 @@ export const CollapsedAncestors: Story = {
 }
 
 export const Dark: Story = {
-  ...Default,
+  render: Default.render,
   globals: { theme: 'dark' },
+  parameters: {
+    docs: {
+      story: { inline: false },
+    },
+  },
 }
 
 export const Typography: Story = {
