@@ -19,7 +19,7 @@ import {
   RiLoader2Line,
   RiPauseCircleFill,
 } from '@remixicon/react'
-import { use, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { use, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
@@ -91,14 +91,20 @@ const NodePanel: FC<Props> = ({
     pauseReasons !== undefined &&
     isExternalWaitExecution(pauseReasons, nodeInfo.id, nodeInfo.node_execution_id)
   const displayStatus = externalWaiting ? 'running' : nodeInfo.status
-  const [collapseState, doSetCollapseState] = useState<boolean>(true)
-  const setCollapseState = useCallback(
-    (state: boolean) => {
-      if (hideProcessDetail) return
-      doSetCollapseState(state)
-    },
-    [hideProcessDetail],
+  const [collapseState, doSetCollapseState] = useState<boolean>(() =>
+    hideProcessDetail ? true : !nodeInfo.expand,
   )
+  const [prevExpand, setPrevExpand] = useState(nodeInfo.expand)
+  const [prevHideProcessDetail, setPrevHideProcessDetail] = useState(hideProcessDetail)
+  if (prevExpand !== nodeInfo.expand || prevHideProcessDetail !== hideProcessDetail) {
+    setPrevExpand(nodeInfo.expand)
+    setPrevHideProcessDetail(hideProcessDetail)
+    if (!hideProcessDetail) doSetCollapseState(!nodeInfo.expand)
+  }
+  const setCollapseState = (state: boolean) => {
+    if (hideProcessDetail) return
+    doSetCollapseState(state)
+  }
   const { t } = useTranslation([
     'workflow',
     'workflowLogic',
@@ -131,10 +137,6 @@ const NodePanel: FC<Props> = ({
       return `${Number.parseFloat((tokens / 1000).toFixed(3))}K`
     if (tokens >= 1000000) return `${Number.parseFloat((tokens / 1000000).toFixed(3))}M`
   }
-
-  useEffect(() => {
-    setCollapseState(!nodeInfo.expand)
-  }, [nodeInfo.expand, setCollapseState])
 
   const isIterationNode = nodeInfo.node_type === BlockEnum.Iteration && !!nodeInfo.details?.length
   const isLoopNode = nodeInfo.node_type === BlockEnum.Loop && !!nodeInfo.details?.length

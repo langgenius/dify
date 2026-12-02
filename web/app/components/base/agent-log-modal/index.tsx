@@ -10,7 +10,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { RiCloseLine } from '@remixicon/react'
 import { useClickAway } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import AgentLogDetail from './detail'
 
@@ -30,14 +30,17 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
 }) => {
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
-  const [mounted, setMounted] = useState(false)
+  const mountedRef = useRef(false)
 
   useClickAway(() => {
-    if (mounted && !floating) onCancel()
+    if (mountedRef.current && !floating) onCancel()
   }, ref)
 
   useEffect(() => {
-    setMounted(true)
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
 
   if (!currentLogItem || !currentLogItem.conversationId) return null

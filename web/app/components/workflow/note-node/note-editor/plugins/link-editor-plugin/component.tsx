@@ -29,6 +29,11 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
   const dismissLinkEditor = useStore((s) => s.dismissLinkEditor)
   const setLinkOperatorShow = useStore((s) => s.setLinkOperatorShow)
   const [url, setUrl] = useState(selectedLinkUrl)
+  const [prevSelectedLinkUrl, setPrevSelectedLinkUrl] = useState(selectedLinkUrl)
+  if (prevSelectedLinkUrl !== selectedLinkUrl) {
+    setPrevSelectedLinkUrl(selectedLinkUrl)
+    setUrl(selectedLinkUrl)
+  }
   const floatingRef = useRef<HTMLDivElement | null>(null)
   const handleCancelLinkEdit = useCallback(() => {
     if (!linkOperatorShow && !selectedLinkUrl) {
@@ -55,10 +60,6 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
   useClickAway(() => {
     handleCancelLinkEdit()
   }, [floatingRef, linkAnchorElement])
-
-  useEffect(() => {
-    setUrl(selectedLinkUrl)
-  }, [selectedLinkUrl])
 
   useEffect(() => {
     if (linkAnchorElement) refs.setReference(linkAnchorElement)

@@ -297,10 +297,14 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const [tabType, setTabType] = useState<TabType>(
     initShowLastRunTab ? TabType.lastRun : TabType.settings,
   )
-  useEffect(() => {
+  const [prevInitShowLastRunTab, setPrevInitShowLastRunTab] = useState(initShowLastRunTab)
+  if (prevInitShowLastRunTab !== initShowLastRunTab) {
+    setPrevInitShowLastRunTab(initShowLastRunTab)
     if (initShowLastRunTab) setTabType(TabType.lastRun)
+  }
 
-    setInitShowLastRunTab(false)
+  useEffect(() => {
+    if (initShowLastRunTab) setInitShowLastRunTab(false)
   }, [initShowLastRunTab, setInitShowLastRunTab])
   const queryClient = useQueryClient()
   const invalidLastRun = useCallback(

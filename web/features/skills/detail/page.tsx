@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -95,7 +95,23 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     }),
   )
   const queriedDetail = detailQuery.data
-  const baseDetail = draftDetailOverride ?? queriedDetail
+  const [prevSkillId, setPrevSkillId] = useState(skillId)
+  let effectiveDraftDetailOverride = draftDetailOverride
+  if (prevSkillId !== skillId) {
+    setPrevSkillId(skillId)
+    effectiveDraftDetailOverride = undefined
+    setDraftDetailOverride(undefined)
+    setHasLocalUnpublishedChanges(false)
+    setPublishedOverride(null)
+  } else if (
+    draftDetailOverride &&
+    queriedDetail &&
+    queriedDetail.updated_at > draftDetailOverride.updated_at
+  ) {
+    effectiveDraftDetailOverride = undefined
+    setDraftDetailOverride(undefined)
+  }
+  const baseDetail = effectiveDraftDetailOverride ?? queriedDetail
   const detail = useMemo<SkillDetailResponse | undefined>(() => {
     if (!baseDetail || !publishedOverride) return baseDetail
 
@@ -132,17 +148,6 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const selectedVersion = versions.find((version) => version.id === activeVersionId)
 
   useDocumentTitle(detail?.display_name ?? t(($) => $['skillManagement.title']))
-
-  useEffect(() => {
-    setDraftDetailOverride(undefined)
-    setHasLocalUnpublishedChanges(false)
-    setPublishedOverride(null)
-  }, [skillId])
-
-  useEffect(() => {
-    if (!draftDetailOverride || !queriedDetail) return
-    if (queriedDetail.updated_at > draftDetailOverride.updated_at) setDraftDetailOverride(undefined)
-  }, [draftDetailOverride, queriedDetail])
 
   const handleDraftDetailChange = useCallback((nextDetail: SkillDetailResponse) => {
     setDraftDetailOverride(deriveSkillDetailFromDraftFiles(nextDetail))

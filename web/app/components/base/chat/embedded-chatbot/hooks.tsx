@@ -90,21 +90,33 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   }, [appInfo, isTryApp, tryAppId])
   const embeddedConversationId = useWebAppStore((s) => s.embeddedConversationId)
   const embeddedUserId = useWebAppStore((s) => s.embeddedUserId)
-  const [userId, setUserId] = useState<string>()
-  const [conversationId, setConversationId] = useState<string>()
+  const [userId, setUserId] = useState<string | undefined>(() => embeddedUserId || undefined)
+  const [prevEmbeddedUserId, setPrevEmbeddedUserId] = useState(embeddedUserId)
+  if (prevEmbeddedUserId !== embeddedUserId) {
+    setPrevEmbeddedUserId(embeddedUserId)
+    setUserId(embeddedUserId || undefined)
+  }
+  const [conversationId, setConversationId] = useState<string | undefined>(
+    () => embeddedConversationId || undefined,
+  )
+  const [prevEmbeddedConversationId, setPrevEmbeddedConversationId] =
+    useState(embeddedConversationId)
+  if (prevEmbeddedConversationId !== embeddedConversationId) {
+    setPrevEmbeddedConversationId(embeddedConversationId)
+    setConversationId(embeddedConversationId || undefined)
+  }
   useEffect(() => {
     if (isTryApp) return
+    let cancelled = false
     getProcessedSystemVariablesFromUrlParams().then(({ user_id, conversation_id }) => {
+      if (cancelled) return
       setUserId(user_id)
       setConversationId(conversation_id)
     })
+    return () => {
+      cancelled = true
+    }
   }, [isTryApp])
-  useEffect(() => {
-    setUserId(embeddedUserId || undefined)
-  }, [embeddedUserId])
-  useEffect(() => {
-    setConversationId(embeddedConversationId || undefined)
-  }, [embeddedConversationId])
   useEffect(() => {
     if (isTryApp) return
     const setLanguageFromParams = async () => {

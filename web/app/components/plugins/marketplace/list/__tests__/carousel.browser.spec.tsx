@@ -117,6 +117,13 @@ it('rotates real pages until keyboard focus enters and keeps rotation stopped af
   )
 })
 
+const waitForAnimationFrames = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resolve())
+    }),
+  )
+
 it('pauses viewport-managed rotation while hovered or scrolled out, then resumes when visible', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   await page.viewport(800, 600)
@@ -170,12 +177,12 @@ it('pauses viewport-managed rotation while hovered or scrolled out, then resumes
         viewport.element().getBoundingClientRect().top,
     )
     .toBe(true)
-  await new Promise(requestAnimationFrame)
+  await waitForAnimationFrames()
   await vi.advanceTimersByTimeAsync(2000)
   expect(third.element().checkVisibility()).toBe(true)
   viewport.element().scrollTo({ top: 0 })
   await expect.poll(() => viewport.element().scrollTop).toBe(0)
-  await new Promise(requestAnimationFrame)
+  await waitForAnimationFrames()
   await vi.advanceTimersByTimeAsync(1000)
   await expectActivePage(screen, 4)
 })

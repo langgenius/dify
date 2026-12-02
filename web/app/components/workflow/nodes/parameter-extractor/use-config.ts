@@ -147,7 +147,7 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     [isChatModel],
   )
 
-  const [modelChanged, setModelChanged] = useState(false)
+  const pendingVisionSyncRef = useRef(false)
   const { currentProvider, currentModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -163,7 +163,7 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
           appendDefaultPromptConfig(draft, defaultConfig, model.mode === 'chat')
       })
       setInputs(newInputs)
-      setModelChanged(true)
+      pendingVisionSyncRef.current = true
     },
     [setInputs, defaultConfig, appendDefaultPromptConfig],
   )
@@ -184,10 +184,10 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
 
   // change to vision model to set vision enabled, else disabled
   useEffect(() => {
-    if (!modelChanged) return
-    setModelChanged(false)
+    if (!pendingVisionSyncRef.current) return
+    pendingVisionSyncRef.current = false
     syncVisionConfigAfterModelChanged()
-  }, [isVisionModel, modelChanged])
+  }, [isVisionModel, model.provider, model.name, model.mode])
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: model.provider,

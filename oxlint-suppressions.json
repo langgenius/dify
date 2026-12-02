@@ -377,9 +377,6 @@
     }
   },
   "web/app/components/app/annotation/batch-add-annotation-modal/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "react/only-export-components": {
       "count": 1
     },
@@ -409,16 +406,10 @@
     }
   },
   "web/app/components/app/annotation/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -553,9 +544,6 @@
     "dify/no-always-open-overlay": {
       "count": 1
     },
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 4
     }
@@ -583,11 +571,6 @@
   },
   "web/app/components/app/configuration/config/automatic/prompt-res-in-workflow.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/config/automatic/prompt-res.tsx": {
-    "eslint-react/set-state-in-effect": {
       "count": 1
     }
   },
@@ -629,11 +612,6 @@
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/dataset-config/params-config/index.tsx": {
-    "eslint-react/set-state-in-effect": {
       "count": 1
     }
   },
@@ -720,9 +698,6 @@
     }
   },
   "web/app/components/app/configuration/debug/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 3
     },
@@ -731,9 +706,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/app/configuration/debug/types.ts": {
@@ -961,9 +933,6 @@
   "web/app/components/base/agent-log-modal/index.tsx": {
     "dify/no-always-open-overlay": {
       "count": 1
-    },
-    "eslint-react/set-state-in-effect": {
-      "count": 1
     }
   },
   "web/app/components/base/agent-log-modal/tool-call.tsx": {
@@ -1018,9 +987,6 @@
     }
   },
   "web/app/components/base/carousel/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 3
-    },
     "react/only-export-components": {
       "count": 1
     }
@@ -1083,9 +1049,6 @@
     }
   },
   "web/app/components/base/chat/chat-with-history/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 5
     }
@@ -1148,11 +1111,6 @@
   },
   "web/app/components/base/chat/chat/answer/operation.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/chat/chat/answer/workflow-process.tsx": {
-    "eslint-react/set-state-in-effect": {
       "count": 1
     }
   },
@@ -1231,9 +1189,6 @@
     }
   },
   "web/app/components/base/chat/embedded-chatbot/hooks.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 14
     },
@@ -1579,16 +1534,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/markdown-blocks/plugin-img.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 2
-    }
-  },
-  "web/app/components/base/markdown-blocks/plugin-paragraph.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 2
-    }
-  },
   "web/app/components/base/markdown-blocks/video-block.tsx": {
     "typescript/no-explicit-any": {
       "count": 5
@@ -1810,11 +1755,6 @@
   "web/app/components/base/prompt-editor/utils.ts": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 6
-    }
-  },
-  "web/app/components/base/prompt-log-modal/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
     }
   },
   "web/app/components/base/qrcode/__tests__/index.browser.spec.tsx": {
@@ -2072,11 +2012,6 @@
   "web/app/components/datasets/create/step-two/hooks/use-document-creation.ts": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 5
-    }
-  },
-  "web/app/components/datasets/create/step-two/hooks/use-indexing-config.ts": {
-    "eslint-react/set-state-in-effect": {
-      "count": 3
     }
   },
   "web/app/components/datasets/create/step-two/hooks/use-segmentation-state.ts": {
@@ -3334,11 +3269,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/list/carousel.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 4
-    }
-  },
   "web/app/components/plugins/marketplace/plugin-type-switch.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3788,11 +3718,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/panel/input-field/hooks.ts": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/panel/input-field/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4008,11 +3933,6 @@
       "count": 3
     }
   },
-  "web/app/components/share/text-generation/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "web/app/components/share/text-generation/result/hooks/__tests__/use-result-run-state.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 2
@@ -4045,9 +3965,6 @@
     }
   },
   "web/app/components/share/text-generation/run-once/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     },
@@ -4173,9 +4090,6 @@
   "web/app/components/tools/edit-custom-collection-modal/index.tsx": {
     "dify/no-always-open-overlay": {
       "count": 1
-    },
-    "eslint-react/set-state-in-effect": {
-      "count": 3
     },
     "typescript/no-explicit-any": {
       "count": 2
@@ -5091,17 +5005,11 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/last-run/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 4
-    },
     "typescript/no-explicit-any": {
       "count": 3
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/last-run/use-last-run.ts": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 7
     },
@@ -5118,9 +5026,6 @@
     }
   },
   "web/app/components/workflow/nodes/_base/hooks/use-one-step-run.ts": {
-    "eslint-react/set-state-in-effect": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 20
     },
@@ -5222,11 +5127,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/code/use-config.ts": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/data-source-empty/hooks.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -5297,9 +5197,6 @@
     }
   },
   "web/app/components/workflow/nodes/http/use-config.ts": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -5420,11 +5317,6 @@
   },
   "web/app/components/workflow/nodes/iteration/__tests__/integration.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/iteration/node.tsx": {
-    "eslint-react/set-state-in-effect": {
       "count": 1
     }
   },
@@ -5675,9 +5567,6 @@
     }
   },
   "web/app/components/workflow/nodes/parameter-extractor/use-config.ts": {
-    "eslint-react/set-state-in-effect": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 2
     },
@@ -5927,9 +5816,6 @@
     }
   },
   "web/app/components/workflow/note-node/note-editor/plugins/link-editor-plugin/component.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    },
     "jsx-a11y/no-autofocus": {
       "count": 1
     },
@@ -6130,11 +6016,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/panel/env-panel/variable-modal.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 4
-    }
-  },
   "web/app/components/workflow/panel/inputs-panel.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 1
@@ -6217,11 +6098,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/run/index.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/run/iteration-log/index.tsx": {
     "no-barrel-files/no-barrel-files": {
       "count": 2
@@ -6243,11 +6119,6 @@
   "web/app/components/workflow/run/loop-log/index.tsx": {
     "no-barrel-files/no-barrel-files": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/run/node.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 1
     }
   },
   "web/app/components/workflow/run/output-panel.tsx": {
@@ -7086,9 +6957,6 @@
     }
   },
   "web/features/skills/detail/files/editor.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 14
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -7110,9 +6978,6 @@
     }
   },
   "web/features/skills/detail/page.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 4
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
