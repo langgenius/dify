@@ -294,8 +294,6 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
             return
         context_layer = self.deps.execution_context
         if context_layer is None:
-            if self.agent_stub_channel_mode == "tunnel":
-                raise RuntimeError("Agent Stub tunnel requires an execution context")
             yield
             return
         from dify_agent.agent_stub.server.tokens.agent_stub import AGENT_STUB_TOKEN_SCOPE_CONNECT, AgentStubPrincipal
@@ -608,6 +606,10 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
         env = _shell_config_env(self.config)
         env["HOME"] = self._require_resource().layout.home_dir
         if not include_agent_stub_env:
+            return env
+        if self.agent_stub_channel_mode == "tunnel":
+            if require_agent_stub_env:
+                raise RuntimeError("Agent Stub reverse tunnel is required in tunnel channel mode.")
             return env
         execution_context_layer = self.deps.execution_context
         execution_context = execution_context_layer.config if execution_context_layer is not None else None

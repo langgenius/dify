@@ -948,6 +948,33 @@ def test_tunnel_scoped_to_shell_resource_context(monkeypatch: pytest.MonkeyPatch
     asyncio.run(scenario())
 
 
+def test_tunnel_mode_fails_closed_without_tunnel_and_allows_missing_execution_context() -> None:
+    commands = FakeCommands(run_handler=lambda *args: _command_result("job", status="exited", done=True, exit_code=0))
+    layer, _ = _layer(commands=commands)
+    layer.agent_stub_channel_mode = "tunnel"
+    layer.agent_stub_api_base_url = "https://agent.example/agent-stub"
+    layer.agent_stub_token_factory = lambda _ctx, _sid: (_ for _ in ()).throw(
+        AssertionError("tunnel mode must never mint direct JWE tokens")
+    )
+
+    async def scenario() -> None:
+        async with layer.resource_context():
+            assert layer.agent_stub_tunnel_id is None
+            env = layer._build_shell_command_env(include_agent_stub_env=True)
+            assert "DIFY_AGENT_STUB_AUTH_JWE" not in env
+            assert "DIFY_AGENT_STUB_API_BASE_URL" not in env
+            with pytest.raises(RuntimeError, match="reverse tunnel is required"):
+                await layer.run_remote_script_complete("true", inject_agent_stub_env=True)
+
+        _bind_execution_context(layer)
+        env = layer._build_shell_command_env(include_agent_stub_env=True)
+        assert "DIFY_AGENT_STUB_AUTH_JWE" not in env
+        with pytest.raises(RuntimeError, match="reverse tunnel is required"):
+            await layer.run_remote_script_complete("true", inject_agent_stub_env=True)
+
+    asyncio.run(scenario())
+
+
 def test_shell_run_propagates_cancelled_error() -> None:
     commands = FakeCommands(
         run_handler=lambda script, cwd, env, timeout: (_ for _ in ()).throw(asyncio.CancelledError())
