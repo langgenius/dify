@@ -26,7 +26,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -124,11 +124,21 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const [versions, setVersions] = useState<{ importedVersion: string; systemVersion: string }>()
   const [importId, setImportId] = useState<string>()
+  const sessionIdRef = useRef(0)
+
+  const invalidateSession = useCallback(() => {
+    sessionIdRef.current += 1
+  }, [])
+
+  const getSessionId = useCallback(() => sessionIdRef.current, [])
 
   const handleClose = useCallback(() => {
+    invalidateSession()
     setShowConfirmModal(false)
+    setVersions(undefined)
+    setImportId(undefined)
     onClose()
-  }, [onClose])
+  }, [invalidateSession, onClose])
 
   const handleImportSuccess = useCallback(
     (response: SnippetDSLImportResponse) => {
@@ -142,7 +152,9 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
   )
 
   const handleImportResponse = useCallback(
-    (response: SnippetDSLImportResponse) => {
+    (response: SnippetDSLImportResponse, sessionId: number) => {
+      if (sessionId !== sessionIdRef.current) return
+
       if (
         response.status === SnippetImportStatus.Completed ||
         response.status === SnippetImportStatus.CompletedWithWarnings
@@ -169,12 +181,15 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
   const handleConfirmImport: MouseEventHandler = useCallback(async () => {
     if (!canCreateAndModifySnippet || !importId) return
 
+    const sessionId = sessionIdRef.current
+
     try {
       const response = await confirmSnippetImport({
         params: { import_id: importId },
       })
-      handleImportResponse(response)
+      handleImportResponse(response, sessionId)
     } catch (error) {
+      if (sessionId !== sessionIdRef.current) return
       toast.error(
         error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
       )
@@ -188,8 +203,10 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
           <ImportSnippetDSLDialogContent
             canCreateAndModifySnippet={canCreateAndModifySnippet}
             isConfirmingImport={isConfirmingImport}
+            getSessionId={getSessionId}
             onClose={handleClose}
             onImportResponse={handleImportResponse}
+            onSessionInvalidate={invalidateSession}
           />
         </DialogContent>
       </Dialog>
@@ -207,13 +224,17 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
 function ImportSnippetDSLDialogContent({
   canCreateAndModifySnippet,
   isConfirmingImport,
+  getSessionId,
   onClose,
   onImportResponse,
+  onSessionInvalidate,
 }: {
   canCreateAndModifySnippet: boolean
   isConfirmingImport: boolean
+  getSessionId: () => number
   onClose: () => void
-  onImportResponse: (response: SnippetDSLImportResponse) => void
+  onImportResponse: (response: SnippetDSLImportResponse, sessionId: number) => void
+  onSessionInvalidate: () => void
 }) {
   const dslUrlInputId = useId()
   const { t } = useTranslation(['common', 'snippet'])
@@ -228,6 +249,12 @@ function ImportSnippetDSLDialogContent({
   const [currentFile, setCurrentFile] = useState<File>()
   const [fileContent, setFileContent] = useState('')
   const [dslUrl, setDslUrl] = useState('')
+
+  useEffect(() => {
+    return () => {
+      onSessionInvalidate()
+    }
+  }, [onSessionInvalidate])
 
   const readFile = useCallback((file: File) => {
     const reader = new FileReader()
@@ -250,6 +277,8 @@ function ImportSnippetDSLDialogContent({
   const handleImport = useCallback(async () => {
     if (!canCreateAndModifySnippet) return
 
+    const sessionId = getSessionId()
+
     try {
       const response = await importSnippet({
         body: {
@@ -259,8 +288,9 @@ function ImportSnippetDSLDialogContent({
         },
       })
 
-      onImportResponse(response)
+      onImportResponse(response, sessionId)
     } catch (error) {
+      if (sessionId !== getSessionId()) return
       toast.error(
         error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
       )
@@ -271,6 +301,7 @@ function ImportSnippetDSLDialogContent({
     currentTab,
     dslUrl,
     fileContent,
+    getSessionId,
     onImportResponse,
     importSnippet,
   ])
