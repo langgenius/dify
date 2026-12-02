@@ -110,7 +110,7 @@ function EditCustomCollectionModalContent({
   const isAdd = !payload
   const isEdit = !!payload
 
-  const isInitialEditRef = useRef(isEdit)
+  const lastParsedSchemaRef = useRef<string | undefined>(isEdit ? payload.schema : undefined)
   const [paramsSchemas, setParamsSchemas] = useState<CustomParamSchema[]>(payload?.tools || [])
   const [labels, setLabels] = useState<string[]>(payload?.labels || [])
   const [customCollection, setCustomCollection, getCustomCollection] =
@@ -162,10 +162,8 @@ function EditCustomCollectionModalContent({
 
   useEffect(() => {
     if (!debouncedSchema) return
-    if (isInitialEditRef.current) {
-      isInitialEditRef.current = false
-      return
-    }
+    if (lastParsedSchemaRef.current === debouncedSchema) return
+    lastParsedSchemaRef.current = debouncedSchema
     ;(async () => {
       try {
         const { parameters_schema, schema_type } = await parseParamsSchema(debouncedSchema)

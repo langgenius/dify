@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
@@ -280,6 +281,33 @@ describe('EditCustomCollectionModal', () => {
         expect(callArg.credentials.api_key_header).toBeUndefined()
         expect(callArg.credentials.api_key_header_prefix).toBeUndefined()
         expect(callArg.credentials.api_key_value).toBeUndefined()
+      })
+    })
+
+    it('skips parsing the initial schema under StrictMode and parses after a user edit', async () => {
+      const user = userEvent.setup()
+      render(
+        <StrictMode>
+          <EditCustomCollectionModal
+            payload={editPayload}
+            onHide={mockOnHide}
+            onAdd={mockOnAdd}
+            onEdit={mockOnEdit}
+            onRemove={mockOnRemove}
+          />
+        </StrictMode>,
+      )
+
+      expect(screen.getByText('getUsers')).toBeInTheDocument()
+      expect(parseParamsSchemaMock).not.toHaveBeenCalled()
+
+      const schemaInput = screen.getByPlaceholderText('tools.createTool.schemaPlaceHolder')
+      await user.clear(schemaInput)
+      await user.click(schemaInput)
+      await user.paste('{"openapi": "3.1.0"}')
+
+      await waitFor(() => {
+        expect(parseParamsSchemaMock).toHaveBeenCalledExactlyOnceWith('{"openapi": "3.1.0"}')
       })
     })
   })
