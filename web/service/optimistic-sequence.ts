@@ -22,3 +22,28 @@ export function isLatestOptimisticSequence(
 ): boolean {
   return optimisticSequences.get(client)?.get(key) === sequence
 }
+
+/** Computes the insertion index for a restored item relative to a shared committed ID baseline. */
+export function resolveRestoredListIndex(
+  currentIds: readonly string[],
+  targetId: string,
+  baselineOrder: readonly string[] | undefined,
+  fallbackIndex: number,
+  newItemsPosition: 'start' | 'end' = 'start',
+): number {
+  const clampedFallback = Math.min(Math.max(fallbackIndex, 0), currentIds.length)
+  const targetBaselineIndex = baselineOrder?.indexOf(targetId) ?? -1
+  if (targetBaselineIndex === -1) return clampedFallback
+
+  const baselineIndexById = new Map<string, number>()
+  baselineOrder!.forEach((id, index) => {
+    baselineIndexById.set(id, index)
+  })
+
+  const insertAt = currentIds.findIndex((id) => {
+    const index = baselineIndexById.get(id)
+    if (index === undefined) return newItemsPosition === 'end'
+    return index > targetBaselineIndex
+  })
+  return insertAt === -1 ? currentIds.length : insertAt
+}

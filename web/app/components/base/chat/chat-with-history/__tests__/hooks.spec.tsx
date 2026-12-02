@@ -116,6 +116,25 @@ const createConversationData = (
   ...overrides,
 })
 
+const createInstalledAppInfo = (id: string, name = 'Installed App'): InstalledAppResponse => ({
+  id,
+  app_owner_tenant_id: 'tenant-id',
+  editable: true,
+  is_pinned: false,
+  last_used_at: null,
+  app: {
+    id: `source-${id}`,
+    name,
+    description: 'Installed app description',
+    mode: 'chat',
+    icon_type: 'emoji',
+    icon: '🤖',
+    icon_background: '#fff',
+    icon_url: null,
+    use_icon_as_answer_icon: false,
+  },
+})
+
 const setConversationIdInfo = (appId: string, conversationId: string) => {
   const value = {
     [appId]: {
@@ -1043,6 +1062,161 @@ describe('useChatWithHistory', () => {
 
       // Only one actual rename call
       expect(mockRenameConversation).toHaveBeenCalledTimes(1)
+    })
+
+    it('allows renaming in a second installed app while an earlier installed app rename stays pending in the shared QueryClient', async () => {
+      const pendingRenameA = createDeferred<void>()
+      const pendingRenameB = createDeferred<void>()
+      const installedAppA = createInstalledAppInfo('installed-app-a', 'Installed App A')
+      const installedAppB = createInstalledAppInfo('installed-app-b', 'Installed App B')
+
+      mockFetchConversations.mockImplementation(async (_source, targetAppId, _lastId, pinned) => {
+        if (pinned) return createConversationData({ data: [] })
+        return createConversationData({
+          data: [
+            createConversationItem({
+              id: 'conversation-1',
+              name: targetAppId === 'installed-app-a' ? 'App A Original' : 'App B Original',
+            }),
+          ],
+        })
+      })
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockRenameConversation.mockImplementation(async (_source, targetAppId) => {
+        if (targetAppId === 'installed-app-a') return pendingRenameA.promise
+        return pendingRenameB.promise
+      })
+
+      useWebAppStore.setState(initialAppState)
+      const queryClient = createQueryClient()
+
+      const appAView = renderHook(() => useChatWithHistory(installedAppA), {
+        wrapper: createWrapper(queryClient),
+      })
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+      await waitFor(() => {
+        expect(appAView.result.current.conversationList[0]!.name).toBe('App A Original')
+      })
+
+      const onSuccessA = vi.fn()
+      act(() => {
+        void appAView.result.current.handleRenameConversation('conversation-1', 'App A Renamed', {
+          onSuccess: onSuccessA,
+        })
+      })
+      await waitFor(() => {
+        expect(appAView.result.current.conversationRenaming).toBe(true)
+        expect(mockRenameConversation).toHaveBeenCalledWith(
+          AppSourceType.installedApp,
+          'installed-app-a',
+          'conversation-1',
+          'App A Renamed',
+        )
+      })
+
+      // Close dialog and navigate to installed app B while app A's rename mutation remains pending.
+      appAView.unmount()
+
+      const appBView = renderHook(() => useChatWithHistory(installedAppB), {
+        wrapper: createWrapper(queryClient),
+      })
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+      await waitFor(() => {
+        expect(appBView.result.current.conversationList[0]!.name).toBe('App B Original')
+      })
+      expect(appBView.result.current.conversationRenaming).toBe(false)
+
+      const onSuccessB = vi.fn()
+      act(() => {
+        void appBView.result.current.handleRenameConversation('conversation-1', 'App B Renamed', {
+          onSuccess: onSuccessB,
+        })
+      })
+
+      await waitFor(() => {
+        expect(mockRenameConversation).toHaveBeenCalledWith(
+          AppSourceType.installedApp,
+          'installed-app-b',
+          'conversation-1',
+          'App B Renamed',
+        )
+        expect(appBView.result.current.conversationList[0]!.name).toBe('App B Renamed')
+      })
+
+      await act(async () => {
+        pendingRenameB.resolve()
+      })
+      await waitFor(() => {
+        expect(onSuccessB).toHaveBeenCalledTimes(1)
+        expect(appBView.result.current.conversationRenaming).toBe(false)
+      })
+
+      // Settling app A afterwards (e.g., an error) must not affect app B.
+      await act(async () => {
+        pendingRenameA.reject(new Error('App A rename failed'))
+      })
+      expect(onSuccessA).not.toHaveBeenCalled()
+      expect(appBView.result.current.conversationList[0]!.name).toBe('App B Renamed')
+    })
+
+    it('clears renaming state immediately when switching installedAppInfo props while an earlier rename is pending', async () => {
+      const pendingRenameA = createDeferred<void>()
+      const installedAppA = createInstalledAppInfo('installed-app-a', 'Installed App A')
+      const installedAppB = createInstalledAppInfo('installed-app-b', 'Installed App B')
+
+      mockFetchConversations.mockImplementation(async (_source, targetAppId, _lastId, pinned) => {
+        if (pinned) return createConversationData({ data: [] })
+        return createConversationData({
+          data: [
+            createConversationItem({
+              id: 'conversation-1',
+              name: targetAppId === 'installed-app-a' ? 'App A Original' : 'App B Original',
+            }),
+          ],
+        })
+      })
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockRenameConversation
+        .mockReturnValueOnce(pendingRenameA.promise)
+        .mockResolvedValueOnce(undefined)
+
+      useWebAppStore.setState(initialAppState)
+      const queryClient = createQueryClient()
+      const { result, rerender } = renderHook(
+        ({ app }: { app: InstalledAppResponse }) => useChatWithHistory(app),
+        {
+          initialProps: { app: installedAppA },
+          wrapper: createWrapper(queryClient),
+        },
+      )
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+
+      act(() => {
+        void result.current.handleRenameConversation('conversation-1', 'App A Renamed', {
+          onSuccess: vi.fn(),
+        })
+      })
+      await waitFor(() => {
+        expect(result.current.conversationRenaming).toBe(true)
+      })
+
+      rerender({ app: installedAppB })
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+      expect(result.current.conversationRenaming).toBe(false)
+
+      const onSuccessB = vi.fn()
+      await act(async () => {
+        await result.current.handleRenameConversation('conversation-1', 'App B Renamed', {
+          onSuccess: onSuccessB,
+        })
+      })
+      expect(onSuccessB).toHaveBeenCalledTimes(1)
+      expect(result.current.conversationList[0]!.name).toBe('App B Renamed')
+
+      await act(async () => {
+        pendingRenameA.reject(new Error('App A rename failed'))
+      })
+      expect(result.current.conversationList[0]!.name).toBe('App B Renamed')
     })
   })
 
@@ -3017,5 +3191,223 @@ describe('useChatWithHistory', () => {
         })
       },
     )
+
+    it.each(['first-fails-first', 'second-fails-first'] as const)(
+      'restores original unpinned order [A, B, C] when pinning A then B both fail (%s)',
+      async (failureOrder) => {
+        const pendingPinA = createDeferred<void>()
+        const pendingPinB = createDeferred<void>()
+        const convA = createConversationItem({ id: 'conv-a', name: 'Conv A' })
+        const convB = createConversationItem({ id: 'conv-b', name: 'Conv B' })
+        const convC = createConversationItem({ id: 'conv-c', name: 'Conv C' })
+        mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+          createConversationData({
+            data: pinned ? [] : [convA, convB, convC],
+          }),
+        )
+        mockFetchChatList.mockResolvedValue({ data: [] })
+        mockPinConversation.mockImplementation(async (_source, _appId, conversationId) =>
+          conversationId === 'conv-a' ? pendingPinA.promise : pendingPinB.promise,
+        )
+
+        const { result } = await renderWithClient(() => useChatWithHistory())
+        await waitFor(() => {
+          expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+            'conv-a',
+            'conv-b',
+            'conv-c',
+          ])
+        })
+
+        act(() => {
+          void result.current.handlePinConversation('conv-a')
+        })
+        await waitFor(() => {
+          expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-b', 'conv-c'])
+          expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual(['conv-a'])
+        })
+
+        act(() => {
+          void result.current.handlePinConversation('conv-b')
+        })
+        await waitFor(() => {
+          expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-c'])
+          expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+            'conv-a',
+            'conv-b',
+          ])
+        })
+
+        mockFetchConversations.mockClear()
+
+        if (failureOrder === 'first-fails-first') {
+          await act(async () => {
+            pendingPinA.reject(new Error('Pin A failed'))
+          })
+          await waitFor(() => {
+            expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+              'conv-a',
+              'conv-c',
+            ])
+          })
+          await act(async () => {
+            pendingPinB.reject(new Error('Pin B failed'))
+          })
+        } else {
+          await act(async () => {
+            pendingPinB.reject(new Error('Pin B failed'))
+          })
+          await waitFor(() => {
+            expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+              'conv-b',
+              'conv-c',
+            ])
+          })
+          await act(async () => {
+            pendingPinA.reject(new Error('Pin A failed'))
+          })
+        }
+
+        await waitFor(() => {
+          expect(result.current.pinnedConversationList).toEqual([])
+          expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+            'conv-a',
+            'conv-b',
+            'conv-c',
+          ])
+        })
+        expect(mockFetchConversations).not.toHaveBeenCalled()
+      },
+    )
+
+    it('restores original unpinned order [A, B, C] when pinning non-adjacent A then C both fail', async () => {
+      const pendingPinA = createDeferred<void>()
+      const pendingPinC = createDeferred<void>()
+      const convA = createConversationItem({ id: 'conv-a', name: 'Conv A' })
+      const convB = createConversationItem({ id: 'conv-b', name: 'Conv B' })
+      const convC = createConversationItem({ id: 'conv-c', name: 'Conv C' })
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({
+          data: pinned ? [] : [convA, convB, convC],
+        }),
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockPinConversation.mockImplementation(async (_source, _appId, conversationId) =>
+        conversationId === 'conv-a' ? pendingPinA.promise : pendingPinC.promise,
+      )
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conv-a',
+          'conv-b',
+          'conv-c',
+        ])
+      })
+
+      act(() => {
+        void result.current.handlePinConversation('conv-a')
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-b', 'conv-c'])
+      })
+
+      act(() => {
+        void result.current.handlePinConversation('conv-c')
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-b'])
+      })
+
+      mockFetchConversations.mockClear()
+
+      await act(async () => {
+        pendingPinA.reject(new Error('Pin A failed'))
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-a', 'conv-b'])
+      })
+      await act(async () => {
+        pendingPinC.reject(new Error('Pin C failed'))
+      })
+
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([])
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conv-a',
+          'conv-b',
+          'conv-c',
+        ])
+      })
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+    })
+
+    it('restores original pinned order [P1, P2, P3] when unpinning P1 then P2 both fail', async () => {
+      const pendingUnpin1 = createDeferred<void>()
+      const pendingUnpin2 = createDeferred<void>()
+      const pinned1 = createConversationItem({ id: 'pinned-1', name: 'Pinned 1' })
+      const pinned2 = createConversationItem({ id: 'pinned-2', name: 'Pinned 2' })
+      const pinned3 = createConversationItem({ id: 'pinned-3', name: 'Pinned 3' })
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({
+          data: pinned ? [pinned1, pinned2, pinned3] : [],
+        }),
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockUnpinConversation.mockImplementation(async (_source, _appId, conversationId) =>
+        conversationId === 'pinned-1' ? pendingUnpin1.promise : pendingUnpin2.promise,
+      )
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'pinned-1',
+          'pinned-2',
+          'pinned-3',
+        ])
+      })
+
+      act(() => {
+        void result.current.handleUnpinConversation('pinned-1')
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'pinned-2',
+          'pinned-3',
+        ])
+      })
+
+      act(() => {
+        void result.current.handleUnpinConversation('pinned-2')
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual(['pinned-3'])
+      })
+
+      mockFetchConversations.mockClear()
+
+      await act(async () => {
+        pendingUnpin1.reject(new Error('Unpin 1 failed'))
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'pinned-1',
+          'pinned-3',
+        ])
+      })
+      await act(async () => {
+        pendingUnpin2.reject(new Error('Unpin 2 failed'))
+      })
+
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([])
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'pinned-1',
+          'pinned-2',
+          'pinned-3',
+        ])
+      })
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+    })
   })
 })

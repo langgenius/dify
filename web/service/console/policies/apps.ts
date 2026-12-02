@@ -16,6 +16,7 @@ import {
   markAppDeletionSucceeded,
 } from '@/service/app-deletion'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { resolveRestoredListIndex } from '@/service/optimistic-sequence'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   syncAppWorkflowVersionCaches,
@@ -905,6 +906,7 @@ type AppStarLedgerEntry = {
 
 type AppStarLedger = {
   apps: Map<string, AppStarLedgerEntry>
+  starredOrderBaselines: Map<string, string[]>
   activeMutationIds: Set<number>
   needsInvalidation: boolean
 }
@@ -917,6 +919,7 @@ function getAppStarLedger(client: QueryClient): AppStarLedger {
   if (!ledger) {
     ledger = {
       apps: new Map(),
+      starredOrderBaselines: new Map(),
       activeMutationIds: new Set(),
       needsInvalidation: false,
     }
@@ -1024,10 +1027,16 @@ async function cancelCapturedStarQueries(client: QueryClient, entry: AppStarLedg
   }
 }
 
-function foldAppStarActionIntoBaselines(entry: AppStarLedgerEntry, starred: boolean) {
+function foldAppStarActionIntoBaselines(
+  ledger: AppStarLedger,
+  appId: string,
+  entry: AppStarLedgerEntry,
+  starred: boolean,
+) {
   for (const baseline of entry.appsQueries.values()) baseline.previousIsStarred = starred
   for (const baseline of entry.appsInfiniteQueries.values()) baseline.previousIsStarred = starred
-  for (const baseline of entry.starredQueries.values()) {
+  for (const [queryHash, baseline] of entry.starredQueries.entries()) {
+    const baselineOrder = ledger.starredOrderBaselines.get(queryHash)
     if (starred) {
       if (!baseline.existed) {
         baseline.existed = true
@@ -1036,15 +1045,27 @@ function foldAppStarActionIntoBaselines(entry: AppStarLedgerEntry, starred: bool
       } else if (baseline.item) {
         baseline.item = { ...baseline.item, is_starred: true }
       }
+      if (baselineOrder && !baselineOrder.includes(appId)) baselineOrder.unshift(appId)
     } else {
       baseline.existed = false
       baseline.item = undefined
       baseline.index = -1
+      if (baselineOrder) {
+        ledger.starredOrderBaselines.set(
+          queryHash,
+          baselineOrder.filter((id) => id !== appId),
+        )
+      }
     }
   }
 }
 
-function syncAppStarCaches(client: QueryClient, appId: string, entry: AppStarLedgerEntry) {
+function syncAppStarCaches(
+  client: QueryClient,
+  appId: string,
+  ledger: AppStarLedger,
+  entry: AppStarLedgerEntry,
+) {
   // Callers cancel running reads for these keys before syncing.
   const hasPendingActions = entry.actions.length > 0
   const projectedActionStarred = hasPendingActions ? entry.actions.at(-1)!.starred : undefined
@@ -1069,8 +1090,9 @@ function syncAppStarCaches(client: QueryClient, appId: string, entry: AppStarLed
     )
   }
 
-  for (const baseline of entry.starredQueries.values()) {
+  for (const [queryHash, baseline] of entry.starredQueries.entries()) {
     const targetIsStarred = projectedActionStarred ?? baseline.existed
+    const baselineOrder = ledger.starredOrderBaselines.get(queryHash)
     client.setQueriesData<AppPagination>(
       { queryKey: baseline.queryKey, exact: true },
       (current) => {
@@ -1095,8 +1117,15 @@ function syncAppStarCaches(client: QueryClient, appId: string, entry: AppStarLed
               data: current.data.map((item) => (item.id === appId ? restoredItem : item)),
             }
           }
+          const restoreIndex = resolveRestoredListIndex(
+            current.data.map((item) => item.id),
+            appId,
+            baselineOrder,
+            baseline.index,
+            'start',
+          )
           const nextData = current.data.slice()
-          nextData.splice(Math.min(baseline.index, nextData.length), 0, restoredItem)
+          nextData.splice(restoreIndex, 0, restoredItem)
           const total = current.total + 1
           return {
             ...current,
@@ -1134,6 +1163,7 @@ async function applyAppStarOptimistically(
     await cancelFetchingStarQueries(query, client)
   } catch (error) {
     ledger.activeMutationIds.delete(mutationId)
+    if (ledger.activeMutationIds.size === 0) ledger.starredOrderBaselines.clear()
     throw error
   }
 
@@ -1180,6 +1210,12 @@ async function applyAppStarOptimistically(
     for (const [queryKey, list] of starredQueries) {
       if (!list) continue
       const queryHash = hashKey(queryKey)
+      if (!ledger.starredOrderBaselines.has(queryHash)) {
+        ledger.starredOrderBaselines.set(
+          queryHash,
+          list.data.map((item) => item.id),
+        )
+      }
       if (entry.starredQueries.has(queryHash)) continue
       const index = list.data.findIndex((item) => item.id === appId)
       const existed = index !== -1
@@ -1195,7 +1231,7 @@ async function applyAppStarOptimistically(
   }
 
   entry.actions.push({ id: mutationId, starred: nextStarred, status: 'pending' })
-  if (!entry.deleted) syncAppStarCaches(client, appId, entry)
+  if (!entry.deleted) syncAppStarCaches(client, appId, ledger, entry)
 
   return new AppStarMutationToken(mutationId, appId)
 }
@@ -1233,18 +1269,21 @@ async function settleAppStarMutation(
 
     while (entry.actions[0]?.status === 'succeeded') {
       const done = entry.actions.shift()!
-      foldAppStarActionIntoBaselines(entry, done.starred)
+      foldAppStarActionIntoBaselines(ledger, token.appId, entry, done.starred)
     }
 
-    if (syncNeeded) syncAppStarCaches(client, token.appId, entry)
+    if (syncNeeded) syncAppStarCaches(client, token.appId, ledger, entry)
 
     if (entry.actions.length === 0) ledger.apps.delete(token.appId)
   }
 
   ledger.activeMutationIds.delete(token.mutationId)
-  if (ledger.activeMutationIds.size === 0 && ledger.needsInvalidation) {
-    ledger.needsInvalidation = false
-    return invalidateQueryKeys(client, [query.apps.get.key(), query.apps.starred.get.key()])
+  if (ledger.activeMutationIds.size === 0) {
+    ledger.starredOrderBaselines.clear()
+    if (ledger.needsInvalidation) {
+      ledger.needsInvalidation = false
+      return invalidateQueryKeys(client, [query.apps.get.key(), query.apps.starred.get.key()])
+    }
   }
 }
 
