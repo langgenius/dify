@@ -1,5 +1,5 @@
 import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createDeferred } from '@/test/deferred'
 
@@ -1173,5 +1173,63 @@ describe('app star optimistic policies', () => {
       ],
       total: 3,
     })
+  })
+
+  it('restarts an interrupted populated app-list refresh after star/unstar mutations all fail', async () => {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
+    const appA = { id: 'app-a', name: 'App A', is_starred: false }
+    const appB = { id: 'app-b', name: 'App B', is_starred: true }
+    const remoteAdded = { id: 'app-remote', name: 'Remote App', is_starred: false }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+
+    client.setQueryData(appsKey, createPage([appA, appB]) as never)
+    client.setQueryData(starredKey, createPage([appB]) as never)
+
+    const interruptedRefresh = createDeferred<ReturnType<typeof createPage>>()
+    const restartedPage = createPage([appA, appB, remoteAdded])
+    const fetchApps = vi
+      .fn()
+      .mockReturnValueOnce(interruptedRefresh.promise)
+      .mockResolvedValueOnce(restartedPage)
+
+    const observer = new QueryObserver(client, {
+      queryKey: appsKey,
+      queryFn: fetchApps,
+      staleTime: 0,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      await vi.waitFor(() => expect(fetchApps).toHaveBeenCalledTimes(1))
+
+      const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+      const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+      const varsA = { params: { app_id: 'app-a' } }
+      const varsB = { params: { app_id: 'app-b' } }
+
+      // First toggle cancels the in-flight populated app-list refresh.
+      const snapA = await mutate(starOptions, varsA)
+      const snapB = await mutate(unstarOptions, varsB)
+      interruptedRefresh.resolve(createPage([appA, appB]))
+
+      // While a sibling mutation is still pending, the interrupted refresh must stay deferred.
+      await fail(starOptions, new Error('Star A failed'), varsA, snapA)
+      expect(invalidatedKeys()).toEqual([])
+      expect(fetchApps).toHaveBeenCalledTimes(1)
+
+      // Once the last pending mutation fails, roll back caches and restart the interrupted refresh.
+      await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
+
+      expect(invalidatedKeys()).toEqual([appsKey])
+      await vi.waitFor(() => expect(fetchApps).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(client.getQueryData(appsKey)).toEqual(restartedPage))
+      expect(client.getQueryData(starredKey)).toMatchObject({
+        data: [{ id: 'app-b', is_starred: true }],
+        total: 1,
+      })
+    } finally {
+      unsubscribe()
+      observer.destroy()
+    }
   })
 })

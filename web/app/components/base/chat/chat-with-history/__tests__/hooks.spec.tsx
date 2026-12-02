@@ -3627,5 +3627,76 @@ describe('useChatWithHistory', () => {
         expect(result.current.currentConversationInputs).toEqual({ topic: 'other-topic' })
       })
     })
+
+    it('updates a pending pinned conversation in place when its generated name arrives and preserves that title if pin fails', async () => {
+      const pendingName = createDeferred<ConversationItem>()
+      const pendingPin = createDeferred<void>()
+      const existingConv = createConversationItem({ id: 'conversation-1', name: 'Existing' })
+      const newConvInitial = createConversationItem({
+        id: 'conversation-new',
+        name: 'New conversation',
+      })
+      const newConvGenerated = createConversationItem({
+        id: 'conversation-new',
+        name: 'Generated Title',
+        inputs: { topic: 'optimistic' },
+        introduction: 'Generated intro',
+      })
+
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({ data: pinned ? [] : [existingConv] }),
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockGenerationConversationName.mockReturnValueOnce(pendingName.promise)
+      mockPinConversation.mockReturnValueOnce(pendingPin.promise)
+
+      const { result, queryClient } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([existingConv])
+      })
+
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({ data: pinned ? [] : [newConvInitial, existingConv] }),
+      )
+      act(() => {
+        result.current.handleNewConversationCompleted('conversation-new')
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([newConvInitial, existingConv])
+      })
+      await waitFor(() =>
+        expect(queryClient.isFetching({ queryKey: shareQueryKeys.conversations })).toBe(0),
+      )
+
+      // Pin the newly created conversation while automatic name generation is still pending.
+      act(() => {
+        void result.current.handlePinConversation('conversation-new')
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([newConvInitial])
+        expect(result.current.conversationList).toEqual([existingConv])
+      })
+
+      mockFetchConversations.mockClear()
+
+      // Generated name arrives before pin settles: update the pinned entry in place without duplicating it.
+      await act(async () => {
+        pendingName.resolve(newConvGenerated)
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([newConvGenerated])
+      })
+      expect(result.current.conversationList).toEqual([existingConv])
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+
+      // Pin fails afterwards: rollback moves the conversation back to unpinned with the generated title intact.
+      await act(async () => {
+        pendingPin.reject(new Error('Pin failed'))
+      })
+      expect(await screen.findByText('requestErrors.generic.unknown')).toBeInTheDocument()
+      expect(result.current.pinnedConversationList).toEqual([])
+      expect(result.current.conversationList).toEqual([newConvGenerated, existingConv])
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+    })
   })
 })

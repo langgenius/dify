@@ -226,11 +226,11 @@ function syncConversationMembershipInCaches(
   const baseline = entry.baseline
   if (!baseline?.item) return
 
-  // Preserve any concurrent rename that succeeded or remains pending on this conversation.
+  // Preserve any concurrent rename or generated-name update that succeeded or remains pending.
   const currentItem =
     queryClient.getQueryData(pinnedKey)?.data.find((item) => item.id === conversationId) ??
     queryClient.getQueryData(unpinnedKey)?.data.find((item) => item.id === conversationId)
-  const effectiveItem = currentItem ? { ...baseline.item, name: currentItem.name } : baseline.item
+  const effectiveItem = currentItem ? { ...baseline.item, ...currentItem } : baseline.item
   const isRestoringBaseline = entry.membershipActions.length === 0
   const targetPinned = isRestoringBaseline ? baseline.pinned : entry.membershipActions.at(-1)!.pin
 
@@ -1210,11 +1210,17 @@ export const useChatWithHistory = (
         })
         .then((conversation) => {
           if (pendingNameConversationIdRef.current !== newConversationId) return
+          if (
+            getSidebarLedger(queryClient, sidebarScopeKey).conversations.get(newConversationId)
+              ?.deleted
+          )
+            return
           pendingNameConversationIdRef.current = ''
           writeGeneratedConversation(
             queryClient,
             conversationListQueryOptions.queryKey,
             conversation,
+            pinnedConversationListQueryOptions.queryKey,
           )
         })
         .catch(noop)
@@ -1226,6 +1232,8 @@ export const useChatWithHistory = (
       appSourceType,
       appId,
       conversationListQueryOptions.queryKey,
+      pinnedConversationListQueryOptions.queryKey,
+      sidebarScopeKey,
     ],
   )
   const handleFeedback: OnFeedback = useCallback(

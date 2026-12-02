@@ -1,5 +1,5 @@
-import type { MutationFunctionContext } from '@tanstack/react-query'
-import { QueryClient } from '@tanstack/react-query'
+import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createDeferred } from '@/test/deferred'
 
@@ -19,6 +19,9 @@ const setup = async () => {
   const { consoleQuery } = await import('@/service/console')
   const client = new QueryClient()
   clients.push(client)
+  const invalidateQueries = vi.spyOn(client, 'invalidateQueries')
+  const invalidatedKeys = () =>
+    invalidateQueries.mock.calls.map(([filters]) => filters?.queryKey as QueryKey)
   const context: MutationFunctionContext = { client, meta: undefined }
   const mutate = (options: { onMutate?: unknown }, variables: unknown) =>
     (options.onMutate as MutationCallback)(variables, context)
@@ -38,6 +41,7 @@ const setup = async () => {
     client,
     consoleQuery,
     fail,
+    invalidatedKeys,
     mutate,
     success,
   }
@@ -455,5 +459,63 @@ describe('dataset document status optimistic policies', () => {
     })
     expect(client.getQueryState(listKey)?.isInvalidated).toBe(false)
     expect(client.getQueryState(detailKey)?.isInvalidated).toBe(true)
+  })
+
+  it('restarts an interrupted populated document-list refresh when status mutations fail', async () => {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
+    const listKey = consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+      input: { params: { dataset_id: datasetId }, query: { page: 1, limit: 10 } },
+    })
+    const doc1 = createDoc('doc-1', { enabled: true, display_status: 'available' })
+    const remoteAdded = createDoc('doc-remote', { enabled: true, display_status: 'available' })
+    const initialPage = {
+      data: [doc1],
+      total: 1,
+      page: 1,
+      limit: 10,
+      has_more: false,
+    }
+    const restartedPage = {
+      data: [doc1, remoteAdded],
+      total: 2,
+      page: 1,
+      limit: 10,
+      has_more: false,
+    }
+    client.setQueryData(listKey, initialPage as never)
+
+    const interruptedRefresh = createDeferred<typeof initialPage>()
+    const fetchDocuments = vi
+      .fn()
+      .mockReturnValueOnce(interruptedRefresh.promise)
+      .mockResolvedValueOnce(restartedPage)
+
+    const observer = new QueryObserver(client, {
+      queryKey: listKey,
+      queryFn: fetchDocuments,
+      staleTime: 0,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      await vi.waitFor(() => expect(fetchDocuments).toHaveBeenCalledTimes(1))
+
+      const options =
+        consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions()
+      const variables = {
+        params: { dataset_id: datasetId, action: 'disable' as const },
+        query: { document_id: ['doc-1'] },
+      }
+      const snapshot = await mutate(options, variables)
+      interruptedRefresh.resolve(initialPage)
+
+      await fail(options, new Error('Disable failed'), variables, snapshot)
+
+      expect(invalidatedKeys()).toEqual([listKey])
+      await vi.waitFor(() => expect(fetchDocuments).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(client.getQueryData(listKey)).toEqual(restartedPage))
+    } finally {
+      unsubscribe()
+      observer.destroy()
+    }
   })
 })

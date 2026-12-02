@@ -469,13 +469,25 @@ type DocumentStatusLedgerEntry = {
   actions: PendingDocumentStatusAction[]
 }
 
-const documentStatusLedgers = new WeakMap<QueryClient, Map<string, DocumentStatusLedgerEntry>>()
+type DocumentStatusClientState = {
+  entries: Map<string, DocumentStatusLedgerEntry>
+  activeMutationIds: Set<number>
+  hasSucceeded: boolean
+  interruptedQueryKeys: Map<string, QueryKey>
+}
+
+const documentStatusLedgers = new WeakMap<QueryClient, DocumentStatusClientState>()
 let nextDocumentStatusMutationId = 0
 
-function getDocumentStatusLedger(client: QueryClient): Map<string, DocumentStatusLedgerEntry> {
+function getDocumentStatusLedger(client: QueryClient): DocumentStatusClientState {
   let ledger = documentStatusLedgers.get(client)
   if (!ledger) {
-    ledger = new Map()
+    ledger = {
+      entries: new Map(),
+      activeMutationIds: new Set(),
+      hasSucceeded: false,
+      interruptedQueryKeys: new Map(),
+    }
     documentStatusLedgers.set(client, ledger)
   }
   return ledger
@@ -544,19 +556,43 @@ function computeProjectedDocumentStatus(
   }
 }
 
-async function cancelFetchingQueryKeys(client: QueryClient, queryKeys: Iterable<QueryKey>) {
+async function cancelFetchingQueryKeys(
+  client: QueryClient,
+  queryKeys: Iterable<QueryKey>,
+  interruptedQueryKeys: Map<string, QueryKey>,
+) {
   const seenHashes = new Set<string>()
   const fetchingKeys: QueryKey[] = []
   for (const queryKey of queryKeys) {
     const queryHash = hashKey(queryKey)
     if (seenHashes.has(queryHash)) continue
     seenHashes.add(queryHash)
-    if (client.isFetching({ queryKey, exact: true })) fetchingKeys.push(queryKey)
+    if (client.isFetching({ queryKey, exact: true })) {
+      if (!interruptedQueryKeys.has(queryHash)) interruptedQueryKeys.set(queryHash, queryKey)
+      fetchingKeys.push(queryKey)
+    }
   }
   if (fetchingKeys.length > 0) {
     await Promise.all(
       fetchingKeys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
     )
+  }
+}
+
+function flushInterruptedDocumentStatusQueries(
+  client: QueryClient,
+  ledger: DocumentStatusClientState,
+) {
+  const hadSuccess = ledger.hasSucceeded
+  ledger.hasSucceeded = false
+  if (hadSuccess) {
+    ledger.interruptedQueryKeys.clear()
+    return
+  }
+  if (ledger.interruptedQueryKeys.size > 0) {
+    const interruptedKeys = Array.from(ledger.interruptedQueryKeys.values())
+    ledger.interruptedQueryKeys.clear()
+    return invalidateQueryKeys(client, interruptedKeys, { exact: true })
   }
 }
 
@@ -588,7 +624,7 @@ function syncDocumentStatusCaches(
   detailQueryKeys: QueryKey[],
 ) {
   // Callers cancel running reads for these keys before syncing.
-  const ledger = documentStatusLedgers.get(client)
+  const ledger = documentStatusLedgers.get(client)?.entries
   const getDocConfig = (docId: string) => {
     const live = ledger?.get(ledgerDocKey(datasetId, docId))
     if (live) return { baselines: live.baselinesByQueryHash, actions: live.actions, settled: false }
@@ -713,17 +749,31 @@ async function applyDocumentStatusOptimistically(
     if (detail && targetIds.has(detail.id)) targetDetailKeys.push(queryKey)
   }
 
-  await cancelFetchingQueryKeys(client, [...targetListKeys, ...targetDetailKeys])
-
   const mutationId = ++nextDocumentStatusMutationId
   const ledger = getDocumentStatusLedger(client)
+  ledger.activeMutationIds.add(mutationId)
+
+  try {
+    await cancelFetchingQueryKeys(
+      client,
+      [...targetListKeys, ...targetDetailKeys],
+      ledger.interruptedQueryKeys,
+    )
+  } catch (error) {
+    ledger.activeMutationIds.delete(mutationId)
+    if (ledger.activeMutationIds.size === 0) {
+      const flush = flushInterruptedDocumentStatusQueries(client, ledger)
+      if (flush) await flush.catch(() => undefined)
+    }
+    throw error
+  }
 
   for (const id of targetIds) {
     const key = ledgerDocKey(datasetId, id)
-    let entry = ledger.get(key)
+    let entry = ledger.entries.get(key)
     if (!entry) {
       entry = { baselinesByQueryHash: new Map(), actions: [] }
-      ledger.set(key, entry)
+      ledger.entries.set(key, entry)
     }
     entry.actions.push({ id: mutationId, action, status: 'pending' })
   }
@@ -737,7 +787,7 @@ async function applyDocumentStatusOptimistically(
     if (!list) continue
     for (const doc of list.data) {
       if (!targetIds.has(doc.id)) continue
-      const entry = ledger.get(ledgerDocKey(datasetId, doc.id))
+      const entry = ledger.entries.get(ledgerDocKey(datasetId, doc.id))
       if (entry && !entry.baselinesByQueryHash.has(queryHash)) {
         entry.baselinesByQueryHash.set(queryHash, {
           queryKey,
@@ -755,7 +805,7 @@ async function applyDocumentStatusOptimistically(
       exact: true,
     })[0]?.[1]
     if (!detail || !targetIds.has(detail.id)) continue
-    const entry = ledger.get(ledgerDocKey(datasetId, detail.id))
+    const entry = ledger.entries.get(ledgerDocKey(datasetId, detail.id))
     if (entry && !entry.baselinesByQueryHash.has(queryHash)) {
       entry.baselinesByQueryHash.set(queryHash, {
         queryKey,
@@ -790,14 +840,15 @@ async function settleDocumentStatusMutation(
 
   for (const docId of token.documentIds) {
     const key = ledgerDocKey(token.datasetId, docId)
-    const entry = ledger.get(key)
+    const entry = ledger.entries.get(key)
     if (!entry) continue
     const index = entry.actions.findIndex((item) => item.id === token.mutationId)
     if (index === -1) continue
 
     if (outcome === 'success' && entry.actions.length === 1) {
       // Single settled success already matches the cached optimistic value.
-      ledger.delete(key)
+      ledger.entries.delete(key)
+      ledger.hasSucceeded = true
       continue
     }
 
@@ -805,44 +856,56 @@ async function settleDocumentStatusMutation(
     baselineMapsToCancel.push(entry.baselinesByQueryHash)
   }
 
-  if (syncIds.size === 0) return
+  if (syncIds.size > 0) {
+    const { listKeys: keysToCancelList, detailKeys: keysToCancelDetail } =
+      collectQueryKeysFromBaselines(baselineMapsToCancel)
+    await cancelFetchingQueryKeys(
+      client,
+      [...keysToCancelList, ...keysToCancelDetail],
+      ledger.interruptedQueryKeys,
+    )
 
-  const { listKeys: keysToCancelList, detailKeys: keysToCancelDetail } =
-    collectQueryKeysFromBaselines(baselineMapsToCancel)
-  await cancelFetchingQueryKeys(client, [...keysToCancelList, ...keysToCancelDetail])
+    const resolvedBaselines = new Map<string, DocumentStatusBaselineMap>()
+    const allBaselineMaps: DocumentStatusBaselineMap[] = []
 
-  const resolvedBaselines = new Map<string, DocumentStatusBaselineMap>()
-  const allBaselineMaps: DocumentStatusBaselineMap[] = []
+    for (const docId of syncIds) {
+      const key = ledgerDocKey(token.datasetId, docId)
+      const entry = ledger.entries.get(key)
+      if (!entry) continue
+      const index = entry.actions.findIndex((item) => item.id === token.mutationId)
+      if (index === -1) continue
 
-  for (const docId of syncIds) {
-    const key = ledgerDocKey(token.datasetId, docId)
-    const entry = ledger.get(key)
-    if (!entry) continue
-    const index = entry.actions.findIndex((item) => item.id === token.mutationId)
-    if (index === -1) continue
+      if (outcome === 'error') {
+        entry.actions.splice(index, 1)
+      } else {
+        entry.actions[index]!.status = 'succeeded'
+        ledger.hasSucceeded = true
+      }
 
-    if (outcome === 'error') entry.actions.splice(index, 1)
-    else entry.actions[index]!.status = 'succeeded'
+      while (entry.actions[0]?.status === 'succeeded') {
+        const done = entry.actions.shift()!
+        foldActionIntoBaselines(entry.baselinesByQueryHash, done.action)
+      }
 
-    while (entry.actions[0]?.status === 'succeeded') {
-      const done = entry.actions.shift()!
-      foldActionIntoBaselines(entry.baselinesByQueryHash, done.action)
+      allBaselineMaps.push(entry.baselinesByQueryHash)
+      if (entry.actions.length === 0) {
+        resolvedBaselines.set(docId, entry.baselinesByQueryHash)
+        ledger.entries.delete(key)
+      }
     }
 
-    allBaselineMaps.push(entry.baselinesByQueryHash)
-    if (entry.actions.length === 0) {
-      resolvedBaselines.set(docId, entry.baselinesByQueryHash)
-      ledger.delete(key)
-    }
+    const { listKeys, detailKeys } = collectQueryKeysFromBaselines(allBaselineMaps)
+    syncDocumentStatusCaches(
+      client,
+      token.datasetId,
+      syncIds,
+      resolvedBaselines,
+      listKeys,
+      detailKeys,
+    )
   }
 
-  const { listKeys, detailKeys } = collectQueryKeysFromBaselines(allBaselineMaps)
-  syncDocumentStatusCaches(
-    client,
-    token.datasetId,
-    syncIds,
-    resolvedBaselines,
-    listKeys,
-    detailKeys,
-  )
+  ledger.activeMutationIds.delete(token.mutationId)
+  if (ledger.activeMutationIds.size === 0)
+    return flushInterruptedDocumentStatusQueries(client, ledger)
 }

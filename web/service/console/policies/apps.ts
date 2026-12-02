@@ -909,6 +909,7 @@ type AppStarLedger = {
   starredOrderBaselines: Map<string, string[]>
   activeMutationIds: Set<number>
   needsInvalidation: boolean
+  interruptedQueryKeys: Map<string, QueryKey>
 }
 
 const appStarLedgers = new WeakMap<QueryClient, AppStarLedger>()
@@ -922,6 +923,7 @@ function getAppStarLedger(client: QueryClient): AppStarLedger {
       starredOrderBaselines: new Map(),
       activeMutationIds: new Set(),
       needsInvalidation: false,
+      interruptedQueryKeys: new Map(),
     }
     appStarLedgers.set(client, ledger)
   }
@@ -990,40 +992,76 @@ function findAppInListCaches(
   return undefined
 }
 
-async function cancelFetchingStarQueries(query: ConsoleQuery, client: QueryClient) {
-  const { appsQueriesScope, appsInfiniteScope, starredScope } = starQueryScopes(query)
-  const isFetchingPopulatedQuery = (candidate: { state: { data: unknown } }) =>
-    candidate.state.data !== undefined
-  if (
-    client.isFetching({ ...appsQueriesScope, predicate: isFetchingPopulatedQuery }) ||
-    client.isFetching({ ...appsInfiniteScope, predicate: isFetchingPopulatedQuery }) ||
-    client.isFetching({ ...starredScope, predicate: isFetchingPopulatedQuery })
-  ) {
-    await Promise.all([
-      client.cancelQueries({ ...appsQueriesScope, predicate: isFetchingPopulatedQuery }),
-      client.cancelQueries({ ...appsInfiniteScope, predicate: isFetchingPopulatedQuery }),
-      client.cancelQueries({ ...starredScope, predicate: isFetchingPopulatedQuery }),
-    ])
-  }
-}
-
-async function cancelCapturedStarQueries(client: QueryClient, entry: AppStarLedgerEntry) {
-  // Cancel only the queries captured in the ledger so newer filter/search loads continue uninterrupted.
+async function cancelAndTrackStarQueries(
+  client: QueryClient,
+  ledger: AppStarLedger,
+  queryKeys: Iterable<QueryKey>,
+) {
   const seenHashes = new Set<string>()
   const fetchingKeys: QueryKey[] = []
-  for (const [queryHash, { queryKey }] of [
-    ...entry.appsQueries,
-    ...entry.appsInfiniteQueries,
-    ...entry.starredQueries,
-  ]) {
+  for (const queryKey of queryKeys) {
+    const queryHash = hashKey(queryKey)
     if (seenHashes.has(queryHash)) continue
     seenHashes.add(queryHash)
-    if (client.isFetching({ queryKey, exact: true })) fetchingKeys.push(queryKey)
+    if (!client.isFetching({ queryKey, exact: true })) continue
+    if (!ledger.interruptedQueryKeys.has(queryHash))
+      ledger.interruptedQueryKeys.set(queryHash, queryKey)
+    fetchingKeys.push(queryKey)
   }
   if (fetchingKeys.length > 0) {
     await Promise.all(
       fetchingKeys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
     )
+  }
+}
+
+async function cancelFetchingStarQueries(
+  query: ConsoleQuery,
+  client: QueryClient,
+  ledger: AppStarLedger,
+) {
+  const { appsQueriesScope, appsInfiniteScope, starredScope } = starQueryScopes(query)
+  const cache = client.getQueryCache()
+  const populatedFetchingKeys: QueryKey[] = []
+  for (const scope of [appsQueriesScope, appsInfiniteScope, starredScope]) {
+    const queries = cache.findAll({
+      ...scope,
+      fetchStatus: 'fetching',
+      predicate: (candidate) => candidate.state.data !== undefined,
+    })
+    for (const candidate of queries) populatedFetchingKeys.push(candidate.queryKey)
+  }
+  await cancelAndTrackStarQueries(client, ledger, populatedFetchingKeys)
+}
+
+async function cancelCapturedStarQueries(
+  client: QueryClient,
+  ledger: AppStarLedger,
+  entry: AppStarLedgerEntry,
+) {
+  // Cancel only the queries captured in the ledger so newer filter/search loads continue uninterrupted.
+  const capturedKeys = [
+    ...entry.appsQueries.values(),
+    ...entry.appsInfiniteQueries.values(),
+    ...entry.starredQueries.values(),
+  ].map(({ queryKey }) => queryKey)
+  await cancelAndTrackStarQueries(client, ledger, capturedKeys)
+}
+
+function flushPendingStarInvalidation(
+  query: ConsoleQuery,
+  client: QueryClient,
+  ledger: AppStarLedger,
+) {
+  if (ledger.needsInvalidation) {
+    ledger.needsInvalidation = false
+    ledger.interruptedQueryKeys.clear()
+    return invalidateQueryKeys(client, [query.apps.get.key(), query.apps.starred.get.key()])
+  }
+  if (ledger.interruptedQueryKeys.size > 0) {
+    const interruptedKeys = Array.from(ledger.interruptedQueryKeys.values())
+    ledger.interruptedQueryKeys.clear()
+    return invalidateQueryKeys(client, interruptedKeys, { exact: true })
   }
 }
 
@@ -1160,10 +1198,14 @@ async function applyAppStarOptimistically(
   ledger.activeMutationIds.add(mutationId)
 
   try {
-    await cancelFetchingStarQueries(query, client)
+    await cancelFetchingStarQueries(query, client, ledger)
   } catch (error) {
     ledger.activeMutationIds.delete(mutationId)
-    if (ledger.activeMutationIds.size === 0) ledger.starredOrderBaselines.clear()
+    if (ledger.activeMutationIds.size === 0) {
+      ledger.starredOrderBaselines.clear()
+      const flush = flushPendingStarInvalidation(query, client, ledger)
+      if (flush) await flush.catch(() => undefined)
+    }
     throw error
   }
 
@@ -1253,7 +1295,7 @@ async function settleAppStarMutation(
   const preActionIndex = preEntry?.actions.findIndex((item) => item.id === token.mutationId) ?? -1
   if (preEntry && !preEntry.deleted && preActionIndex !== -1) {
     const syncNeeded = outcome === 'error' || preEntry.actions.length > 1
-    if (syncNeeded) await cancelCapturedStarQueries(client, preEntry)
+    if (syncNeeded) await cancelCapturedStarQueries(client, ledger, preEntry)
   }
 
   const entry = ledger.apps.get(token.appId)
@@ -1280,10 +1322,7 @@ async function settleAppStarMutation(
   ledger.activeMutationIds.delete(token.mutationId)
   if (ledger.activeMutationIds.size === 0) {
     ledger.starredOrderBaselines.clear()
-    if (ledger.needsInvalidation) {
-      ledger.needsInvalidation = false
-      return invalidateQueryKeys(client, [query.apps.get.key(), query.apps.starred.get.key()])
-    }
+    return flushPendingStarInvalidation(query, client, ledger)
   }
 }
 
@@ -1307,7 +1346,10 @@ function starMutationPolicy(consoleQuery: ConsoleQuery, starred: boolean): AppSt
             ledger.needsInvalidation = true
             return
           }
-          if (ledger) ledger.needsInvalidation = false
+          if (ledger) {
+            ledger.needsInvalidation = false
+            ledger.interruptedQueryKeys.clear()
+          }
           return invalidateQueryKeys(context.client, [
             consoleQuery.apps.get.key(),
             consoleQuery.apps.starred.get.key(),
