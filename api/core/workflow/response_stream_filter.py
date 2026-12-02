@@ -4,94 +4,78 @@ Extends graphon's ``ResponseStreamFilter`` with the fallback for
 non-streamed variables (langgenius/dify#46034, same underlying failure as
 #44141).
 
-Upstream graphon (pinned rev ``4fa2214``) treats a lone empty final chunk
+Graphon's frame-based filter treats a lone empty final chunk
 (``chunk=""``, ``is_final=True``) as the complete content of a variable
-segment: ``_process_variable_segment`` only falls back to the variable pool
-when the segment produced no stream events at all. A non-streamed variable
+segment: its variable readers only fall back to the variable pool when
+the segment produced no stream events at all. A non-streamed variable
 (e.g. a Workflow-as-Tool output with ``stream=false``) arrives as exactly
 one such empty final marker, so the pool fallback is skipped, the Answer
 node streams nothing for that segment, and the chat-messages SSE response
 is empty even though the workflow run record holds the correct value.
 
-This subclass keeps graphon's behavior except for that one case: when a
-closed variable stream emitted no content, the value is read from the
-variable pool and emitted as the segment's chunk. Streamed variables and
-genuinely empty values are unaffected.
+The template-stream subclass below keeps graphon's behavior except for
+that one case: when a closed variable stream emitted no content, the
+value is read from the variable pool and emitted as the segment's chunk.
+Streamed variables and genuinely empty values are unaffected.
 """
 
 from typing import override
 
 from graphon.engine.filter import ResponseStreamFilter
-from graphon.engine_events import NodeRunStreamChunkEvent
+from graphon.engine.filter.builtin.response_stream.template_stream import (
+    _ResponseSession,
+    _TemplateStream,
+)
+from graphon.engine.filter.protocol import EngineEventFilterContext
+from graphon.engine_events.base import EngineEvent
+from graphon.engine_events.frame import FrameStartedEvent
+from graphon.engine_events.node import NodeRunStreamChunkEvent
 from graphon.nodes.base.template import VariableSegment
+from graphon.runtime.runtime_state import GraphProtocol
+from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 
 
-class DifyResponseStreamFilter(ResponseStreamFilter):
-    """Response stream filter with the non-streamed variable fallback.
+class _DifyTemplateStream(_TemplateStream):
+    """Template stream with the non-streamed variable fallback.
 
-    Preconditions: the filter is initialized (``initialize`` has run) and
-    the segment belongs to the active response session's template, same as
-    the upstream method.
-
-    Postconditions: identical to ``ResponseStreamFilter`` except that a
+    Postconditions: identical to ``_TemplateStream`` except that a
     variable segment whose closed stream carried no content additionally
     emits one chunk event holding the variable pool value (when the pool
-    holds a non-empty value for the selector). The session still completes
-    exactly when upstream would complete it.
+    holds a non-empty value for the selector).
     """
 
     @override
-    def _process_variable_segment(self, segment: VariableSegment) -> tuple[list[NodeRunStreamChunkEvent], bool]:
-        """Complete a variable segment, falling back to the pool value when nothing streamed.
-
-        Preconditions:
-            - The parent has classified the segment the same way it would on its own;
-              this override only adds the pool-value fallback on top of its result.
-            - The segment's variable value is already present in the variable pool
-              (the producing node completed before this segment is processed).
-
-        Postconditions:
-            - If the segment completed and no content was ever streamed for its
-              selector, exactly one extra chunk carrying the pool value is appended.
-            - If any content was streamed for the selector, the result is unchanged.
-
-        The parent processes a segment across several calls: each call pops and
-        returns only the events buffered since the previous call, and the segment
-        completes on the call that sees the stream close. A variable that streamed
-        content therefore looks empty on its completing call, so this method must
-        consult the full buffered history for the selector instead of only the
-        events returned by this call. The buffer keeps every event it ever received
-        (``pop`` only advances a read position), so that history is authoritative.
-
-        The fallback also runs only for a stream that actually closed. When the
-        stream is still open and nothing has streamed yet, the parent already
-        emits the pool value itself; appending here would duplicate it. A
-        completed segment is never processed again (``_try_flush`` advances past
-        it once ``is_complete`` is True), so the fallback fires at most once.
-        """
-        events, is_complete = super()._process_variable_segment(segment)
-        if not is_complete or not events:
+    def _read_root_variable_chunks(
+        self,
+        segment: VariableSegment,
+        session: _ResponseSession,
+        *,
+        graph: GraphProtocol,
+        variable_pool: ReadOnlyVariablePool,
+    ) -> tuple[list[NodeRunStreamChunkEvent], bool]:
+        events, is_complete = super()._read_root_variable_chunks(
+            segment, session, graph=graph, variable_pool=variable_pool
+        )
+        if not is_complete:
             return events, is_complete
 
-        if not self._stream_buffers.is_closed(segment.selector):
+        selector = tuple(segment.selector)
+        if not self.stream_buffers.is_closed(selector):
             return events, is_complete
 
-        buffered_events = self._stream_buffers.events.get(tuple(segment.selector), [])
+        buffered_events = self.stream_buffers.events.get(selector) or []
         if any(event.chunk for event in buffered_events):
             return events, is_complete
 
-        value = self._bound_runtime_state.variable_pool.get(segment.selector)
+        value = variable_pool.get(segment.selector)
         if value is None or not value.markdown:
             return events, is_complete
 
         source_selector_prefix = segment.selector[0] if segment.selector else ""
-        is_special_selector = source_selector_prefix not in self._bound_graph.nodes
-        if self._active_session and is_special_selector:
-            output_node_id = self._active_session.node_id
-        else:
-            output_node_id = source_selector_prefix
-        is_last_segment = bool(
-            self._active_session and self._active_session.index == len(self._active_session.template.segments) - 1,
+        output_node_id = (
+            source_selector_prefix
+            if source_selector_prefix in graph.nodes
+            else session.node_id
         )
         events.append(
             self._create_stream_chunk_event(
@@ -99,7 +83,81 @@ class DifyResponseStreamFilter(ResponseStreamFilter):
                 execution_id=self._get_or_create_execution_id(output_node_id),
                 selector=segment.selector,
                 chunk=value.markdown,
-                is_final=is_last_segment,
+                is_final=session.index == len(session.template.segments) - 1,
+                graph=graph,
             )
         )
         return events, is_complete
+
+    @override
+    def _read_child_variable_chunks(
+        self,
+        segment: VariableSegment,
+        session: _ResponseSession,
+        *,
+        graph: GraphProtocol,
+        variable_pool: ReadOnlyVariablePool,
+    ) -> tuple[list[NodeRunStreamChunkEvent], bool]:
+        events, is_complete = super()._read_child_variable_chunks(
+            segment, session, graph=graph, variable_pool=variable_pool
+        )
+        if not is_complete:
+            return events, is_complete
+
+        source = session.segment_streams.get(session.index)
+        if source is None or not source.closed:
+            return events, is_complete
+        if any(event.chunk for event in source.events):
+            return events, is_complete
+
+        value = variable_pool.get(segment.selector)
+        if value is None or not value.markdown:
+            return events, is_complete
+
+        node_id = (
+            segment.selector[0]
+            if segment.selector and segment.selector[0] in graph.nodes
+            else session.node_id
+        )
+        event = self._create_stream_chunk_event(
+            node_id,
+            self._get_or_create_execution_id(node_id),
+            segment.selector,
+            value.markdown,
+            session.index == len(session.template.segments) - 1,
+            graph=graph,
+        )
+        events.append(self._create_child_response_chunk(event, session, graph=graph))
+        return events, is_complete
+
+
+class DifyResponseStreamFilter(ResponseStreamFilter):
+    """Response stream filter using the Dify template stream in every frame."""
+
+    @override
+    def initialize(self, context: EngineEventFilterContext) -> None:
+        super().initialize(context)
+        self._adopt_template_streams()
+
+    @override
+    def loads(self, data: str) -> None:
+        super().loads(data)
+        self._adopt_template_streams()
+
+    @override
+    def _start_frame_session(self, event: FrameStartedEvent) -> list[EngineEvent]:
+        output = super()._start_frame_session(event)
+        self._adopt_template_streams()
+        return output
+
+    def _adopt_template_streams(self) -> None:
+        for session in self._frame_sessions.values():
+            stream = session._template_stream
+            if isinstance(stream, _DifyTemplateStream):
+                continue
+            adopted = _DifyTemplateStream(
+                frame_id=stream.frame_id,
+                container_id=stream.container_id,
+            )
+            adopted.__dict__.update(stream.__dict__)
+            session._template_stream = adopted
