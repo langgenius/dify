@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from core.mcp import types as mcp_types
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
@@ -512,7 +512,9 @@ def _match(path: str, snippet: str, node_id: str | None = None) -> dict[str, obj
     }
 
 
-def _grep(matches: list[dict[str, object]], *, next_cursor: str | None = None, truncated: bool = False) -> object:
+def _grep(
+    matches: list[dict[str, object]], *, next_cursor: str | None = None, truncated: bool = False
+) -> KnowledgeFSGrepResponse:
     return KnowledgeFSGrepResponse.model_validate(
         {"matches": matches, "nextCursor": next_cursor, "path": "/knowledge", "truncated": truncated}
     )
@@ -918,7 +920,7 @@ def test_read_chunk_opens_a_passage_with_its_location(harness: Harness) -> None:
     ],
 )
 def test_read_chunk_answers_an_empty_passage_for_a_shape_it_does_not_know(
-    harness: Harness, answer: object, kind: str | None
+    harness: Harness, answer: JsonValue, kind: str | None
 ) -> None:
     harness.facade.answers["open_knowledge_fs_node"] = answer
     assert harness.read("read_chunk", {"nodeId": "node-1"}) == {
