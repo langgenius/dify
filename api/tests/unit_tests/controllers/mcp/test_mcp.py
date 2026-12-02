@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from flask import Flask, Response
 from pydantic import ValidationError
-from sqlalchemy import inspect, select
+from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.mcp.mcp as module
@@ -574,8 +574,10 @@ def test_execution_reloads_attached_orm_objects_after_identity_preflight(
     lookup = api._get_mcp_server_and_app
     snapshots: list[tuple[module.AppMCPServer, module.App]] = []
 
-    def observe_lookup(code: str, session: Session) -> tuple[module.AppMCPServer, module.App]:
-        pair = lookup(code, session)
+    def observe_lookup(
+        code: str, session: Session, *, lock_server: bool = False
+    ) -> tuple[module.AppMCPServer, module.App]:
+        pair = lookup(code, session, lock_server=lock_server)
         snapshots.append(pair)
         return pair
 
@@ -587,6 +589,7 @@ def test_execution_reloads_attached_orm_objects_after_identity_preflight(
         _form: list[module.VariableEntity],
         session: Session,
         _protocol: str,
+        _forwarded_user: EndUser | None,
     ) -> Response:
         old_server, old_app = snapshots[0]
         assert inspect(old_server).detached
@@ -821,6 +824,22 @@ class TestForwardedMCPIdentity:
     @patch("extensions.ext_application_services.application_services")
     def test_runs_as_verified_user(self, application_services, client, headers):
         run_as: list[str] = []
+        checked_out = 0
+
+        @event.listens_for(db.engine, "checkout")
+        def checkout(*_: object) -> None:
+            nonlocal checked_out
+            checked_out += 1
+
+        @event.listens_for(db.engine, "checkin")
+        def checkin(*_: object) -> None:
+            nonlocal checked_out
+            checked_out -= 1
+
+        def verify_without_db_connection(token: str, app_id: str) -> str:
+            assert checked_out == 0
+            assert (token, app_id) == ("id.token.jwt", _APP_ID)
+            return "alice@example.com"
 
         def generate(**kwargs):
             run_as.append(kwargs["user"].id)
@@ -828,13 +847,12 @@ class TestForwardedMCPIdentity:
 
         application_services.return_value.app_generation.generate.side_effect = generate
         with patch.object(
-            module.EnterpriseService, "verify_mcp_identity_token", return_value="alice@example.com"
-        ) as verify:
+            module.EnterpriseService, "verify_mcp_identity_token", side_effect=verify_without_db_connection
+        ):
             for _ in range(2):
                 response = client.post("/mcp/server/server-1/mcp", json=_tools_call_payload(), headers=headers)
                 assert response.get_json()["result"]["content"][0]["text"] == "ok"
 
-        verify.assert_called_with("id.token.jwt", _APP_ID)
         users = db.session.scalars(select(EndUser)).all()
         assert len(users) == 1
         user = users[0]
