@@ -313,6 +313,7 @@ import {
   zPostAppsByAppIdWorkflowRunBody,
   zPostAppsByAppIdWorkflowRunPath,
   zPostAppsByAppIdWorkflowRunResponse,
+  zPostMcpResponse,
   zPostOauthDeviceApproveBody,
   zPostOauthDeviceApproveResponse,
   zPostOauthDeviceCodeBody,
@@ -1869,12 +1870,48 @@ export const get35 = oc
     path: '/apps',
     tags: ['openapi'],
   })
-  .input(z.object({ query: zGetAppsQuery }))
+  .input(z.object({ query: zGetAppsQuery.optional() }).optional())
   .output(zGetAppsResponse)
 
 export const apps = {
   get: get35,
   byAppId,
+}
+
+/**
+ * Serve one MCP JSON-RPC message
+ *
+ * Precondition: a POST to the openapi blueprint. Postcondition: 404, as for an unknown path, before
+ * anything else when ``OPENAPI_MCP_ENABLED`` is false. Otherwise 200 with a JSON-RPC reply
+ * (result, or error for an unsupported tool name); 400 with a JSON-RPC INVALID_REQUEST error, before the
+ * message is parsed, when the ``MCP-Protocol-Version`` header names a version this server does not support
+ * (``initialize`` is exempt; no header means 2025-03-26; the error's ``id`` is null when the message has none);
+ * 202 with no body for a notification or an unparsable message that has no ``id``; 400 with a JSON-RPC error
+ * for any other unparsable message; 413 with a JSON-RPC error when the body is above
+ * ``MCP_MAX_BODY_BYTES`` and sent with a ``Content-Length`` (checked before the body is read and
+ * before any login check); a body above the cap sent without a ``Content-Length`` (chunked) is
+ * cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is
+ * read, when an ``Origin`` header is present and is neither this server's own nor in
+ * ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
+ * answer as any request on this surface does, with its error body and headers: 401 for a missing
+ * or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
+ * when bearer login is off. ``ping``, notifications and ``dify_find`` have no login check.
+ */
+export const post19 = oc
+  .route({
+    description:
+      "Precondition: a POST to the openapi blueprint. Postcondition: 404, as for an unknown path, before\nanything else when ``OPENAPI_MCP_ENABLED`` is false. Otherwise 200 with a JSON-RPC reply\n(result, or error for an unsupported tool name); 400 with a JSON-RPC INVALID_REQUEST error, before the\nmessage is parsed, when the ``MCP-Protocol-Version`` header names a version this server does not support\n(``initialize`` is exempt; no header means 2025-03-26; the error's ``id`` is null when the message has none);\n202 with no body for a notification or an unparsable message that has no ``id``; 400 with a JSON-RPC error\nfor any other unparsable message; 413 with a JSON-RPC error when the body is above\n``MCP_MAX_BODY_BYTES`` and sent with a ``Content-Length`` (checked before the body is read and\nbefore any login check); a body above the cap sent without a ``Content-Length`` (chunked) is\ncut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is\nread, when an ``Origin`` header is present and is neither this server's own nor in\n``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``\nanswer as any request on this surface does, with its error body and headers: 401 for a missing\nor invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503\nwhen bearer login is off. ``ping``, notifications and ``dify_find`` have no login check.",
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postMcp',
+    path: '/mcp',
+    summary: 'Serve one MCP JSON-RPC message',
+    tags: ['openapi'],
+  })
+  .output(zPostMcpResponse)
+
+export const mcp = {
+  post: post19,
 }
 
 export const get36 = oc
@@ -1907,7 +1944,7 @@ export const nodeTypes = {
   byNodeType,
 }
 
-export const post19 = oc
+export const post20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1919,10 +1956,10 @@ export const post19 = oc
   .output(zPostOauthDeviceApproveResponse)
 
 export const approve = {
-  post: post19,
+  post: post20,
 }
 
-export const post20 = oc
+export const post21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1934,10 +1971,10 @@ export const post20 = oc
   .output(zPostOauthDeviceCodeResponse)
 
 export const code = {
-  post: post20,
+  post: post21,
 }
 
-export const post21 = oc
+export const post22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1949,7 +1986,7 @@ export const post21 = oc
   .output(zPostOauthDeviceDenyResponse)
 
 export const deny = {
-  post: post21,
+  post: post22,
 }
 
 export const get38 = oc
@@ -1967,7 +2004,7 @@ export const lookup = {
   get: get38,
 }
 
-export const post22 = oc
+export const post23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1979,7 +2016,7 @@ export const post22 = oc
   .output(zPostOauthDeviceTokenResponse)
 
 export const token = {
-  post: post22,
+  post: post23,
 }
 
 export const device = {
@@ -2136,7 +2173,7 @@ export const get42 = oc
  * Answers 400 for a duplicate name, an invalid schema, or invalid
  * credentials. The response masks credential values.
  */
-export const post23 = oc
+export const post24 = oc
   .route({
     description:
       "`schema` is an OpenAPI schema of `schema_type` that defines the\nprovider's tools; `credentials` configures how calls authenticate.\nAnswers 400 for a duplicate name, an invalid schema, or invalid\ncredentials. The response masks credential values.",
@@ -2158,11 +2195,11 @@ export const post23 = oc
 
 export const apiToolProviders = {
   get: get42,
-  post: post23,
+  post: post24,
   byProviderName,
 }
 
-export const post24 = oc
+export const post25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2180,10 +2217,10 @@ export const post24 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsAdvancedChatResponse)
 
 export const advancedChat5 = {
-  post: post24,
+  post: post25,
 }
 
-export const post25 = oc
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2195,14 +2232,14 @@ export const post25 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponse)
 
 export const confirm = {
-  post: post25,
+  post: post26,
 }
 
 export const byImportId = {
   confirm,
 }
 
-export const post26 = oc
+export const post27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2219,10 +2256,10 @@ export const post26 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsImportsCheckResponse)
 
 export const check3 = {
-  post: post26,
+  post: post27,
 }
 
-export const post27 = oc
+export const post28 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2239,12 +2276,12 @@ export const post27 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsImportsResponse)
 
 export const imports = {
-  post: post27,
+  post: post28,
   byImportId,
   check: check3,
 }
 
-export const post28 = oc
+export const post29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2262,7 +2299,7 @@ export const post28 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsWorkflowResponse)
 
 export const workflow5 = {
-  post: post28,
+  post: post29,
 }
 
 export const apps2 = {
@@ -2305,7 +2342,7 @@ export const documentBatches = {
  * Poll the document by ID
  * to track indexing; its original import batch does not track this update.
  */
-export const post29 = oc
+export const post30 = oc
   .route({
     description:
       'Poll the document by ID\nto track indexing; its original import batch does not track this update.',
@@ -2325,7 +2362,7 @@ export const post29 = oc
   .output(zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponse)
 
 export const updateByText = {
-  post: post29,
+  post: post30,
 }
 
 /**
@@ -2376,7 +2413,7 @@ export const byDocumentId = {
  * Indexing runs asynchronously; track
  * it with the document's `display_status` or the batch indexing-status op.
  */
-export const post30 = oc
+export const post31 = oc
   .route({
     description:
       "Indexing runs asynchronously; track\nit with the document's `display_status` or the batch indexing-status op.",
@@ -2396,7 +2433,7 @@ export const post30 = oc
   .output(zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextResponse)
 
 export const createByText = {
-  post: post30,
+  post: post31,
 }
 
 /**
@@ -2516,7 +2553,7 @@ export const get47 = oc
  * `provider=external` binds an external
  * knowledge API instead of indexing documents locally.
  */
-export const post31 = oc
+export const post32 = oc
   .route({
     description:
       '`provider=external` binds an external\nknowledge API instead of indexing documents locally.',
@@ -2538,7 +2575,7 @@ export const post31 = oc
 
 export const datasets = {
   get: get47,
-  post: post31,
+  post: post32,
   byDatasetId,
 }
 
@@ -2617,12 +2654,12 @@ export const knowledgeBases = {
 /**
  * Read Agent Knowledge Base entry content (cat)
  *
- * Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+ * Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
 export const get50 = oc
   .route({
     description:
-      'Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
+      'Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsCat',
@@ -2645,12 +2682,12 @@ export const cat = {
 /**
  * Compare two Agent Knowledge Base entries (diff)
  *
- * Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+ * Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
-export const post32 = oc
+export const post33 = oc
   .route({
     description:
-      'Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
+      'Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiff',
@@ -2667,18 +2704,18 @@ export const post32 = oc
   .output(zPostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffResponse)
 
 export const diff = {
-  post: post32,
+  post: post33,
 }
 
 /**
  * Find Agent Knowledge Base entries (find)
  *
- * Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+ * Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
 export const get51 = oc
   .route({
     description:
-      'Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
+      'Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsFind',
@@ -2701,12 +2738,12 @@ export const find = {
 /**
  * Search Agent Knowledge Base content (grep)
  *
- * Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+ * Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
 export const get52 = oc
   .route({
     description:
-      'Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
+      'Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsGrep',
@@ -2729,12 +2766,12 @@ export const grep = {
 /**
  * List an Agent Knowledge Base directory (ls)
  *
- * Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+ * Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
 export const get53 = oc
   .route({
     description:
-      'Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
+      'Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsLs',
@@ -2757,12 +2794,12 @@ export const ls = {
 /**
  * Inspect an Agent Knowledge Base entry (stat)
  *
- * Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+ * Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
 export const get54 = oc
   .route({
     description:
-      'Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
+      'Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsStat',
@@ -2785,12 +2822,12 @@ export const stat = {
 /**
  * Traverse an Agent Knowledge Base directory (tree)
  *
- * Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+ * Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
 export const get55 = oc
   .route({
     description:
-      'Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
+      'Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsTree',
@@ -2863,7 +2900,7 @@ export const marketplace = {
  * list; the response reports the result. Answers 404 when `provider_id`
  * names no provider.
  */
-export const post33 = oc
+export const post34 = oc
   .route({
     description:
       'Reconnects to the stored server URL and replaces the cached tool\nlist; the response reports the result. Answers 404 when `provider_id`\nnames no provider.',
@@ -2878,7 +2915,7 @@ export const post33 = oc
   .output(zPostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshResponse)
 
 export const refresh = {
-  post: post33,
+  post: post34,
 }
 
 /**
@@ -2966,7 +3003,7 @@ export const byProviderId = {
  * Answers 400 for an invalid URL or a duplicate name, identifier, or
  * server URL.
  */
-export const post34 = oc
+export const post35 = oc
   .route({
     description:
       "The provider is saved with user-identity forwarding off, then the API\nmakes a best-effort connection to fetch the server's tools; a server\nthat cannot be reached yet still answers 201, just without tools.\nAnswers 400 for an invalid URL or a duplicate name, identifier, or\nserver URL.",
@@ -2987,7 +3024,7 @@ export const post34 = oc
   .output(zPostWorkspacesByWorkspaceIdMcpProvidersResponse)
 
 export const mcpProviders = {
-  post: post34,
+  post: post35,
   byProviderId,
 }
 
@@ -3039,7 +3076,7 @@ export const get58 = oc
   )
   .output(zGetWorkspacesByWorkspaceIdMembersResponse)
 
-export const post35 = oc
+export const post36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3058,7 +3095,7 @@ export const post35 = oc
 
 export const members = {
   get: get58,
-  post: post35,
+  post: post36,
   byMemberId,
 }
 
@@ -3068,7 +3105,7 @@ export const members = {
  * Answers 404 when `credential_id` is not among the credentials that
  * `describe.model_provider` lists for this provider.
  */
-export const post36 = oc
+export const post37 = oc
   .route({
     description:
       'Answers 404 when `credential_id` is not among the credentials that\n`describe.model_provider` lists for this provider.',
@@ -3091,7 +3128,7 @@ export const post36 = oc
   )
 
 export const activate = {
-  post: post36,
+  post: post37,
 }
 
 /**
@@ -3140,7 +3177,7 @@ export const byCredentialId = {
   activate,
 }
 
-export const post37 = oc
+export const post38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3158,7 +3195,7 @@ export const post37 = oc
   .output(zPostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsResponse)
 
 export const credentials = {
-  post: post37,
+  post: post38,
   byCredentialId,
 }
 
@@ -3168,7 +3205,7 @@ export const credentials = {
  * Answers 404 when `credential_id` is not among the credentials this
  * model lists.
  */
-export const post38 = oc
+export const post39 = oc
   .route({
     description: 'Answers 404 when `credential_id` is not among the credentials this\nmodel lists.',
     inputStructure: 'detailed',
@@ -3191,7 +3228,7 @@ export const post38 = oc
   )
 
 export const activate2 = {
-  post: post38,
+  post: post39,
 }
 
 /**
@@ -3250,7 +3287,7 @@ export const byCredentialId2 = {
   activate: activate2,
 }
 
-export const post39 = oc
+export const post40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3268,7 +3305,7 @@ export const post39 = oc
   .output(zPostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsResponse)
 
 export const credentials2 = {
-  post: post39,
+  post: post40,
   byCredentialId: byCredentialId2,
 }
 
@@ -3439,7 +3476,7 @@ export const byPluginId = {
   delete: delete14,
 }
 
-export const post40 = oc
+export const post41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3456,7 +3493,7 @@ export const post40 = oc
   .output(zPostWorkspacesByWorkspaceIdPluginsInstallResponse)
 
 export const install = {
-  post: post40,
+  post: post41,
 }
 
 export const get63 = oc
@@ -3488,7 +3525,7 @@ export const plugins2 = {
  * Import never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,
  * so an edit made in the same second as the export is not detected.
  */
-export const post41 = oc
+export const post42 = oc
   .route({
     description:
       "Creates a draft (201) or overwrites it (200), relaying archive and service errors.\nImport never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,\nso an edit made in the same second as the export is not detected.",
@@ -3508,7 +3545,7 @@ export const post41 = oc
   .output(zPostWorkspacesByWorkspaceIdSkillsImportsResponse)
 
 export const imports2 = {
-  post: post41,
+  post: post42,
 }
 
 export const get64 = oc
@@ -3551,7 +3588,7 @@ export const versions2 = {
   get: get65,
 }
 
-export const post42 = oc
+export const post43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3568,7 +3605,7 @@ export const post42 = oc
   .output(zPostWorkspacesByWorkspaceIdSkillsBySkillIdPublishResponse)
 
 export const publish2 = {
-  post: post42,
+  post: post43,
 }
 
 export const get66 = oc
@@ -3656,7 +3693,7 @@ export const byCredentialId3 = {
   patch: patch19,
 }
 
-export const post43 = oc
+export const post44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3674,7 +3711,7 @@ export const post43 = oc
   .output(zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponse)
 
 export const credentials3 = {
-  post: post43,
+  post: post44,
   byCredentialId: byCredentialId3,
 }
 
@@ -3800,7 +3837,7 @@ export const byWorkflowToolId = {
  * the tool. Answers 400 for a duplicate name or app id, an unknown app,
  * or an app without a published workflow.
  */
-export const post44 = oc
+export const post45 = oc
   .route({
     description:
       '`workflow_app_id` names a workflow app whose published workflow backs\nthe tool. Answers 400 for a duplicate name or app id, an unknown app,\nor an app without a published workflow.',
@@ -3821,11 +3858,11 @@ export const post44 = oc
   .output(zPostWorkspacesByWorkspaceIdWorkflowToolsResponse)
 
 export const workflowTools = {
-  post: post44,
+  post: post45,
   byWorkflowToolId,
 }
 
-export const post45 = oc
+export const post46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3837,7 +3874,7 @@ export const post45 = oc
   .output(zPostWorkspacesByWorkspaceIdSwitchResponse)
 
 export const switch_ = {
-  post: post45,
+  post: post46,
 }
 
 export const get71 = oc
@@ -3895,6 +3932,7 @@ export const contract = {
   version,
   account,
   apps,
+  mcp,
   nodeTypes,
   oauth,
   permittedExternalApps,

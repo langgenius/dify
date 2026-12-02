@@ -284,6 +284,8 @@ class _RunRoute:
     hints: tuple[HintLayer, ...] = ()
     examples: tuple[Example, ...] = ()
     invoke_from: InvokeFrom = InvokeFrom.OPENAPI
+    # Chat, agent-chat and completion runs cannot run as a job, so the MCP tools do not offer them.
+    mcp: bool = True
 
     @property
     def draft(self) -> bool:
@@ -334,6 +336,7 @@ _RUN_ROUTES: Final = (
         summary="Run a chat or agent-chat app; streams message events",
         payload=ChatRunPayload,
         modes=(AppMode.CHAT, AppMode.AGENT_CHAT),
+        mcp=False,
         hints=(_reply_layer,),
         examples=(
             Example(
@@ -396,6 +399,7 @@ _RUN_ROUTES: Final = (
         summary="Run a completion app; streams message events",
         payload=CompletionRunPayload,
         modes=(AppMode.COMPLETION,),
+        mcp=False,
         examples=(
             Example(
                 title="Run a completion app with its variables",
@@ -466,6 +470,7 @@ def _run_api(route: _RunRoute) -> type[Resource]:
     @endpoint(
         op=route.op,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
+        mcp=route.mcp,
         kind=Kind.SSE,
         summary=route.summary,
         requirements=route.requirements,

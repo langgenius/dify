@@ -217,6 +217,7 @@ def endpoint(
     effect: Effect | None = None,
     examples: Sequence[Example] = (),
     pat_policy: PersonalAccessTokenPolicy | None = None,
+    mcp: bool = True,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """The one seam a route attaches to for auth, request validation and response
     serialisation — auth, then ``accepts``, then ``returns``. Exposes
@@ -244,7 +245,7 @@ def endpoint(
     hides the op from the CLI's default listing; ``deprecated`` marks it as kept
     for compatibility only; ``effect`` overrides the effect the HTTP method implies;
     ``examples`` are complete inputs the catalog shows
-    next to the schema.
+    next to the schema. ``mcp=False`` keeps the op out of the MCP tools; the catalog still lists it.
     """
     requirements = tuple(requirements)
     for requirement in requirements:
@@ -255,6 +256,7 @@ def endpoint(
         edition=edition,
         context=context,
         pat_policy=pat_policy,
+        mcp=mcp,
         catalog=CatalogMeta(
             op=op,
             kind=kind,
