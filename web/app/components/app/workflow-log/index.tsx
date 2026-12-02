@@ -3,7 +3,6 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { FC } from 'react'
 import type { WorkflowLogQuery } from './log-filters'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
@@ -15,8 +14,9 @@ import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { APP_PAGE_LIMIT } from '@/config'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { userTimezoneQueryOptions } from '@/features/account-profile/client'
+import { getBrowserTimezone, userTimezoneQueryOptions } from '@/features/account-profile/client'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
+import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import {
   logDateRange,
   resolveLogTimePeriod,
@@ -40,9 +40,9 @@ export type ILogsProps = {
 
 const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const { t } = useTranslation(['appLog', 'common'])
-  const { data: timezone } = useQuery(userTimezoneQueryOptions())
+  const { data: accountTimezone, isError: isTimezoneError } = useQuery(userTimezoneQueryOptions())
+  const timezone = accountTimezone ?? (isTimezoneError ? getBrowserTimezone() : undefined)
   const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
-  const [identityOptionsBeforeFilter, setIdentityOptionsBeforeFilter] = useState<LogIdentity[]>([])
   const [currPage, setCurrPage] = React.useState<number>(0)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const filterOptions = useWorkflowLogFilterOptions(cloudSandboxPlanState)
@@ -82,10 +82,12 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     }),
   )
   const total = workflowLogs?.total
-  const identityOptions =
-    queryParams.identities?.length || requestQueryParams.identities?.length
-      ? identityOptionsBeforeFilter
-      : getWorkflowLogIdentities(workflowLogs?.data ?? [])
+  const { options: identityOptions, captureSnapshotIfUnfiltered } = useLogIdentityOptions({
+    listedIdentities: getWorkflowLogIdentities(workflowLogs?.data ?? []),
+    hasSelectedIdentities: Boolean(
+      queryParams.identities?.length || requestQueryParams.identities?.length,
+    ),
+  })
   const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
   const customStart =
     effectivePeriod === 'custom' && timezone
@@ -98,8 +100,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
       : shouldShowArchivedLogsNotice(effectivePeriod, TIME_PERIOD_MAPPING)
 
   function handleQueryParamsChange(next: WorkflowLogQuery) {
-    if (next.identities?.length && !queryParams.identities?.length)
-      setIdentityOptionsBeforeFilter(identityOptions)
+    captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
     setCurrPage(0)
     setQueryParams(next)
   }

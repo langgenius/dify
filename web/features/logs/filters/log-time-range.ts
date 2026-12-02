@@ -9,6 +9,8 @@ dayjs.extend(quarterOfYear)
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
+export const logDayjs = dayjs
+
 export type LogCustomDateRange = { start: string; end: string }
 
 export function customLogDateRange(range: LogCustomDateRange, timezone: string) {

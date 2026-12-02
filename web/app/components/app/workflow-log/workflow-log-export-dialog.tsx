@@ -1,10 +1,19 @@
 import type { WorkflowLogFilterOptions, WorkflowLogQuery } from './log-filters'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportDialog } from '@/features/log-export/dialog'
-import { LogFilterSelect } from '@/features/logs/filters/log-filter-select'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
@@ -12,6 +21,7 @@ import { consoleQuery } from '@/service/console'
 import { toWorkflowLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.workflowLogExports
+const identityOptionsApi = consoleQuery.apps.byAppId.workflowAppLogs.identityOptions.get
 
 export function WorkflowLogExportDialog({
   appId,
@@ -78,6 +88,7 @@ export function WorkflowLogExportDialog({
       renderFields={(disabled) => (
         <>
           <LogTimeRangePicker
+            variant="field"
             value={selection}
             options={filterOptions.periods}
             timezone={timezone}
@@ -90,25 +101,39 @@ export function WorkflowLogExportDialog({
             }
             disabled={disabled}
           />
-          <LogFilterSelect
-            label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+          <Select
             value={status ?? 'all'}
-            options={filterOptions.statuses}
-            onChange={(nextStatus) =>
-              setSelection((previous) => ({ ...previous, status: nextStatus }))
+            items={filterOptions.statuses}
+            onValueChange={(nextStatus) =>
+              nextStatus && setSelection((previous) => ({ ...previous, status: nextStatus }))
             }
             disabled={disabled}
-          />
+          >
+            <div className="flex flex-col gap-1.5">
+              <SelectLabel>{t(($) => $['table.header.status'], { ns: 'appLog' })}</SelectLabel>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+            </div>
+            <SelectContent>
+              {filterOptions.statuses.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  <SelectItemText>{option.label}</SelectItemText>
+                  <SelectItemIndicator />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <LogIdentityField
-            appId={appId}
+            variant="field"
+            identityOptionsApi={identityOptionsApi}
+            params={{ app_id: appId }}
             options={identityOptions}
             value={identities ?? []}
             onChange={(nextIdentities) =>
               setSelection((previous) => ({ ...previous, identities: nextIdentities }))
             }
             disabled={disabled}
-            workflow
-            showLabel
           />
         </>
       )}

@@ -14,6 +14,7 @@ import { AgentLogSourcePicker } from './components/source-picker'
 import { agentLogPeriods, toAgentLogQuery } from './log-filters'
 
 const exportsApi = consoleQuery.agent.byAgentId.logExports
+const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
 
 export function AgentLogExportDialog({
   agentId,
@@ -86,6 +87,7 @@ export function AgentLogExportDialog({
       renderFields={(disabled) => (
         <>
           <LogTimeRangePicker
+            variant="field"
             value={selection}
             options={agentLogPeriods.map((period) => ({
               value: period,
@@ -105,12 +107,13 @@ export function AgentLogExportDialog({
             showLabel
           />
           <LogIdentityField
-            agentId={agentId}
+            variant="field"
+            identityOptionsApi={identityOptionsApi}
+            params={params}
             options={identityOptions}
             value={selection.identities}
             onChange={(identities) => setSelection((previous) => ({ ...previous, identities }))}
             disabled={disabled}
-            showLabel
           />
         </>
       )}

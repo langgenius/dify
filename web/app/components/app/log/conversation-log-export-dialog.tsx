@@ -2,10 +2,19 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import type { LogFilterOptions, QueryParam } from './log-filters'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportDialog } from '@/features/log-export/dialog'
-import { LogFilterSelect } from '@/features/logs/filters/log-filter-select'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
@@ -13,6 +22,7 @@ import { consoleQuery } from '@/service/console'
 import { toLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.conversationLogExports
+const identityOptionsApi = consoleQuery.apps.byAppId.chatConversations.identityOptions.get
 
 export function ConversationLogExportDialog({
   appId,
@@ -96,30 +106,47 @@ export function ConversationLogExportDialog({
       renderFields={(disabled) => (
         <>
           <LogTimeRangePicker
+            variant="field"
             value={selection}
             options={filterOptions.periods}
             onChange={(timeRange) => setSelection((previous) => ({ ...previous, ...timeRange }))}
             timezone={timezone}
             disabled={disabled}
           />
-          <LogFilterSelect
-            label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+          <Select
             value={annotation_status ?? 'all'}
-            options={filterOptions.annotations}
-            onChange={(nextStatus) =>
+            items={filterOptions.annotations}
+            onValueChange={(nextStatus) =>
+              nextStatus &&
               setSelection((previous) => ({ ...previous, annotation_status: nextStatus }))
             }
             disabled={disabled || !filterOptions.hasAnnotationCount}
-          />
+          >
+            <div className="flex flex-col gap-1.5">
+              <SelectLabel>{t(($) => $['table.header.status'], { ns: 'appLog' })}</SelectLabel>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+            </div>
+            <SelectContent>
+              {filterOptions.annotations.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  <SelectItemText>{option.label}</SelectItemText>
+                  <SelectItemIndicator />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <LogIdentityField
-            appId={appId}
+            variant="field"
+            identityOptionsApi={identityOptionsApi}
+            params={{ app_id: appId }}
             options={identityOptions}
             value={identities ?? []}
             onChange={(nextIdentities) =>
               setSelection((previous) => ({ ...previous, identities: nextIdentities }))
             }
             disabled={disabled}
-            showLabel
           />
         </>
       )}

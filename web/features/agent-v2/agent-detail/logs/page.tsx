@@ -29,8 +29,9 @@ import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { userTimezoneQueryOptions } from '@/features/account-profile/client'
+import { getBrowserTimezone, userTimezoneQueryOptions } from '@/features/account-profile/client'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
+import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
@@ -46,12 +47,15 @@ type AgentLogsPageProps = {
   agentId: string
 }
 
+const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
+
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   const { t } = useTranslation(['agentV2'])
   const { t: tCommon } = useTranslation(['common'])
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const { data: timezone } = useQuery(userTimezoneQueryOptions())
+  const { data: accountTimezone, isError: isTimezoneError } = useQuery(userTimezoneQueryOptions())
+  const timezone = accountTimezone ?? (isTimezoneError ? getBrowserTimezone() : undefined)
   const planState = useCloudSandboxPlanStatus()
   const allowCustom = !isLogTimePeriodRestricted(planState)
   const [filters, setFilters] = useState(defaultAgentLogFilters)
@@ -59,7 +63,6 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     !allowCustom && filters.period === 'custom'
       ? { ...filters, period: defaultAgentLogFilters.period, customRange: undefined }
       : filters
-  const [identityOptionsBeforeFilter, setIdentityOptionsBeforeFilter] = useState<LogIdentity[]>([])
   const [keyword, setKeyword] = useState('')
   const [sort, setSort] = useState<AgentLogsSort>({
     field: 'created_at',
@@ -81,8 +84,8 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
       },
     }),
   )
-  const logsQuery = useQuery({
-    ...consoleQuery.agent.byAgentId.logs.get.queryOptions({
+  const logsQuery = useQuery(
+    consoleQuery.agent.byAgentId.logs.get.queryOptions({
       input: timezone
         ? {
             params: {
@@ -98,9 +101,9 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             },
           }
         : skipToken,
+      placeholderData: keepPreviousData,
     }),
-    placeholderData: keepPreviousData,
-  })
+  )
   const logs = logsQuery.data?.data ?? []
   const listedIdentities = logs.flatMap(({ end_user_id, account_id }): LogIdentity[] => {
     const identities: LogIdentity[] = []
@@ -108,10 +111,11 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     if (account_id) identities.push({ id: account_id, label: account_id, source: 'account' })
     return identities
   })
-  const identityOptions =
-    filters.identities.length || (logsQuery.isPlaceholderData && identityOptionsBeforeFilter.length)
-      ? identityOptionsBeforeFilter
-      : listedIdentities
+  const { options: identityOptions, captureSnapshotIfUnfiltered } = useLogIdentityOptions({
+    listedIdentities,
+    hasSelectedIdentities: filters.identities.length > 0,
+    isPlaceholderData: logsQuery.isPlaceholderData,
+  })
   const sourcePicker = {
     groups: logSourcesQuery.data?.groups ?? [],
     isLoading: logSourcesQuery.isPending,
@@ -163,9 +167,10 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
 
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
           <LogTimeRangePicker
+            variant="toolbar"
             value={effectiveFilters}
             options={periodItems}
-            timezone={timezone}
+            timezone={timezone ?? getBrowserTimezone()}
             clearedPeriod="allTime"
             allowCustom={allowCustom}
             onChange={({ period, customRange }) => {
@@ -184,17 +189,16 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           />
 
           <LogIdentityField
-            agentId={agentId}
+            variant="toolbar"
+            identityOptionsApi={agentIdentityOptionsApi}
+            params={{ agent_id: agentId }}
             options={identityOptions}
             value={filters.identities}
             onChange={(identities) => {
-              if (identities.length && !filters.identities.length)
-                setIdentityOptionsBeforeFilter(identityOptions)
+              captureSnapshotIfUnfiltered(identities.length > 0)
               setPage(1)
               setFilters((previous) => ({ ...previous, identities }))
             }}
-            disabled={false}
-            applyOnClose
           />
 
           <SearchInput

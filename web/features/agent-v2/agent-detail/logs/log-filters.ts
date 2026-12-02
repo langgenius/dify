@@ -1,14 +1,9 @@
 import type { GetAgentByAgentIdLogsData } from '@dify/contracts/api/console/agent/types.gen'
+import type { ConfigType } from 'dayjs'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { LogCustomDateRange } from '@/features/logs/filters/log-time-range'
-import dayjs from 'dayjs'
-import timezone from 'dayjs/plugin/timezone'
-import utc from 'dayjs/plugin/utc'
 import { logIdentityFilters } from '@/features/logs/filters/log-identity'
-import { customLogDateRange } from '@/features/logs/filters/log-time-range'
-
-dayjs.extend(utc)
-dayjs.extend(timezone)
+import { customLogDateRange, logDayjs } from '@/features/logs/filters/log-time-range'
 
 export const agentLogPeriods = ['last7days', 'last30days', 'allTime'] as const
 
@@ -35,9 +30,9 @@ export const defaultAgentLogFilters: AgentLogFilters = {
 export function toAgentLogQuery(
   { period, customRange, sources, identities }: AgentLogFilters,
   timezone: string,
-  referenceTime?: dayjs.ConfigType,
+  referenceTime?: ConfigType,
 ): AgentLogFilterQuery {
-  const now = dayjs(referenceTime).tz(timezone)
+  const now = logDayjs(referenceTime).tz(timezone)
   const format = 'YYYY-MM-DD HH:mm'
   const range =
     period === 'custom' && customRange ? customLogDateRange(customRange, timezone) : undefined

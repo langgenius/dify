@@ -14,8 +14,9 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { userTimezoneQueryOptions } from '@/features/account-profile/client'
+import { getBrowserTimezone, userTimezoneQueryOptions } from '@/features/account-profile/client'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
+import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -38,7 +39,8 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const page = Math.max(pageParam ?? 1, 1)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const filterOptions = useLogFilterOptions(appDetail.id, cloudSandboxPlanState)
-  const { data: timezone } = useQuery(userTimezoneQueryOptions())
+  const { data: accountTimezone, isError: isTimezoneError } = useQuery(userTimezoneQueryOptions())
+  const timezone = accountTimezone ?? (isTimezoneError ? getBrowserTimezone() : undefined)
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const cachedState = logsStateCache.get(appDetail.id)
   const [queryParams, setQueryParams] = useState<QueryParam>(
@@ -46,12 +48,6 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   )
   const [appliedQueryParams, setAppliedQueryParams] = useState(queryParams)
   const [limit, setLimit] = useState(cachedState?.limit ?? APP_PAGE_LIMIT)
-  const [identityOptionsBeforeFilter, setIdentityOptionsBeforeFilter] = useState(
-    cachedState?.identityOptionsBeforeFilter ?? [],
-  )
-  useEffect(() => {
-    logsStateCache.set(appDetail.id, { queryParams, limit, identityOptionsBeforeFilter })
-  }, [appDetail.id, queryParams, limit, identityOptionsBeforeFilter])
 
   const { run: applyQueryParams } = useDebounceFn(
     (next: QueryParam) => {
@@ -115,16 +111,25 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   )
 
   const logs = isChatMode ? chatConversations : completionConversations
-  const identityOptions =
-    queryParams.identities?.length || requestQueryParams.identities?.length
-      ? identityOptionsBeforeFilter
-      : getLogIdentities(logs?.data ?? [])
+  const {
+    options: identityOptions,
+    snapshot: identityOptionsBeforeFilter,
+    captureSnapshotIfUnfiltered,
+  } = useLogIdentityOptions({
+    listedIdentities: getLogIdentities(logs?.data ?? []),
+    hasSelectedIdentities: Boolean(
+      queryParams.identities?.length || requestQueryParams.identities?.length,
+    ),
+    initialSnapshot: cachedState?.identityOptionsBeforeFilter ?? [],
+  })
+  useEffect(() => {
+    logsStateCache.set(appDetail.id, { queryParams, limit, identityOptionsBeforeFilter })
+  }, [appDetail.id, queryParams, limit, identityOptionsBeforeFilter])
   const total = logs?.total
   const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
 
   const handleQueryParamsChange = (next: QueryParam) => {
-    if (next.identities?.length && !queryParams.identities?.length)
-      setIdentityOptionsBeforeFilter(identityOptions)
+    captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
     setQueryParams(next)
     applyQueryParams(next)
   }

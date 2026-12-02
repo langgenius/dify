@@ -5,7 +5,7 @@ import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import { useCallback } from 'react'
 import { useLocale } from '#i18n'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { getBrowserTimezone, userProfileQueryOptions } from '@/features/account-profile/client'
 import { formatToLocalTime } from '@/utils/format'
 
 dayjs.extend(utc)
@@ -13,10 +13,6 @@ dayjs.extend(timezone)
 
 type UseTimestampOptions = {
   timezone?: string
-}
-
-const getBrowserTimezone = () => {
-  return new Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
 const getIntlLocale = (locale: string) => locale.replace('_', '-')

@@ -1,6 +1,10 @@
-import type { ConversationLogIdentityResponse } from '@dify/contracts/api/console/apps/types.gen'
+import { useState } from 'react'
 
-export type LogIdentity = ConversationLogIdentityResponse
+export type LogIdentity = {
+  id: string
+  label: string
+  source: 'account' | 'end-user'
+}
 
 export const identityKey = ({ id, source }: LogIdentity) => `${source}:${id}`
 
@@ -23,4 +27,32 @@ export function logIdentityLabels(
     ...filters.end_user_ids.map((id) => label(id, 'end-user')),
     ...(filters.account_ids ?? []).map((id) => label(id, 'account')),
   ]
+}
+
+export function useLogIdentityOptions({
+  listedIdentities,
+  hasSelectedIdentities,
+  isPlaceholderData = false,
+  initialSnapshot = [],
+}: {
+  listedIdentities: LogIdentity[]
+  hasSelectedIdentities: boolean
+  isPlaceholderData?: boolean
+  initialSnapshot?: LogIdentity[]
+}) {
+  const [snapshot, setSnapshot] = useState<LogIdentity[]>(initialSnapshot)
+  const options =
+    hasSelectedIdentities || (isPlaceholderData && snapshot.length > 0)
+      ? snapshot
+      : listedIdentities
+
+  const captureSnapshotIfUnfiltered = (nextHasSelection: boolean) => {
+    if (nextHasSelection && !hasSelectedIdentities) setSnapshot(options)
+  }
+
+  return {
+    options,
+    snapshot,
+    captureSnapshotIfUnfiltered,
+  }
 }

@@ -38,8 +38,11 @@ export const userProfileQueryOptions = () =>
     retry: (failureCount, error) => !isUnauthorizedError(error) && failureCount < 3,
   })
 
+export const getBrowserTimezone = () =>
+  new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
 export const userTimezoneQueryOptions = () =>
   queryOptions({
     ...userProfileQueryOptions(),
-    select: ({ profile }) => profile.timezone || 'UTC',
+    select: ({ profile }) => profile.timezone || getBrowserTimezone(),
   })

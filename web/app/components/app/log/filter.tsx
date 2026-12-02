@@ -7,8 +7,12 @@ import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
+import { getBrowserTimezone } from '@/features/account-profile/client'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
+import { consoleQuery } from '@/service/console'
+
+const identityOptionsApi = consoleQuery.apps.byAppId.chatConversations.identityOptions.get
 
 type IFilterProps = {
   isChatMode?: boolean
@@ -34,10 +38,11 @@ const Filter: FC<IFilterProps> = ({
   return (
     <>
       <LogTimeRangePicker
+        variant="toolbar"
         value={queryParams}
         options={periods}
         onChange={(timeRange) => setQueryParams({ ...queryParams, ...timeRange })}
-        timezone={timezone}
+        timezone={timezone ?? getBrowserTimezone()}
         allowCustom={allowCustom}
         clearedPeriod={clearedPeriod}
       />
@@ -59,12 +64,12 @@ const Filter: FC<IFilterProps> = ({
       />
       {identityOptions && (
         <LogIdentityField
-          appId={appId}
+          variant="toolbar"
+          identityOptionsApi={identityOptionsApi}
+          params={{ app_id: appId }}
           options={identityOptions}
           value={queryParams.identities ?? []}
           onChange={(identities) => setQueryParams({ ...queryParams, identities })}
-          disabled={false}
-          applyOnClose
         />
       )}
       <SearchInput
