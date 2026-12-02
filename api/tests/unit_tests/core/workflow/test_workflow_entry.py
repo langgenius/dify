@@ -59,15 +59,22 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.utils.condition.entities import Condition
+from graphon.variables import IntegerSegment
 from graphon.variables.variables import StringVariable
 from libs.datetime_utils import naive_utc_now
+from models.enums import IndexingStatus
 from models.human_input import HumanInputForm
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
+from repositories.knowledge.metadata_filter import query_metadata_filter_document_ids
+from services.workflow_draft_variable_service import DraftVarLoader
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_workflow
+from tests.helpers.unit.model_factories import make_dataset, make_document, make_workflow
 from tests.helpers.workflow.mock_config import MockConfig, MockConfigBuilder
 from tests.helpers.workflow.table_runner import WorkflowRunner
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
+    RecordingKnowledgeRetriever,
+    make_knowledge_retriever,
+)
 from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import (
     _workflow_tool_container_outer_graph as _outer_graph,
 )
@@ -114,6 +121,93 @@ def _build_issue_170_mock_config() -> tuple[WorkflowRunner, MockConfig]:
     )
 
     return runner, mock_config
+
+
+def test_single_step_knowledge_retrieval_loads_saved_metadata_filter_variable(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    workflow = make_workflow(
+        graph={
+            "nodes": [
+                {
+                    "id": "start",
+                    "data": {
+                        "type": "start",
+                        "title": "User Input",
+                        "variables": [
+                            {"variable": "query", "type": "text-input", "label": "Query"},
+                            {"variable": "min_score", "type": "number", "label": "Minimum score"},
+                        ],
+                    },
+                },
+                {
+                    "id": "retrieval",
+                    "data": {
+                        "type": "knowledge-retrieval",
+                        "title": "Knowledge Retrieval",
+                        "dataset_ids": ["dataset-1"],
+                        "query_variable_selector": ["start", "query"],
+                        "retrieval_mode": "multiple",
+                        "multiple_retrieval_config": {"top_k": 3, "reranking_enable": False},
+                        "metadata_filtering_mode": "manual",
+                        "metadata_filtering_conditions": {
+                            "conditions": [
+                                {"name": "score", "comparison_operator": "=", "value": "{{#start.min_score#}}"}
+                            ],
+                        },
+                    },
+                },
+            ],
+            "edges": [{"source": "start", "target": "retrieval"}],
+        },
+    )
+    with sqlite_session_factory.begin() as session:
+        document = make_document(doc_metadata={"score": 7})
+        document.indexing_status = IndexingStatus.COMPLETED
+        session.add_all([make_dataset(), document])
+        session.add(
+            WorkflowDraftVariable.new_node_variable(
+                app_id=workflow.app_id,
+                user_id=workflow.created_by,
+                node_id="start",
+                name="min_score",
+                value=IntegerSegment(value=7),
+                node_execution_id="start-execution",
+            )
+        )
+    loader = DraftVarLoader(
+        engine=sqlite_session_factory.kw["bind"],
+        app_id=workflow.app_id,
+        tenant_id=workflow.tenant_id,
+        user_id=workflow.created_by,
+    )
+    retriever = RecordingKnowledgeRetriever()
+
+    _, events = WorkflowEntry.single_step_run(
+        workflow=workflow,
+        node_id="retrieval",
+        user_id=workflow.created_by,
+        user_inputs={"query": "release notes"},
+        variable_pool=VariablePool(),
+        knowledge_retrieval=retriever,
+        variable_loader=loader,
+        execution_driver=None,
+    )
+    list(events)
+
+    [(request, _)] = retriever.requests
+    assert request.metadata_filtering_conditions is not None
+    conditions = request.metadata_filtering_conditions.conditions
+    assert conditions is not None
+    [condition] = conditions
+    with sqlite_session_factory() as session:
+        matching_ids = query_metadata_filter_document_ids(
+            session,
+            tenant_id=workflow.tenant_id,
+            dataset_ids=request.dataset_ids,
+            conditions=conditions,
+        )
+    assert (condition.value, matching_ids) == (7, {document.dataset_id: [document.id]})
 
 
 class TestResponseStreamFilterIssue170Cases:

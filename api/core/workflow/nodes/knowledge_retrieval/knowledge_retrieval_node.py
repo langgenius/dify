@@ -25,6 +25,7 @@ from graphon.variables import (
 )
 from graphon.variables.segments import ArrayObjectSegment
 from graphon.variables.template_resolution import convert_template
+from libs.workflow_template_values import template_value_selectors
 from services.errors.knowledge_retrieval import KnowledgeRetrievalError, RateLimitExceededError
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, KnowledgeRetrievalResult, RetrievalMode
@@ -325,10 +326,19 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
         node_id: str,
         node_data: KnowledgeRetrievalNodeData,
     ) -> Mapping[str, Sequence[str]]:
-        # graph_config is not used in this node type
+        """Map validated query inputs and manual filter references for draft execution."""
         variable_mapping = {}
         if node_data.query_variable_selector:
             variable_mapping[node_id + ".query"] = node_data.query_variable_selector
         if node_data.query_attachment_selector:
             variable_mapping[node_id + ".queryAttachment"] = node_data.query_attachment_selector
+        if node_data.metadata_filtering_mode == "manual" and (filters := node_data.metadata_filtering_conditions):
+            variable_mapping.update(
+                {
+                    f"{node_id}.#{'.'.join(selector)}#": selector
+                    for condition in filters.conditions or ()
+                    if condition.comparison_operator not in ("empty", "not empty")
+                    for selector in template_value_selectors(condition.value)
+                }
+            )
         return variable_mapping
