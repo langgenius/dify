@@ -23,6 +23,7 @@ from core.workflow import workflow_entry
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from core.workflow.response_stream_filter import DifyResponseStreamFilter, _DifyTemplateStream
 from core.workflow.system_variables import build_system_variables, default_system_variables
 from core.workflow.variable_prefixes import (
     CONVERSATION_VARIABLE_NODE_ID,
@@ -32,6 +33,7 @@ from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_e
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel, RedisChannel
 from graphon.engine.filter import EngineEventFilterContext, ResponseStreamFilter, filter_engine_events
+from graphon.engine.filter.builtin.response_stream.template_stream import _ResponseSession
 from graphon.engine_events import (
     EngineEvent,
     FrameStartedEvent,
@@ -56,6 +58,7 @@ from graphon.node_events import NodeRunResult
 from graphon.nodes import BuiltinNodeTypes
 from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.answer.entities import AnswerNodeData
+from graphon.nodes.base.template import Template
 from graphon.nodes.code.code_node import CodeNode
 from graphon.nodes.code.limits import CodeNodeLimits
 from graphon.nodes.human_input.entities import HumanInputNodeData as GraphonHumanInputNodeData
@@ -362,6 +365,101 @@ class TestResponseStreamFilterIssue46034Cases:
 
         assert "".join(event.chunk for event in stream_chunk_events) == ""
         assert len(stream_chunk_events) == 1
+
+
+class TestDifyTemplateStreamChildFrameCases:
+    """Child-frame counterpart of the #46034 fallback.
+
+    Inside a child frame, the template stream reads per-occurrence source
+    streams instead of the root stream buffers. A non-streamed variable
+    still arrives as one empty final marker, so the same variable-pool
+    fallback must apply there, while streamed content and genuinely
+    empty values stay untouched.
+    """
+
+    @staticmethod
+    def _child_stream(*, chunk: str, is_final: bool) -> _DifyTemplateStream:
+        stream = _DifyTemplateStream(frame_id="child-frame", container_id="tool")
+        stream.append(
+            NodeRunStreamChunkEvent(
+                id="tool-exec-1",
+                node_id="tool",
+                node_type=BuiltinNodeTypes.TOOL,
+                selector=["tool", "answer1"],
+                chunk=chunk,
+                is_final=is_final,
+            )
+        )
+        return stream
+
+    @staticmethod
+    def _answer_session(template: str = "{{#tool.answer1#}}") -> _ResponseSession:
+        return _ResponseSession(node_id="answer", template=Template.from_answer_template(template))
+
+    def test_child_frame_non_streamed_variable_falls_back_to_variable_pool(self) -> None:
+        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(
+            pool_value="The child workflow says hello"
+        )
+        stream = self._child_stream(chunk="", is_final=True)
+
+        events = stream.flush(self._answer_session(), graph=graph, variable_pool=runtime_state.variable_pool)
+
+        assert "".join(event.chunk for event in events) == "The child workflow says hello"
+        assert events[0].selector == ["answer", "answer"]
+
+    def test_child_frame_streamed_variable_keeps_streamed_content(self) -> None:
+        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(
+            pool_value="pool value must not replace streamed text"
+        )
+        stream = self._child_stream(chunk="streamed text", is_final=True)
+
+        events = stream.flush(self._answer_session(), graph=graph, variable_pool=runtime_state.variable_pool)
+
+        assert "".join(event.chunk for event in events) == "streamed text"
+
+    def test_child_frame_genuinely_empty_variable_streams_nothing(self) -> None:
+        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(pool_value="")
+        stream = self._child_stream(chunk="", is_final=True)
+
+        events = stream.flush(self._answer_session(), graph=graph, variable_pool=runtime_state.variable_pool)
+
+        assert events == []
+
+    def test_child_frame_open_stream_keeps_streaming_without_fallback(self) -> None:
+        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(
+            pool_value="pool value must not replace streamed text"
+        )
+        stream = self._child_stream(chunk="partial", is_final=False)
+        session = self._answer_session()
+
+        events = stream.flush(session, graph=graph, variable_pool=runtime_state.variable_pool)
+
+        assert "".join(event.chunk for event in events) == "partial"
+        assert session.index == 0
+
+    def test_child_frame_missing_variable_with_finished_source_streams_nothing(self) -> None:
+        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(pool_value="unused")
+        stream = _DifyTemplateStream(frame_id="child-frame", container_id="tool")
+        stream.finished_node_ids.add("tool")
+
+        events = stream.flush(
+            self._answer_session("{{#tool.missing#}}"), graph=graph, variable_pool=runtime_state.variable_pool
+        )
+
+        assert events == []
+
+    def test_loads_restores_dify_template_stream(self) -> None:
+        graph, runtime_state = TestResponseStreamFilterIssue46034Cases._build_graph_and_state(pool_value="unused")
+        engine = _ScriptedEngine(graph=graph, runtime_state=runtime_state, events=[])
+        context = EngineEventFilterContext.from_engine(engine)
+        original = DifyResponseStreamFilter()
+        original.initialize(context)
+
+        restored = DifyResponseStreamFilter()
+        restored.initialize(context)
+        restored.loads(original.dumps())
+
+        assert isinstance(restored._frame_sessions[ROOT_FRAME_ID]._template_stream, _DifyTemplateStream)
 
 
 """In-memory regression test: if-else branch + human_input pause + downstream answer nodes.
