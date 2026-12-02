@@ -1,8 +1,9 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import MainNavLink from '../nav-link'
 
 const fetchCurrentWorkspace = vi.hoisted(() => vi.fn(() => new Promise(() => {})))
+const fetchSkills = vi.hoisted(() => vi.fn().mockResolvedValue({ data: [], has_more: false }))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -11,8 +12,14 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.summary.get': fetchCurrentWorkspace,
+      'workspaces.current.skills.get': fetchSkills,
     }),
   }
+})
+
+beforeEach(() => {
+  fetchCurrentWorkspace.mockClear()
+  fetchSkills.mockClear()
 })
 
 it('keeps non-Studio navigation independent of Console workspace data', () => {
@@ -48,4 +55,61 @@ it('keeps non-Studio navigation independent of Console workspace data', () => {
     else expect(link).not.toHaveAttribute('aria-current')
   }
   expect(fetchCurrentWorkspace).not.toHaveBeenCalled()
+})
+
+it('debounces hover intent prefetch and cancels when leaving early', () => {
+  vi.useFakeTimers()
+  try {
+    renderWithConsoleQuery(
+      <MainNavLink
+        item={{
+          href: '/skills',
+          label: 'Skills',
+          icon: 'i-ri-apps-line',
+          activeIcon: 'i-ri-apps-fill',
+          active: (pathname) => pathname === '/skills',
+        }}
+        pathname="/apps"
+      />,
+    )
+
+    const link = screen.getByRole('link', { name: 'Skills' })
+
+    // Quick sweep across the link should not trigger prefetch.
+    fireEvent.mouseEnter(link)
+    vi.advanceTimersByTime(30)
+    fireEvent.mouseLeave(link)
+    vi.advanceTimersByTime(100)
+    expect(fetchSkills).not.toHaveBeenCalled()
+
+    // Sustained hover triggers prefetch after the intent delay.
+    fireEvent.mouseEnter(link)
+    vi.advanceTimersByTime(50)
+    expect(fetchSkills).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('prefetches immediately on primary pointerDown and ignores modified clicks', () => {
+  renderWithConsoleQuery(
+    <MainNavLink
+      item={{
+        href: '/skills',
+        label: 'Skills',
+        icon: 'i-ri-apps-line',
+        activeIcon: 'i-ri-apps-fill',
+        active: (pathname) => pathname === '/skills',
+      }}
+      pathname="/apps"
+    />,
+  )
+
+  const link = screen.getByRole('link', { name: 'Skills' })
+  fireEvent.pointerDown(link, { button: 2 })
+  fireEvent.pointerDown(link, { button: 0, metaKey: true })
+  expect(fetchSkills).not.toHaveBeenCalled()
+
+  fireEvent.pointerDown(link, { button: 0 })
+  expect(fetchSkills).toHaveBeenCalledTimes(1)
 })
