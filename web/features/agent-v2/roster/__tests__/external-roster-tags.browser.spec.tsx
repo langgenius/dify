@@ -166,7 +166,7 @@ it('lets an Editor classify a disabled External Agent using its resource permiss
 
 it('collapses tags that do not fit and keeps all five selected in the picker', async () => {
   const names = [
-    'aaaaaa 别的爸爸的宝贝aaaaaa 别的爸爸的宝贝',
+    'Vendor Compliance Review 供应商合规审查与风险评估',
     'Frontend',
     'Operations',
     'Design',
