@@ -1,5 +1,6 @@
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import {
   applyAnnotationAdded,
@@ -321,7 +322,11 @@ describe('log list utils', () => {
       'YYYY-MM-DD',
     )
 
-    const thoughtFiles = answer!.agent_thoughts![0]!.message_files!
+    // Historical thought files are always already resolved to full objects
+    // (via addFileInfos); only live `agent_thought` SSE updates can momentarily
+    // carry raw file id strings (see ThoughtItem['message_files'] and
+    // mergeStreamingThought in web/app/components/base/chat/chat/hooks.ts).
+    const thoughtFiles = answer!.agent_thoughts![0]!.message_files as FileEntity[]
     expect(thoughtFiles).toEqual([
       expect.objectContaining({
         id: 'file-1',
