@@ -1486,6 +1486,7 @@ export const lintConfig = {
         'web/**/*.story.{jsx,tsx}',
       ],
       rules: {
+        'dify/no-always-open-overlay': 'error',
         'dify/no-redundant-cursor-pointer': 'error',
         'dify/require-title-for-truncated-text': 'warn',
       },
@@ -1975,10 +1976,6 @@ export const lintConfig = {
     },
     {
       ...handwrittenApiScope,
-      files: [
-        'web/service/console/policies/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        'web/service/webapp/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-      ],
       excludeFiles: [
         ...handwrittenApiScope.excludeFiles,
         'web/service/query-invalidation.ts',

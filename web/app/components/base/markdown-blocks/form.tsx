@@ -16,7 +16,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import * as React from 'react'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
 import {
   DatePicker,
   DatePickerClear,
@@ -187,7 +187,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   const { t } = useTranslation(['common'])
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const typedNode = node
-  const { onSend } = useChatContext()
+  const onSend = useChatContextSelector((value) => value.onSend)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const elementChildren = useMemo(

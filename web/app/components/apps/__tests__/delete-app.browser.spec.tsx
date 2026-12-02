@@ -54,6 +54,14 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
         get: () => appPage(apps),
         starred: { get: () => appPage(starredApps) },
         byAppId: {
+          get: ({ params }) =>
+            createAppDetailFixture({
+              id: params.app_id,
+              name:
+                apps.find(({ id }) => id === params.app_id)?.name ??
+                starredApps.find(({ id }) => id === params.app_id)?.name ??
+                'App',
+            }),
           delete: ({ params }) => {
             apps = apps.filter(({ id }) => id !== params.app_id)
             starredApps = starredApps.filter(({ id }) => id !== params.app_id)

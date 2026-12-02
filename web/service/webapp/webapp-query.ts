@@ -28,6 +28,16 @@ const PROCEDURE_LEAF_KEYS = new Set([
   'mutationOptions',
 ])
 
+const WEB_APP_QUERY_NAMESPACE = 'webapp'
+
+/** Matches both legacy `['webapp', ...]` keys and generated `webAppQuery` oRPC keys. */
+export function isWebAppQueryKey(queryKey: readonly unknown[]) {
+  return (
+    queryKey[0] === WEB_APP_QUERY_NAMESPACE ||
+    (Array.isArray(queryKey[0]) && queryKey[0][0] === WEB_APP_QUERY_NAMESPACE)
+  )
+}
+
 function isObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null
 }
@@ -80,7 +90,7 @@ export function createWebAppQuery(client: WebAppClient) {
   })
   const webAppQuery = withWebAppQueryScope(
     createPolicyQueryUtils(client, {
-      path: ['webapp'],
+      path: [WEB_APP_QUERY_NAMESPACE],
       experimental_defaults: {
         account: {
           changeEmail: {

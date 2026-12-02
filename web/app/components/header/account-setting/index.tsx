@@ -11,7 +11,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { lazy, Suspense, useRef } from 'react'
+import { lazy, Suspense, useDeferredValue, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import BillingPage from '@/app/components/billing/billing-page'
@@ -123,6 +123,10 @@ export default function AccountSetting({
       return ACCOUNT_SETTING_TAB.MEMBERS
     return activeTab
   })()
+  // Deferring the suspended tab selection prevents synchronous store updates (such as URL state)
+  // from tearing down the current settings panel into a Suspense fallback on tab changes.
+  const deferredMenu = useDeferredValue(activeMenu)
+  const isMenuTransitioning = deferredMenu !== activeMenu
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const settingItems: GroupItem[] = [
@@ -339,29 +343,37 @@ export default function AccountSetting({
                 style={{ minWidth: 0 }}
                 className="min-h-full w-full max-w-full pb-4"
               >
-                <div className="max-w-full min-w-0 px-4 pt-6 sm:px-8">
+                <div
+                  aria-busy={isMenuTransitioning || undefined}
+                  className={cn(
+                    'max-w-full min-w-0 px-4 pt-6 sm:px-8',
+                    isMenuTransitioning && 'opacity-60 transition-opacity',
+                  )}
+                >
                   {/* First-use translations and queries must not suspend the dialog shell. */}
                   <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
-                    {activeMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM && (
+                    {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM && (
                       <ContactsImPlatformAccountSettingPage
                         canManage={isCurrentWorkspaceManager}
                         organizationId={currentWorkspace.id}
                       />
                     )}
-                    {activeMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
+                    {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
                       <PermissionsPage containerRef={scrollContainerRef} />
                     )}
-                    {activeMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET && <AccessRulesPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && <ResourceAccessTokenPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
+                    {deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET && <AccessRulesPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && (
+                      <ResourceAccessTokenPage />
+                    )}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
                       <WorkflowLogArchivesPage />
                     )}
-                    {activeMenu === ACCOUNT_SETTING_TAB.USAGE_LIMITS && <UsageLimitsPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.USAGE_LIMITS && <UsageLimitsPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
+                    {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
                   </Suspense>
                 </div>
               </ScrollAreaContent>

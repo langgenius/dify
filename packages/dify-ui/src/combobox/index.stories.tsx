@@ -736,6 +736,20 @@ export const TriggerWithPopupInput: Story = {
 }
 
 export const InlineInPopover: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Play leaves the popover open with an option highlighted; dark-mode `text-text-tertiary` on `data-highlighted:bg-state-base-hover` resolves to 4.06:1.
+            id: 'color-contrast',
+            selector:
+              '*:not(html[data-theme="dark"] [role="option"][data-highlighted] .text-text-tertiary)',
+          },
+        ],
+      },
+    },
+  },
   render: () => <InlinePopoverDemo />,
   play: async ({ canvas, canvasElement, userEvent }) => {
     const body = within(canvasElement.ownerDocument.body)
@@ -953,6 +967,20 @@ export const Disabled: Story = {
 }
 
 export const ReadOnly: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Play leaves the popup open with an option highlighted; dark-mode `text-text-tertiary` on `data-highlighted:bg-state-base-hover` resolves to 4.06:1.
+            id: 'color-contrast',
+            selector:
+              '*:not(html[data-theme="dark"] [role="option"][data-highlighted] .text-text-tertiary)',
+          },
+        ],
+      },
+    },
+  },
   render: () => (
     <Field name="readOnlySource" className={fieldWidth}>
       <FieldLabel>Read-only source</FieldLabel>

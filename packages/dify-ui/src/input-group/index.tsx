@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Input as BaseInput } from '@base-ui/react/input'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -83,7 +83,7 @@ const inputGroupAddonVariants = cva(
 )
 
 type InputGroupAddonProps = React.ComponentProps<'div'> &
-  VariantProps<typeof inputGroupAddonVariants>
+  NonNullableVariantProps<typeof inputGroupAddonVariants>
 
 function InputGroupAddon({ align = 'inline-start', className, ...props }: InputGroupAddonProps) {
   return (

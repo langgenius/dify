@@ -23,6 +23,7 @@ from models.agent_soul_state import agent_soul_has_model
 from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
+from repositories.agent.agent_drafts import create_composer_snapshot
 from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
@@ -78,6 +79,81 @@ def create_hidden_backing_app(
     app.app_model_config_id = app_model_config.id
     session.flush()
     return app
+
+
+def create_workflow_only_agent(
+    session: Session,
+    *,
+    tenant_id: str,
+    app_id: str,
+    workflow_id: str,
+    node_id: str,
+    account_id: str,
+    agent_soul: AgentSoulConfig,
+    name: str | None = None,
+    description: str = "",
+    role: str = "",
+    icon_type: AgentIconType | None = None,
+    icon: str | None = None,
+    icon_background: str | None = None,
+) -> tuple[Agent, AgentConfigSnapshot]:
+    """Stage an inline Agent, its hidden App, and its initial published version.
+
+    The caller supplies a tenant-owned workflow node and retains commit or
+    rollback ownership. Return the Agent and its flushed active snapshot, with
+    the new file references locked in this transaction.
+    """
+    agent_name = name or f"Workflow Agent {node_id}"
+    backing_app = create_hidden_backing_app(
+        session,
+        tenant_id=tenant_id,
+        account_id=account_id,
+        name=agent_name,
+        description=description,
+        icon_type=icon_type,
+        icon=icon,
+        icon_background=icon_background,
+    )
+    agent = Agent(
+        tenant_id=tenant_id,
+        name=agent_name,
+        description=description,
+        role=role,
+        icon_type=icon_type,
+        icon=icon,
+        icon_background=icon_background,
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.WORKFLOW_ONLY,
+        source=AgentSource.WORKFLOW,
+        app_id=app_id,
+        backing_app_id=backing_app.id,
+        workflow_id=workflow_id,
+        workflow_node_id=node_id,
+        status=AgentStatus.ACTIVE,
+        created_by=account_id,
+        updated_by=account_id,
+    )
+    session.add(agent)
+    session.flush()
+    lock_added_upload_file_references(
+        session=session,
+        tenant_id=tenant_id,
+        image_icon_id=icon if icon_type == AgentIconType.IMAGE and icon else None,
+    )
+    version = create_composer_snapshot(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        account_id=account_id,
+        agent_soul=agent_soul,
+        operation=AgentConfigRevisionOperation.CREATE_VERSION,
+        version_note=None,
+        home_snapshot_id=None,
+    )
+    agent.active_config_snapshot_id = version.id
+    agent.active_config_has_model = agent_soul_has_model(agent_soul)
+    agent.active_config_is_published = True
+    return agent, version
 
 
 def ensure_workflow_agent_backing_app(session: Session, *, agent: Agent, account_id: str | None) -> str | None:

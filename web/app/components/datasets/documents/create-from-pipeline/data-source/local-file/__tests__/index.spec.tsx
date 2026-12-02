@@ -6,8 +6,7 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
-import { createDataSourceStore } from '../../store'
-import { DataSourceContext } from '../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../store'
 import LocalFile from '../index'
 
 const upload = vi.hoisted(() =>

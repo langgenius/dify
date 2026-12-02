@@ -9,7 +9,7 @@ vi.mock('../../context', () => ({
   useDocumentContext: (select: (state: { parentMode: string; canEdit: boolean }) => unknown) =>
     select({ parentMode, canEdit: true }),
 }))
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (select: (state: { currChildChunk: null }) => unknown) =>
     select({ currChildChunk: null }),
 }))

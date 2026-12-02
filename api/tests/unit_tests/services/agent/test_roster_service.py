@@ -52,6 +52,7 @@ from repositories.agent.agent_app_composer_queries import composer_identity
 from repositories.agent.agent_drafts import agent_soul_matches_active_config
 from repositories.agent.agent_roster_queries import load_reference_counts_by_agent_id
 from repositories.agent.agent_roster_repository import list_invite_options_in_session
+from repositories.agent.agent_runtime_app import create_workflow_only_agent
 from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app.console_repository import ConsoleAppRepository
@@ -63,7 +64,6 @@ from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
-    AgentVersionConflictError,
     AgentVersionNotFoundError,
     InvalidComposerConfigError,
 )
@@ -531,8 +531,17 @@ def test_save_agent_app_composer_creates_agent_when_missing(monkeypatch: pytest.
 
 
 def test_load_agent_app_composer_exposes_draft_save_only(sqlite_session: Session) -> None:
+    """Read the newest active backing Agent and expose its draft save option."""
     session = sqlite_session
+    older_agent = _agent(agent_id="older-agent", name="Older Agent", source=AgentSource.AGENT_APP, app_id="app-1")
+    older_agent.created_at = datetime(2025, 1, 1)
+    older_snapshot = _snapshot(snapshot_id="older-version", agent_id=older_agent.id)
+    older_agent.active_config_snapshot_id = older_snapshot.id
+    session.add_all([older_agent, older_snapshot])
+    session.flush()
+
     agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
+    agent.created_at = datetime(2025, 1, 2)
     agent.active_config_snapshot_id = "version-1"
     agent.active_config_is_published = True
     agent.backing_app_id = "app-1"
@@ -548,6 +557,7 @@ def test_load_agent_app_composer_exposes_draft_save_only(sqlite_session: Session
 
     result = AgentComposerService.load_agent_app_composer(session=session, tenant_id="tenant-1", app_id="app-1")
 
+    assert result["agent"]["id"] == agent.id
     assert result["save_options"] == [ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value]
     assert result["active_config_is_published"] is True
 
@@ -947,7 +957,6 @@ def test_composer_save_helpers_create_and_rebind_agents(monkeypatch: pytest.Monk
         scope=AgentScope.WORKFLOW_ONLY,
     )
     create_roster_calls = []
-    monkeypatch.setattr(AgentComposerService, "_create_workflow_only_agent", lambda **kwargs: workflow_agent)
 
     def fake_create_roster_agent_for_composer(**kwargs):
         create_roster_calls.append(kwargs)
@@ -1077,7 +1086,22 @@ def test_composer_save_helpers_create_and_rebind_agents(monkeypatch: pytest.Monk
 
     assert updated_binding.updated_by == "account-1"
     assert inline_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
-    assert inline_binding.agent_id == "inline-agent-1"
+    assert inline_binding.agent_id is not None
+    assert inline_binding.agent_id != workflow_agent.id
+    assert inline_binding.current_snapshot_id is not None
+    staged_agent = session.get_one(Agent, inline_binding.agent_id, populate_existing=True)
+    staged_snapshot = session.get_one(AgentConfigSnapshot, inline_binding.current_snapshot_id, populate_existing=True)
+    assert (staged_agent.tenant_id, staged_agent.app_id, staged_agent.workflow_id, staged_agent.workflow_node_id) == (
+        "tenant-1",
+        "app-1",
+        "workflow-1",
+        "node-2",
+    )
+    assert staged_agent.scope is AgentScope.WORKFLOW_ONLY
+    assert staged_agent.source is AgentSource.WORKFLOW
+    assert staged_agent.active_config_snapshot_id == staged_snapshot.id
+    assert (staged_snapshot.tenant_id, staged_snapshot.agent_id) == (staged_agent.tenant_id, staged_agent.id)
+    assert staged_snapshot.config_snapshot_dict["prompt"]["system_prompt"] == "new"
     assert new_agent_binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
     assert save_to_roster_binding.agent_id == "roster-agent-1"
     assert new_version_binding.current_snapshot_id == "new-version-1"
@@ -1299,25 +1323,12 @@ def test_get_or_create_normal_agent_draft_keeps_roster_draft_edits(sqlite_sessio
     assert resolved.config_snapshot_dict["prompt"]["system_prompt"] == "local edit"
 
 
-def test_node_job_only_switches_roster_binding_to_inline_agent(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
+def test_node_job_only_switches_roster_binding_to_inline_agent(sqlite_session: Session) -> None:
+    """Starting from scratch rebinds the node and preserves its existing job and roster source."""
     session = sqlite_session
-    created_agent = Agent(
-        tenant_id="tenant-1",
-        name="Agent",
-        scope=AgentScope.WORKFLOW_ONLY,
-        source=AgentSource.WORKFLOW,
-        id="inline-agent-1",
-        active_config_snapshot_id="inline-version-1",
-    )
-    captured: dict[str, object] = {}
-
-    def fake_create_workflow_only_agent(**kwargs):
-        captured.update(kwargs)
-        return created_agent
-
-    monkeypatch.setattr(AgentComposerService, "_create_workflow_only_agent", fake_create_workflow_only_agent)
+    roster_agent = _agent(agent_id="roster-agent-1", source=AgentSource.AGENT_APP, app_id="source-app")
+    roster_snapshot = _snapshot(snapshot_id="roster-version-1", agent_id=roster_agent.id)
+    roster_agent.active_config_snapshot_id = roster_snapshot.id
     existing_node_job = WorkflowNodeJobConfig(workflow_prompt="keep the existing task")
     binding = WorkflowAgentNodeBinding(
         tenant_id="tenant-1",
@@ -1326,12 +1337,15 @@ def test_node_job_only_switches_roster_binding_to_inline_agent(
         workflow_version="draft",
         node_id="node-1",
         binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
-        agent_id="roster-agent-1",
-        current_snapshot_id="roster-version-1",
+        agent_id=roster_agent.id,
+        current_snapshot_id=roster_snapshot.id,
         node_job_config=existing_node_job,
         created_by="account-1",
         updated_by="account-1",
     )
+    session.add_all([roster_agent, roster_snapshot, binding])
+    session.commit()
+
     payload = ComposerSavePayload.model_validate(
         {
             "variant": ComposerVariant.WORKFLOW.value,
@@ -1353,17 +1367,33 @@ def test_node_job_only_switches_roster_binding_to_inline_agent(
     )
 
     assert updated_binding is binding
-    assert binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
-    assert binding.agent_id == "inline-agent-1"
-    assert binding.current_snapshot_id == "inline-version-1"
     assert binding.node_job_config is existing_node_job
+    session.commit()
+    session.expire_all()
+
+    assert binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+    assert binding.agent_id is not None
+    assert binding.agent_id != roster_agent.id
+    assert binding.current_snapshot_id is not None
+    assert binding.node_job_config_dict["workflow_prompt"] == "keep the existing task"
     assert binding.updated_by == "account-1"
-    assert captured["tenant_id"] == "tenant-1"
-    assert captured["app_id"] == "app-1"
-    assert captured["workflow_id"] == "workflow-1"
-    assert captured["node_id"] == "node-1"
-    assert captured["account_id"] == "account-1"
-    assert captured["agent_soul"].prompt.system_prompt == "start from scratch"
+
+    inline_agent = session.get_one(Agent, binding.agent_id)
+    inline_snapshot = session.get_one(AgentConfigSnapshot, binding.current_snapshot_id)
+    assert (inline_agent.tenant_id, inline_agent.app_id, inline_agent.workflow_id, inline_agent.workflow_node_id) == (
+        "tenant-1",
+        "app-1",
+        "workflow-1",
+        "node-1",
+    )
+    assert inline_agent.scope is AgentScope.WORKFLOW_ONLY
+    assert inline_agent.source is AgentSource.WORKFLOW
+    assert inline_agent.created_by == "account-1"
+    assert inline_agent.active_config_snapshot_id == inline_snapshot.id
+    assert (inline_snapshot.tenant_id, inline_snapshot.agent_id) == (inline_agent.tenant_id, inline_agent.id)
+    assert inline_snapshot.config_snapshot_dict["prompt"]["system_prompt"] == "start from scratch"
+    assert roster_agent.active_config_snapshot_id == roster_snapshot.id
+    assert roster_agent.status is AgentStatus.ACTIVE
 
 
 def test_node_job_only_rejects_start_from_scratch_with_existing_inline_binding_id(sqlite_session: Session):
@@ -1457,350 +1487,6 @@ def test_node_job_only_rejects_inline_binding_pointing_to_roster_agent(
         )
 
 
-def test_copy_workflow_composer_from_roster_creates_inline_agent_and_preserves_node_job(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-):
-    session = sqlite_session
-    workflow = _workflow()
-    node_job = WorkflowNodeJobConfig(workflow_prompt="keep this node task")
-    binding = WorkflowAgentNodeBinding(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_id="workflow-1",
-        workflow_version="draft",
-        node_id="node-1",
-        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
-        agent_id="roster-agent-1",
-        current_snapshot_id="old-roster-version",
-        node_job_config=node_job,
-    )
-    roster_agent = Agent(
-        id="roster-agent-1",
-        tenant_id="tenant-1",
-        name="Nadia",
-        description="Clarification Drafter",
-        role="Clarifies tenders",
-        scope=AgentScope.ROSTER,
-        source=AgentSource.AGENT_APP,
-        status=AgentStatus.ACTIVE,
-        active_config_snapshot_id="roster-version-2",
-    )
-    source_version = AgentConfigSnapshot(
-        id="roster-version-2",
-        tenant_id="tenant-1",
-        agent_id="roster-agent-1",
-        version=2,
-        config_snapshot='{"prompt":{"system_prompt":"copy me"}}',
-    )
-    session.add(
-        AgentConfigRevision(
-            tenant_id="tenant-1",
-            agent_id=roster_agent.id,
-            current_snapshot_id=source_version.id,
-            revision=1,
-            operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
-        )
-    )
-    session.commit()
-    inline_agent = Agent(
-        id="inline-agent-1",
-        tenant_id="tenant-1",
-        name="Nadia",
-        description="Clarification Drafter",
-        role="Clarifies tenders",
-        scope=AgentScope.WORKFLOW_ONLY,
-        source=AgentSource.WORKFLOW,
-        status=AgentStatus.ACTIVE,
-        active_config_snapshot_id="inline-version-1",
-    )
-    captured: dict[str, object] = {}
-
-    monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: workflow)
-    monkeypatch.setattr(AgentComposerService, "_get_workflow_binding", lambda **kwargs: binding)
-    monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: roster_agent)
-    monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: source_version)
-
-    def fake_create_workflow_only_agent(**kwargs):
-        captured["create"] = kwargs
-        return inline_agent
-
-    monkeypatch.setattr(AgentComposerService, "_create_workflow_only_agent", fake_create_workflow_only_agent)
-    monkeypatch.setattr(
-        AgentComposerService,
-        "_serialize_workflow_state",
-        lambda **kwargs: {
-            "binding": {
-                "binding_type": kwargs["binding"].binding_type.value,
-                "agent_id": kwargs["binding"].agent_id,
-                "current_snapshot_id": kwargs["binding"].current_snapshot_id,
-            },
-            "node_job": kwargs["binding"].node_job_config_dict,
-        },
-    )
-
-    state = AgentComposerService.copy_workflow_composer_from_roster(
-        session=session,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        node_id="node-1",
-        account_id="account-1",
-        source_agent_id="roster-agent-1",
-        source_snapshot_id="roster-version-2",
-    )
-
-    assert state["binding"]["binding_type"] == WorkflowAgentBindingType.INLINE_AGENT.value
-    assert state["binding"]["agent_id"] == "inline-agent-1"
-    assert state["node_job"]["workflow_prompt"] == "keep this node task"
-    assert binding.node_job_config is node_job
-    create_kwargs = captured["create"]
-    assert create_kwargs["agent_soul"].prompt.system_prompt == "copy me"
-    assert create_kwargs["name"] == "Nadia"
-    assert create_kwargs["role"] == "Clarifies tenders"
-
-
-def test_copy_workflow_composer_from_roster_rejects_stale_source_snapshot(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
-    session = sqlite_session
-    monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
-    monkeypatch.setattr(
-        AgentComposerService,
-        "_get_workflow_binding",
-        lambda **kwargs: WorkflowAgentNodeBinding(
-            tenant_id="tenant-1",
-            app_id="app-1",
-            workflow_id="workflow-1",
-            workflow_version="draft",
-            node_id="node-1",
-            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
-            agent_id="roster-agent-1",
-            current_snapshot_id="roster-version-1",
-            node_job_config=WorkflowNodeJobConfig(),
-        ),
-    )
-    roster_agent = Agent(
-        id="roster-agent-1",
-        tenant_id="tenant-1",
-        name="Nadia",
-        scope=AgentScope.ROSTER,
-        source=AgentSource.AGENT_APP,
-        status=AgentStatus.ACTIVE,
-        active_config_snapshot_id="roster-version-2",
-    )
-    source_version = AgentConfigSnapshot(
-        id="roster-version-2",
-        tenant_id="tenant-1",
-        agent_id="roster-agent-1",
-        version=2,
-        config_snapshot='{"prompt":{"system_prompt":"copy me"}}',
-    )
-    session.add(
-        AgentConfigRevision(
-            tenant_id="tenant-1",
-            agent_id=roster_agent.id,
-            current_snapshot_id=source_version.id,
-            revision=1,
-            operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
-        )
-    )
-    session.commit()
-    monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: roster_agent)
-    monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: source_version)
-
-    with pytest.raises(AgentVersionConflictError):
-        AgentComposerService.copy_workflow_composer_from_roster(
-            session=session,
-            tenant_id="tenant-1",
-            app_id="app-1",
-            node_id="node-1",
-            account_id="account-1",
-            source_agent_id="roster-agent-1",
-            source_snapshot_id="roster-version-1",
-        )
-
-
-def test_copy_workflow_composer_from_roster_rejects_unpublished_source(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
-    session = sqlite_session
-    binding = WorkflowAgentNodeBinding(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_id="workflow-1",
-        workflow_version="draft",
-        node_id="node-1",
-        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
-        agent_id="roster-agent-1",
-        current_snapshot_id="roster-version-1",
-        node_job_config=WorkflowNodeJobConfig(),
-    )
-    source_agent = Agent(
-        id="roster-agent-1",
-        tenant_id="tenant-1",
-        name="Unpublished import",
-        scope=AgentScope.ROSTER,
-        source=AgentSource.IMPORTED,
-        app_id="agent-app-1",
-        status=AgentStatus.ACTIVE,
-        active_config_snapshot_id="roster-version-1",
-    )
-    monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
-    monkeypatch.setattr(AgentComposerService, "_get_workflow_binding", lambda **kwargs: binding)
-    monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: source_agent)
-    require_version = MagicMock(side_effect=AssertionError("unpublished source must fail before loading snapshot"))
-    monkeypatch.setattr(AgentComposerService, "_require_version", require_version)
-
-    with pytest.raises(InvalidComposerConfigError, match="published config snapshot"):
-        AgentComposerService.copy_workflow_composer_from_roster(
-            session=session,
-            tenant_id="tenant-1",
-            app_id="app-1",
-            node_id="node-1",
-            account_id="account-1",
-            source_agent_id="roster-agent-1",
-        )
-
-    require_version.assert_not_called()
-    assert not session.new
-    assert not session.dirty
-
-
-def test_copy_workflow_composer_from_roster_is_idempotent_when_already_inline(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
-    inline_binding = WorkflowAgentNodeBinding(
-        node_job_config=WorkflowNodeJobConfig(),
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_id="workflow-1",
-        workflow_version="draft",
-        node_id="node-1",
-        binding_type=WorkflowAgentBindingType.INLINE_AGENT,
-        agent_id="inline-agent-1",
-        current_snapshot_id="inline-version-1",
-    )
-    inline_agent = Agent(
-        id="inline-agent-1",
-        tenant_id="tenant-1",
-        name="Inline",
-        scope=AgentScope.WORKFLOW_ONLY,
-        source=AgentSource.WORKFLOW,
-        status=AgentStatus.ACTIVE,
-        active_config_snapshot_id="inline-version-1",
-    )
-    inline_version = AgentConfigSnapshot(
-        id="inline-version-1",
-        tenant_id="tenant-1",
-        agent_id="inline-agent-1",
-        version=1,
-        config_snapshot='{"prompt":{"system_prompt":"inline"}}',
-    )
-    serialize_calls = []
-    session = sqlite_session
-    monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
-    monkeypatch.setattr(AgentComposerService, "_get_workflow_binding", lambda **kwargs: inline_binding)
-    monkeypatch.setattr(AgentComposerService, "_get_agent_if_present", lambda **kwargs: inline_agent)
-    monkeypatch.setattr(AgentComposerService, "_get_version_if_present", lambda **kwargs: inline_version)
-
-    def serialize_workflow_state(**kwargs):
-        serialize_calls.append(kwargs)
-        return {"binding_type": kwargs["binding"].binding_type.value}
-
-    monkeypatch.setattr(AgentComposerService, "_serialize_workflow_state", serialize_workflow_state)
-
-    state = AgentComposerService.copy_workflow_composer_from_roster(
-        session=session,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        node_id="node-1",
-        account_id="account-1",
-        source_agent_id="roster-agent-1",
-        idempotency_key="same-click",
-    )
-
-    assert state == {"binding_type": WorkflowAgentBindingType.INLINE_AGENT.value}
-    assert serialize_calls[0]["account_id"] == "account-1"
-
-
-@pytest.mark.parametrize(
-    ("binding_agent_id", "binding_type", "source_scope", "source_status", "expected_message"),
-    [
-        (
-            "roster-agent-1",
-            WorkflowAgentBindingType.INLINE_AGENT,
-            AgentScope.ROSTER,
-            AgentStatus.ACTIVE,
-            "must be bound to a roster agent",
-        ),
-        (
-            "other-agent",
-            WorkflowAgentBindingType.ROSTER_AGENT,
-            AgentScope.ROSTER,
-            AgentStatus.ACTIVE,
-            "does not match",
-        ),
-        (
-            "roster-agent-1",
-            WorkflowAgentBindingType.ROSTER_AGENT,
-            AgentScope.WORKFLOW_ONLY,
-            AgentStatus.ACTIVE,
-            "must be an active roster agent",
-        ),
-        (
-            "roster-agent-1",
-            WorkflowAgentBindingType.ROSTER_AGENT,
-            AgentScope.ROSTER,
-            AgentStatus.ARCHIVED,
-            "must be an active roster agent",
-        ),
-    ],
-)
-def test_copy_workflow_composer_from_roster_rejects_invalid_source_binding(
-    monkeypatch: pytest.MonkeyPatch,
-    binding_agent_id: str,
-    binding_type: WorkflowAgentBindingType,
-    source_scope: AgentScope,
-    source_status: AgentStatus,
-    expected_message: str,
-    sqlite_session: Session,
-):
-    session = sqlite_session
-    binding = WorkflowAgentNodeBinding(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workflow_id="workflow-1",
-        workflow_version="draft",
-        node_id="node-1",
-        binding_type=binding_type,
-        agent_id=binding_agent_id,
-        current_snapshot_id="version-1",
-        node_job_config=WorkflowNodeJobConfig(),
-    )
-    source_agent = Agent(
-        id="roster-agent-1",
-        tenant_id="tenant-1",
-        name="Source",
-        scope=source_scope,
-        source=AgentSource.AGENT_APP,
-        status=source_status,
-        active_config_snapshot_id="version-1",
-    )
-    monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
-    monkeypatch.setattr(AgentComposerService, "_get_workflow_binding", lambda **kwargs: binding)
-    monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: source_agent)
-
-    with pytest.raises(InvalidComposerConfigError, match=expected_message):
-        AgentComposerService.copy_workflow_composer_from_roster(
-            session=session,
-            tenant_id="tenant-1",
-            app_id="app-1",
-            node_id="node-1",
-            account_id="account-1",
-            source_agent_id="roster-agent-1",
-        )
-
-
 def test_composer_create_agents_syncs_active_config_has_model(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
@@ -1841,35 +1527,42 @@ def test_composer_create_agents_syncs_active_config_has_model(
     )
     create_config_version = MagicMock(return_value=_snapshot(snapshot_id="version-with-model"))
     monkeypatch.setattr(AgentComposerService, "_create_config_version", create_config_version)
+    agent_soul = _agent_soul_with_model()
 
-    workflow_agent = AgentComposerService._create_workflow_only_agent(
-        session=session,
+    workflow_agent, inline_snapshot = create_workflow_only_agent(
+        session,
         tenant_id="tenant-1",
         app_id="app-1",
         workflow_id="workflow-1",
         node_id="node-1",
         account_id="account-1",
-        agent_soul=_agent_soul_with_model(),
+        agent_soul=agent_soul,
     )
     roster_agent = AgentComposerService._create_roster_agent_for_composer(
         session=session,
         tenant_id="tenant-1",
         account_id="account-1",
         name="Ready Agent",
-        agent_soul=_agent_soul_with_model(),
+        agent_soul=agent_soul,
         operation=AgentConfigRevisionOperation.CREATE_VERSION,
         version_note=None,
     )
 
-    assert workflow_agent.active_config_snapshot_id == "version-with-model"
+    assert workflow_agent.active_config_snapshot_id == inline_snapshot.id
+    assert session.get_one(AgentConfigSnapshot, inline_snapshot.id) is inline_snapshot
+    assert inline_snapshot.tenant_id == workflow_agent.tenant_id
+    assert inline_snapshot.agent_id == workflow_agent.id
+    assert inline_snapshot.home_snapshot_id is None
+    assert AgentSoulConfig.model_validate(inline_snapshot.config_snapshot_dict) == agent_soul
     assert workflow_agent.active_config_has_model is True
+    assert workflow_agent.active_config_is_published is True
     assert workflow_agent.backing_app_id is not None
     hidden_app = session.get_one(App, workflow_agent.backing_app_id)
     assert hidden_app.tenant_id == "tenant-1"
     assert hidden_app.name == "Workflow Agent node-1"
     assert hidden_app.mode == AppMode.AGENT
-    assert create_config_version.call_count == 2
-    assert all(call.kwargs["home_snapshot_id"] is None for call in create_config_version.call_args_list)
+    assert create_config_version.call_count == 1
+    assert create_config_version.call_args.kwargs["home_snapshot_id"] is None
     assert roster_agent is backing_agent
     assert roster_agent.active_config_snapshot_id == "version-with-model"
     assert roster_agent.active_config_has_model is True

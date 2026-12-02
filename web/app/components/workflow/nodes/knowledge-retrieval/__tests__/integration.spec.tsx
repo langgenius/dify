@@ -26,8 +26,10 @@ import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { RETRIEVE_METHOD, RETRIEVE_TYPE } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
-import { DatasetsDetailContext } from '../../../datasets-detail-store/provider'
-import { createDatasetsDetailStore } from '../../../datasets-detail-store/store'
+import {
+  createDatasetsDetailStore,
+  DatasetsDetailContext,
+} from '../../../datasets-detail-store/store'
 import { BlockEnum, VarType } from '../../../types'
 import AddDataset from '../components/add-dataset'
 import DatasetItem from '../components/dataset-item'
@@ -385,6 +387,13 @@ describe('knowledge-retrieval path', () => {
       ).toBeInTheDocument()
       expect(screen.getByDisplayValue('agent')).toBeInTheDocument()
       expect(screen.queryByDisplayValue('stale-value')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+      await waitFor(() =>
+        expect(
+          screen.queryByText('workflowModels.nodes.knowledgeRetrieval.metadata.panel.title'),
+        ).not.toBeInTheDocument(),
+      )
     })
 
     it('should call handleAddCondition with the chosen metadata item', async () => {
@@ -434,14 +443,21 @@ describe('knowledge-retrieval path', () => {
         <ConditionValueMethod valueMethod="variable" onValueMethodChange={onValueMethodChange} />,
       )
 
-      await user.click(screen.getByRole('button', { name: /variable/i }))
-      const choices = within(screen.getByRole('dialog'))
-      await user.click(choices.getByText('Variable'))
+      const trigger = screen.getByRole('button', { name: /variable/i })
+      await user.click(trigger)
+      const menu = within(screen.getByRole('menu'))
+      await user.click(menu.getByRole('menuitemradio', { name: 'Variable' }))
       expect(onValueMethodChange).not.toHaveBeenCalled()
-      await user.click(choices.getByText('Constant'))
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+      await user.click(trigger)
+      await user.click(
+        within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Constant' }),
+      )
 
       expect(onValueMethodChange).toHaveBeenCalledTimes(1)
       expect(onValueMethodChange).toHaveBeenCalledWith('constant')
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
     })
 
     it('should select workflow and common variables', async () => {

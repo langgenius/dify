@@ -341,6 +341,17 @@ export function knowledgeFsPolicies(consoleQuery: ConsoleQuery): ConsolePolicies
         },
       },
     },
+    agentAccess: {
+      workspace: {
+        patch: {
+          // The switch stays in pending state until agentAccess queries reload on both success and failure.
+          mutationOptions: {
+            onSettled: (_data, _error, _variables, _result, { client }) =>
+              invalidateQueryKeys(client, [consoleQuery.knowledgeFs.agentAccess.key()]),
+          },
+        },
+      },
+    },
   }
 }
 

@@ -141,6 +141,8 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
         root_node_id: str | None = None,
+        streamed_run_id: str | None = None,
+        stream_idle_timeout: float | None = None,
     ):
         """
         App Content Generate
@@ -152,6 +154,9 @@ class AppGenerateService:
         :param args: args
         :param invoke_from: invoke from
         :param streaming: streaming
+        :param streamed_run_id: the run id of a streamed workflow or chatflow run; a fresh uuid4 when None
+        :param stream_idle_timeout: seconds a streamed workflow or chatflow run's stream may stay silent before it
+            ends; core's default when None
         :return:
         """
         used_at = naive_utc_now()
@@ -168,6 +173,8 @@ class AppGenerateService:
                 root_node_id=root_node_id,
                 session=session,
                 rate_limit_lease=rate_limit_lease,
+                streamed_run_id=streamed_run_id,
+                stream_idle_timeout=stream_idle_timeout,
             ),
         )
         if (
@@ -250,6 +257,8 @@ class AppGenerateService:
         root_node_id: str | None,
         session: Session,
         rate_limit_lease: RateLimitLease,
+        streamed_run_id: str | None = None,
+        stream_idle_timeout: float | None = None,
     ):
         """Dispatch an admitted request while its workspace and app slots are held.
 
@@ -257,7 +266,11 @@ class AppGenerateService:
         and workflow reads. Release its connection before execution and leave
         the loaded workflow usable. The caller releases the lease for a blocking
         result or an exception, and a streaming result owns it until termination.
+
+        Streaming workflow and chatflow runs honor a supplied run ID and idle timeout.
         """
+        # Passed only when given, so every other caller makes the call it made before.
+        idle_timeout = {} if stream_idle_timeout is None else {"idle_timeout": stream_idle_timeout}
         effective_mode = (
             AppMode.AGENT_CHAT
             if app_model.is_agent_with_session(session=session) and app_model.mode != AppMode.AGENT_CHAT
@@ -366,7 +379,7 @@ class AppGenerateService:
                         invoke_from=invoke_from,
                         streaming=True,
                         call_depth=0,
-                        workflow_run_id=workflow_run_id,
+                        workflow_run_id=streamed_run_id or workflow_run_id,
                     )
                     payload_json = payload.model_dump_json()
 
@@ -380,6 +393,7 @@ class AppGenerateService:
                                 AppMode.ADVANCED_CHAT,
                                 payload.workflow_run_id,
                                 on_subscribe=on_subscribe,
+                                **idle_timeout,
                             ),
                         ),
                     )
@@ -457,7 +471,7 @@ class AppGenerateService:
                         streaming=True,
                         call_depth=0,
                         root_node_id=root_node_id,
-                        workflow_run_id=workflow_run_id,
+                        workflow_run_id=streamed_run_id or workflow_run_id,
                     )
                     payload_json = payload.model_dump_json()
 
@@ -471,6 +485,7 @@ class AppGenerateService:
                                 AppMode.WORKFLOW,
                                 payload.workflow_run_id,
                                 on_subscribe=on_subscribe,
+                                **idle_timeout,
                             ),
                         ),
                     )

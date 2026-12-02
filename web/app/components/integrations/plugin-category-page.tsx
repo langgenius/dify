@@ -70,7 +70,7 @@ const PluginCategoryPageContent = ({
         onSwitchToMarketplace={onSwitchToMarketplace}
         toolbarAction={toolbarAction}
       />
-      <div className="absolute inset-0 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/plugin-drop:block" />
+      <div className="pointer-events-none absolute inset-0 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/plugin-drop:block" />
       {currentFile && (
         <InstallFromLocalPackage
           file={currentFile}

@@ -32,7 +32,7 @@ async function setup({ permissions = ['snippets.create_and_modify'], direct = fa
   )
   if (!direct) {
     await page.getByRole('button', { name: 'snippet.create', exact: true }).click()
-    await page.getByRole('button', { name: 'snippet.importDSLFile' }).click()
+    await page.getByRole('menuitem', { name: 'snippet.importDSLFile' }).click()
   }
   const dialog = page.getByRole('dialog', { name: 'snippet.importDialogTitle' })
   await expect.element(dialog).toBeVisible()

@@ -3,12 +3,20 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ACCOUNT_SETTING_TAB as TAB } from '../constants'
 import { settingsQueryParamName, settingsQueryParser } from '../query-params'
 import { SettingsModal } from '../settings-modal'
 
 const featureFlags = vi.hoisted(() => ({ NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: true }))
+const imPlatformChunkGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
+vi.mock('@/features/contacts/im-platform/account-setting-page', async () => {
+  if (imPlatformChunkGate.wait) await imPlatformChunkGate.wait
+  return {
+    ContactsImPlatformAccountSettingPage: () => <div>IM Platform Settings</div>,
+  }
+})
 vi.mock('@/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/env')>()
   return {
@@ -135,6 +143,7 @@ it('exposes the Members content title as a heading', async () => {
 
 beforeEach(() => {
   featureFlags.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN = true
+  imPlatformChunkGate.wait = null
 })
 
 it('opens preferences from the URL control, switches real pages, and closes with shallow replace updates', async () => {
@@ -418,3 +427,27 @@ it.each(['normal', 'dataset_operator'] as const)(
     expect(within(dialog).queryByText('common.settings.ipPolicyEmptyTitle')).not.toBeInTheDocument()
   },
 )
+
+it('keeps the active settings panel mounted without flashing fallback while switching to a suspending tab', async () => {
+  const user = userEvent.setup()
+  const chunkDeferred = createDeferred()
+  imPlatformChunkGate.wait = chunkDeferred.promise
+
+  const { onUrlUpdate } = renderSettings(TAB.PREFERENCES)
+  const dialog = await findSettings()
+  expect(within(dialog).getByText('common.theme.label')).toBeInTheDocument()
+
+  await user.click(within(dialog).getByRole('button', { name: 'contacts.imPlatform.title' }))
+
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(TAB.IM_PLATFORM),
+  )
+  expect(within(dialog).getByText('common.theme.label')).toBeInTheDocument()
+  expect(within(dialog).queryByRole('progressbar')).not.toBeInTheDocument()
+
+  chunkDeferred.resolve()
+  expect(await within(dialog).findByText('IM Platform Settings')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
+    'contacts.imPlatform.title',
+  )
+})

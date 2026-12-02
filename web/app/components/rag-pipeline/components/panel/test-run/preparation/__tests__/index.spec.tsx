@@ -3,8 +3,10 @@ import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-so
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { createDataSourceStore } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
-import { DataSourceContext } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store/provider'
+import {
+  createDataSourceStore,
+  DataSourceContext,
+} from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { createRagPipelineSliceSlice } from '@/app/components/rag-pipeline/store'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'

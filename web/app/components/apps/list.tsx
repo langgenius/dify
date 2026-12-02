@@ -1,8 +1,8 @@
 'use client'
 
-import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { AppListCreationDialog } from './app-list-creation-modals'
+import type { AppListQuery } from './queries'
 import type { AppListUrlQuery } from './query-params'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
@@ -20,6 +20,7 @@ import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
+import { buildAppListQueryInput } from './queries'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
 
 const TagManagementDialog = dynamic(
@@ -37,7 +38,6 @@ const isPushedCreationEntry = () => window.history.state?.[PUSHED_CREATION_ENTRY
 const markPushedCreationEntry = () =>
   window.history.replaceState({ ...window.history.state, [PUSHED_CREATION_ENTRY]: true }, '')
 
-type AppListQuery = NonNullable<GetAppsData['query']>
 type AppListSortBy = NonNullable<AppListQuery['sort_by']>
 type AppListCategory = AppListUrlQuery['category']
 
@@ -71,15 +71,14 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     creatorIDs.length > 0
 
   const appListQuery = useMemo<AppListQuery>(
-    () => ({
-      page: 1,
-      limit: 30,
-      name: debouncedKeywords,
-      sort_by: sortBy,
-      ...(tagIDs.length ? { tag_ids: tagIDs } : {}),
-      ...(creatorIDs.length ? { creator_ids: creatorIDs } : {}),
-      ...(category !== 'all' ? { mode: category } : {}),
-    }),
+    () =>
+      buildAppListQueryInput({
+        category,
+        creatorIDs,
+        keywords: debouncedKeywords,
+        sort_by: sortBy,
+        tagIDs,
+      }),
     [category, creatorIDs, debouncedKeywords, sortBy, tagIDs],
   )
 
@@ -166,7 +165,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         }}
         className="group/dsl-drop relative flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
       >
-        <div className="absolute inset-0 z-50 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/dsl-drop:block"></div>
+        <div className="pointer-events-none absolute inset-0 z-50 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/dsl-drop:block"></div>
 
         <div
           ref={scrollViewportRef}

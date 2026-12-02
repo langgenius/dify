@@ -12,9 +12,8 @@ import {
 } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import { API_PREFIX } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace } from '@/features/marketplace/client'
@@ -34,6 +33,7 @@ type Props = Readonly<{
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   className?: string
+  onDelete?: () => void
   plugin: PluginDetail
 }>
 
@@ -41,6 +41,7 @@ const PluginItem: FC<Props> = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   className,
+  onDelete,
   plugin,
 }) => {
   const { t } = useTranslation(['plugin'])
@@ -49,12 +50,10 @@ const PluginItem: FC<Props> = ({
     v.selectedItem?.type === 'plugin' ? v.selectedItem.id : undefined,
   )
   const setSelectedItem = usePluginPageContext((v) => v.setSelectedItem)
-  const { refreshPluginList } = useRefreshPluginList()
 
   const {
     source,
     tenant_id,
-    installation_id,
     plugin_unique_identifier,
     meta,
     plugin_id,
@@ -97,10 +96,6 @@ const PluginItem: FC<Props> = ({
   const isDeprecated = useMemo(() => {
     return status === 'deleted' && !!deprecated_reason
   }, [status, deprecated_reason])
-
-  const handleDelete = useCallback(() => {
-    refreshPluginList({ category } as any)
-  }, [category, refreshPluginList])
 
   const getValueFromI18nObject = useRenderI18nObject()
   const title = getValueFromI18nObject(label)
@@ -200,15 +195,13 @@ const PluginItem: FC<Props> = ({
               <div className="pointer-events-none absolute inset-e-0 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
                 <Action
                   pluginUniqueIdentifier={plugin_unique_identifier}
-                  installationId={installation_id}
                   author={author}
                   pluginName={name}
-                  usedInApps={5}
                   isShowFetchNewVersion={canUpdatePlugin && source === PluginSource.github}
                   isShowInfo={source === PluginSource.github}
                   isShowDelete={canDeletePlugin}
                   meta={meta}
-                  onDelete={handleDelete}
+                  onDelete={onDelete}
                   category={category}
                 />
               </div>

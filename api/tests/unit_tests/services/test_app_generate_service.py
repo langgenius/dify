@@ -4,7 +4,7 @@ import uuid
 from collections import defaultdict, deque
 from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
-from typing import override
+from typing import Any, override
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
@@ -57,6 +57,26 @@ Covers:
 # ---------------------------------------------------------------------------
 # Helpers / Fakes
 # ---------------------------------------------------------------------------
+# What a run job passes for a streamed graph run: the run id it chose and its wait as the stream's idle timeout.
+CHOSEN_RUN: dict[str, Any] = {"streamed_run_id": "chosen-run", "stream_idle_timeout": 7}
+
+
+def _assert_run_id_and_idle_timeout(
+    new_spy: MagicMock, retrieve_spy: MagicMock, mode: AppMode, run_id: str, given: Mapping[str, Any]
+) -> None:
+    """Without the run job's arguments the calls are the ones made before them: a fresh uuid4 for the run and core's
+    own idle timeout. With them, the run takes the chosen id and the stream the given idle timeout."""
+    chosen = new_spy.call_args.kwargs["workflow_run_id"]
+    retrieved = retrieve_spy.call_args
+    if not given:
+        assert uuid.UUID(chosen).version == 4
+        assert retrieved.args == (mode, run_id)
+        assert set(retrieved.kwargs) == {"on_subscribe"}
+        return
+    assert chosen == given["streamed_run_id"]
+    assert retrieved.kwargs["idle_timeout"] == given["stream_idle_timeout"]
+
+
 class _DummyRateLimit:
     """Minimal stand-in for RateLimit that never touches Redis.
 
@@ -552,11 +572,14 @@ class TestAppGenerateServiceCases:
             assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
 
         # -- ADVANCED_CHAT streaming --------------------------------------------
-        def test_advanced_chat_streaming(self, mocker: MockerFixture, config_overrides: Callable[..., None]) -> None:
+        @pytest.mark.parametrize("given", [{}, CHOSEN_RUN], ids=["as before", "run id and idle timeout given"])
+        def test_advanced_chat_streaming(
+            self, mocker: MockerFixture, config_overrides: Callable[..., None], given: dict[str, Any]
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
             workflow = _make_workflow()
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
+            new_spy = mocker.patch(
                 "services.app_generate_service.AppExecutionParams.new",
                 return_value=MagicMock(workflow_run_id="wfr-1", model_dump_json=MagicMock(return_value="{}")),
             )
@@ -573,9 +596,11 @@ class TestAppGenerateServiceCases:
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=True,
                 session=self.session,
+                **given,
             )
             # In streaming mode it should go through retrieve_events, not generate
             retrieve_spy.assert_called_once()
+            _assert_run_id_and_idle_timeout(new_spy, retrieve_spy, AppMode.ADVANCED_CHAT, "wfr-1", given)
             # Dispatch is gated on subscribe; simulate the SSE layer entering the
             # subscription, which is what actually invokes on_subscribe.
             on_subscribe = retrieve_spy.call_args.kwargs["on_subscribe"]
@@ -741,11 +766,14 @@ class TestAppGenerateServiceCases:
             get_workflow.assert_called_once_with(app, InvokeFrom.SERVICE_API, workflow_id, session=session)
 
         # -- WORKFLOW streaming -------------------------------------------------
-        def test_workflow_streaming(self, mocker: MockerFixture, config_overrides: Callable[..., None]) -> None:
+        @pytest.mark.parametrize("given", [{}, CHOSEN_RUN], ids=["as before", "run id and idle timeout given"])
+        def test_workflow_streaming(
+            self, mocker: MockerFixture, config_overrides: Callable[..., None], given: dict[str, Any]
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
             workflow = _make_workflow()
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
+            new_spy = mocker.patch(
                 "services.app_generate_service.AppExecutionParams.new",
                 return_value=MagicMock(workflow_run_id="wfr-2", model_dump_json=MagicMock(return_value="{}")),
             )
@@ -766,8 +794,10 @@ class TestAppGenerateServiceCases:
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=True,
                 session=self.session,
+                **given,
             )
             retrieve_spy.assert_called_once()
+            _assert_run_id_and_idle_timeout(new_spy, retrieve_spy, AppMode.WORKFLOW, "wfr-2", given)
             # Dispatch is gated on subscribe; simulate the SSE layer entering the
             # subscription, which is what actually invokes on_subscribe.
             on_subscribe = retrieve_spy.call_args.kwargs["on_subscribe"]

@@ -8,7 +8,13 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useInfiniteQuery, useMutation, useQueries, useQuery } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
@@ -127,6 +133,7 @@ export function NewKnowledgeList() {
       }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
       initialPageParam: 1,
+      placeholderData: keepPreviousData,
     }),
   )
   const upgradeJobsQuery = useQuery(consoleQuery.datasets.knowledgeFsUpgradeJobs.get.queryOptions())
@@ -285,7 +292,9 @@ export function NewKnowledgeList() {
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">
-        {knowledgeSpacesQuery.isPending || (upgradeRecoveryPending && !hasVisibleKnowledge) ? (
+        {knowledgeSpacesQuery.isPending ||
+        (knowledgeSpacesQuery.isPlaceholderData && !hasVisibleKnowledge) ||
+        (upgradeRecoveryPending && !hasVisibleKnowledge) ? (
           <div className="px-4 pt-2 pb-8 sm:px-8">
             <NewKnowledgeLoadingState />
           </div>
@@ -360,7 +369,12 @@ export function NewKnowledgeList() {
               // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
               // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
               role="list"
-              className={cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
+              aria-busy={knowledgeSpacesQuery.isPlaceholderData || undefined}
+              className={cn(
+                'gap-2.5',
+                MAIN_NAV_APP_CARD_GRID_CLASS_NAME,
+                knowledgeSpacesQuery.isPlaceholderData && 'opacity-60 transition-opacity',
+              )}
               aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
             >
               {pendingUpgradeCards.map((upgrade) => (
