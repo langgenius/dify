@@ -18,7 +18,6 @@ import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { consoleQuery } from '@/service/console'
-import { useDeleteWorkflow, useUpdateWorkflow } from '../use-workflow'
 import {
   appWorkflowQueryOptions,
   appWorkflowVersionsInfiniteQueryOptions,
@@ -190,7 +189,7 @@ describe('generated workflow publication', () => {
   })
 })
 
-describe('useUpdateWorkflow', () => {
+describe('generated workflow version metadata update', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockWorkflowResponse.mockResolvedValue(createWorkflow())
@@ -199,48 +198,74 @@ describe('useUpdateWorkflow', () => {
 
   it.each([
     {
-      resource: {
-        kind: 'app',
-        collaborationEnabled: false,
-        appId: 'owner',
-        mode: 'workflow',
-      } satisfies EditorResource,
+      kind: 'app',
       path: '/apps/owner',
       key: (id: string) =>
         consoleQuery.apps.byAppId.workflows.get.key({ input: { params: { app_id: id } } }),
+      useUpdate: () => {
+        const { mutateAsync } = useMutation(
+          consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        )
+        return () =>
+          mutateAsync({
+            params: { app_id: 'owner', workflow_id: 'workflow-1' },
+            body: { marked_name: '', marked_comment: '' },
+          })
+      },
     },
     {
-      resource: { kind: 'knowledge-pipeline', pipelineId: 'owner' } satisfies EditorResource,
+      kind: 'knowledge-pipeline',
       path: '/rag/pipelines/owner',
       key: (id: string) =>
         consoleQuery.rag.pipelines.byPipelineId.workflows.get.key({
           input: { params: { pipeline_id: id } },
         }),
+      useUpdate: () => {
+        const { mutateAsync } = useMutation(
+          consoleQuery.rag.pipelines.byPipelineId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        )
+        return () =>
+          mutateAsync({
+            params: { pipeline_id: 'owner', workflow_id: 'workflow-1' },
+            body: { marked_name: '', marked_comment: '' },
+          })
+      },
     },
     {
-      resource: { kind: 'snippet', snippetId: 'owner' } satisfies EditorResource,
+      kind: 'snippet',
       path: '/snippets/owner',
       key: (id: string) =>
         consoleQuery.snippets.bySnippetId.workflows.get.key({
           input: { params: { snippet_id: id } },
         }),
+      useUpdate: () => {
+        const { mutateAsync } = useMutation(
+          consoleQuery.snippets.bySnippetId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        )
+        return () =>
+          mutateAsync({
+            params: { snippet_id: 'owner', workflow_id: 'workflow-1' },
+            body: { marked_name: '', marked_comment: '' },
+          })
+      },
     },
   ])(
-    'updates $resource.kind metadata and scopes list refresh to its owner',
-    async ({ resource, path, key }) => {
+    'updates $kind metadata and scopes list refresh to its owner',
+    async ({ path, key, useUpdate }) => {
       const queryClient = createQueryClient()
       queryClient.setQueryData(key('owner'), { cached: true })
       queryClient.setQueryData(key('other'), { cached: true })
-      const { result } = renderHook(() => useUpdateWorkflow(), {
+      const { result } = renderHook(() => useUpdate(), {
         wrapper: createWrapper(queryClient),
       })
       await act(async () => {
-        await result.current.mutateAsync({
-          resource,
-          versionId: 'workflow-1',
-          title: '',
-          releaseNotes: '',
-        })
+        await result.current()
       })
       const [url, , options] = mockRequest.mock.calls[0]!
       expect(new URL(url).pathname).toBe(`/console/api${path}/workflows/workflow-1`)
@@ -260,16 +285,22 @@ describe('useUpdateWorkflow', () => {
     queryClient.setQueryData(editorHistoryKey, { pages: [], pageParams: [] })
     queryClient.setQueryData(generatedHistoryKey, { pages: [], pageParams: [] })
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
-    const { result } = renderHook(() => useUpdateWorkflow(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        ),
+      {
+        wrapper: createWrapper(queryClient),
+      },
+    )
 
     await act(async () => {
       await result.current.mutateAsync({
-        resource: { kind: 'app', appId: 'app-1' },
-        versionId: 'workflow-1',
-        title: 'Release 1',
-        releaseNotes: 'Notes',
+        params: { app_id: 'app-1', workflow_id: 'workflow-1' },
+        body: { marked_name: 'Release 1', marked_comment: 'Notes' },
       })
     })
 
@@ -315,16 +346,22 @@ describe('useUpdateWorkflow', () => {
     mockWorkflowResponse.mockResolvedValue(
       createWorkflow({ id: 'workflow-1', marked_name: 'Release 1' }),
     )
-    const { result } = renderHook(() => useUpdateWorkflow(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        ),
+      {
+        wrapper: createWrapper(queryClient),
+      },
+    )
 
     await act(async () => {
       await result.current.mutateAsync({
-        resource: { kind: 'app', appId: 'app-1' },
-        versionId: 'workflow-1',
-        title: 'Release 1',
-        releaseNotes: '',
+        params: { app_id: 'app-1', workflow_id: 'workflow-1' },
+        body: { marked_name: 'Release 1', marked_comment: '' },
       })
     })
 
@@ -404,16 +441,22 @@ describe('useUpdateWorkflow', () => {
       environment_deployment: stagingDeployment,
     })
     mockWorkflowResponse.mockResolvedValueOnce(updatedWorkflow)
-    const { result } = renderHook(() => useUpdateWorkflow(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        ),
+      {
+        wrapper: createWrapper(queryClient),
+      },
+    )
 
     await act(async () => {
       await result.current.mutateAsync({
-        resource: { kind: 'app', appId: 'app-1' },
-        versionId: 'workflow-1',
-        title: '',
-        releaseNotes: '',
+        params: { app_id: 'app-1', workflow_id: 'workflow-1' },
+        body: { marked_name: '', marked_comment: '' },
       })
     })
 
@@ -474,16 +517,22 @@ describe('useUpdateWorkflow', () => {
     mockWorkflowResponse.mockResolvedValueOnce(
       createWorkflow({ marked_comment: 'Updated notes', marked_name: 'Updated release' }),
     )
-    const { result } = renderHook(() => useUpdateWorkflow(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        ),
+      {
+        wrapper: createWrapper(queryClient),
+      },
+    )
 
     await act(async () => {
       await result.current.mutateAsync({
-        resource: { kind: 'app', appId: 'app-1' },
-        versionId: 'workflow-1',
-        title: 'Updated release',
-        releaseNotes: 'Updated notes',
+        params: { app_id: 'app-1', workflow_id: 'workflow-1' },
+        body: { marked_name: 'Updated release', marked_comment: 'Updated notes' },
       })
     })
 
@@ -521,16 +570,22 @@ describe('useUpdateWorkflow', () => {
     queryClient.setQueryData(deploymentsQuery.queryKey, cachedDeployments)
     queryClient.setQueryData(publishedWorkflowQuery.queryKey, createWorkflow())
     mockWorkflowResponse.mockResolvedValueOnce(updatedWorkflow)
-    const { result } = renderHook(() => useUpdateWorkflow(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        ),
+      {
+        wrapper: createWrapper(queryClient),
+      },
+    )
 
     await act(async () => {
       await result.current.mutateAsync({
-        resource: { kind: 'app', appId: 'app-1' },
-        versionId: 'workflow-1',
-        title: 'New release',
-        releaseNotes: 'New notes',
+        params: { app_id: 'app-1', workflow_id: 'workflow-1' },
+        body: { marked_name: 'New release', marked_comment: 'New notes' },
       })
     })
 
@@ -563,16 +618,22 @@ describe('useUpdateWorkflow', () => {
     mockWorkflowResponse.mockResolvedValueOnce(
       createWorkflow({ marked_comment: 'New notes', marked_name: 'New release' }),
     )
-    const { result } = renderHook(() => useUpdateWorkflow(), {
-      wrapper: createWrapper(queryClient),
-    })
+    const { result } = renderHook(
+      () =>
+        useMutation(
+          consoleQuery.snippets.bySnippetId.workflows.byWorkflowId.patch.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        ),
+      {
+        wrapper: createWrapper(queryClient),
+      },
+    )
 
     await act(async () => {
       await result.current.mutateAsync({
-        resource: { kind: 'snippet', snippetId: 'snippet-1' },
-        versionId: 'workflow-1',
-        title: 'New release',
-        releaseNotes: 'New notes',
+        params: { snippet_id: 'snippet-1', workflow_id: 'workflow-1' },
+        body: { marked_name: 'New release', marked_comment: 'New notes' },
       })
     })
 
@@ -596,12 +657,43 @@ describe('generated workflow version deletion', () => {
         appId: 'owner',
         mode: 'workflow',
       } satisfies EditorResource,
+      useDelete: () => {
+        const { mutateAsync } = useMutation(
+          consoleQuery.apps.byAppId.workflows.byWorkflowId.delete.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        )
+        return (workflowId: string) =>
+          mutateAsync({ params: { app_id: 'owner', workflow_id: workflowId } })
+      },
     },
-    { resource: { kind: 'knowledge-pipeline', pipelineId: 'owner' } satisfies EditorResource },
-    { resource: { kind: 'snippet', snippetId: 'owner' } satisfies EditorResource },
+    {
+      resource: { kind: 'knowledge-pipeline', pipelineId: 'owner' } satisfies EditorResource,
+      useDelete: () => {
+        const { mutateAsync } = useMutation(
+          consoleQuery.rag.pipelines.byPipelineId.workflows.byWorkflowId.delete.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        )
+        return (workflowId: string) =>
+          mutateAsync({ params: { pipeline_id: 'owner', workflow_id: workflowId } })
+      },
+    },
+    {
+      resource: { kind: 'snippet', snippetId: 'owner' } satisfies EditorResource,
+      useDelete: () => {
+        const { mutateAsync } = useMutation(
+          consoleQuery.snippets.bySnippetId.workflows.byWorkflowId.delete.mutationOptions({
+            meta: { errorToast: false },
+          }),
+        )
+        return (workflowId: string) =>
+          mutateAsync({ params: { snippet_id: 'owner', workflow_id: workflowId } })
+      },
+    },
   ])(
     'resets cached $resource.kind version lists so they reload from the first page',
-    async ({ resource }) => {
+    async ({ resource, useDelete }) => {
       const queryClient = createQueryClient()
       const historyKey = workflowVersionHistoryInfiniteOptions(resource, { limit: 10 }).queryKey
       const otherHistoryKey = workflowVersionHistoryInfiniteOptions(
@@ -626,7 +718,7 @@ describe('generated workflow version deletion', () => {
         ],
         pageParams: [1],
       })
-      const { result } = renderHook(() => useDeleteWorkflow(resource), {
+      const { result } = renderHook(() => useDelete(), {
         wrapper: createWrapper(queryClient),
       })
 
