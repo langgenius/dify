@@ -13,7 +13,11 @@ logger = logging.getLogger(__name__)
 
 
 class AgentResourceCollectionService:
-    """Collect retired bindings, workspaces and Home Snapshots outside database sessions."""
+    """Collect retired Agent resources and purge archived Agents.
+
+    Destroy retired Workspaces, Bindings, and Home Snapshots outside database
+    sessions. Purge archived Agents after all requested resource cleanup succeeds.
+    """
 
     def __init__(self, *, store: AgentResourceCollectionStore, backend: AgentResourceCleanupBackend) -> None:
         """Use the detached collection store and the Agent backend cleanup client."""
