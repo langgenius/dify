@@ -11,7 +11,6 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/mcp-tool-availability'
 import { useGetLanguage } from '@/context/i18n'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { getProviderReference, matchesProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
 import { CollectionType } from '../../../tools/types'
@@ -68,7 +67,6 @@ function Tool({
   const [previousHasSearchText, setPreviousHasSearchText] = React.useState(hasSearchText)
   const isMCPTool = payload.type === CollectionType.mcp
   const isShowCanNotChooseMCPTip = !isMCPToolAllowed && isMCPTool
-  const theme = useResolvedTheme()
   const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
     return normalizeProviderIcon(payload.icon) ?? payload.icon
   }, [payload.icon])
@@ -76,10 +74,6 @@ function Tool({
     if (!payload.icon_dark) return undefined!
     return normalizeProviderIcon(payload.icon_dark) ?? payload.icon_dark
   }, [payload.icon_dark])
-  const providerIcon = useMemo<ToolWithProvider['icon']>(() => {
-    if (theme === 'dark' && normalizedIconDark) return normalizedIconDark
-    return normalizedIcon
-  }, [theme, normalizedIcon, normalizedIconDark])
   const getIsDisabled = useCallback(
     (tool: ToolType) => {
       if (!selectedTools || !selectedTools.length) return false
@@ -118,7 +112,13 @@ function Tool({
     <div
       className={cn('flex h-8 min-w-0 grow items-center', isShowCanNotChooseMCPTip && 'opacity-30')}
     >
-      <BlockIcon className="shrink-0" type={BlockEnum.Tool} toolIcon={providerIcon} />
+      <BlockIcon
+        className="shrink-0"
+        type={BlockEnum.Tool}
+        toolIcon={normalizedIcon}
+        toolIconDark={normalizedIconDark}
+        toolProviderType={payload.type}
+      />
       <div className="ms-2 flex w-0 grow items-center text-sm text-text-primary">
         <span className="max-w-62.5 truncate">
           {notShowProvider ? actions[0]?.label[language] : payload.label[language]}

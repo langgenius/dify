@@ -21,6 +21,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import Action from '@/app/components/workflow/block-selector/marketplace-plugin/action'
 import { useFeaturedToolsCollapsed } from '@/app/components/workflow/block-selector/storage'
 import { useGetLanguage } from '@/context/i18n'
@@ -285,7 +286,12 @@ function FeaturedToolUninstalledItem({
       target="_blank"
       rel="noopener noreferrer"
     >
-      <BlockIcon className="shrink-0" type={BlockEnum.Tool} toolIcon={plugin.icon} />
+      <BlockIcon
+        className="shrink-0"
+        type={BlockEnum.Tool}
+        toolIcon={plugin.icon}
+        toolIconDark={getDarkIconUrl(plugin.icon, plugin.icon_dark)}
+      />
       <span className="ms-2 truncate system-sm-medium text-text-secondary">{label}</span>
       <span
         aria-hidden
@@ -377,7 +383,13 @@ function FeaturedToolPreviewCard({ payload }: FeaturedToolPreviewCardProps) {
 
   return (
     <BlockSelectorPreviewCardContent>
-      <BlockIcon size="md" className="mb-2" type={BlockEnum.Tool} toolIcon={payload.plugin.icon} />
+      <BlockIcon
+        size="md"
+        className="mb-2"
+        type={BlockEnum.Tool}
+        toolIcon={payload.plugin.icon}
+        toolIconDark={getDarkIconUrl(payload.plugin.icon, payload.plugin.icon_dark)}
+      />
       <div className="mb-1 text-sm/5 text-text-primary">{payload.label}</div>
       <div className="text-xs leading-4.5 wrap-break-word text-text-secondary">
         {payload.description}

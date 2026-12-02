@@ -243,7 +243,7 @@ const ModelModal: FC<ModelModalProps> = ({
     if (mode === ModelModalModeEnum.configCustomModel) {
       return (
         <div className="mt-2 flex items-center">
-          <ModelIcon className="me-2 size-4 shrink-0" provider={provider} />
+          <ModelIcon size={16} className="me-2" provider={provider} />
           <div className="me-1 system-md-regular text-text-secondary">
             {renderI18nObject(provider.label)}
           </div>
@@ -257,7 +257,7 @@ const ModelModal: FC<ModelModalProps> = ({
     ) {
       return (
         <div className="mt-2 flex items-center">
-          <ModelIcon className="me-2 size-4 shrink-0" provider={provider} modelName={model.model} />
+          <ModelIcon size={16} className="me-2" provider={provider} modelName={model.model} />
           <div className="me-1 system-md-regular text-text-secondary">{model.model}</div>
           <Badge>{model.model_type}</Badge>
         </div>

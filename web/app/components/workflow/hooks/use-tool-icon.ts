@@ -4,19 +4,19 @@ import type { DataSourceNodeType } from '../nodes/data-source/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
 import type { Node, ToolWithProvider } from '../types'
+import type { ToolProviderCollections } from '../utils/tool-provider'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { resolveDatasourceIcon } from '@/app/components/rag-pipeline/utils/datasource-icon'
-import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { canFindTool } from '@/utils'
-import { matchesProviderReference } from '@/utils/provider-reference'
 import { useStore, useWorkflowStore } from '../store'
 import { BlockEnum } from '../types'
 import { matchDataSource } from '../utils/plugin-install-check'
+import { findToolProvider, getToolProviders } from '../utils/tool-provider'
 
 const isTriggerPluginNode = (data: Node['data']): data is PluginTriggerNodeType =>
   data.type === BlockEnum.TriggerPlugin
@@ -27,150 +27,71 @@ const isDataSourceNode = (data: Node['data']): data is DataSourceNodeType =>
   data.type === BlockEnum.DataSource
 
 type IconValue = ToolWithProvider['icon']
-export type ToolIconCollections = {
-  buildInTools?: ToolWithProvider[]
-  customTools?: ToolWithProvider[]
-  workflowTools?: ToolWithProvider[]
-  mcpTools?: ToolWithProvider[]
+
+export type ToolIconSources = {
+  toolIcon?: IconValue
+  toolIconDark?: IconValue
+  toolProviderType?: ToolWithProvider['type']
 }
 
-const resolveIconByTheme = (
-  currentTheme: string | undefined,
-  icon?: IconValue,
-  iconDark?: IconValue,
-) => {
-  if (currentTheme === 'dark' && iconDark) return iconDark
-  return icon
-}
+const resolveIconByTheme = (theme: string | undefined, sources: ToolIconSources) =>
+  theme === 'dark' ? sources.toolIconDark || sources.toolIcon : sources.toolIcon
 
-const findTriggerPluginIcon = (
+const findTriggerPlugin = (
   identifiers: (string | undefined)[],
   triggers: TriggerWithProvider[] | undefined,
-  currentTheme?: string,
 ) => {
-  const targetTriggers = triggers || []
   for (const identifier of identifiers) {
     if (!identifier) continue
-    const matched = targetTriggers.find(
+    const matched = triggers?.find(
       (trigger) => trigger.id === identifier || canFindTool(trigger.id, identifier),
     )
-    if (matched) return resolveIconByTheme(currentTheme, matched.icon, matched.icon_dark)
-  }
-  return undefined
-}
-
-const getPrimaryToolCollection = (
-  providerType: CollectionType | undefined,
-  collections: ToolIconCollections,
-) => {
-  switch (providerType) {
-    case CollectionType.custom:
-      return collections.customTools
-    case CollectionType.mcp:
-      return collections.mcpTools
-    case CollectionType.workflow:
-      return collections.workflowTools
-    case CollectionType.builtIn:
-    default:
-      return collections.buildInTools
-  }
-}
-
-const getCollectionsToSearch = (
-  providerType: CollectionType | undefined,
-  collections: ToolIconCollections,
-) => {
-  return [
-    getPrimaryToolCollection(providerType, collections),
-    collections.buildInTools,
-    collections.customTools,
-    collections.workflowTools,
-    collections.mcpTools,
-  ] as Array<ToolWithProvider[] | undefined>
-}
-
-const findToolInCollections = (
-  collections: Array<ToolWithProvider[] | undefined>,
-  data: ToolNodeType,
-) => {
-  const seen = new Set<ToolWithProvider[]>()
-
-  for (const collection of collections) {
-    if (!collection || seen.has(collection)) continue
-
-    seen.add(collection)
-    const matched = collection.find((toolWithProvider) => {
-      if (matchesProviderReference(toolWithProvider, data.provider_id)) return true
-      if (data.plugin_id && toolWithProvider.plugin_id === data.plugin_id) return true
-      return data.provider_name === toolWithProvider.name
-    })
-
     if (matched) return matched
   }
-
   return undefined
 }
 
-const findToolNodeIcon = ({
-  data,
-  collections,
-  theme,
-}: {
-  data: ToolNodeType
-  collections: ToolIconCollections
-  theme?: string
-}) => {
-  const matched = findToolInCollections(
-    getCollectionsToSearch(data.provider_type, collections),
-    data,
-  )
-  if (matched) {
-    const matchedIcon = resolveIconByTheme(theme, matched.icon, matched.icon_dark)
-    if (matchedIcon) return matchedIcon
-  }
-
-  return resolveIconByTheme(theme, data.provider_icon, data.provider_icon_dark)
+type NodeIconOptions = {
+  data?: Node['data']
+  collections: ToolProviderCollections
+  dataSourceList?: RagPipelineDatasourceProviderResponse[]
+  triggerPlugins?: TriggerWithProvider[]
 }
 
-const findDataSourceIcon = (
-  data: DataSourceNodeType,
-  dataSourceList?: RagPipelineDatasourceProviderResponse[],
-) => {
-  const provider = matchDataSource(dataSourceList ?? [], data)
-  return provider ? resolveDatasourceIcon(provider.declaration.identity.icon) : undefined
-}
-
-export const findNodeIcon = ({
+export const findNodeIconSources = ({
   data,
   collections,
   dataSourceList,
   triggerPlugins,
-  theme,
-}: {
-  data?: Node['data']
-  collections: ToolIconCollections
-  dataSourceList?: RagPipelineDatasourceProviderResponse[]
-  triggerPlugins?: TriggerWithProvider[]
-  theme?: string
-}) => {
-  if (!data) return undefined
-
-  if (isTriggerPluginNode(data)) {
-    return findTriggerPluginIcon(
+}: NodeIconOptions): ToolIconSources => {
+  if (data && isTriggerPluginNode(data)) {
+    const trigger = findTriggerPlugin(
       [data.plugin_id, data.provider_id, data.provider_name],
       triggerPlugins,
-      theme,
     )
+    return { toolIcon: trigger?.icon, toolIconDark: trigger?.icon_dark }
   }
-
-  if (isToolNode(data)) return findToolNodeIcon({ data, collections, theme })
-
-  if (isDataSourceNode(data)) return findDataSourceIcon(data, dataSourceList)
-
-  return undefined
+  if (data && isToolNode(data)) {
+    const provider = findToolProvider(getToolProviders(data.provider_type, collections), data)
+    return {
+      toolProviderType: provider?.type ?? data.provider_type,
+      toolIcon: provider?.icon || data.provider_icon,
+      toolIconDark: provider?.icon_dark || (provider?.icon ? undefined : data.provider_icon_dark),
+    }
+  }
+  if (data && isDataSourceNode(data)) {
+    const provider = matchDataSource(dataSourceList ?? [], data)
+    return {
+      toolIcon: provider ? resolveDatasourceIcon(provider.declaration.identity.icon) : undefined,
+    }
+  }
+  return { toolIcon: undefined }
 }
 
-export const useToolIcon = (data?: Node['data']) => {
+export const findNodeIcon = (options: NodeIconOptions & { theme?: string }) =>
+  resolveIconByTheme(options.theme, findNodeIconSources(options))
+
+export const useToolIconSources = (data?: Node['data']) => {
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
@@ -189,38 +110,24 @@ export const useToolIcon = (data?: Node['data']) => {
   )
   const dataSourceList = useStore((s) => s.dataSourceList)
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
-  const theme = useResolvedTheme()
-
-  const toolIcon = useMemo(() => {
-    return (
-      findNodeIcon({
+  return useMemo(
+    () =>
+      findNodeIconSources({
         data,
-        collections: {
-          buildInTools,
-          customTools,
-          workflowTools,
-          mcpTools,
-        },
+        collections: { buildInTools, customTools, workflowTools, mcpTools },
         dataSourceList,
         triggerPlugins,
-        theme,
-      }) || ''
-    )
-  }, [
-    data,
-    dataSourceList,
-    buildInTools,
-    customTools,
-    workflowTools,
-    mcpTools,
-    triggerPlugins,
-    theme,
-  ])
-
-  return toolIcon
+      }),
+    [data, buildInTools, customTools, workflowTools, mcpTools, dataSourceList, triggerPlugins],
+  )
 }
 
-export const useGetToolIcon = () => {
+export const useToolIcon = (data?: Node['data']) => {
+  const sources = useToolIconSources(data)
+  return resolveIconByTheme(useResolvedTheme(), sources) || ''
+}
+
+export const useGetToolIconSources = () => {
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       select: selectToolsWithProvider,
@@ -239,9 +146,8 @@ export const useGetToolIcon = () => {
   )
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
   const workflowStore = useWorkflowStore()
-  const theme = useResolvedTheme()
 
-  const getToolIcon = useCallback(
+  const getToolIconSources = useCallback(
     (data: Node['data']) => {
       const {
         buildInTools: storeBuiltInTools,
@@ -251,7 +157,7 @@ export const useGetToolIcon = () => {
         dataSourceList,
       } = workflowStore.getState()
 
-      return findNodeIcon({
+      return findNodeIconSources({
         data,
         collections: {
           buildInTools: storeBuiltInTools ?? buildInTools,
@@ -261,11 +167,10 @@ export const useGetToolIcon = () => {
         },
         dataSourceList,
         triggerPlugins,
-        theme,
       })
     },
-    [workflowStore, triggerPlugins, buildInTools, customTools, workflowTools, mcpTools, theme],
+    [workflowStore, triggerPlugins, buildInTools, customTools, workflowTools, mcpTools],
   )
 
-  return getToolIcon
+  return getToolIconSources
 }

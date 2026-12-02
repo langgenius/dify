@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next'
 import { useContext } from 'use-context-selector'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
-import AppIcon from '@/app/components/base/app-icon'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { parseToolProviderType } from '@/app/components/tools/provider-type'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -228,25 +228,16 @@ const AgentTools: FC = () => {
                   <span aria-hidden className="i-custom-public-other-default-tool-icon size-5" />
                 )}
                 {!item.isDeleted && (
-                  <div className={cn((item.notAuthor || !item.enabled) && 'shrink-0 opacity-50')}>
-                    {typeof item.icon === 'string' && (
-                      <div
-                        className="size-5 rounded-md bg-cover bg-center"
-                        style={{ backgroundImage: `url(${item.icon})` }}
-                      />
-                    )}
-                    {typeof item.icon !== 'string' && (
-                      <AppIcon
-                        className="rounded-md"
-                        size="xs"
-                        icon={{
-                          icon_type: 'emoji',
-                          icon: item.icon?.content,
-                          icon_background: item.icon?.background,
-                        }}
-                      />
-                    )}
-                  </div>
+                  <PluginIdentityIcon
+                    size={20}
+                    emojiSize={16}
+                    src={item.icon}
+                    darkSrc={item.collection?.icon_dark}
+                    category={
+                      (item.collection?.type ?? item.provider_type) === 'mcp' ? 'mcp' : 'tool'
+                    }
+                    className={cn((item.notAuthor || !item.enabled) && 'opacity-50')}
+                  />
                 )}
                 <div
                   className={cn(

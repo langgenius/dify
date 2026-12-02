@@ -12,7 +12,6 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude'
 import { useGetLanguage } from '@/context/i18n'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { getProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
 import BlockIcon from '../../block-icon'
@@ -33,6 +32,8 @@ const normalizeProviderIcon = (icon?: ToolWithProvider['icon']) => {
 
 export type ToolActionPreviewPayload = {
   providerIcon: ToolWithProvider['icon']
+  providerIconDark?: ToolWithProvider['icon_dark']
+  providerType?: ToolWithProvider['type']
   payload: Tool
   language: ReturnType<typeof useGetLanguage>
 }
@@ -61,7 +62,6 @@ const ToolItem: FC<Props> = ({
   const language = useGetLanguage()
   const previewDescriptionId = React.useId()
   const previewDescription = payload.description[language]
-  const theme = useResolvedTheme()
   const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
     return normalizeProviderIcon(provider.icon) ?? provider.icon
   }, [provider.icon])
@@ -69,11 +69,6 @@ const ToolItem: FC<Props> = ({
     if (!provider.icon_dark) return undefined
     return normalizeProviderIcon(provider.icon_dark) ?? provider.icon_dark
   }, [provider.icon_dark])
-  const providerIcon = useMemo(() => {
-    if (theme === 'dark' && normalizedIconDark) return normalizedIconDark
-    return normalizedIcon
-  }, [theme, normalizedIcon, normalizedIconDark])
-
   const row = (
     <Button
       variant="ghost"
@@ -131,7 +126,9 @@ const ToolItem: FC<Props> = ({
         closeDelay={150}
         handle={previewCardHandle}
         payload={{
-          providerIcon,
+          providerIcon: normalizedIcon,
+          providerIconDark: normalizedIconDark,
+          providerType: provider.type,
           payload,
           language,
         }}
@@ -155,7 +152,14 @@ export function ToolActionPreviewCard({ payload }: ToolActionPreviewCardProps) {
 
   return (
     <BlockSelectorPreviewCardContent>
-      <BlockIcon size="md" className="mb-2" type={BlockEnum.Tool} toolIcon={payload.providerIcon} />
+      <BlockIcon
+        size="md"
+        className="mb-2"
+        type={BlockEnum.Tool}
+        toolIcon={payload.providerIcon}
+        toolIconDark={payload.providerIconDark}
+        toolProviderType={payload.providerType}
+      />
       <div className="mb-1 text-sm/5 wrap-break-word text-text-primary">
         {payload.payload.label[payload.language]}
       </div>

@@ -12,7 +12,7 @@ import { useStoreApi } from 'reactflow'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { getNextExecutionTime } from '@/app/components/workflow/nodes/trigger-schedule/utils/execution-time-calculator'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useGetToolIcon } from '../hooks/use-tool-icon'
+import { useGetToolIconSources } from '../hooks/use-tool-icon'
 import { useStore } from '../store'
 
 const resolveListeningDescription = (
@@ -93,7 +93,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
   const listeningTriggerNodeIds = useStore((s) => s.listeningTriggerNodeIds)
   const listeningTriggerIsAll = useStore((s) => s.listeningTriggerIsAll)
 
-  const getToolIcon = useGetToolIcon()
+  const getToolIconSources = useGetToolIconSources()
 
   // Get the trigger node data to extract icon information
   const { getNodes } = store.getState()
@@ -142,11 +142,11 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
 
   const iconsToRender = displayNodes.map((node) => {
     const blockType = (node.data as { type?: BlockEnum })?.type || BlockEnum.TriggerWebhook
-    const icon = getToolIcon(node.data as any)
+    const sources = getToolIconSources(node.data as any)
     return {
       key: node.id,
       type: blockType,
-      toolIcon: icon,
+      sources,
     }
   })
 
@@ -154,8 +154,10 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
     iconsToRender.push({
       key: 'default',
       type: listeningTriggerIsAll ? BlockEnum.TriggerWebhook : triggerType,
-      toolIcon:
-        !listeningTriggerIsAll && triggerNode ? getToolIcon(triggerNode.data as any) : undefined,
+      sources:
+        !listeningTriggerIsAll && triggerNode
+          ? getToolIconSources(triggerNode.data as any)
+          : { toolIcon: undefined },
     })
   }
 
@@ -170,7 +172,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
           <BlockIcon
             key={icon.key}
             type={icon.type}
-            toolIcon={icon.toolIcon}
+            {...icon.sources}
             size="md"
             className="size-10! rounded-xl!"
             iconClassName="size-7"
