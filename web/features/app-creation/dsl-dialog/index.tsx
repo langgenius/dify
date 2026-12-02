@@ -53,8 +53,7 @@ type ImportFormValues = {
   dslUrl?: string
 }
 
-type PendingImport = {
-  id: string
+type ImportVersions = {
   importedVersion: string
   systemVersion: string
 }
@@ -98,7 +97,8 @@ function CreateFromDSLModal({
   const browseButtonRef = useRef<HTMLButtonElement>(null)
   const [currentFile, setCurrentFile] = useState<File | undefined>(droppedFile)
   const [currentTab, setCurrentTab] = useState(activeTab)
-  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
+  const [pendingImportId, setPendingImportId] = useState<string | null>(null)
+  const [versions, setVersions] = useState<ImportVersions>()
   const { mutateAsync: requestImport } = useMutation(
     consoleQuery.apps.imports.post.mutationOptions({
       meta: { errorToast: false },
@@ -200,8 +200,8 @@ function CreateFromDSLModal({
     }
 
     if (response.status === 'pending') {
-      setPendingImport({
-        id: response.id,
+      setPendingImportId(response.id)
+      setVersions({
         importedVersion: response.imported_dsl_version ?? '',
         systemVersion: response.current_dsl_version ?? '',
       })
@@ -245,12 +245,12 @@ function CreateFromDSLModal({
   }
 
   const handleConfirm = async () => {
-    if (!pendingImport || isConfirming) return
+    if (!pendingImportId || isConfirming) return
 
     let response: Import
     try {
       response = await confirmImportMutation.mutateAsync({
-        params: { import_id: pendingImport.id },
+        params: { import_id: pendingImportId },
       })
     } catch (error) {
       toast.error(
@@ -263,7 +263,7 @@ function CreateFromDSLModal({
     }
 
     if (response.status === 'completed' || response.status === 'completed-with-warnings') {
-      setPendingImport(null)
+      setPendingImportId(null)
       await handleCompletedImport(response)
       return
     }
@@ -290,7 +290,7 @@ function CreateFromDSLModal({
       <Dialog
         open={show}
         onOpenChange={(open) => {
-          if (!open && !isImporting && !pendingImport) onClose()
+          if (!open && !isImporting && !pendingImportId) onClose()
         }}
       >
         <DialogContent
@@ -303,7 +303,7 @@ function CreateFromDSLModal({
                   !show ||
                   createDisabled ||
                   isImporting ||
-                  !!pendingImport ||
+                  !!pendingImportId ||
                   event.defaultPrevented ||
                   event.nativeEvent.isComposing ||
                   !(event.target instanceof Node) ||
@@ -396,19 +396,13 @@ function CreateFromDSLModal({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {pendingImport && (
-        <DSLConfirmModal
-          versions={{
-            importedVersion: pendingImport.importedVersion,
-            systemVersion: pendingImport.systemVersion,
-          }}
-          onCancel={() => {
-            if (!isConfirming) setPendingImport(null)
-          }}
-          onConfirm={handleConfirm}
-          confirmLoading={isConfirming}
-        />
-      )}
+      <DSLConfirmModal
+        open={pendingImportId !== null}
+        versions={versions}
+        onCancel={() => setPendingImportId(null)}
+        onConfirm={handleConfirm}
+        confirmLoading={isConfirming}
+      />
     </>
   )
 }
