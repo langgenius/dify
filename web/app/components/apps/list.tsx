@@ -6,19 +6,29 @@ import type { AppListCreationDialog } from './app-list-creation-modals'
 import type { AppListUrlQuery } from './query-params'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
+import dynamic from 'next/dynamic'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { FileDrop } from '@/app/components/base/file-drop'
+import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { CheckResultToast } from '@/hooks/use-pay'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
-import { AppListTagManagementModal } from './app-list-tag-management-modal'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
-import { useDSLDragDrop } from './hooks/use-dsl-drag-drop'
 import { StudioListNavigation } from './list-navigation'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
+
+const TagManagementDialog = dynamic(
+  () =>
+    import('@/features/tag-management/tag-management-dialog').then(
+      (mod) => mod.TagManagementDialog,
+    ),
+  { ssr: false },
+)
 
 // Marks a creation history entry that the list pushed over its own entry, so closing can
 // go back to it. It lives in history.state because Back and Forward restore it with the entry.
@@ -42,10 +52,9 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
   const { category, keywords, creatorIDs, tagIDs, sort_by: sortBy } = urlQuery
   const debouncedKeywords = useDebounce(keywords, { wait: APP_LIST_SEARCH_DEBOUNCE_MS })
-  const dropZoneRef = useRef<HTMLDivElement>(null)
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  const [showTagManagementModal, setShowTagManagementModal] = useState(false)
+  const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [creationQuery, setCreationQuery] = useQueryStates(appCreationQueryParsers)
   // DSL import has no URL; it holds the file dropped on the list, if any.
   const [dslImport, setDSLImport] = useState<{ droppedFile?: File } | null>(null)
@@ -53,27 +62,13 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     ? { type: 'dsl', ...dslImport }
     : creationQuery.create && { type: creationQuery.create }
   const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const { t } = useTranslation(['app', 'datasetCreation'])
   const hasActiveFilters =
     category !== 'all' ||
     tagIDs.length > 0 ||
     keywords.trim().length > 0 ||
     debouncedKeywords.trim().length > 0 ||
     creatorIDs.length > 0
-
-  const handleDSLFileDropped = useCallback(
-    (file: File) => {
-      if (!canCreateApp) return
-
-      setDSLImport({ droppedFile: file })
-    },
-    [canCreateApp],
-  )
-
-  const { dragging } = useDSLDragDrop({
-    onDSLFileDropped: handleDSLFileDropped,
-    dropZoneRef,
-    enabled: canCreateApp,
-  })
 
   const appListQuery = useMemo<AppListQuery>(
     () => ({
@@ -147,7 +142,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const openCreateFromDSLModal = useCallback(() => {
     if (canCreateApp) setDSLImport({})
   }, [canCreateApp])
-  const openTagManagement = useCallback(() => setShowTagManagementModal(true), [])
+  const openTagManagement = useCallback(() => setShowTagManagementDialog(true), [])
 
   return (
     <StudioListNavigation
@@ -155,13 +150,23 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
       href={serializeAppListQuery('/apps', urlQuery)}
       flush={() => setUrlQuery(urlQuery, { history: 'replace', limitUrlUpdates: throttle(0) })}
     >
-      <div
-        ref={dropZoneRef}
-        className="relative flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
+      <FileDrop
+        accept=".yaml,.yml,.ifpkg"
+        disabled={!canCreateApp}
+        onFileSelect={(file) => setDSLImport({ droppedFile: file })}
+        onFilesReject={(rejections) => {
+          toast.error(
+            rejections.some(({ reason }) => reason === 'count')
+              ? t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' })
+              : t(($) => $['dslUploader.invalidFileType'], {
+                  ns: 'app',
+                  types: '.yaml, .yml, .ifpkg',
+                }),
+          )
+        }}
+        className="group/dsl-drop relative flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
       >
-        {dragging && (
-          <div className="absolute inset-0 z-50 m-0.5 rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2"></div>
-        )}
+        <div className="pointer-events-none absolute inset-0 z-50 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/dsl-drop:block"></div>
 
         <div
           ref={scrollViewportRef}
@@ -191,7 +196,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
           <AppListCatalog
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}
-            dragging={dragging}
             hasActiveFilters={hasActiveFilters}
             onCreateBlank={openCreateBlankModal}
             onCreateLearnDify={onCreateLearnDify}
@@ -204,11 +208,12 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         </div>
 
         <CheckResultToast />
-        <AppListTagManagementModal
-          show={showTagManagementModal}
-          onClose={() => setShowTagManagementModal(false)}
+        <TagManagementDialog
+          type="app"
+          show={showTagManagementDialog}
+          onClose={() => setShowTagManagementDialog(false)}
         />
-      </div>
+      </FileDrop>
 
       <AppListCreationModals
         canCreateApp={canCreateApp}

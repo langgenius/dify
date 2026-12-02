@@ -179,7 +179,7 @@ describe('Assigner panel integration', () => {
     const { getData } = renderPanel([
       operation({ variable_selector: ['conversation', 'settings'], value: '{"a":1}' }),
     ])
-    const editor = screen.getByTestId('monaco-editor')
+    const editor = await screen.findByTestId('monaco-editor')
     await user.clear(editor)
     await user.paste('{"a":2}')
     expect(getData().items[0]?.value).toBe('{"a":2}')

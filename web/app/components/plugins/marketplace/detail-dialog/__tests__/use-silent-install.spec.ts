@@ -14,11 +14,6 @@ vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list',
   default: () => ({ refreshPluginList: mockRefreshPluginList }),
 }))
 
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  checkTaskStatus: (...args: unknown[]) => mockCheckTaskStatus(...args),
-}))
-
 const plugin = {
   type: 'plugin',
   org: 'dify',
@@ -30,10 +25,15 @@ const plugin = {
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.byTaskId.get': (...args: unknown[]) =>
+        mockCheckTaskStatus(...args),
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.install.marketplace.post': (...args: unknown[]) =>
         mockInstallPackageFromMarketPlace(...args),
     }),
@@ -82,7 +82,11 @@ describe('useSilentMarketplaceInstall', () => {
     mockCheckTaskStatus.mockReturnValueOnce(pending.promise)
     const { result } = renderHook(() => useSilentMarketplaceInstall())
     const installed = result.current.install(plugin)
-    await waitFor(() => expect(mockCheckTaskStatus).toHaveBeenCalledExactlyOnceWith('task-2'))
+    await waitFor(() =>
+      expect(mockCheckTaskStatus).toHaveBeenCalledExactlyOnceWith({
+        params: { task_id: 'task-2' },
+      }),
+    )
     expect(mockRefreshPluginList).not.toHaveBeenCalled()
 
     await act(async () => {

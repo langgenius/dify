@@ -24,9 +24,30 @@ const { mockGetForm, mockSubmitForm, mockUploadLocal, mockUploadRemote } = vi.ho
 }))
 
 vi.mock('@/next/navigation', () => ({ useParams: () => ({ token: 'token-123' }) }))
+vi.mock('@/service/webapp', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/webapp')>()
+  const { createWebAppQuery } = await import('@/service/webapp/webapp-query')
+  const webAppClient = {
+    ...actual.webAppClient,
+    form: {
+      ...actual.webAppClient.form,
+      humanInput: {
+        ...actual.webAppClient.form.humanInput,
+        byFormToken: {
+          ...actual.webAppClient.form.humanInput.byFormToken,
+          get: mockGetForm,
+        },
+      },
+    },
+  }
+  return {
+    ...actual,
+    webAppClient,
+    webAppQuery: createWebAppQuery(webAppClient),
+  }
+})
 vi.mock('@/service/share', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/share')>()),
-  getHumanInputForm: mockGetForm,
   submitHumanInputForm: mockSubmitForm,
   uploadHumanInputFormLocalFile: mockUploadLocal,
   uploadHumanInputFormRemoteFileInfo: mockUploadRemote,
@@ -141,7 +162,10 @@ describe.each([false, true])('Human input share form with IM gate %s', (enabled)
     await act(async () => resolve(formData))
 
     expect(await screen.findByRole('textbox', { name: 'summary' })).toHaveValue('initial summary')
-    expect(mockGetForm).toHaveBeenCalledExactlyOnceWith('token-123')
+    expect(mockGetForm).toHaveBeenCalledExactlyOnceWith(
+      { params: { form_token: 'token-123' } },
+      expect.anything(),
+    )
     expect(document.title).toBe('Review App - Dify')
     expect(screen.queryByLabelText('common.loading')).not.toBeInTheDocument()
   })

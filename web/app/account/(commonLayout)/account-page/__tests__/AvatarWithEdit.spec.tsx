@@ -100,7 +100,10 @@ describe('AvatarWithEdit', () => {
         ? new DOMRect(0, 0, 320, 320)
         : originalGetBoundingClientRect.call(this)
     })
-    await user.upload(screen.getByTestId('image-input'), selectedFile)
+    await user.upload(
+      screen.getByTestId('image-drop').querySelector<HTMLInputElement>('input[type="file"]')!,
+      selectedFile,
+    )
     await screen.findByRole('group', { name: /iconPicker\.crop/i })
     // The library image has no accessible name; select it only to supply native load/geometry.
     const cropperImage = dialog.querySelector('img')
@@ -143,7 +146,10 @@ describe('AvatarWithEdit', () => {
 
     await user.click(screen.getByRole('button', { name: /avatar\.editAction/i }))
     const dialog = screen.getByRole('dialog', { name: /avatar\.editAction/i })
-    await user.upload(screen.getByTestId('image-input'), animatedFile)
+    await user.upload(
+      screen.getByTestId('image-drop').querySelector<HTMLInputElement>('input[type="file"]')!,
+      animatedFile,
+    )
     expect(await screen.findByRole('img', { name: /iconPicker\.image/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /iconPicker\.ok/i }))
 

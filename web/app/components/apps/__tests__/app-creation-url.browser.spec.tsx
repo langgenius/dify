@@ -1,6 +1,4 @@
-import type { consoleClient } from '@/service/console'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
@@ -10,36 +8,14 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { installFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/next-navigation'
 import { List } from '../list'
 
-const api = vi.hoisted(() => ({
-  apps: vi.fn<typeof consoleClient.apps.get>(),
-}))
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/apps',
-  useSearchParams: () => new URLSearchParams(),
-}))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'apps.get': api.apps,
-      'apps.starred.get': api.apps,
-      'explore.apps.get': async () => ({ recommended_apps: [], categories: [] }),
-      'features.get': async () => zGetFeaturesResponse.parse({}),
-      'tags.get': async () => [],
-      'workspaces.current.members.get': async () => ({ accounts: [] }),
-    }),
-  }
-})
-
+vi.unmock('react-i18next')
 const testPageUrl = window.location.href
 const currentUrl = () => `${window.location.pathname}${window.location.search}`
 afterEach(() => window.history.replaceState(null, '', testPageUrl))
@@ -49,11 +25,18 @@ async function setup(listUrl: string) {
   await page.viewport(1280, 800)
   window.history.replaceState(null, '', '/previous-page')
   window.history.pushState(null, '', listUrl)
-  api.apps
-    .mockReset()
-    .mockResolvedValue(
-      zAppPagination.parse({ data: [], page: 1, limit: 30, has_more: false, total: 0 }),
-    )
+  const noApps = zAppPagination.parse({ data: [], page: 1, limit: 30, has_more: false, total: 0 })
+  onTestFinished(
+    installFakeApi({
+      console: {
+        apps: { get: () => noApps, starred: { get: () => noApps } },
+        explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
+        features: { get: () => createFeaturesFixture() },
+        tags: { get: () => [] },
+        workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
+      },
+    }),
+  )
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -67,16 +50,19 @@ async function setup(listUrl: string) {
     features: {},
     systemFeatures: { rbac_enabled: true, enable_learn_app: false },
   })
+  const { NavigationProvider } = createTestNavigation({ url: listUrl })
   const screen = await render(
-    <QueryClientTestProvider queryClient={queryClient}>
-      <NuqsAdapter>
-        <I18nextProvider i18n={i18n}>
-          <div className="flex h-screen flex-col">
-            <List />
-          </div>
-        </I18nextProvider>
-      </NuqsAdapter>
-    </QueryClientTestProvider>,
+    <NavigationProvider>
+      <QueryClientTestProvider queryClient={queryClient}>
+        <NuqsAdapter>
+          <I18nextProvider i18n={i18n}>
+            <div className="flex h-screen flex-col">
+              <List />
+            </div>
+          </I18nextProvider>
+        </NuqsAdapter>
+      </QueryClientTestProvider>
+    </NavigationProvider>,
   )
   const goBack = async (url: string) => {
     window.history.back()
@@ -124,13 +110,23 @@ it('closes a creation dialog when browser Back leaves its entry', async () => {
   await expect.element(templates).not.toBeInTheDocument()
 })
 
-it('closes a dialog opened from a link in place, keeping Back to the previous page', async () => {
-  const { screen, goBack } = await setup('/apps?create=blank&mode=workflow')
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await expect.element(blank.getByRole('heading', { name: 'Workflow', level: 4 })).toBeVisible()
+it.each([
+  { mode: 'workflow', selectedType: 'Workflow', otherType: 'Chatflow' },
+  { mode: 'advanced-chat', selectedType: 'Chatflow', otherType: 'Workflow' },
+])(
+  'preselects $selectedType from a creation link and closes in place, keeping Back to the previous page',
+  async ({ mode, selectedType, otherType }) => {
+    const { screen, goBack } = await setup(`/apps?create=blank&mode=${mode}`)
+    const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
+    // Both type cards are always visible; the preview heading reflects the actual selection.
+    await expect.element(blank.getByRole('heading', { name: selectedType, level: 4 })).toBeVisible()
+    await expect
+      .element(blank.getByRole('heading', { name: otherType, level: 4 }))
+      .not.toBeInTheDocument()
 
-  await userEvent.keyboard('{Escape}')
-  await expect.element(blank).not.toBeInTheDocument()
-  await expect.poll(currentUrl).toBe('/apps')
-  await goBack('/previous-page')
-})
+    await userEvent.keyboard('{Escape}')
+    await expect.element(blank).not.toBeInTheDocument()
+    await expect.poll(currentUrl).toBe('/apps')
+    await goBack('/previous-page')
+  },
+)

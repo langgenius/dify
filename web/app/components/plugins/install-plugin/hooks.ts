@@ -1,6 +1,6 @@
 import type { ToastType } from '@langgenius/dify-ui/toast'
 import type { GitHubRepoReleaseResponse } from '../types'
-import { uploadGitHub } from '@/service/plugins'
+import { consoleClient } from '@/service/console'
 import { compareVersion, getLatestVersion } from '@/utils/semver'
 
 const normalizeAssetName = (downloadUrl: string) => {
@@ -59,7 +59,13 @@ export const handleUpload = async (
   selectedPackage: string,
   onSuccess?: (GitHubPackage: { manifest: any; unique_identifier: string }) => void,
 ) => {
-  const response = await uploadGitHub(repoUrl, selectedVersion, selectedPackage, { silent: true })
+  const response = await consoleClient.workspaces.current.plugin.upload.github.post({
+    body: {
+      repo: repoUrl,
+      version: selectedVersion,
+      package: selectedPackage,
+    },
+  })
   const GitHubPackage = {
     manifest: response.manifest,
     unique_identifier: response.unique_identifier,

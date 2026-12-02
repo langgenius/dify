@@ -1,24 +1,34 @@
-import type { ReactElement } from 'react'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import RosterPage from '../page'
 
+const researchTagId = '00000000-0000-4000-8000-000000000011'
+const financeTagId = '00000000-0000-4000-8000-000000000012'
 const listAgents = vi.hoisted(() => vi.fn())
 const queryValues = vi.hoisted(() => ({
+  agent_type: 'dify',
   created_by_me: false,
+  external_status: 'all',
   filter: 'all',
   keyword: '',
   sort_by: 'last_modified',
+  tag_ids: '',
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, { 'agent.get': listAgents }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'agent.get': listAgents,
+      'tags.get': () => [
+        { id: researchTagId, name: 'Research', type: 'agent' },
+        { id: financeTagId, name: 'Finance', type: 'agent' },
+      ],
+    }),
   }
 })
 
@@ -31,25 +41,22 @@ vi.mock('../components/agent-roster-list', () => ({
 }))
 
 const onUrlUpdate = vi.fn()
-const render = (ui: ReactElement, options?: Parameters<typeof renderWithoutUrlState>[1]) =>
-  renderWithoutUrlState(
-    <NuqsTestingAdapter
-      hasMemory
-      onUrlUpdate={onUrlUpdate}
-      searchParams={{ ...queryValues, created_by_me: String(queryValues.created_by_me) }}
-    >
-      {ui}
-    </NuqsTestingAdapter>,
-    options,
-  )
+const render = createNuqsTestRenderer(renderWithoutUrlState, () => ({
+  hasMemory: true,
+  onUrlUpdate,
+  searchParams: { ...queryValues, created_by_me: String(queryValues.created_by_me) },
+}))
 
 describe('RosterPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    queryValues.agent_type = 'dify'
     queryValues.created_by_me = false
+    queryValues.external_status = 'all'
     queryValues.filter = 'all'
     queryValues.keyword = ''
     queryValues.sort_by = 'last_modified'
+    queryValues.tag_ids = ''
     listAgents.mockReset().mockResolvedValue({
       data: [],
       has_more: false,
@@ -72,8 +79,11 @@ describe('RosterPage', () => {
     expect(screen.getByRole('heading', { name: 'agentRoster.roster.title' })).toBeInTheDocument()
   })
 
-  it('requests the publication filter and displays server-owned counts', async () => {
+  it('combines tags with the keyword, publication and creator filters and displays server-owned counts', async () => {
     queryValues.filter = 'drafts'
+    queryValues.keyword = 'Analyst'
+    queryValues.created_by_me = true
+    queryValues.tag_ids = `${researchTagId};${financeTagId}`
     render(<RosterPage />)
     expect(
       await screen.findByRole('radio', { name: 'agentRoster.roster.filters.published 1' }),
@@ -86,6 +96,9 @@ describe('RosterPage', () => {
         limit: 30,
         page: 1,
         publication_status: 'drafts',
+        name: 'Analyst',
+        is_created_by_me: true,
+        tag_ids: [researchTagId, financeTagId],
         sort_by: 'last_modified',
       },
     })

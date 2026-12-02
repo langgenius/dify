@@ -27,10 +27,9 @@ import {
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useDocLink } from '@/context/i18n'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import Link from '@/next/link'
 import { indexMethodIcon } from '../../icons'
-import { IndexingType } from '../hooks'
 import s from '../index.module.css'
 import { OptionCard } from './option-card'
 
@@ -131,7 +130,7 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
                 {t(($) => $['stepTwo.qualified'], { ns: 'datasetCreation' })}
                 <Badge
                   className={cn(
-                    'ml-1 h-4.5',
+                    'ms-1 h-4.5',
                     !hasSetIndexType && indexType === IndexingType.QUALIFIED
                       ? 'border-text-accent-secondary text-text-accent-secondary'
                       : '',
@@ -140,7 +139,7 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
                 >
                   {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                 </Badge>
-                <span className="ml-auto">
+                <span className="ms-auto">
                   {!hasSetIndexType && <span className={cn(s.radio)} />}
                 </span>
               </div>

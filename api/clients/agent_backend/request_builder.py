@@ -46,6 +46,7 @@ from dify_agent.protocol import (
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic_ai.settings import ModelSettings
 
 AGENT_SOUL_PROMPT_LAYER_ID = "agent_soul_prompt"
 WORKFLOW_NODE_JOB_PROMPT_LAYER_ID = "workflow_node_job_prompt"
@@ -158,13 +159,34 @@ _AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS = (
 _AGENT_MODEL_SETTINGS_KNOWN_KEYS = frozenset({*_AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS, "stop"})
 
 
-def _agent_model_settings(settings: Mapping[str, JsonValue]) -> dict[str, JsonValue] | None:
-    sanitized: dict[str, JsonValue] = {
-        key: settings[key] for key in _AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS if settings.get(key) is not None
-    }
+def _agent_model_settings(settings: Mapping[str, JsonValue]) -> ModelSettings | None:
+    result: ModelSettings = {}
+
+    max_tokens = settings.get("max_tokens")
+    if isinstance(max_tokens, int) and not isinstance(max_tokens, bool):
+        result["max_tokens"] = max_tokens
+
+    temperature = settings.get("temperature")
+    if isinstance(temperature, (int, float)) and not isinstance(temperature, bool):
+        result["temperature"] = temperature
+
+    top_p = settings.get("top_p")
+    if isinstance(top_p, (int, float)) and not isinstance(top_p, bool):
+        result["top_p"] = top_p
+
+    presence_penalty = settings.get("presence_penalty")
+    if isinstance(presence_penalty, (int, float)) and not isinstance(presence_penalty, bool):
+        result["presence_penalty"] = presence_penalty
+
+    frequency_penalty = settings.get("frequency_penalty")
+    if isinstance(frequency_penalty, (int, float)) and not isinstance(frequency_penalty, bool):
+        result["frequency_penalty"] = frequency_penalty
+
     stop = settings.get("stop")
-    if isinstance(stop, list) and stop:
-        sanitized["stop_sequences"] = stop
+    if isinstance(stop, list):
+        sequences = [item for item in stop if isinstance(item, str)]
+        if sequences:
+            result["stop_sequences"] = sequences
 
     extra_body: dict[str, JsonValue] = {
         key: value
@@ -172,9 +194,9 @@ def _agent_model_settings(settings: Mapping[str, JsonValue]) -> dict[str, JsonVa
         if key not in _AGENT_MODEL_SETTINGS_KNOWN_KEYS and value is not None
     }
     if extra_body:
-        sanitized["extra_body"] = extra_body
+        result["extra_body"] = extra_body
 
-    return sanitized or None
+    return result or None
 
 
 class AgentBackendOutputConfig(BaseModel):
@@ -570,13 +592,46 @@ class AgentBackendRunRequestBuilder:
 _SENSITIVE_KEY_PARTS = ("secret", "credential", "token", "password", "api_key", "base64_data")
 
 
+def _redact_shell_env_entries(entries: object) -> None:
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if isinstance(entry, dict) and "value" in entry:
+            entry["value"] = "[REDACTED]"
+
+
+def _redact_shell_config_env(config: dict[object, object]) -> None:
+    # Inline secret_refs are forwarded as plain DifyShellEnvVarConfig(name, value)
+    # entries without a secret marker, so mask every shell env value fail-closed
+    # while keeping `name` visible for diagnostics.
+    _redact_shell_env_entries(config.get("env"))
+    cli_tools = config.get("cli_tools")
+    if isinstance(cli_tools, list):
+        for tool in cli_tools:
+            if isinstance(tool, dict):
+                _redact_shell_env_entries(tool.get("env"))
+
+
 def redact_for_agent_backend_log(value: object) -> object:
-    """Return a JSON-like copy with credential-bearing keys redacted for logs/tests."""
+    """Return a JSON-like copy with sensitive fields redacted for logs and tests.
+
+    Recursively normalizes Pydantic models to JSON-like containers without mutating
+    the input and replaces the following with ``"[REDACTED]"``:
+    - keys matching ``_SENSITIVE_KEY_PARTS`` (credentials, tokens, secrets, base64 data)
+    - ``url`` fields on multimodal image entries
+    - non-null ``tracing`` payloads
+    - ``value`` fields of shell layer ``env`` and ``cli_tools[*].env`` entries
+
+    Inline shell ``secret_refs`` are forwarded as plain ``DifyShellEnvVarConfig(name, value)``
+    entries without a secret marker, so all shell ``env`` values are masked fail-closed
+    while preserving ``name`` for diagnostic visibility.
+    """
     if isinstance(value, BaseModel):
         return redact_for_agent_backend_log(value.model_dump(mode="json", warnings=False))
     if isinstance(value, dict):
         redacted: dict[object, object] = {}
         is_multimodal_file = value.get("type") == "image" and "filename" in value and "mime_type" in value
+        is_shell_layer = value.get("name") == DIFY_SHELL_LAYER_ID
         for key, item in value.items():
             key_text = str(key).lower()
             if (
@@ -586,7 +641,10 @@ def redact_for_agent_backend_log(value: object) -> object:
             ):
                 redacted[key] = "[REDACTED]"
             else:
-                redacted[key] = redact_for_agent_backend_log(item)
+                redacted_item = redact_for_agent_backend_log(item)
+                if is_shell_layer and key_text == "config" and isinstance(redacted_item, dict):
+                    _redact_shell_config_env(redacted_item)
+                redacted[key] = redacted_item
         return redacted
     if isinstance(value, list):
         return [redact_for_agent_backend_log(item) for item in value]

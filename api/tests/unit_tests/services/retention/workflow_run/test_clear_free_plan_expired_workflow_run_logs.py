@@ -13,6 +13,19 @@ from services.retention.workflow_run import clear_free_plan_expired_workflow_run
 from services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs import WorkflowRunCleanup
 from tests.helpers import billing_builders as builders
 
+
+@pytest.fixture(autouse=True)
+def _external_cleanup_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep native retention queries independent of the composed BYOA use case."""
+
+    def ignore_external_cleanup(tenant_id: str, kind: str, owner_id: str) -> None:
+        del tenant_id, kind, owner_id
+
+    monkeypatch.setattr(
+        "extensions.application_services.external_agent_lifecycle.fence_external_parent", ignore_external_cleanup
+    )
+
+
 """
 Unit tests for WorkflowRunCleanup service.
 """
@@ -434,7 +447,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
         @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
         def test_count_node_executions(self, cleanup, sqlite_session: Session):
             with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.DifyAPIRepositoryFactory"
+                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.WorkflowRepositoryFactory"
             ) as factory:
                 repo = factory.create_api_workflow_node_execution_repository.return_value
                 repo.count_by_runs.return_value = (10, 2)
@@ -444,7 +457,7 @@ class TestClearFreePlanExpiredWorkflowRunLogsCases:
         @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
         def test_delete_node_executions(self, cleanup, sqlite_session: Session):
             with patch(
-                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.DifyAPIRepositoryFactory"
+                "services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs.WorkflowRepositoryFactory"
             ) as factory:
                 repo = factory.create_api_workflow_node_execution_repository.return_value
                 repo.delete_by_runs.return_value = (5, 1)

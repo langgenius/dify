@@ -67,7 +67,7 @@ beforeEach(() => vi.clearAllMocks())
 
 it('edits the prompt and role, copies the current text once, and deletes the segment', async () => {
   const user = userEvent.setup()
-  const { container, onChange, onTypeChange, onDelete } = renderPrompt()
+  const { onChange, onTypeChange, onDelete } = renderPrompt()
   const editor = screen.getByRole('textbox')
   await replacePromptEditorText(editor, 'Hello world')
   await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('Hello world'))
@@ -78,8 +78,7 @@ it('edits the prompt and role, copies the current text once, and deletes the seg
   await user.click(copyButton)
   await user.keyboard('{Enter} ')
   expect(copy).toHaveBeenCalledExactlyOnceWith('Hello world')
-  // The delete icon currently has no accessible button role.
-  await user.click(container.querySelector<SVGElement>('svg.cursor-pointer')!)
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
 

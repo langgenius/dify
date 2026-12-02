@@ -1,9 +1,10 @@
 import type { PluginPayload } from '../../types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { AuthCategory, CredentialTypeEnum } from '../../types'
 import {
   useAddPluginCredentialHook,
@@ -14,42 +15,15 @@ import {
   useGetPluginOAuthClientSchemaHook,
   useGetPluginOAuthUrlHook,
   useInvalidPluginCredentialInfoHook,
-  useInvalidPluginOAuthClientSchemaHook,
   useSetPluginDefaultCredentialHook,
   useSetPluginOAuthCustomClientHook,
   useUpdatePluginCredentialHook,
 } from '../use-credential'
 
-// Mock service hooks
-const mockUseGetPluginCredentialInfo = vi.fn().mockReturnValue({ data: null, isLoading: false })
-const mockUseDeletePluginCredential = vi.fn().mockReturnValue({ mutateAsync: vi.fn() })
-const mockUseInvalidPluginCredentialInfo = vi.fn().mockReturnValue(vi.fn())
-const mockUseSetPluginDefaultCredential = vi.fn().mockReturnValue({ mutateAsync: vi.fn() })
-const mockUseGetPluginCredentialSchema = vi.fn().mockReturnValue({ data: [], isLoading: false })
-const mockUseAddPluginCredential = vi.fn().mockReturnValue({ mutateAsync: vi.fn() })
-const mockUseUpdatePluginCredential = vi.fn().mockReturnValue({ mutateAsync: vi.fn() })
-const mockUseGetPluginOAuthUrl = vi.fn().mockReturnValue({ mutateAsync: vi.fn() })
-const mockUseGetPluginOAuthClientSchema = vi.fn().mockReturnValue({ data: null, isLoading: false })
-const mockUseInvalidPluginOAuthClientSchema = vi.fn().mockReturnValue(vi.fn())
-const mockUseSetPluginOAuthCustomClient = vi.fn().mockReturnValue({ mutateAsync: vi.fn() })
-const mockUseDeletePluginOAuthCustomClient = vi.fn().mockReturnValue({ mutateAsync: vi.fn() })
-
-vi.mock('@/service/use-plugins-auth', () => ({
-  useGetPluginCredentialInfo: (...args: unknown[]) => mockUseGetPluginCredentialInfo(...args),
-  useDeletePluginCredential: (...args: unknown[]) => mockUseDeletePluginCredential(...args),
-  useInvalidPluginCredentialInfo: (...args: unknown[]) =>
-    mockUseInvalidPluginCredentialInfo(...args),
-  useSetPluginDefaultCredential: (...args: unknown[]) => mockUseSetPluginDefaultCredential(...args),
-  useGetPluginCredentialSchema: (...args: unknown[]) => mockUseGetPluginCredentialSchema(...args),
-  useAddPluginCredential: (...args: unknown[]) => mockUseAddPluginCredential(...args),
-  useUpdatePluginCredential: (...args: unknown[]) => mockUseUpdatePluginCredential(...args),
-  useGetPluginOAuthUrl: (...args: unknown[]) => mockUseGetPluginOAuthUrl(...args),
-  useGetPluginOAuthClientSchema: (...args: unknown[]) => mockUseGetPluginOAuthClientSchema(...args),
-  useInvalidPluginOAuthClientSchema: (...args: unknown[]) =>
-    mockUseInvalidPluginOAuthClientSchema(...args),
-  useSetPluginOAuthCustomClient: (...args: unknown[]) => mockUseSetPluginOAuthCustomClient(...args),
-  useDeletePluginOAuthCustomClient: (...args: unknown[]) =>
-    mockUseDeletePluginOAuthCustomClient(...args),
+const mockRequest = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
+vi.mock('@/service/base', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/base')>()),
+  request: (...args: Parameters<typeof import('@/service/base').request>) => mockRequest(...args),
 }))
 
 const toolPayload = {
@@ -58,29 +32,79 @@ const toolPayload = {
   providerType: 'builtin',
 } satisfies PluginPayload
 
+const credentialInfo =
+  consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get
+const oauthClientSchema =
+  consoleQuery.workspaces.current.toolProvider.builtin.byProvider.oauth.clientSchema.get
+
+const categories = [
+  {
+    category: AuthCategory.tool,
+    path: '/workspaces/current/tool-provider/builtin/owner',
+    defaultPath: 'default-credential',
+    keys: (provider: string) => [
+      consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key({
+        input: { params: { provider } },
+      }),
+      consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credentials.get.key({
+        input: { params: { provider } },
+      }),
+    ],
+  },
+  {
+    category: AuthCategory.datasource,
+    path: '/auth/plugin/datasource/owner',
+    defaultPath: 'default',
+    keys: (provider: string) => [
+      consoleQuery.auth.plugin.datasource.byProviderId.get.key({
+        input: { params: { provider_id: provider } },
+      }),
+    ],
+  },
+]
+
+const renderWithClient = <T>(hook: () => T) => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const rendered = renderHook(hook, {
+    wrapper: ({ children }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children),
+  })
+  return { ...rendered, queryClient }
+}
+
 describe('use-credential hooks', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    mockRequest.mockReset()
+  })
+
+  afterEach(() => {
+    mockRequest.mockReset()
+    vi.restoreAllMocks()
   })
 
   describe('useGetPluginCredentialInfoHook', () => {
-    it('should call service with correct URL when enabled', () => {
-      renderHook(() => useGetPluginCredentialInfoHook(toolPayload, true))
-      expect(mockUseGetPluginCredentialInfo).toHaveBeenCalledWith(
-        `/workspaces/current/tool-provider/builtin/${toolPayload.provider}/credential/info`,
+    it('should load the tool credential info with the included credential IDs', () => {
+      // Queries stay pending; this spec only asserts which cache entries the hook owns.
+      mockRequest.mockReturnValue(new Promise<Response>(() => {}))
+      const { queryClient } = renderWithClient(() =>
+        useGetPluginCredentialInfoHook(toolPayload, true, ['credential-1', '']),
       )
+      expect(
+        queryClient.getQueryState(
+          credentialInfo.queryKey({
+            input: {
+              params: { provider: toolPayload.provider },
+              query: { include_credential_ids: ['credential-1'] },
+            },
+          }),
+        ),
+      ).toBeDefined()
     })
 
-    it('should pass empty string when disabled', () => {
-      renderHook(() => useGetPluginCredentialInfoHook(toolPayload, false))
-      expect(mockUseGetPluginCredentialInfo).toHaveBeenCalledWith('')
-    })
-  })
-
-  describe('useDeletePluginCredentialHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useDeletePluginCredentialHook(toolPayload))
-      expect(mockUseDeletePluginCredential).toHaveBeenCalledWith(toolPayload)
+    it('should not request credential info when disabled', () => {
+      const { result } = renderWithClient(() => useGetPluginCredentialInfoHook(toolPayload, false))
+      expect(result.current.fetchStatus).toBe('idle')
+      expect(mockRequest).not.toHaveBeenCalled()
     })
   })
 
@@ -89,8 +113,24 @@ describe('use-credential hooks', () => {
       const queryClient = new QueryClient()
       const builtInToolsKey = consoleQuery.workspaces.current.tools.builtin.get.queryKey()
       const customToolsKey = consoleQuery.workspaces.current.tools.api.get.queryKey()
+      const infoKey = credentialInfo.queryKey({
+        input: { params: { provider: toolPayload.provider } },
+      })
+      const includedInfoKey = credentialInfo.queryKey({
+        input: {
+          params: { provider: toolPayload.provider },
+          query: { include_credential_ids: ['credential-1'] },
+        },
+      })
+      const emptyInfo = {
+        credentials: [],
+        is_oauth_custom_client_enabled: false,
+        supported_credential_types: [],
+      }
       queryClient.setQueryData(builtInToolsKey, [])
       queryClient.setQueryData(customToolsKey, [])
+      queryClient.setQueryData(infoKey, emptyInfo)
+      queryClient.setQueryData(includedInfoKey, emptyInfo)
       const { result } = renderHook(() => useInvalidPluginCredentialInfoHook(toolPayload), {
         wrapper: ({ children }) =>
           createElement(QueryClientProvider, { client: queryClient }, children),
@@ -98,90 +138,313 @@ describe('use-credential hooks', () => {
 
       result.current()
 
-      const invalidFn = mockUseInvalidPluginCredentialInfo.mock.results[0]!.value
-      expect(invalidFn).toHaveBeenCalled()
+      expect(queryClient.getQueryState(infoKey)?.isInvalidated).toBe(true)
+      expect(queryClient.getQueryState(includedInfoKey)?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(builtInToolsKey)?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(customToolsKey)?.isInvalidated).toBe(false)
     })
   })
 
-  describe('useSetPluginDefaultCredentialHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useSetPluginDefaultCredentialHook(toolPayload))
-      expect(mockUseSetPluginDefaultCredential).toHaveBeenCalledWith(toolPayload)
-    })
-  })
-
   describe('useGetPluginCredentialSchemaHook', () => {
-    it('should call service with correct schema URL for API_KEY', () => {
-      renderHook(() => useGetPluginCredentialSchemaHook(toolPayload, CredentialTypeEnum.API_KEY))
-      expect(mockUseGetPluginCredentialSchema).toHaveBeenCalledWith(
-        toolPayload,
-        CredentialTypeEnum.API_KEY,
-      )
-    })
-
-    it('should call service with correct schema URL for OAUTH2', () => {
-      renderHook(() => useGetPluginCredentialSchemaHook(toolPayload, CredentialTypeEnum.OAUTH2))
-      expect(mockUseGetPluginCredentialSchema).toHaveBeenCalledWith(
-        toolPayload,
-        CredentialTypeEnum.OAUTH2,
-      )
-    })
-  })
-
-  describe('useAddPluginCredentialHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useAddPluginCredentialHook(toolPayload))
-      expect(mockUseAddPluginCredential).toHaveBeenCalledWith(toolPayload)
-    })
-  })
-
-  describe('useUpdatePluginCredentialHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useUpdatePluginCredentialHook(toolPayload))
-      expect(mockUseUpdatePluginCredential).toHaveBeenCalledWith(toolPayload)
-    })
-  })
-
-  describe('useGetPluginOAuthUrlHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useGetPluginOAuthUrlHook(toolPayload))
-      expect(mockUseGetPluginOAuthUrl).toHaveBeenCalledWith(toolPayload)
-    })
+    it.each([CredentialTypeEnum.API_KEY, CredentialTypeEnum.OAUTH2])(
+      'should load the %s credential schema',
+      (credentialType) => {
+        mockRequest.mockReturnValue(new Promise<Response>(() => {}))
+        const { queryClient } = renderWithClient(() =>
+          useGetPluginCredentialSchemaHook(toolPayload, credentialType),
+        )
+        expect(
+          queryClient.getQueryState(
+            consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.schema.byCredentialType.get.queryKey(
+              {
+                input: {
+                  params: { provider: toolPayload.provider, credential_type: credentialType },
+                },
+              },
+            ),
+          ),
+        ).toBeDefined()
+      },
+    )
   })
 
   describe('useGetPluginOAuthClientSchemaHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useGetPluginOAuthClientSchemaHook(toolPayload))
-      expect(mockUseGetPluginOAuthClientSchema).toHaveBeenCalledWith(toolPayload, true)
+    it('should load the OAuth client schema', () => {
+      mockRequest.mockReturnValue(new Promise<Response>(() => {}))
+      const { queryClient } = renderWithClient(() => useGetPluginOAuthClientSchemaHook(toolPayload))
+      expect(
+        queryClient.getQueryState(
+          oauthClientSchema.queryKey({ input: { params: { provider: toolPayload.provider } } }),
+        ),
+      ).toBeDefined()
     })
 
     it('should disable the service query when OAuth data is provided by the caller', () => {
-      renderHook(() => useGetPluginOAuthClientSchemaHook(toolPayload, false))
+      const { result } = renderWithClient(() =>
+        useGetPluginOAuthClientSchemaHook(toolPayload, false),
+      )
 
-      expect(mockUseGetPluginOAuthClientSchema).toHaveBeenCalledWith(toolPayload, false)
+      expect(result.current.fetchStatus).toBe('idle')
+      expect(mockRequest).not.toHaveBeenCalled()
     })
   })
 
-  describe('useInvalidPluginOAuthClientSchemaHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useInvalidPluginOAuthClientSchemaHook(toolPayload))
-      expect(mockUseInvalidPluginOAuthClientSchema).toHaveBeenCalledWith(toolPayload)
-    })
-  })
+  describe('credential command mutations', () => {
+    it.each(categories)(
+      'routes $category credential commands and refreshes only that provider',
+      async ({ category, path, defaultPath, keys }) => {
+        const { queryClient, wrapper } = createConsoleQueryWrapper()
+        const { result, unmount } = renderHook(
+          () => ({
+            remove: useDeletePluginCredentialHook({ category, provider: 'owner' }),
+            setDefault: useSetPluginDefaultCredentialHook({ category, provider: 'owner' }),
+          }),
+          { wrapper },
+        )
+        try {
+          for (const operation of ['default', 'delete'] as const) {
+            const affected = keys('owner')
+            const unrelated = keys('other')
+            for (const key of [...affected, ...unrelated])
+              queryClient.setQueryData(key, { cached: true })
+            mockRequest.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
+            await act(async () => {
+              if (operation === 'default')
+                await result.current.setDefault.mutateAsync('credential-1')
+              else await result.current.remove.mutateAsync({ credential_id: 'credential-1' })
+            })
+            const [url, , options] = mockRequest.mock.calls[0]!
+            expect(new URL(url).pathname).toBe(
+              `/console/api${path}/${operation === 'default' ? defaultPath : 'delete'}`,
+            )
+            expect(options?.request?.method).toBe('POST')
+            expect(await options?.request?.json()).toEqual(
+              operation === 'default' ? { id: 'credential-1' } : { credential_id: 'credential-1' },
+            )
+            for (const key of affected)
+              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+            for (const key of unrelated)
+              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+          }
+        } finally {
+          unmount()
+          queryClient.clear()
+        }
+      },
+    )
 
-  describe('useSetPluginOAuthCustomClientHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useSetPluginOAuthCustomClientHook(toolPayload))
-      expect(mockUseSetPluginOAuthCustomClient).toHaveBeenCalledWith(toolPayload)
-    })
-  })
+    it.each(categories)(
+      'preserves $category cached credentials when the mutation fails',
+      async ({ category, keys }) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const { queryClient, wrapper } = createConsoleQueryWrapper()
+        const affected = keys('owner')
+        for (const key of affected) queryClient.setQueryData(key, { cached: true })
+        mockRequest.mockRejectedValue(new Error('Request rejected'))
+        const { result, unmount } = renderHook(
+          () => useDeletePluginCredentialHook({ category, provider: 'owner' }),
+          { wrapper },
+        )
+        try {
+          await act(async () => {
+            await expect(
+              result.current.mutateAsync({ credential_id: 'credential-1' }),
+            ).rejects.toThrow('Request rejected')
+          })
+          for (const key of affected)
+            expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+        } finally {
+          unmount()
+          queryClient.clear()
+        }
+      },
+    )
 
-  describe('useDeletePluginOAuthCustomClientHook', () => {
-    it('should call service with correct URL', () => {
-      renderHook(() => useDeletePluginOAuthCustomClientHook(toolPayload))
-      expect(mockUseDeletePluginOAuthCustomClient).toHaveBeenCalledWith(toolPayload)
-    })
+    it.each([
+      { category: AuthCategory.model, provider: 'owner' },
+      { category: AuthCategory.trigger, provider: 'owner' },
+      { category: AuthCategory.tool, provider: '' },
+    ] satisfies PluginPayload[])(
+      'does not send unsupported credential commands ($category, $provider)',
+      async (payload) => {
+        const { queryClient, wrapper } = createConsoleQueryWrapper()
+        const { result, unmount } = renderHook(
+          () => ({
+            remove: useDeletePluginCredentialHook(payload),
+            setDefault: useSetPluginDefaultCredentialHook(payload),
+          }),
+          { wrapper },
+        )
+        try {
+          await expect(
+            result.current.remove.mutateAsync({ credential_id: 'credential-1' }),
+          ).rejects.toThrow()
+          await expect(result.current.setDefault.mutateAsync('credential-1')).rejects.toThrow()
+          expect(mockRequest).not.toHaveBeenCalled()
+        } finally {
+          unmount()
+          queryClient.clear()
+        }
+      },
+    )
+
+    it.each(categories)(
+      'saves and removes $category OAuth client configuration',
+      async ({ category, path, keys }) => {
+        const { queryClient, wrapper } = createConsoleQueryWrapper()
+        const oauthKeys = (provider: string) =>
+          category === AuthCategory.tool
+            ? [
+                consoleQuery.workspaces.current.toolProvider.builtin.byProvider.oauth.clientSchema.get.key(
+                  { input: { params: { provider } } },
+                ),
+                consoleQuery.workspaces.current.toolProvider.builtin.byProvider.oauth.customClient.get.key(
+                  { input: { params: { provider } } },
+                ),
+              ]
+            : keys(provider)
+        const { result, unmount } = renderHook(
+          () => ({
+            save: useSetPluginOAuthCustomClientHook({ category, provider: 'owner' }),
+            remove: useDeletePluginOAuthCustomClientHook({ category, provider: 'owner' }),
+          }),
+          { wrapper },
+        )
+        try {
+          for (const operation of ['save', 'delete'] as const) {
+            const affected = oauthKeys('owner')
+            const unrelated = oauthKeys('other')
+            for (const key of [...affected, ...unrelated])
+              queryClient.setQueryData(key, { cached: true })
+            mockRequest.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
+            const body = {
+              client_params: { client_id: 'test-client' },
+              enable_oauth_custom_client: false,
+            }
+            await act(async () => {
+              if (operation === 'save') await result.current.save.mutateAsync(body)
+              else await result.current.remove.mutateAsync()
+            })
+            const [url, , options] = mockRequest.mock.calls[0]!
+            expect(new URL(url).pathname).toBe(
+              `/console/api${path}/${category === AuthCategory.tool ? 'oauth/' : ''}custom-client`,
+            )
+            expect(options?.request?.method).toBe(operation === 'save' ? 'POST' : 'DELETE')
+            if (operation === 'save') expect(await options?.request?.json()).toEqual(body)
+            else expect(await options?.request?.text()).toBe('')
+            for (const key of affected)
+              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+            for (const key of unrelated)
+              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+          }
+        } finally {
+          unmount()
+          queryClient.clear()
+        }
+      },
+    )
+
+    it.each(categories)(
+      'adds and renames $category credentials with generated payloads',
+      async ({ category, path, keys }) => {
+        const { queryClient, wrapper } = createConsoleQueryWrapper()
+        const { result, unmount } = renderHook(
+          () => ({
+            add: useAddPluginCredentialHook({ category, provider: 'owner' }),
+            update: useUpdatePluginCredentialHook({ category, provider: 'owner' }),
+          }),
+          { wrapper },
+        )
+        try {
+          for (const operation of ['add', 'update'] as const) {
+            for (const key of [...keys('owner'), ...keys('other')])
+              queryClient.setQueryData(key, { cached: true })
+            mockRequest.mockReset().mockResolvedValue(
+              Response.json(
+                { result: 'success' },
+                {
+                  status:
+                    category === AuthCategory.datasource && operation === 'update' ? 201 : 200,
+                },
+              ),
+            )
+            await act(async () => {
+              if (operation === 'add')
+                await result.current.add.mutateAsync({
+                  type: 'api-key',
+                  credentials: { api_key: 'test-key' },
+                  name: 'New credential',
+                  visibility: 'only_me',
+                })
+              else
+                await result.current.update.mutateAsync({
+                  credential_id: 'credential-1',
+                  name: 'Renamed',
+                })
+            })
+            const [url, , options] = mockRequest.mock.calls[0]!
+            expect(new URL(url).pathname).toBe(
+              `/console/api${path}${operation === 'add' && category === AuthCategory.datasource ? '' : `/${operation}`}`,
+            )
+            const body = await options?.request?.json()
+            if (operation === 'update')
+              expect(body).toEqual({ credential_id: 'credential-1', name: 'Renamed' })
+            else
+              expect(body).toEqual({
+                credentials: { api_key: 'test-key' },
+                name: 'New credential',
+                ...(category === AuthCategory.tool
+                  ? { type: 'api-key', visibility: 'only_me' }
+                  : {}),
+              })
+            for (const key of keys('owner'))
+              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+            for (const key of keys('other'))
+              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+          }
+        } finally {
+          unmount()
+          queryClient.clear()
+        }
+      },
+    )
+
+    it.each(categories)(
+      'requests a fresh $category OAuth URL with the selected visibility',
+      async ({ category }) => {
+        const { queryClient, wrapper } = createConsoleQueryWrapper()
+        const { result, unmount } = renderHook(
+          () => useGetPluginOAuthUrlHook({ category, provider: 'owner' }),
+          { wrapper },
+        )
+        try {
+          for (const visibility of ['only_me', 'all_team_members'] as const) {
+            mockRequest.mockResolvedValueOnce(
+              Response.json({ authorization_url: `https://example.com/oauth/${visibility}` }),
+            )
+            await act(async () => {
+              await expect(result.current.mutateAsync({ visibility })).resolves.toMatchObject({
+                authorization_url: `https://example.com/oauth/${visibility}`,
+              })
+            })
+          }
+          expect(mockRequest).toHaveBeenCalledTimes(2)
+          for (const [index, [url, , options]] of mockRequest.mock.calls.entries()) {
+            const target = new URL(url)
+            expect(target.pathname).toBe(
+              `/console/api/oauth/plugin/owner/${category === AuthCategory.tool ? 'tool/authorization-url' : 'datasource/get-authorization-url'}`,
+            )
+            expect(target.searchParams.get('visibility')).toBe(
+              index === 0 ? 'only_me' : 'all_team_members',
+            )
+            expect(options?.request?.method).toBe('GET')
+          }
+          await waitFor(() => expect(result.current.isPending).toBe(false))
+        } finally {
+          unmount()
+          queryClient.clear()
+        }
+      },
+    )
   })
 })

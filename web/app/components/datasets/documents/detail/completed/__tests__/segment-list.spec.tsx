@@ -12,7 +12,7 @@ vi.mock('../../context', () => ({
     select: (state: { docForm: ChunkingMode; parentMode: string; canEdit: boolean }) => unknown,
   ) => select({ docForm: ChunkingMode.text, parentMode: 'paragraph', canEdit: true }),
 }))
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (
     select: (state: { currSegment: null; currChildChunk: null }) => unknown,
   ) => select({ currSegment: null, currChildChunk: null }),
