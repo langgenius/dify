@@ -1375,7 +1375,7 @@ read, when an ``Origin`` header is present and is neither this server's own nor 
 ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
 answer as any request on this surface does, with its error body and headers: 401 for a missing
 or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
-when bearer login is off. ``ping``, notifications and ``dify_find`` have no login check.
+when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skill`` have no login check.
 
 #### Responses
 

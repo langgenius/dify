@@ -1,4 +1,5 @@
-"""The generic MCP tools over the op catalog: which ops a caller can use, found and described.
+"""The generic MCP tools over the op catalog: which ops a caller can use, found and described; and dify_skill,
+which returns Dify's own skill for agents, read from skills/difyctl/.
 
 A caller's token decides which catalog ops it can call. The filter hides, per entry,
 what an agent could not use anyway (internal or deprecated ops, and ops whose MCP switch is off) and,
@@ -8,13 +9,17 @@ stays the op's: an unknown token or none sees every entry that passes the first 
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Any, Final
+from pathlib import Path
+from typing import Any, Final, TypedDict
+
+import yaml
 
 from configs import dify_config
 from constants.oauth_bearer import TokenType
@@ -35,6 +40,17 @@ from core.mcp import types as mcp_types
 from services.run_job import JobStartFields
 
 FIND_TOOL: Final = "dify_find"
+SKILL_TOOL: Final = "dify_skill"
+_FILE_KEY: Final = "file"
+# The repository's skills/difyctl/; the API image copies it to the same place beside api/.
+_SKILL_DIR: Final = Path(__file__).resolve().parents[3] / "skills" / "difyctl"
+_SKILL_FILE: Final = "SKILL.md"
+_FRONTMATTER_FENCE: Final = "---"
+_HIDDEN_PREFIX: Final = "."
+# difyctl marks an embedded file executable by its shebang; dify_skill follows the same rule.
+_SHEBANG: Final = "#!"
+_NO_SKILL_MESSAGE: Final = "This server does not hold the skill files."
+_SKILL_SAVE_AS: Final = "<skills folder>/{name}/<path>"
 _CUT_NOTE: Final = (
     "The result was cut at {limit:,} of {length:,} characters. The operation ran; calling it again with the same "
     "input will not return the rest. Narrow the request with `limit`, a filter, or a more specific operation."
@@ -345,7 +361,7 @@ def _with_placeholders(examples: list[dict[str, Any]], required: list[str]) -> l
 # Operations one dify_find search answers; the agent reads on with next_offset.
 FIND_PAGE_SIZE: Final = 20
 
-MCP_INSTRUCTIONS: Final = """This server runs operations of a Dify server. Four tools: dify_find, dify_read, dify_write, dify_destructive.
+MCP_INSTRUCTIONS: Final = """This server runs operations of a Dify server. Five tools: dify_find, dify_read, dify_write, dify_destructive, dify_skill.
 
 1. First call dify_read with op "get.workspace" and input {}. It confirms the login and lists the workspaces of this login, with their ids. The list may be empty: app operations still work. To find apps, call get.console_app: it needs no workspace and lists every app this login may use.
 2. Operations on a workspace, such as plugins, model providers and tool credentials, take workspace_id. Nothing fills it in for you: pass an id from the workspace list in step 1, and do not guess one.
@@ -355,13 +371,20 @@ MCP_INSTRUCTIONS: Final = """This server runs operations of a Dify server. Four 
 6. Every result may carry "hints": ready-made next calls. Prefer them over building a call yourself.
 7. Files travel beside a call, never inside it. To send a local file: call prepare.upload, run the returned upload command for your shell before upload_before, then put the returned id in the operation's file field. prepare.upload also answers in app_file_max_bytes the largest file an app takes by type (image, audio, video, other): check the file's size before sending. To send a folder: call prepare.upload with "folder": true; its command zips the folder's contents and sends the zip, and the server unpacks it. For a file variable of an app, the field is "files": {"<variable name>": "<id>"} on the run or test operation. An operation that returns a file answers {"file": {"id", "download_url", ...}}: pass that id to another operation's file field, or save the file at once with curl -fsSL -o <name> "<download_url>". The link stops working at download_before and the id at expires_at: keep the id, not the link. When an id is refused, the answer says why; usually, prepare and send again. A file variable also takes a URL in "inputs": {"transfer_method": "remote_url", "url": "https://...", "type": "document"}.
 8. An operation that dify_find does not list is not available to this login.
-9. A busy server answers 429 with the seconds to wait in a "Retry after" line: wait that long, then call again."""  # noqa: E501
+9. A busy server answers 429 with the seconds to wait in a "Retry after" line: wait that long, then call again.
+10. dify_skill returns Dify's own skill for agents. If no Dify skill is installed in this session, call it once before your first task and follow its SKILL.md."""  # noqa: E501
 
 FIND_DESCRIPTION: Final = (
     "Search Dify operations by a few words, or pass op to get one operation's input schema and examples. "
     "A search returns the best matches first, each with its op id, summary, effect (read, write or destructive) "
     "and the tool that runs it. Call this before running an operation; operation ids can change between server "
     "versions."
+)
+SKILL_DESCRIPTION: Final = (
+    "Dify's own skill for agents: how to work with this server. If no Dify skill is installed in this session, "
+    "call this once before your first task. It returns every file of the skill. If you can write files, save them "
+    "into your skills folder as `difyctl/<path>` so the skill stays installed; either way, read `SKILL.md` and "
+    "follow it. It does not list workspace skills; those are operations, found with `dify_find`."
 )
 _CALL_DESCRIPTION: Final = (
     "Run a Dify operation whose effect is {effect}: {meaning}. op is an id from dify_find; input is that "
@@ -399,6 +422,65 @@ _FIND_SCHEMA: Final = {
     },
     "additionalProperties": False,
 }
+_SKILL_SCHEMA: Final = {
+    "type": "object",
+    "properties": {
+        _FILE_KEY: {
+            "type": "string",
+            "description": "One file's path, such as references/mcp.md; leave it out to get every file.",
+        },
+    },
+    "additionalProperties": False,
+}
+
+
+class SkillFile(TypedDict):
+    path: str
+    text: str
+    executable: bool
+
+
+class SkillBundle(TypedDict):
+    name: str
+    description: str
+    files: list[SkillFile]
+
+
+def _frontmatter(text: str) -> dict[str, str]:
+    """Postcondition: the YAML mapping between the two leading ``---`` lines of ``text``."""
+    _, block, _ = text.split(_FRONTMATTER_FENCE + "\n", 2)
+    return yaml.safe_load(block)
+
+
+def _is_hidden(relative: Path) -> bool:
+    """Postcondition: True for a dotfile or a file in a dot folder, such as an editor's or Finder's leftovers."""
+    return any(part.startswith(_HIDDEN_PREFIX) for part in relative.parts)
+
+
+def _read_skill(skill_dir: Path) -> SkillBundle:
+    """Precondition: ``skill_dir`` holds a SKILL.md with ``name`` and ``description`` in its frontmatter.
+    Postcondition: every visible file under ``skill_dir`` with its path relative to it, its text and whether it is
+    executable, SKILL.md first and the others sorted."""
+    paths = sorted(
+        relative.as_posix()
+        for path in skill_dir.rglob("*")
+        if path.is_file() and not _is_hidden(relative := path.relative_to(skill_dir))
+    )
+    files: list[SkillFile] = []
+    for relative in [_SKILL_FILE, *(path for path in paths if path != _SKILL_FILE)]:
+        text = (skill_dir / relative).read_text(encoding="utf-8")
+        files.append(SkillFile(path=relative, text=text, executable=text.startswith(_SHEBANG)))
+    meta = _frontmatter(files[0]["text"])
+    return SkillBundle(name=meta["name"], description=meta["description"], files=files)
+
+
+@functools.cache
+def skill_bundle() -> SkillBundle | None:
+    """Postcondition: the skill read from skills/difyctl/ on the first call, then kept for the process; None when
+    this server has no such folder."""
+    if not _SKILL_DIR.is_dir():
+        return None
+    return _read_skill(_SKILL_DIR)
 
 
 class Unauthenticated(Exception):  # noqa: N818
@@ -416,7 +498,7 @@ class Unauthenticated(Exception):  # noqa: N818
 
 
 def tool_list() -> list[mcp_types.Tool]:
-    """Postcondition: the four tools, fixed; needs no request, database or catalog."""
+    """Postcondition: the five tools, fixed; needs no request, database or catalog."""
     find = mcp_types.Tool(
         name=FIND_TOOL,
         description=FIND_DESCRIPTION,
@@ -435,7 +517,13 @@ def tool_list() -> list[mcp_types.Tool]:
         )
         for tool in CallTool
     ]
-    return [find, *calls]
+    skill = mcp_types.Tool(
+        name=SKILL_TOOL,
+        description=SKILL_DESCRIPTION,
+        inputSchema=_SKILL_SCHEMA,
+        annotations=mcp_types.ToolAnnotations(readOnlyHint=True),
+    )
+    return [find, *calls, skill]
 
 
 def _error(message: str) -> mcp_types.CallToolResult:
@@ -448,6 +536,11 @@ def _supports_structured_output(protocol_version: str) -> bool:
     return protocol_version >= STRUCTURED_OUTPUT_MIN_VERSION
 
 
+def _json_text(body: Any) -> str:
+    """Postcondition: ``body`` as compact JSON text with non-ASCII kept."""
+    return json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+
+
 def _json_result(body: Any, *, protocol_version: str, is_error: bool = False) -> mcp_types.CallToolResult:
     """Postcondition: the body as compact JSON text with non-ASCII kept, with ``isError`` as ``is_error``.
 
@@ -456,7 +549,7 @@ def _json_result(body: Any, *, protocol_version: str, is_error: bool = False) ->
     and how to narrow the request; a cut result has no ``structuredContent``. Otherwise ``structuredContent`` is
     set only for a non-error object body on a protocol that has it.
     """
-    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+    text = _json_text(body)
     if len(text) > dify_config.OPENAPI_MCP_RESULT_MAX_CHARS:
         return _cut_result(text, is_error=is_error)
     result = mcp_types.CallToolResult(content=[mcp_types.TextContent(type=_TEXT_TYPE, text=text)], isError=is_error)
@@ -521,6 +614,26 @@ def _run_find(arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.Call
     if offset is None:
         return _error("`offset` must be a whole number, 0 or more.")
     return _json_result(find_ops(query, token=caller.token, offset=offset), protocol_version=caller.protocol_version)
+
+
+def _run_skill(arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.CallToolResult:
+    """Postcondition: every file of the skill, SKILL.md first, or only the one ``file`` names, with where each is
+    saved; a ``file`` that is not one of the skill's paths is a tool error listing them; a server without
+    skills/difyctl/ answers a tool error. Reads only that folder, runs no operation, and is never cut at
+    ``OPENAPI_MCP_RESULT_MAX_CHARS``: an agent needs the whole skill, and a client that cuts it still has SKILL.md
+    first and ``file`` to read the rest."""
+    bundle = skill_bundle()
+    if bundle is None:
+        return _error(_NO_SKILL_MESSAGE)
+    files = bundle["files"]
+    requested = arguments.get(_FILE_KEY)
+    if requested not in _ABSENT_OP_VALUES:
+        files = [entry for entry in files if entry["path"] == requested]
+    if not files:
+        paths = ", ".join(entry["path"] for entry in bundle["files"])
+        return _error(f"No file `{requested}` in the skill. Its files: {paths}.")
+    body = {"skill": bundle["name"], "save_as": _SKILL_SAVE_AS.format(name=bundle["name"]), "files": files}
+    return mcp_types.CallToolResult(content=[mcp_types.TextContent(type=_TEXT_TYPE, text=_json_text(body))])
 
 
 def _offset_argument(arguments: Mapping[str, Any]) -> int | None:
@@ -627,11 +740,19 @@ def _run_call(tool: CallTool, arguments: Mapping[str, Any], caller: McpCaller) -
 def run_tool(name: str, arguments: Mapping[str, Any], caller: McpCaller) -> mcp_types.CallToolResult:
     """Run one tool call.
 
-    Precondition: inside a Flask request; ``name`` is one of the four tool names (the route
+    Precondition: inside a Flask request; ``name`` is one of the five tool names (the route
     answers any other name with INVALID_PARAMS).
     Postcondition: a result for the call, with ``isError`` set for every failure except a 401
     from the op, which raises ``Unauthenticated``.
     """
-    if name == FIND_TOOL:
-        return _run_find(arguments, caller)
+    runner = _NAMED_TOOLS.get(name)
+    if runner is not None:
+        return runner(arguments, caller)
     return _run_call(CallTool(name), arguments, caller)
+
+
+# The tools that are not a call tool, by name; a call tool runs an op of its effect.
+_NAMED_TOOLS: Final[Mapping[str, Callable[[Mapping[str, Any], McpCaller], mcp_types.CallToolResult]]] = {
+    FIND_TOOL: _run_find,
+    SKILL_TOOL: _run_skill,
+}

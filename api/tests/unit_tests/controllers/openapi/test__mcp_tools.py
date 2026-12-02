@@ -14,6 +14,7 @@ import operator
 import re
 import uuid
 from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 
 import pytest
 from flask import Flask
@@ -27,6 +28,7 @@ from controllers.openapi._mcp_tools import (
     FIND_TOOL,
     FOLDER_UPLOAD_ID_SCHEMA,
     MCP_INSTRUCTIONS,
+    SKILL_TOOL,
     UPLOAD_ID_EXAMPLE,
     UPLOAD_ID_SCHEMA,
     CallTool,
@@ -344,21 +346,22 @@ def _text(result: mcp_types.CallToolResult) -> str:
     return block.text
 
 
-def test_the_tool_list_has_four_tools_with_the_right_annotations() -> None:
+def test_the_tool_list_has_five_tools_with_the_right_annotations() -> None:
     tools = {tool.name: tool for tool in tool_list()}
 
-    assert set(tools) == {FIND_TOOL, *CallTool}
+    assert set(tools) == {FIND_TOOL, *CallTool, SKILL_TOOL}
     hints = {name: tool.annotations for name, tool in tools.items()}
     assert None not in hints.values()
     assert [
         (annotations.readOnlyHint, annotations.destructiveHint)
-        for name in (FIND_TOOL, CallTool.READ, CallTool.WRITE, CallTool.DESTRUCTIVE)
+        for name in (FIND_TOOL, CallTool.READ, CallTool.WRITE, CallTool.DESTRUCTIVE, SKILL_TOOL)
         if (annotations := hints[name]) is not None
-    ] == [(True, None), (True, False), (False, False), (False, True)]
+    ] == [(True, None), (True, False), (False, False), (False, True), (True, None)]
     for tool in (tools[CallTool.READ], tools[CallTool.WRITE], tools[CallTool.DESTRUCTIVE]):
         assert tool.inputSchema["required"] == ["op", "input"]
     assert set(tools[FIND_TOOL].inputSchema["properties"]) == {"query", "op", "offset"}
     assert tools[FIND_TOOL].inputSchema["additionalProperties"] is False
+    assert set(tools[SKILL_TOOL].inputSchema["properties"]) == {"file"}
 
 
 def test_every_effect_has_exactly_one_call_tool() -> None:
@@ -741,3 +744,78 @@ def test_send_use_and_fetch_through_the_four_tools(
     assert used.isError is False
     assert json.loads(_text(used))["name"] == "r.pdf"
     assert recording_files.received == [("r.pdf", b"%PDF", "application/pdf")]
+
+
+# Dify's own skill, read from skills/difyctl/.
+
+_SKILL_DIR = Path(__file__).resolve().parents[5] / "skills" / "difyctl"
+_SKILL_FILE = "SKILL.md"
+_SKILL_CUT_LIMIT = 100
+
+
+def _skill_paths_on_disk() -> list[str]:
+    return [
+        path.relative_to(_SKILL_DIR).as_posix()
+        for path in _SKILL_DIR.rglob("*")
+        if path.is_file() and not path.name.startswith(".")
+    ]
+
+
+def test_dify_skill_returns_every_file_once_skill_md_first_and_is_never_cut(
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(OPENAPI_MCP_RESULT_MAX_CHARS=_SKILL_CUT_LIMIT)
+
+    result = _run(SKILL_TOOL, {})
+
+    assert result.isError is False
+    body = json.loads(_text(result))
+    paths = [entry["path"] for entry in body["files"]]
+    assert paths[0] == _SKILL_FILE
+    assert sorted(paths) == sorted(_skill_paths_on_disk())
+    assert len(paths) == len(set(paths))
+    for entry in body["files"]:
+        assert entry["text"] == (_SKILL_DIR / entry["path"]).read_text(encoding="utf-8")
+    assert body["skill"] == "difyctl"
+    assert body["save_as"] == "<skills folder>/difyctl/<path>"
+
+
+def test_a_file_outside_the_skill_is_a_tool_error_and_nothing_outside_the_skill_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mcp_tools.skill_bundle()
+
+    def no_read(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("nothing outside the skill may be read")
+
+    monkeypatch.setattr(Path, "read_text", no_read)
+    monkeypatch.setattr(Path, "read_bytes", no_read)
+    monkeypatch.setattr(Path, "open", no_read)
+    monkeypatch.setattr("builtins.open", no_read)
+
+    for file in ("../SKILL.md", "references/../../api/.env", "/etc/passwd", "references/no-such-page.md"):
+        result = _run(SKILL_TOOL, {"file": file})
+
+        assert result.isError is True, file
+        assert _text(result).startswith(f"No file `{file}` in the skill. Its files: {_SKILL_FILE}, ")
+    one = json.loads(_text(_run(SKILL_TOOL, {"file": "references/mcp.md"})))
+    assert [entry["path"] for entry in one["files"]] == ["references/mcp.md"]
+
+
+@pytest.fixture
+def no_skill_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(_mcp_tools, "_SKILL_DIR", tmp_path / "difyctl")
+    _mcp_tools.skill_bundle.cache_clear()
+    yield
+    _mcp_tools.skill_bundle.cache_clear()
+
+
+@pytest.mark.usefixtures("no_skill_folder", "admitted_bearer", "in_request")
+def test_without_the_skill_folder_dify_skill_is_a_tool_error_and_dify_find_still_works() -> None:
+    skill = _run(SKILL_TOOL, {})
+    found = _run(FIND_TOOL, {"query": "workspace"})
+
+    assert skill.isError is True
+    assert _text(skill) == "This server does not hold the skill files."
+    assert found.isError is False
+    assert "get.workspace" in [item["op"] for item in json.loads(_text(found))["ops"]]
