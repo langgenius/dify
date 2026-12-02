@@ -74,6 +74,8 @@ export type WorkflowAgentToolActivity = {
 
 export type ChatItem = IChatItem & {
   isError?: boolean
+  /** The server's reason for a failed answer, shown in place of the generic failure text. */
+  errorMessage?: string
   workflowProcess?: WorkflowProcess
   workflowAgentActivities?: WorkflowAgentToolActivity[]
   conversationId?: string

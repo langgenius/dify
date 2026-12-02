@@ -26529,6 +26529,7 @@ Expose Console feature entry points only after account admission.
 | agent_preview_enabled | boolean |  | Yes |
 | annotation_quota_limit | [LimitationModel](#limitationmodel) |  | Yes |
 | api_rate_limit | [Quota](#quota) |  | Yes |
+| app_runs | [Quota](#quota) | Monthly workspace App Runs quota. Omitted when Cloud Billing does not report it. | No |
 | apps | [LimitationModel](#limitationmodel) |  | Yes |
 | billing | [BillingModel](#billingmodel) |  | Yes |
 | can_replace_logo | boolean |  | Yes |

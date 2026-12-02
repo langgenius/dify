@@ -56,6 +56,31 @@ it('names the owning app and filters existing tags without offering a case-only 
     .not.toBeInTheDocument()
 })
 
+it('summarizes Studio App tags that do not fit and reveals the selected tags on open', async () => {
+  const appTags: Tag[] = [...tags, { ...firstTag, id: 'tag-3', name: 'Documentation' }]
+  serverTags = appTags
+  await renderWithTags(
+    <div className="w-50">
+      <TagSelector targetId="target-1" type="app" value={appTags} contextLabel="Test App" />
+    </div>,
+    appTags,
+  )
+
+  const selector = page.getByRole('combobox', {
+    name: 'Frontend, Backend, Documentation: Test App',
+  })
+  await expect.element(selector.getByText('Backend', { exact: true })).toBeVisible()
+  await expect.element(selector.getByText('+1', { exact: true })).toBeVisible()
+  await expect.element(selector.getByText('Documentation', { exact: true })).not.toBeVisible()
+
+  await selector.click()
+  for (const { name } of appTags) {
+    await expect
+      .element(page.getByRole('option', { name, exact: true }))
+      .toHaveAttribute('aria-selected', 'true')
+  }
+})
+
 it.each(['app', 'agent'] as const)(
   'keeps the %s tag options visible while the popup fades out',
   async (type) => {

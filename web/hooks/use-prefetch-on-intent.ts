@@ -11,7 +11,7 @@ import { noop, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 export const DEFAULT_HOVER_INTENT_DELAY_MS = 150
-export const DEFAULT_FOCUS_INTENT_DELAY_MS = 80
+export const DEFAULT_FOCUS_INTENT_DELAY_MS = 150
 
 export type IntentPrefetcher = <
   TQueryFnData,
@@ -43,7 +43,7 @@ export type UsePrefetchOnIntentOptions = {
   enabled?: boolean
   /** Hover-intent delay in milliseconds before triggering prefetch. Defaults to 150ms. */
   hoverDelayMs?: number
-  /** Focus-intent debounce in milliseconds before triggering prefetch. Defaults to 80ms. */
+  /** Focus-intent debounce in milliseconds before triggering prefetch. Defaults to 150ms. */
   focusDelayMs?: number
   /** When true, also trigger immediately on primary unmodified pointerDown (useful for nav links). */
   prefetchOnPointerDown?: boolean

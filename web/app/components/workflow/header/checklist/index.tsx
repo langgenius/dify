@@ -1,3 +1,4 @@
+import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { ReactNode } from 'react'
 import type { ChecklistItem } from '../../hooks/use-checklist'
 import type { CommonEdgeType } from '../../types'
@@ -12,7 +13,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEdges } from 'reactflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
@@ -39,7 +40,7 @@ export const ChecklistView = ({
   renderActions?: (close: () => void) => ReactNode
 }) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const [open, setOpen] = useState(false)
+  const popoverActionsRef = useRef<PopoverActions>(null)
   const { handleNodeSelect } = useNodesInteractions()
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const checklistLabel = t(($) => $['panel.checklist'], { ns: 'workflow' })
@@ -58,11 +59,10 @@ export const ChecklistView = ({
       handleNodeSelect(item.id)
       if (item.openInlineAgentPanel) setOpenInlineAgentPanelNodeId(item.id)
     }
-    setOpen(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={(newOpen) => !disabled && setOpen(newOpen)}>
+    <Popover actionsRef={popoverActionsRef}>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -141,7 +141,7 @@ export const ChecklistView = ({
                   onItemClick={handleItemClick}
                 />
               ))}
-              {renderActions?.(() => setOpen(false))}
+              {renderActions?.(() => popoverActionsRef.current?.close())}
             </div>
           ) : (
             <div className="mx-4 mb-3 rounded-lg py-4 text-center text-xs text-text-tertiary">

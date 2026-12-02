@@ -1486,6 +1486,7 @@ export const lintConfig = {
         'web/**/*.story.{jsx,tsx}',
       ],
       rules: {
+        'dify/no-always-open-overlay': 'error',
         'dify/no-redundant-cursor-pointer': 'error',
         'dify/require-title-for-truncated-text': 'warn',
       },

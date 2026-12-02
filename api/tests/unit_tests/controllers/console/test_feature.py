@@ -50,6 +50,7 @@ def _install_application_services(mocker: MockerFixture) -> MagicMock:
 
 class TestFeatureApi:
     def test_get_tenant_features_success(self, mocker: MockerFixture) -> None:
+        """Unreported App Runs must not change the existing workspace feature payload."""
         from controllers.console.feature import FeatureApi
 
         features = FeatureModel(
@@ -84,7 +85,9 @@ class TestFeatureApi:
         }
         schema = feature.ConsoleFeatureResponse.model_json_schema(mode="serialization")
         assert retired_fields.isdisjoint(result)
-        assert set(schema["properties"]) == set(schema["required"]) == set(result)
+        assert "app_runs" not in result
+        assert set(schema["required"]) == set(result)
+        assert set(schema["properties"]) == set(result) | {"app_runs"}
         get_features.assert_called_once_with(request_context)
 
     def test_end_user_auth_flag_is_a_required_console_only_boolean(self) -> None:
@@ -367,6 +370,7 @@ def test_authenticated_workspace_features_exposes_console_gate_independent_of_we
     account_login_enabled: bool,
     allow_anonymous: bool,
 ) -> None:
+    """An admitted workspace exposes its Console features without leaking unrelated bootstrap flags."""
     apply_config_overrides(
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
@@ -394,7 +398,9 @@ def test_authenticated_workspace_features_exposes_console_gate_independent_of_we
     assert "allow_anonymous_end_user_auth" not in payload
     assert "agent_tracing_api_collection_enabled" not in payload
     schema = feature.ConsoleFeatureResponse.model_json_schema(mode="serialization")
-    assert set(schema["properties"]) == set(schema["required"]) == set(payload)
+    assert payload["app_runs"] == {"usage": 0, "limit": -1, "reset_date": -1}
+    assert set(schema["properties"]) == set(payload)
+    assert set(schema["required"]) == set(payload) - {"app_runs"}
     assert "agent_tracing_api_collection_enabled" not in schema["properties"]
     assert "Set-Cookie" not in response.headers
 

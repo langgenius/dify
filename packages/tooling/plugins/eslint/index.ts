@@ -2,6 +2,7 @@ import type { ESLint } from 'eslint'
 import consistentPlaceholders from './rules/consistent-placeholders.ts'
 import i18nFlatKey from './rules/i18n-flat-key.ts'
 import marketplaceBoundary from './rules/marketplace-boundary.ts'
+import noAlwaysOpenOverlay from './rules/no-always-open-overlay.ts'
 import noExtraKeys from './rules/no-extra-keys.ts'
 import noFileWideDisable from './rules/no-file-wide-disable.ts'
 import noModuleScopeClock from './rules/no-module-scope-clock.ts'
@@ -25,6 +26,7 @@ const plugin: ESLint.Plugin = {
     'consistent-placeholders': consistentPlaceholders,
     'i18n-flat-key': i18nFlatKey,
     'marketplace-boundary': marketplaceBoundary,
+    'no-always-open-overlay': noAlwaysOpenOverlay,
     'no-extra-keys': noExtraKeys,
     'no-file-wide-disable': noFileWideDisable,
     'no-module-scope-clock': noModuleScopeClock,
