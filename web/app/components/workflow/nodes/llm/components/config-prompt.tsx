@@ -197,7 +197,7 @@ const ConfigPrompt: FC<Props> = ({
                 )
                   return
                 if (
-                  (payload as PromptItem[])?.[0]?.role === PromptRole.system &&
+                  payload?.[0]?.role === PromptRole.system &&
                   list[0]!.p?.role !== PromptRole.system
                 )
                   return
@@ -242,7 +242,7 @@ const ConfigPrompt: FC<Props> = ({
                         payload.length > 1 && !(index === 0 && item.role === PromptRole.system)
                       }
                       readOnly={readOnly}
-                      id={item.id!}
+                      id={item.id}
                       nodeId={nodeId}
                       handleChatModeMessageRoleChange={handleChatModeMessageRoleChange(
                         keyboardSort.getItemKey(index),

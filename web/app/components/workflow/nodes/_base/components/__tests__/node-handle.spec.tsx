@@ -71,7 +71,7 @@ function CanvasEdgesProbe() {
 const getCanvasNodeIds = () =>
   screen
     .getByLabelText(CANVAS_NODES_STATUS_NAME, { selector: 'output' })
-    .textContent!.split(',')
+    .textContent.split(',')
     .filter(Boolean)
     .map((nodeId) => nodeId.replace(/\*$/, ''))
 

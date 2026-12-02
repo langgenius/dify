@@ -82,7 +82,7 @@ const FileTypeItem: FC<Props> = ({
               onChange={onCustomFileTypesChange}
               placeholder={t(($) => $['variableConfig.file.custom.createPlaceholder'], {
                 ns: 'appDebug',
-              })!}
+              })}
             />
           </div>
         </div>

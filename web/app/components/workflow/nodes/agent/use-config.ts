@@ -149,13 +149,13 @@ const useConfig = (id: string, payload: AgentNodeType) => {
     const settingValues = generateAgentToolValue(
       data.settings,
       toolParametersToFormSchemas(
-        data.schemas.filter((param: { form: string }) => param.form !== 'llm') as any,
+        data.schemas.filter((param: { form: string }) => param.form !== 'llm'),
       ),
     )
     const paramValues = generateAgentToolValue(
       data.parameters,
       toolParametersToFormSchemas(
-        data.schemas.filter((param: { form: string }) => param.form === 'llm') as any,
+        data.schemas.filter((param: { form: string }) => param.form === 'llm'),
       ),
       true,
     )

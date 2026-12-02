@@ -24,7 +24,7 @@ export const useWorkflowUpdate = () => {
           nodes: initialNodes(nodes, edges),
           edges: initialEdges(edges, nodes),
         },
-      } as never)
+      })
 
       if (
         viewport &&
