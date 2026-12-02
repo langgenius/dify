@@ -19,7 +19,7 @@ export const useWorkflowStarted = () => {
       const { getNodes, edges } = store.getState()
       if (workflowRunningData?.result?.status === WorkflowRunningStatus.Paused) {
         setWorkflowRunningData(
-          produce(workflowRunningData!, (draft) => {
+          produce(workflowRunningData, (draft) => {
             draft.result = {
               ...draft.result,
               status: WorkflowRunningStatus.Running,

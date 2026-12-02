@@ -40,7 +40,7 @@ export const useEdgesInteractions = () => {
       if (
         clearEdgeMenuIfNeeded({
           contextMenuTarget: workflowStore.getState().contextMenuTarget,
-          edgeIds: [currentEdge!.id],
+          edgeIds: [currentEdge.id],
         })
       )
         workflowStore.setState({ contextMenuTarget: undefined })

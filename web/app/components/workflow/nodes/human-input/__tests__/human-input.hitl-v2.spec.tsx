@@ -127,7 +127,7 @@ const createHumanInputNode = (overrides?: Partial<HumanInputNodeType>): Node => 
     timeout: 3,
     timeout_unit: 'day' as const,
     ...overrides,
-  } as HumanInputNodeType,
+  },
 })
 
 describe('DSL Import with Human Input Node', () => {

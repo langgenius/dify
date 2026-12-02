@@ -115,7 +115,7 @@ it('replaces the placeholder and generates webhook URLs only after the graph is 
   })
   const { store } = renderPanel()
   await user.click(await screen.findByRole('button', { name: 'workflow.blocks.trigger-webhook' }))
-  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent!)
+  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent)
   expect(nodes[0]).toMatchObject({
     id: 'placeholder-1',
     data: { type: BlockEnum.TriggerWebhook, title: 'Webhook', selected: true, webhook_url: '' },
@@ -141,7 +141,7 @@ it('replaces the placeholder and generates webhook URLs only after the graph is 
   expect(fetchWebhook).not.toHaveBeenCalled()
   await act(async () => pending.resolve({ hash: 'saved-hash', updated_at: 123 }))
   await waitFor(() =>
-    expect(JSON.parse(screen.getByLabelText('Graph').textContent!)[0].data).toMatchObject({
+    expect(JSON.parse(screen.getByLabelText('Graph').textContent)[0].data).toMatchObject({
       webhook_url: 'https://hooks.example.com/live',
       webhook_debug_url: 'https://hooks.example.com/debug',
     }),
@@ -186,7 +186,7 @@ it('keeps the placeholder untouched while the collaborative graph is not ready',
   onTestFinished(() => canApply.mockRestore())
   const { store } = renderPanel()
   await user.click(await screen.findByRole('button', { name: 'workflow.blocks.trigger-webhook' }))
-  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent!)
+  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent)
   expect(nodes[0].data.type).toBe(BlockEnum.StartPlaceholder)
   expect(store.getState().hasSelectedStartNode).toBeFalsy()
   expect(persistDraft).not.toHaveBeenCalled()

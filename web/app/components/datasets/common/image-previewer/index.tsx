@@ -55,6 +55,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
     if (imageCache.has(url)) return
 
     try {
+      // oxlint-disable-next-line no-restricted-globals -- Fetch preview image URL bytes into a Blob URL to measure natural image dimensions.
       const res = await fetch(url)
       if (!res.ok) throw new Error(`Failed to load: ${url}`)
       const blob = await res.blob()

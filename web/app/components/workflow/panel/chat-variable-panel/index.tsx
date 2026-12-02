@@ -25,7 +25,7 @@ import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 const ChatVariablePanel = () => {
   const { t } = useTranslation(['common', 'workflow'])
   const setShowChatVariablePanel = useStore((s) => s.setShowChatVariablePanel)
-  const varList = useStore((s) => s.conversationVariables) as ConversationVariable[]
+  const varList = useStore((s) => s.conversationVariables)
   const updateChatVarList = useStore((s) => s.setConversationVariables)
   const setControlPromptEditorRerenderKey = useStore((s) => s.setControlPromptEditorRerenderKey)
   const { appId } = useAtomValue(workflowAppIdentityAtom)

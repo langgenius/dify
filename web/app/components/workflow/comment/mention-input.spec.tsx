@@ -75,9 +75,9 @@ describe('MentionInput', () => {
 
     render(<ControlledMentionInput onSubmit={onSubmit} />)
 
-    const textarea = screen.getByPlaceholderText(
+    const textarea = screen.getByPlaceholderText<HTMLTextAreaElement>(
       'workflowComments.comments.placeholder.add',
-    ) as HTMLTextAreaElement
+    )
     await user.type(textarea, '@Ali')
 
     await waitFor(() => {
@@ -154,9 +154,9 @@ describe('MentionInput', () => {
         mentionUsers,
       )
 
-      const textarea = screen.getByPlaceholderText(
+      const textarea = screen.getByPlaceholderText<HTMLTextAreaElement>(
         'workflowComments.comments.placeholder.add',
-      ) as HTMLTextAreaElement
+      )
 
       act(() => {
         vi.runOnlyPendingTimers()
