@@ -73,9 +73,9 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
               ref={closeRef}
               size="lg"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              className="absolute inset-e-6 top-6 rounded-lg bg-white/8 backdrop-blur-[2px]"
+              className="absolute inset-e-6 top-6 border border-white/15 bg-black/75 text-text-primary-on-surface backdrop-blur-sm hover:border-white/30 hover:bg-black/90 hover:text-text-primary-on-surface"
             >
-              <span className="i-ri-close-line size-4 text-text-primary-on-surface" aria-hidden />
+              <span className="i-ri-close-line size-4" aria-hidden />
             </IconButton>
           }
         />
