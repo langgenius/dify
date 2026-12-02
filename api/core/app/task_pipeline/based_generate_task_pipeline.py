@@ -55,7 +55,7 @@ class BasedGenerateTaskPipeline[AppGenerateEntityT: AppGenerateEntity]:
         self.stream = stream
 
     def handle_error(self, *, event: QueueErrorEvent, session: Session | None = None, message_id: str = ""):
-        """Classify an error, preserve its type and cause, and optionally stage its authorized message mutation.
+        """Classify an error, keep known types, chain wrapped causes, and optionally stage authorized message mutation.
 
         The caller owns commit or rollback. A migrated Chatbot message rejects its
         old actor before mutation, rather than overwriting Account error state.
