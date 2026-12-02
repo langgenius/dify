@@ -20,7 +20,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleClient } from '@/service/console'
-import { billingErrorMessageKey } from '../../billing-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { getBillingErrorMessage } from '../../billing-error'
 import { ALL_PLANS } from '../../config'
 import { CloudPlanFeatures } from './features'
 import { RollingPrice } from './rolling-price'
@@ -41,6 +42,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const currentPlan = billing?.currentPlan
   const isEducationDiscountEligible = billing?.isEducationDiscountEligible
   const { t } = useTranslation(['billing', 'common', 'education'])
+  const describeRequestError = useRequestErrorDescriber()
   const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
   const [pendingAction, setPendingAction] = React.useState<'plan' | 'education' | null>(null)
   const isYearly = billingInterval === 'year'
@@ -101,23 +103,19 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
 
     setPendingAction(action)
     try {
-      const options = { context: { silent: true } }
       const { url } =
         isCurrentPaidPlan && !needsCycleNotice
-          ? await consoleClient.billing.invoices.get(undefined, options)
-          : await consoleClient.billing.subscription.get(
-              {
-                query:
-                  action === 'education'
-                    ? { plan: 'professional', interval: 'year' }
-                    : { plan, interval: billingInterval },
-              },
-              options,
-            )
+          ? await consoleClient.billing.invoices.get()
+          : await consoleClient.billing.subscription.get({
+              query:
+                action === 'education'
+                  ? { plan: 'professional', interval: 'year' }
+                  : { plan, interval: billingInterval },
+            })
       if (!url) throw new Error('Missing billing URL')
       window.location.href = url
     } catch (error) {
-      toast.error(t(($) => $[billingErrorMessageKey(error)], { ns: 'billing' }))
+      toast.error(getBillingErrorMessage(error, t, describeRequestError))
     } finally {
       setPendingAction(null)
     }
@@ -129,17 +127,16 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const planButton = (
     <Button
       data-plan={plan}
-      variant={null}
-      size={null}
+      variant="ghost"
       disabled={isPlanDisabled}
       loading={!confirmationOpen && pendingAction !== null}
       className={cn(
         'h-auto min-h-15 w-full gap-2 rounded-lg border p-3 text-2xl leading-[30px] font-medium whitespace-normal shadow-none disabled:cursor-default *:aria-hidden:size-5',
         isPrimaryAction
-          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white not-data-disabled:hover:bg-saas-dify-blue-static-hover'
-          : 'border-text-accent bg-transparent text-text-accent not-data-disabled:hover:bg-state-accent-hover-alt',
+          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
+          : 'border-text-accent bg-transparent text-text-accent hover:bg-state-accent-hover-alt data-disabled:text-text-accent data-disabled:hover:bg-transparent',
         isPlanDisabled &&
-          'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled',
+          'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled',
       )}
       onClick={needsEducationNotice || needsCycleNotice ? undefined : () => runPlanAction()}
     >
