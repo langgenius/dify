@@ -242,12 +242,15 @@ export function useTidyScans(
     scans,
     paged: Boolean(cursor),
     previousPage: () => {
+      if (!cursor) return
       void setCursor(trail.at(-1) ?? null)
       setTrail(trail.slice(0, -1))
     },
     nextPage: () => {
+      const nextCursor = scans.data?.nextCursor
+      if (scans.isPlaceholderData || !nextCursor || nextCursor === cursor) return
       setTrail([...trail, cursor])
-      void setCursor(scans.data?.nextCursor ?? null)
+      void setCursor(nextCursor)
     },
   }
 }

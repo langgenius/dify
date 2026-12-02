@@ -70,7 +70,9 @@ export function ScanList({
         )}
         {paged && <Button onClick={previousPage}>{common(($) => $['operation.back'])}</Button>}
         {scans.data?.nextCursor && (
-          <Button onClick={nextPage}>{common(($) => $['pagination.next'])}</Button>
+          <Button disabled={scans.isPlaceholderData} onClick={nextPage}>
+            {common(($) => $['pagination.next'])}
+          </Button>
         )}
       </div>
     </details>
