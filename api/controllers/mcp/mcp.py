@@ -7,7 +7,7 @@ from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, RootModel, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from configs import dify_config
 from controllers.common.access_response import mcp_server_not_found_response
@@ -15,7 +15,7 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.mcp import mcp_ns
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
@@ -24,6 +24,7 @@ from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs import helper
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppMode, EndUser
+from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from services.app.mcp_server_service import AppMCPServerStatus
 from services.enterprise.base import MCPTokenError
 from services.enterprise.enterprise_service import EnterpriseService
@@ -360,14 +361,9 @@ class MCPAppApi(Resource):
                         code=mcp_types.INVALID_REQUEST, message=f"Forwarded identity rejected: {e}"
                     ),
                 )
-            with sessionmaker(bind=session.get_bind(), expire_on_commit=False).begin() as end_user_session:
-                # Serialize lookup and creation across requests, without locking application execution.
-                end_user_session.scalar(
-                    select(AppMCPServer.id).where(AppMCPServer.id == mcp_server.id).with_for_update()
-                )
-                end_user = self._retrieve_end_user(app.tenant_id, app.id, email, end_user_session)
-                if not end_user:
-                    end_user = self._create_end_user(email, app.tenant_id, app.id, email, end_user_session)
+            end_user = AppScopedEndUserRepo(session_factory=sessionmaker_for(session)).get_or_create_forwarded_mcp_user(
+                server_id=mcp_server.id, tenant_id=app.tenant_id, app_id=app.id, email=email
+            )
         else:
             end_user = self._retrieve_end_user(mcp_server.tenant_id, app.id, mcp_server.id, session)
 
