@@ -278,7 +278,7 @@ describe('HeaderOptions', () => {
     await openOperationsPopover(user)
     await clickOperationAction(user, 'appAnnotation.table.header.bulkImport')
 
-    expect(await screen.findByText('appAnnotation.batchModal.title'))!.toBeInTheDocument()
+    expect(await screen.findByText('appAnnotation.batchModal.title')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.cancel' }))
     expect(onAdded).not.toHaveBeenCalled()
   })

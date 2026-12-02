@@ -128,8 +128,9 @@ it.each(['ltr', 'rtl'] as const)(
     const spotlight = screen.getByTestId('spotlight').element().getBoundingClientRect()
     expect(Math.abs(spotlight.left - (target.left - 4))).toBeLessThanOrEqual(1)
     expect(Math.abs(spotlight.right - (target.right + 4))).toBeLessThanOrEqual(1)
-    if (direction === 'rtl') expect(Math.abs(popup.right - target.right)).toBeLessThanOrEqual(2)
-    else expect(Math.abs(popup.left - target.left)).toBeLessThanOrEqual(2)
+    const actualEdge = direction === 'rtl' ? popup.right : popup.left
+    const expectedEdge = direction === 'rtl' ? target.right : target.left
+    expect(Math.abs(actualEdge - expectedEdge)).toBeLessThanOrEqual(2)
   },
 )
 

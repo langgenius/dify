@@ -134,6 +134,7 @@ it('refreshes Agent tags, lists and the edited detail after both writes settle o
   bindTag.mockRejectedValueOnce(new Error('Binding failed'))
   unbindTag.mockReturnValueOnce(removal.promise)
   await act(async () => {
+    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before mutateAsync rejects while awaiting intermediate unbind assertions; awaited below.
     const rejected = expect(
       result.current.mutateAsync({
         currentTagIds: ['old'],

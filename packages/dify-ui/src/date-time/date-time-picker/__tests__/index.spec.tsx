@@ -40,10 +40,12 @@ it('keeps the natural calendar and month-picker height around a centered mobile 
       expect(apply.bottom).toBeLessThanOrEqual(bounds.bottom)
     }
     expectVisiblePanel()
-    for (const element of popup.querySelectorAll<HTMLElement>('*')) {
-      if (getComputedStyle(element).overflowY === 'auto')
-        expect(element.scrollHeight).toBe(element.clientHeight)
-    }
+    const overflowingElements = [...popup.querySelectorAll<HTMLElement>('*')].filter(
+      (element) =>
+        getComputedStyle(element).overflowY === 'auto' &&
+        element.scrollHeight !== element.clientHeight,
+    )
+    expect(overflowingElements).toEqual([])
     await screen.getByRole('button', { name: /Choose month and year:/ }).click()
     expect(popup.getBoundingClientRect().height).toBe(292)
     expectVisiblePanel()
