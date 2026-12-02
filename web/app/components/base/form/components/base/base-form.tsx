@@ -10,7 +10,8 @@ import type {
 import { cn } from '@langgenius/dify-ui/cn'
 import { useForm, useSelector } from '@tanstack/react-form'
 import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { useGetFormValues, useGetValidators } from '@/app/components/base/form/hooks'
+import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
+import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
 import BaseField from './base-field'
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { initReactI18next } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import commonTranslations from '@/i18n/locales/en-US/common.json'
 import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
@@ -16,7 +16,7 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import IpPoliciesPage from '..'
 
 vi.unmock('react-i18next')
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 
 describe('IpPoliciesPage', () => {
   beforeEach(async () => {

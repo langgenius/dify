@@ -2,7 +2,7 @@ import type { EdgeMouseHandler, OnEdgesChange } from 'reactflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import {
   applyConnectedHandleNodeData,

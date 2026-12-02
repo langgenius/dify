@@ -16,7 +16,7 @@ import { supportFunctionCall } from '@/utils/tool-call'
 import useConfigVision from '../../hooks/use-config-vision'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { ChangeType, VarType } from '../../types'
 
 const useConfig = (id: string, payload: ParameterExtractorNodeType) => {

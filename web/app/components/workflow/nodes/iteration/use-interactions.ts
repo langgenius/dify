@@ -4,7 +4,7 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesMetaData } from '../../hooks/use-nodes-meta-data'
-import { generateNewNode, getNodeCustomTypeByNodeDataType } from '../../utils'
+import { generateNewNode, getNodeCustomTypeByNodeDataType } from '../../utils/node'
 import {
   buildIterationChildCopy,
   getIterationChildren,

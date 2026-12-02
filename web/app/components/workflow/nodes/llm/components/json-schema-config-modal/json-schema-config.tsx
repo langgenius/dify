@@ -22,7 +22,8 @@ import JsonImporter from './json-importer'
 import { JsonSchemaGenerator } from './json-schema-generator'
 import SchemaEditor from './schema-editor'
 import VisualEditor from './visual-editor'
-import { MittProvider, useMittContext, VisualEditorContextProvider } from './visual-editor/context'
+import { MittProvider, VisualEditorContextProvider } from './visual-editor/context'
+import { useMittContext } from './visual-editor/mitt-context'
 import { useVisualEditorStore } from './visual-editor/store'
 
 type JsonSchemaConfigProps = {

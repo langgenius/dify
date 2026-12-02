@@ -8,7 +8,8 @@ import { route, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { TransferMethod } from '@/types/app'
 import { FileItem } from '../../file-uploader-in-chat-input/file-item'
-import { FileContextProvider, useStore } from '../../store'
+import { FileContextProvider } from '../../provider'
+import { useStore } from '../../store'
 import FileFromLinkOrLocal from '../index'
 
 function Files() {

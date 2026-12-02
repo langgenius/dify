@@ -1,41 +1,11 @@
-import type { UseEmblaCarouselType } from 'embla-carousel-react'
+import type { CarouselApi, CarouselContextValue, CarouselProps } from './context'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import Autoplay from 'embla-carousel-autoplay'
 import Fade from 'embla-carousel-fade'
 import useEmblaCarousel from 'embla-carousel-react'
 import * as React from 'react'
-
-type CarouselApi = UseEmblaCarouselType[1]
-type UseCarouselParameters = Parameters<typeof useEmblaCarousel>
-type CarouselOptions = UseCarouselParameters[0]
-type CarouselPlugin = UseCarouselParameters[1]
-
-type CarouselProps = Readonly<{
-  opts?: CarouselOptions
-  plugins?: CarouselPlugin
-  orientation?: 'horizontal' | 'vertical'
-}>
-
-type CarouselContextValue = {
-  carouselRef: ReturnType<typeof useEmblaCarousel>[0]
-  api: ReturnType<typeof useEmblaCarousel>[1]
-  scrollPrev: () => void
-  scrollNext: () => void
-  selectedIndex: number
-  canScrollPrev: boolean
-  canScrollNext: boolean
-} & CarouselProps
-
-const CarouselContext = React.createContext<CarouselContextValue | null>(null)
-
-function useCarousel() {
-  const context = React.useContext(CarouselContext)
-
-  if (!context) throw new Error('useCarousel must be used within a <Carousel />')
-
-  return context
-}
+import { CarouselContext, useCarousel } from './context'
 
 function Carousel({
   ref,
@@ -207,4 +177,4 @@ Carousel.Next = CarouselNext
 Carousel.Dot = CarouselDot
 Carousel.Plugin = CarouselPlugins
 
-export { Carousel, useCarousel }
+export { Carousel }

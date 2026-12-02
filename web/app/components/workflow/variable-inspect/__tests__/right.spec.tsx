@@ -11,7 +11,7 @@ import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
 import { HooksStoreContextProvider } from '../../hooks-store/provider'
 import useCurrentVars from '../../hooks/use-inspect-vars-crud'
 import { useInspectVarsCrudCommon } from '../../hooks/use-inspect-vars-crud-common'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { BlockEnum, VarType } from '../../types'
 import Right from '../right'
 const createVariable = (overrides: Partial<VarInInspect> = {}): VarInInspect => ({

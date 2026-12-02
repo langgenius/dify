@@ -30,7 +30,7 @@ vi.mock('@/service/event-stream', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/event-stream')>()),
   streamEvents: api.stream,
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // Virtualizer measurement is supplied by the browser in production.
 vi.mock('@tanstack/react-virtual')
 

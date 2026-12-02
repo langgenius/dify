@@ -50,24 +50,26 @@ import { useNodeIterationInteractions } from '../nodes/iteration/use-interaction
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { useNodeLoopInteractions } from '../nodes/loop/use-interactions'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, ControlMode, isTriggerNode } from '../types'
 import {
-  generateNewNode,
-  genNewNodeTitleFromOld,
-  getNestedNodePosition,
-  getNodeCatalogType,
-  getNodeCustomTypeByNodeDataType,
-  getNodesConnectedSourceOrTargetHandleIdsMap,
-  getNodesWithSameDefaultDataType,
-  getTopLeftNodePosition,
   isClipboardEdgeStructurallyValid,
   isClipboardNodeStructurallyValid,
   isClipboardValueCompatibleWithDefault,
   readWorkflowClipboard,
   sanitizeClipboardValueByDefault,
   writeWorkflowClipboard,
-} from '../utils'
+} from '../utils/clipboard'
+import {
+  generateNewNode,
+  genNewNodeTitleFromOld,
+  getNestedNodePosition,
+  getNodeCatalogType,
+  getNodeCustomTypeByNodeDataType,
+  getNodesWithSameDefaultDataType,
+  getTopLeftNodePosition,
+} from '../utils/node'
+import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../utils/workflow'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
 import { useAutoGenerateWebhookUrl } from './use-auto-generate-webhook-url'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'

@@ -3,7 +3,7 @@ import { useCallback } from 'react'
 import { useReactFlow } from 'reactflow'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { WORKFLOW_DATA_UPDATE } from '../constants'
-import { initialEdges, initialNodes } from '../utils'
+import { initialEdges, initialNodes } from '../utils/workflow-init'
 
 export const useWorkflowUpdate = () => {
   const reactflow = useReactFlow()
