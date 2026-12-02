@@ -66,6 +66,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource
 from models.model import App, AppMode, Conversation, Message, MessageAgentThought, MessageAnnotation
+from services.agent import workspace_service
 from services.agent.workspace_service import (
     AgentWorkspaceBindingGenerationMismatchError,
     AgentWorkspaceService,
@@ -1512,9 +1513,9 @@ def test_finalization_before_first_chat_creates_only_build_workspace_state(
     monkeypatch.setattr(module, "create_agent_backend_run_client", lambda **_kwargs: client)
     with httpx.Client(transport=httpx.MockTransport(allocate)) as http_client:
         monkeypatch.setattr(
-            AgentWorkspaceService,
-            "_client",
-            staticmethod(lambda: Client(base_url="http://agent", sync_http_client=http_client)),
+            workspace_service,
+            "create_workspace_client",
+            lambda: Client(base_url="http://agent", sync_http_client=http_client),
         )
         AgentAppGenerator().finalize_build_chat(
             app_model=app_model,

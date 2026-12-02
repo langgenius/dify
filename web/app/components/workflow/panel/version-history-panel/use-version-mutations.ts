@@ -3,20 +3,18 @@ import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { consoleQuery } from '@/service/console'
 
-// These hooks compose the per-resource generated mutations so the cache policies
-// registered in `service/console/policies/` still run for each resource kind.
-// Their callers show their own failure messages.
-
 type UpdateVersionParams = {
-  resource:
-    | Omit<Extract<EditorResource, { kind: 'app' }>, 'mode' | 'collaborationEnabled'>
-    | Exclude<EditorResource, { kind: 'app' }>
   versionId: string
   title: string
   releaseNotes: string
 }
 
-export const useUpdateWorkflow = () => {
+/**
+ * Composes the per-resource generated workflow version mutations so the cache policies
+ * registered in `service/console/policies/` still run for each editor resource kind.
+ * Callers show their own failure messages.
+ */
+export function useVersionMutations(resource: EditorResource) {
   const { mutateAsync: updateAppVersion } = useMutation(
     consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
       meta: { errorToast: false },
@@ -32,8 +30,25 @@ export const useUpdateWorkflow = () => {
       meta: { errorToast: false },
     }),
   )
-  const mutateAsync = useCallback(
-    ({ resource, versionId, title, releaseNotes }: UpdateVersionParams) => {
+
+  const { mutateAsync: deleteAppVersion } = useMutation(
+    consoleQuery.apps.byAppId.workflows.byWorkflowId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: deletePipelineVersion } = useMutation(
+    consoleQuery.rag.pipelines.byPipelineId.workflows.byWorkflowId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: deleteSnippetVersion } = useMutation(
+    consoleQuery.snippets.bySnippetId.workflows.byWorkflowId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+
+  const updateWorkflow = useCallback(
+    ({ versionId, title, releaseNotes }: UpdateVersionParams) => {
       const body = { marked_name: title, marked_comment: releaseNotes }
       switch (resource.kind) {
         case 'app':
@@ -53,29 +68,10 @@ export const useUpdateWorkflow = () => {
           })
       }
     },
-    [updateAppVersion, updatePipelineVersion, updateSnippetVersion],
-  )
-  return { mutateAsync }
-}
-
-export const useDeleteWorkflow = (resource: EditorResource) => {
-  const { mutateAsync: deleteAppVersion } = useMutation(
-    consoleQuery.apps.byAppId.workflows.byWorkflowId.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const { mutateAsync: deletePipelineVersion } = useMutation(
-    consoleQuery.rag.pipelines.byPipelineId.workflows.byWorkflowId.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const { mutateAsync: deleteSnippetVersion } = useMutation(
-    consoleQuery.snippets.bySnippetId.workflows.byWorkflowId.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
+    [resource, updateAppVersion, updatePipelineVersion, updateSnippetVersion],
   )
 
-  return useCallback(
+  const deleteWorkflow = useCallback(
     (versionId: string) => {
       switch (resource.kind) {
         case 'app':
@@ -92,4 +88,6 @@ export const useDeleteWorkflow = (resource: EditorResource) => {
     },
     [resource, deleteAppVersion, deletePipelineVersion, deleteSnippetVersion],
   )
+
+  return { updateWorkflow, deleteWorkflow }
 }
