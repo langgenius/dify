@@ -34,8 +34,8 @@ const AutoHeightTextarea = ({
 }: IProps & {
   ref?: React.RefObject<HTMLTextAreaElement>
 }) => {
-  // oxlint-disable-next-line react/rules-of-hooks
-  const ref = outerRef || useRef<HTMLTextAreaElement>(null)
+  const innerRef = useRef<HTMLTextAreaElement>(null)
+  const ref = outerRef || innerRef
 
   const doFocus = () => {
     if (ref.current) {

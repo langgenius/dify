@@ -126,9 +126,9 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
             }
           }}
         >
-          <DialogContent className="w-120 p-6 sm:w-132">
+          <DialogContent className="w-120 sm:w-132">
             <form
-              className="contents"
+              className="flex flex-col p-6"
               onSubmit={(event) => {
                 event.preventDefault()
                 handleSave()

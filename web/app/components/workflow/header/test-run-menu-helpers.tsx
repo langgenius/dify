@@ -52,7 +52,7 @@ export const SingleOptionTrigger = ({
     const childElement = children as ReactElement<{ onClick?: MouseEventHandler<HTMLElement> }>
     const originalOnClick = childElement.props?.onClick
 
-    // oxlint-disable-next-line react/no-clone-element
+    // oxlint-disable-next-line react/no-clone-element -- SingleOptionTrigger composes the child trigger's onClick handler without adding an extra wrapper button.
     return cloneElement(childElement, {
       onClick: (event: MouseEvent<HTMLElement>) => {
         if (typeof originalOnClick === 'function') originalOnClick(event)

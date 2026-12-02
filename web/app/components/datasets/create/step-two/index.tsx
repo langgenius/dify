@@ -165,7 +165,7 @@ const StepTwo: FC<StepTwoProps> = ({
     crawlOptions,
     websiteCrawlProvider,
     websiteCrawlJobId,
-    indexingTechnique: indexing.getIndexingTechnique() as IndexingType,
+    indexingTechnique: indexing.getIndexingTechnique(),
     processRule: segmentation.getProcessRule(currentDocForm),
   })
 
@@ -286,7 +286,7 @@ const StepTwo: FC<StepTwoProps> = ({
       }
       if (isProcessMode(mode)) segmentation.setSegmentationType(mode)
     }
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps -- Initialize process rules once on mount using the initial creation or setting mode and document detail.
   }, [])
 
   // Show options conditions

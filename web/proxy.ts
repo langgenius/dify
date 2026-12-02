@@ -1,7 +1,7 @@
-// oxlint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextRequest directly because @/next/server only re-exports connection.
 import type { NextRequest } from 'next/server'
 import { Buffer } from 'node:buffer'
-// oxlint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextResponse directly because @/next/server only re-exports connection.
 import { NextResponse } from 'next/server'
 import { env } from '@/env'
 import { getWebAppDocumentResponse } from '@/features/app-access-error/document-response'

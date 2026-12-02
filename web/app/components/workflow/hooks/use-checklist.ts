@@ -465,7 +465,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
   })
 
   const getCheckData = useCallback(
-    (data: CommonNodeType<{}>) => {
+    (data: CommonNodeType) => {
       let checkData = data
       if (data.type === BlockEnum.KnowledgeRetrieval) {
         const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
