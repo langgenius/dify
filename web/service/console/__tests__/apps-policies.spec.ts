@@ -883,4 +883,177 @@ describe('app star optimistic policies', () => {
     await expect(filteredAppsRead).resolves.toMatchObject({ pages: [filteredAppsPage] })
     await expect(filteredStarredRead).resolves.toEqual(filteredStarredPage)
   })
+
+  it.each(['unstar-first', 'star-first'] as const)(
+    'restores committed starred state when overlapping unstar and star both fail (%s)',
+    async (failureOrder) => {
+      const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
+      const first = { id: 'app-1', name: 'App One', is_starred: true }
+      const second = { id: 'app-2', name: 'App Two', is_starred: true }
+      const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+      const infiniteKey = consoleQuery.apps.get.infiniteKey({
+        input: () => ({}),
+        initialPageParam: 1,
+      })
+      const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+
+      client.setQueryData(appsKey, createPage([first, second]) as never)
+      client.setQueryData(infiniteKey, {
+        pages: [createPage([first, second])],
+        pageParams: [1],
+      } as never)
+      client.setQueryData(starredKey, createPage([first, second]) as never)
+
+      const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+      const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+      const variables = { params: { app_id: 'app-1' } }
+
+      const unstarSnapshot = await mutate(unstarOptions, variables)
+      expect(client.getQueryData(starredKey)).toMatchObject({
+        data: [{ id: 'app-2', is_starred: true }],
+        total: 1,
+      })
+
+      const starSnapshot = await mutate(starOptions, variables)
+      expect(client.getQueryData(appsKey)).toMatchObject({
+        data: [
+          { id: 'app-1', is_starred: true },
+          { id: 'app-2', is_starred: true },
+        ],
+      })
+      expect(client.getQueryData(starredKey)).toMatchObject({
+        data: [
+          { id: 'app-1', is_starred: true },
+          { id: 'app-2', is_starred: true },
+        ],
+        total: 2,
+      })
+
+      if (failureOrder === 'unstar-first') {
+        await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
+        expect(client.getQueryData(starredKey)).toMatchObject({
+          data: [
+            { id: 'app-1', is_starred: true },
+            { id: 'app-2', is_starred: true },
+          ],
+          total: 2,
+        })
+        await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
+      } else {
+        await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
+        expect(client.getQueryData(appsKey)).toMatchObject({
+          data: [
+            { id: 'app-1', is_starred: false },
+            { id: 'app-2', is_starred: true },
+          ],
+        })
+        expect(client.getQueryData(starredKey)).toMatchObject({
+          data: [{ id: 'app-2', is_starred: true }],
+          total: 1,
+        })
+        await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
+      }
+
+      expect(invalidatedKeys()).toEqual([])
+      expect(client.getQueryData(appsKey)).toMatchObject({
+        data: [
+          { id: 'app-1', is_starred: true },
+          { id: 'app-2', is_starred: true },
+        ],
+      })
+      expect(client.getQueryData(infiniteKey)).toMatchObject({
+        pages: [
+          {
+            data: [
+              { id: 'app-1', is_starred: true },
+              { id: 'app-2', is_starred: true },
+            ],
+          },
+        ],
+      })
+      expect(client.getQueryData(starredKey)).toMatchObject({
+        data: [
+          { id: 'app-1', is_starred: true },
+          { id: 'app-2', is_starred: true },
+        ],
+        total: 2,
+      })
+    },
+  )
+
+  it('defers shared list invalidation while another app star is still pending and flushes when it settles', async () => {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate, success } = await setup()
+    const appA = { id: 'app-a', name: 'App A', is_starred: false }
+    const appB = { id: 'app-b', name: 'App B', is_starred: false }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+    client.setQueryData(appsKey, createPage([appA, appB]) as never)
+    client.setQueryData(starredKey, createPage([]) as never)
+
+    const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    const varsA = { params: { app_id: 'app-a' } }
+    const varsB = { params: { app_id: 'app-b' } }
+
+    const snapA = await mutate(starOptions, varsA)
+    const snapB = await mutate(starOptions, varsB)
+
+    // App A settles first while App B is still pending: shared-list invalidation must wait.
+    await success(starOptions, { result: 'success' }, varsA, snapA)
+    expect(invalidatedKeys()).toEqual([])
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-a', is_starred: true },
+        { id: 'app-b', is_starred: true },
+      ],
+    })
+
+    // If App B then fails, App B rolls back, App A stays starred, and deferred invalidation flushes.
+    await fail(starOptions, new Error('Star B failed'), varsB, snapB)
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-a', is_starred: true },
+        { id: 'app-b', is_starred: false },
+      ],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-a', is_starred: true }],
+      total: 1,
+    })
+    expect(invalidatedKeys()).toEqual([
+      consoleQuery.apps.get.key(),
+      consoleQuery.apps.starred.get.key(),
+    ])
+  })
+
+  it('reconciles committed state when one overlapping star/unstar succeeds and the other fails', async () => {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate, success } = await setup()
+    const app = { id: 'app-1', name: 'App One', is_starred: true }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+    client.setQueryData(appsKey, createPage([app]) as never)
+    client.setQueryData(starredKey, createPage([app]) as never)
+
+    const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
+
+    const unstarSnap = await mutate(unstarOptions, variables)
+    const starSnap = await mutate(starOptions, variables)
+
+    await success(unstarOptions, { result: 'success' }, variables, unstarSnap)
+    expect(invalidatedKeys()).toEqual([])
+
+    await fail(starOptions, new Error('Star failed'), variables, starSnap)
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [{ id: 'app-1', is_starred: false }],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [],
+      total: 0,
+    })
+    expect(invalidatedKeys()).toEqual([
+      consoleQuery.apps.get.key(),
+      consoleQuery.apps.starred.get.key(),
+    ])
+  })
 })

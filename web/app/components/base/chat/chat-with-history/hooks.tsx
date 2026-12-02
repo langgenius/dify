@@ -1,4 +1,5 @@
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { QueryClient } from '@tanstack/react-query'
 import type { ExtraContent } from '../chat/type'
 import type { Callback, ChatConfig, ChatItem, OnFeedback } from '../types'
 import type { AppData, ConversationItem } from '@/models/share'
@@ -48,6 +49,234 @@ import {
   updateConversationList,
   writeGeneratedConversation,
 } from '../utils'
+
+type ConversationListQueryKey = ReturnType<typeof shareConversationsQueryOptions>['queryKey']
+
+type PendingMembershipAction = {
+  id: number
+  pin: boolean
+  status: 'pending' | 'succeeded'
+}
+
+type ConversationMembershipBaseline = {
+  pinned: boolean
+  pinnedIndex: number
+  unpinnedIndex: number
+  item?: ConversationItem
+}
+
+type ConversationLedgerEntry = {
+  baseline?: ConversationMembershipBaseline
+  hadOverlappingMembership: boolean
+  deleted: boolean
+  membershipActions: PendingMembershipAction[]
+}
+
+type ActiveSidebarMutation = {
+  id: number
+  conversationId: string
+  kind: 'membership' | 'rename' | 'delete'
+}
+
+type SidebarOptimisticLedger = {
+  conversations: Map<string, ConversationLedgerEntry>
+  activeMutations: Map<number, ActiveSidebarMutation>
+  needsRefresh: boolean
+}
+
+const sidebarLedgers = new WeakMap<QueryClient, Map<string, SidebarOptimisticLedger>>()
+let nextSidebarMutationId = 0
+
+function getSidebarLedger(client: QueryClient, scopeKey: string): SidebarOptimisticLedger {
+  let scopeMap = sidebarLedgers.get(client)
+  if (!scopeMap) {
+    scopeMap = new Map()
+    sidebarLedgers.set(client, scopeMap)
+  }
+  let ledger = scopeMap.get(scopeKey)
+  if (!ledger) {
+    ledger = {
+      conversations: new Map(),
+      activeMutations: new Map(),
+      needsRefresh: false,
+    }
+    scopeMap.set(scopeKey, ledger)
+  }
+  return ledger
+}
+
+function captureMembershipBaseline(
+  queryClient: QueryClient,
+  pinnedKey: ConversationListQueryKey,
+  unpinnedKey: ConversationListQueryKey,
+  conversationId: string,
+): ConversationMembershipBaseline {
+  const pinnedData = queryClient.getQueryData(pinnedKey)
+  const pinnedIndex = pinnedData?.data.findIndex((item) => item.id === conversationId) ?? -1
+  if (pinnedIndex !== -1) {
+    return {
+      pinned: true,
+      pinnedIndex,
+      unpinnedIndex: -1,
+      item: pinnedData!.data[pinnedIndex],
+    }
+  }
+  const unpinnedData = queryClient.getQueryData(unpinnedKey)
+  const unpinnedIndex = unpinnedData?.data.findIndex((item) => item.id === conversationId) ?? -1
+  if (unpinnedIndex !== -1) {
+    return {
+      pinned: false,
+      pinnedIndex: -1,
+      unpinnedIndex,
+      item: unpinnedData!.data[unpinnedIndex],
+    }
+  }
+  return { pinned: false, pinnedIndex: -1, unpinnedIndex: -1, item: undefined }
+}
+
+function foldMembershipActionIntoBaseline(
+  queryClient: QueryClient,
+  pinnedKey: ConversationListQueryKey,
+  baseline: ConversationMembershipBaseline,
+  pin: boolean,
+) {
+  if (pin && !baseline.pinned) {
+    const currentPinnedLength = queryClient.getQueryData(pinnedKey)?.data.length ?? 0
+    baseline.pinned = true
+    baseline.pinnedIndex = Math.max(0, currentPinnedLength - 1)
+    baseline.unpinnedIndex = -1
+  } else if (!pin && baseline.pinned) {
+    baseline.pinned = false
+    baseline.unpinnedIndex = 0
+    baseline.pinnedIndex = -1
+  }
+}
+
+function insertConversationItemInList(
+  queryClient: QueryClient,
+  queryKey: ConversationListQueryKey,
+  item: ConversationItem,
+  insertAt?: number,
+) {
+  updateConversationList(queryClient, queryKey, (data) => {
+    if (!data) return { data: [item], has_more: false, limit: 100 }
+    const filtered = data.data.filter((entry) => entry.id !== item.id)
+    if (insertAt === undefined) {
+      return {
+        ...data,
+        data: [...filtered, item],
+      }
+    }
+    const next = filtered.slice()
+    next.splice(Math.min(Math.max(insertAt, 0), next.length), 0, item)
+    return { ...data, data: next }
+  })
+}
+
+function removeConversationFromList(
+  queryClient: QueryClient,
+  queryKey: ConversationListQueryKey,
+  conversationId: string,
+) {
+  updateConversationList(
+    queryClient,
+    queryKey,
+    (data) =>
+      data && {
+        ...data,
+        data: data.data.filter((entry) => entry.id !== conversationId),
+      },
+  )
+}
+
+function syncConversationMembershipInCaches(
+  queryClient: QueryClient,
+  pinnedKey: ConversationListQueryKey,
+  unpinnedKey: ConversationListQueryKey,
+  conversationId: string,
+  entry: ConversationLedgerEntry,
+) {
+  const baseline = entry.baseline
+  if (!baseline?.item) return
+
+  // Preserve any concurrent rename that succeeded or remains pending on this conversation.
+  const currentItem =
+    queryClient.getQueryData(pinnedKey)?.data.find((item) => item.id === conversationId) ??
+    queryClient.getQueryData(unpinnedKey)?.data.find((item) => item.id === conversationId)
+  const effectiveItem = currentItem ? { ...baseline.item, name: currentItem.name } : baseline.item
+  const isRestoringBaseline = entry.membershipActions.length === 0
+  const targetPinned = isRestoringBaseline ? baseline.pinned : entry.membershipActions.at(-1)!.pin
+
+  const sourceKey = targetPinned ? unpinnedKey : pinnedKey
+  const targetKey = targetPinned ? pinnedKey : unpinnedKey
+  removeConversationFromList(queryClient, sourceKey, conversationId)
+
+  if (isRestoringBaseline) {
+    const restoreIndex = targetPinned
+      ? baseline.pinnedIndex >= 0
+        ? baseline.pinnedIndex
+        : undefined
+      : baseline.unpinnedIndex >= 0
+        ? baseline.unpinnedIndex
+        : 0
+    insertConversationItemInList(queryClient, targetKey, effectiveItem, restoreIndex)
+    return
+  }
+
+  updateConversationList(queryClient, targetKey, (data) => {
+    if (!data) return { data: [effectiveItem], has_more: false, limit: 100 }
+    if (data.data.some((item) => item.id === conversationId)) {
+      return {
+        ...data,
+        data: data.data.map((item) =>
+          item.id === conversationId ? { ...item, name: effectiveItem.name } : item,
+        ),
+      }
+    }
+    return {
+      ...data,
+      data: targetPinned ? [...data.data, effectiveItem] : [effectiveItem, ...data.data],
+    }
+  })
+}
+
+function markConversationDeletedInLedger(ledger: SidebarOptimisticLedger, conversationId: string) {
+  let entry = ledger.conversations.get(conversationId)
+  if (!entry) {
+    entry = {
+      hadOverlappingMembership: false,
+      deleted: true,
+      membershipActions: [],
+    }
+    ledger.conversations.set(conversationId, entry)
+    return
+  }
+  entry.deleted = true
+}
+
+async function cancelConversationListFetches(
+  queryClient: QueryClient,
+  pinnedKey: ConversationListQueryKey,
+  unpinnedKey: ConversationListQueryKey,
+) {
+  if (
+    queryClient.isFetching({ queryKey: pinnedKey, exact: true }) ||
+    queryClient.isFetching({ queryKey: unpinnedKey, exact: true })
+  ) {
+    await Promise.all([
+      queryClient.cancelQueries({ queryKey: pinnedKey, exact: true }),
+      queryClient.cancelQueries({ queryKey: unpinnedKey, exact: true }),
+    ])
+  }
+}
+
+function shouldFlushSidebarRefresh(ledger: SidebarOptimisticLedger): boolean {
+  if (!ledger.needsRefresh) return false
+  for (const active of ledger.activeMutations.values()) {
+    if (!ledger.conversations.get(active.conversationId)?.deleted) return false
+  }
+  return true
+}
 
 function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boolean }) {
   const newChatList: ChatItem[] = []
@@ -522,23 +751,15 @@ export const useChatWithHistory = (
   const handleUpdateConversationList = useCallback(() => {
     invalidateShareConversations()
   }, [invalidateShareConversations])
-  const conversationMembershipScopeKey = (conversationId: string) =>
-    `chat-conversation-membership:${appSourceType}:${appId ?? ''}:${conversationId}`
+  const sidebarScopeKey = `${appSourceType}:${appId ?? ''}`
   const conversationRenameScopeKey = (conversationId: string) =>
-    `chat-conversation-rename:${appSourceType}:${appId ?? ''}:${conversationId}`
-  const cancelConversationListFetches = async () => {
-    const pinnedKey = pinnedConversationListQueryOptions.queryKey
-    const unpinnedKey = conversationListQueryOptions.queryKey
-    if (
-      queryClient.isFetching({ queryKey: pinnedKey, exact: true }) ||
-      queryClient.isFetching({ queryKey: unpinnedKey, exact: true })
-    ) {
-      await Promise.all([
-        queryClient.cancelQueries({ queryKey: pinnedKey, exact: true }),
-        queryClient.cancelQueries({ queryKey: unpinnedKey, exact: true }),
-      ])
-    }
-  }
+    `chat-conversation-rename:${sidebarScopeKey}:${conversationId}`
+  const cancelCurrentConversationListFetches = () =>
+    cancelConversationListFetches(
+      queryClient,
+      pinnedConversationListQueryOptions.queryKey,
+      conversationListQueryOptions.queryKey,
+    )
   const applyConversationName = (conversationId: string, name: string) => {
     for (const queryKey of [
       pinnedConversationListQueryOptions.queryKey,
@@ -555,84 +776,117 @@ export const useChatWithHistory = (
       )
     }
   }
+  const flushSidebarRefreshIfReady = useCallback(
+    (ledger: SidebarOptimisticLedger) => {
+      if (!shouldFlushSidebarRefresh(ledger)) return
+      ledger.needsRefresh = false
+      handleUpdateConversationList()
+    },
+    [handleUpdateConversationList],
+  )
   const moveConversationOptimistically = async (conversationId: string, pin: boolean) => {
-    await cancelConversationListFetches()
-    const sequence = beginOptimisticSequence(
-      queryClient,
-      conversationMembershipScopeKey(conversationId),
-    )
+    const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+    const mutationId = ++nextSidebarMutationId
+    ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'membership' })
     const pinnedKey = pinnedConversationListQueryOptions.queryKey
     const unpinnedKey = conversationListQueryOptions.queryKey
-    const sourceKey = pin ? unpinnedKey : pinnedKey
-    const targetKey = pin ? pinnedKey : unpinnedKey
-    const sourceData = queryClient.getQueryData(sourceKey)
-    const sourceIndex = sourceData?.data.findIndex((item) => item.id === conversationId) ?? -1
-    const item: ConversationItem | undefined =
-      sourceIndex !== -1 ? sourceData?.data[sourceIndex] : undefined
-    if (item) {
-      updateConversationList(
-        queryClient,
-        sourceKey,
-        (data) =>
-          data && {
-            ...data,
-            data: data.data.filter((entry) => entry.id !== conversationId),
-          },
-      )
-      updateConversationList(queryClient, targetKey, (data) => {
-        if (!data) return { data: [item], has_more: false, limit: 100 }
-        if (data.data.some((entry) => entry.id === conversationId)) return data
-        return {
-          ...data,
-          data: pin ? [...data.data, item] : [item, ...data.data],
-        }
-      })
+    try {
+      await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
+    } catch (error) {
+      ledger.activeMutations.delete(mutationId)
+      throw error
     }
-    return { sequence, item, sourceIndex, sourceKey, targetKey }
+    let entry = ledger.conversations.get(conversationId)
+    if (!entry) {
+      entry = {
+        hadOverlappingMembership: false,
+        deleted: false,
+        membershipActions: [],
+      }
+      ledger.conversations.set(conversationId, entry)
+    }
+    if (!entry.deleted) {
+      if (!entry.baseline) {
+        entry.baseline = captureMembershipBaseline(
+          queryClient,
+          pinnedKey,
+          unpinnedKey,
+          conversationId,
+        )
+      }
+      if (entry.membershipActions.length > 0) entry.hadOverlappingMembership = true
+      entry.membershipActions.push({ id: mutationId, pin, status: 'pending' })
+      syncConversationMembershipInCaches(queryClient, pinnedKey, unpinnedKey, conversationId, entry)
+    } else {
+      entry.membershipActions.push({ id: mutationId, pin, status: 'pending' })
+    }
+    return { mutationId, conversationId, pinnedKey, unpinnedKey }
   }
-  const restoreConversationMove = async (
+  const settleConversationMove = async (
     conversationId: string,
     snapshot: Awaited<ReturnType<typeof moveConversationOptimistically>> | undefined,
+    outcome: 'success' | 'error',
   ) => {
-    if (
-      !snapshot?.item ||
-      !isLatestOptimisticSequence(
-        queryClient,
-        conversationMembershipScopeKey(conversationId),
-        snapshot.sequence,
-      )
-    )
-      return
-    await cancelConversationListFetches()
-    const { item, sourceIndex, sourceKey, targetKey } = snapshot
-    // Preserve any concurrent rename that succeeded or remains pending on this conversation.
-    const currentItem =
-      queryClient.getQueryData(targetKey)?.data.find((entry) => entry.id === conversationId) ??
-      queryClient.getQueryData(sourceKey)?.data.find((entry) => entry.id === conversationId)
-    const restoredItem = currentItem ? { ...item, name: currentItem.name } : item
-    updateConversationList(
-      queryClient,
-      targetKey,
-      (data) =>
-        data && {
-          ...data,
-          data: data.data.filter((entry) => entry.id !== conversationId),
-        },
-    )
-    updateConversationList(queryClient, sourceKey, (data) => {
-      if (!data) return { data: [restoredItem], has_more: false, limit: 100 }
-      if (data.data.some((entry) => entry.id === conversationId)) {
-        return {
-          ...data,
-          data: data.data.map((entry) =>
-            entry.id === conversationId ? { ...entry, name: restoredItem.name } : entry,
-          ),
-        }
+    const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+    if (!snapshot) {
+      if (outcome === 'success') {
+        ledger.needsRefresh = true
+        flushSidebarRefreshIfReady(ledger)
       }
-      const next = data.data.slice()
-      next.splice(Math.min(Math.max(sourceIndex, 0), next.length), 0, restoredItem)
-      return { ...data, data: next }
-    })
+      return
+    }
+    const preEntry = ledger.conversations.get(conversationId)
+    const preIndex =
+      preEntry?.membershipActions.findIndex((action) => action.id === snapshot.mutationId) ?? -1
+    if (
+      preEntry &&
+      !preEntry.deleted &&
+      preIndex !== -1 &&
+      (outcome === 'error' || preEntry.membershipActions.length > 1)
+    )
+      await cancelConversationListFetches(queryClient, snapshot.pinnedKey, snapshot.unpinnedKey)
+
+    const entry = ledger.conversations.get(conversationId)
+    const actionIndex =
+      entry?.membershipActions.findIndex((action) => action.id === snapshot.mutationId) ?? -1
+    if (entry && actionIndex !== -1) {
+      const syncNeeded =
+        !entry.deleted && (outcome === 'error' || entry.membershipActions.length > 1)
+      if (outcome === 'error') {
+        entry.membershipActions.splice(actionIndex, 1)
+      } else {
+        entry.membershipActions[actionIndex]!.status = 'succeeded'
+        if (!entry.deleted) ledger.needsRefresh = true
+      }
+      while (entry.membershipActions[0]?.status === 'succeeded') {
+        const done = entry.membershipActions.shift()!
+        if (entry.baseline)
+          foldMembershipActionIntoBaseline(
+            queryClient,
+            snapshot.pinnedKey,
+            entry.baseline,
+            done.pin,
+          )
+      }
+      if (syncNeeded) {
+        syncConversationMembershipInCaches(
+          queryClient,
+          snapshot.pinnedKey,
+          snapshot.unpinnedKey,
+          conversationId,
+          entry,
+        )
+      }
+      if (entry.membershipActions.length === 0) {
+        if (entry.hadOverlappingMembership) {
+          if (!entry.deleted) ledger.needsRefresh = true
+          entry.hadOverlappingMembership = false
+        }
+        if (!entry.deleted) ledger.conversations.delete(conversationId)
+      }
+    }
+    ledger.activeMutations.delete(snapshot.mutationId)
+    flushSidebarRefreshIfReady(ledger)
   }
   const { mutateAsync: pinConversationAsync } = useMutation({
     mutationKey: [...shareQueryKeys.conversations, 'pin'],
@@ -640,22 +894,14 @@ export const useChatWithHistory = (
     mutationFn: (conversationId: string) => pinConversation(appSourceType, appId, conversationId),
     onMutate: (conversationId) => moveConversationOptimistically(conversationId, true),
     onError: async (error, conversationId, context) => {
-      await restoreConversationMove(conversationId, context)
+      await settleConversationMove(conversationId, context, 'error')
       reportRequestError(error)
     },
-    onSuccess: (_data, conversationId, context) => {
+    onSuccess: async (_data, conversationId, context) => {
       if (conversationId === pendingNameConversationIdRef.current)
         pendingNameConversationIdRef.current = ''
       toast.success(t(($) => $['api.success'], { ns: 'common' }))
-      if (
-        !context ||
-        isLatestOptimisticSequence(
-          queryClient,
-          conversationMembershipScopeKey(conversationId),
-          context.sequence,
-        )
-      )
-        handleUpdateConversationList()
+      await settleConversationMove(conversationId, context, 'success')
     },
   })
   const { mutateAsync: unpinConversationAsync } = useMutation({
@@ -664,20 +910,12 @@ export const useChatWithHistory = (
     mutationFn: (conversationId: string) => unpinConversation(appSourceType, appId, conversationId),
     onMutate: (conversationId) => moveConversationOptimistically(conversationId, false),
     onError: async (error, conversationId, context) => {
-      await restoreConversationMove(conversationId, context)
+      await settleConversationMove(conversationId, context, 'error')
       reportRequestError(error)
     },
-    onSuccess: (_data, conversationId, context) => {
+    onSuccess: async (_data, conversationId, context) => {
       toast.success(t(($) => $['api.success'], { ns: 'common' }))
-      if (
-        !context ||
-        isLatestOptimisticSequence(
-          queryClient,
-          conversationMembershipScopeKey(conversationId),
-          context.sequence,
-        )
-      )
-        handleUpdateConversationList()
+      await settleConversationMove(conversationId, context, 'success')
     },
   })
   const handlePinConversation = useCallback(
@@ -692,28 +930,52 @@ export const useChatWithHistory = (
   const handleDeleteConversation = useCallback(
     async (conversationId: string, { onSuccess }: Callback) => {
       if (conversationDeleting) return
+      const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+      const mutationId = ++nextSidebarMutationId
+      ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'delete' })
       try {
         setConversationDeleting(true)
         await delConversation(appSourceType, appId, conversationId)
-        toast.success(t(($) => $['api.success'], { ns: 'common' }))
-        onSuccess()
       } catch (error) {
+        ledger.activeMutations.delete(mutationId)
+        flushSidebarRefreshIfReady(ledger)
         reportRequestError(error)
         return
       } finally {
         setConversationDeleting(false)
       }
+      // Mark deleted before any await so in-flight pin/unpin failures never resurrect the item.
+      markConversationDeletedInLedger(ledger, conversationId)
+      await cancelConversationListFetches(
+        queryClient,
+        pinnedConversationListQueryOptions.queryKey,
+        conversationListQueryOptions.queryKey,
+      )
+      removeConversationFromList(
+        queryClient,
+        pinnedConversationListQueryOptions.queryKey,
+        conversationId,
+      )
+      removeConversationFromList(queryClient, conversationListQueryOptions.queryKey, conversationId)
+      ledger.needsRefresh = true
+      ledger.activeMutations.delete(mutationId)
+      flushSidebarRefreshIfReady(ledger)
+      toast.success(t(($) => $['api.success'], { ns: 'common' }))
+      onSuccess()
       if (conversationId === currentConversationId) handleNewConversation()
-      handleUpdateConversationList()
     },
     [
       appSourceType,
       appId,
-      t,
-      handleUpdateConversationList,
-      handleNewConversation,
+      conversationListQueryOptions.queryKey,
       currentConversationId,
       conversationDeleting,
+      flushSidebarRefreshIfReady,
+      handleNewConversation,
+      pinnedConversationListQueryOptions.queryKey,
+      queryClient,
+      sidebarScopeKey,
+      t,
     ],
   )
   const renameMutationKey = useMemo(() => [...shareQueryKeys.conversations, 'rename'], [])
@@ -730,7 +992,15 @@ export const useChatWithHistory = (
       onSuccess: () => void
     }) => renameConversation(appSourceType, appId, conversationId, newName),
     onMutate: async ({ conversationId, newName }) => {
-      await cancelConversationListFetches()
+      const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+      const mutationId = ++nextSidebarMutationId
+      ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'rename' })
+      try {
+        await cancelCurrentConversationListFetches()
+      } catch (error) {
+        ledger.activeMutations.delete(mutationId)
+        throw error
+      }
       const sequence = beginOptimisticSequence(
         queryClient,
         conversationRenameScopeKey(conversationId),
@@ -747,7 +1017,7 @@ export const useChatWithHistory = (
         .find((name): name is string => name !== undefined)
       // The renamed conversation can be in either list, so patch both optimistically.
       applyConversationName(conversationId, newName)
-      return { sequence, previousName }
+      return { mutationId, sequence, previousName }
     },
     onSuccess: async (_data, variables, context) => {
       if (
@@ -759,10 +1029,15 @@ export const useChatWithHistory = (
         )
       ) {
         // Cancel intervening list reads and reapply the persisted name across both lists.
-        await cancelConversationListFetches()
+        await cancelCurrentConversationListFetches()
         applyConversationName(variables.conversationId, variables.newName)
       }
       variables.onSuccess()
+      if (context) {
+        const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+        ledger.activeMutations.delete(context.mutationId)
+        flushSidebarRefreshIfReady(ledger)
+      }
     },
     onError: async (error, { conversationId }, context) => {
       if (
@@ -773,8 +1048,13 @@ export const useChatWithHistory = (
           context.sequence,
         )
       ) {
-        await cancelConversationListFetches()
+        await cancelCurrentConversationListFetches()
         applyConversationName(conversationId, context.previousName)
+      }
+      if (context) {
+        const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+        ledger.activeMutations.delete(context.mutationId)
+        flushSidebarRefreshIfReady(ledger)
       }
       reportRequestError(error)
     },

@@ -876,3 +876,120 @@ it('completes a new filtered catalog load cleanly when a pending star mutation f
     errorToast.mockRestore()
   }
 })
+
+it('restores committed starred state when unstar from Starred and star from All Apps both fail', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const starredApp = app({ id: 'app-1', name: 'Chat app', is_starred: true })
+    const otherApp = app({ id: 'app-2', name: 'Workflow app', mode: 'workflow', is_starred: false })
+    api.apps.mockResolvedValue(page([starredApp, otherApp]))
+    api.starred.mockResolvedValue(page([starredApp]))
+    const pendingUnstar = createDeferred<{ result: 'success' }>()
+    const pendingStar = createDeferred<{ result: 'success' }>()
+    api.unstar.mockReturnValueOnce(pendingUnstar.promise)
+    api.star.mockReturnValueOnce(pendingStar.promise)
+
+    const { user } = await setup()
+    const starredList = screen.getByRole('list', { name: 'app.studio.starred' })
+    const allAppsList = screen.getByRole('list', { name: 'app.studio.allApps' })
+    const starredCardButton = within(starredList).getByRole('button', {
+      name: 'app.studio.starApp: Chat app',
+    })
+    const allAppsCardButton = within(allAppsList).getByRole('button', {
+      name: 'app.studio.starApp: Chat app',
+    })
+
+    // Unstar from the Starred section, then immediately star from All Apps while unstar is pending.
+    await user.click(starredCardButton)
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: 'app.studio.starred' })).not.toBeInTheDocument()
+      expect(allAppsCardButton).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    await user.click(allAppsCardButton)
+    await waitFor(() => {
+      expect(allAppsCardButton).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        within(screen.getByRole('list', { name: 'app.studio.starred' })).getByRole('link', {
+          name: 'Chat app',
+        }),
+      ).toBeInTheDocument()
+    })
+
+    // Both requests fail: the committed starred state must be preserved in both sections.
+    await act(async () => {
+      pendingUnstar.reject(new Error('Unstar failed'))
+      pendingStar.reject(new Error('Star failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledTimes(2))
+    const restoredStarredList = screen.getByRole('list', { name: 'app.studio.starred' })
+    expect(within(restoredStarredList).getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+    expect(allAppsCardButton).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('does not prematurely refetch shared lists and wipe app B optimistic star when app A resolves first', async () => {
+  const appA = app({ id: 'app-1', name: 'Chat app', is_starred: false })
+  const appB = app({ id: 'app-2', name: 'Workflow app', mode: 'workflow', is_starred: false })
+  api.apps.mockResolvedValue(page([appA, appB]))
+  api.starred.mockResolvedValue(page([]))
+  const pendingStarA = createDeferred<{ result: 'success' }>()
+  const pendingStarB = createDeferred<{ result: 'success' }>()
+  api.star.mockReturnValueOnce(pendingStarA.promise).mockReturnValueOnce(pendingStarB.promise)
+
+  const { user } = await setup()
+  const allAppsList = screen.getByRole('list', { name: 'app.studio.allApps' })
+  const starButtonA = within(allAppsList).getByRole('button', {
+    name: 'app.studio.starApp: Chat app',
+  })
+  const starButtonB = within(allAppsList).getByRole('button', {
+    name: 'app.studio.starApp: Workflow app',
+  })
+
+  await user.click(starButtonA)
+  await user.click(starButtonB)
+
+  await waitFor(() => {
+    expect(starButtonA).toHaveAttribute('aria-pressed', 'true')
+    expect(starButtonB).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  api.apps.mockClear()
+  api.starred.mockClear()
+  const serverStarredA = app({ id: 'app-1', name: 'Chat app', is_starred: true })
+  const serverStarredB = app({
+    id: 'app-2',
+    name: 'Workflow app',
+    mode: 'workflow',
+    is_starred: true,
+  })
+
+  // A settles first while B is still pending: shared-list refetches must wait for B.
+  await act(async () => {
+    pendingStarA.resolve({ result: 'success' })
+  })
+  expect(api.apps).not.toHaveBeenCalled()
+  expect(api.starred).not.toHaveBeenCalled()
+  expect(starButtonB).toHaveAttribute('aria-pressed', 'true')
+  expect(
+    within(screen.getByRole('list', { name: 'app.studio.starred' })).getByRole('link', {
+      name: 'Workflow app',
+    }),
+  ).toBeInTheDocument()
+
+  api.apps.mockResolvedValue(page([serverStarredA, serverStarredB]))
+  api.starred.mockResolvedValue(page([serverStarredA, serverStarredB]))
+  await act(async () => {
+    pendingStarB.resolve({ result: 'success' })
+  })
+
+  await waitFor(() => {
+    expect(api.apps).toHaveBeenCalledTimes(1)
+    expect(api.starred).toHaveBeenCalledTimes(1)
+  })
+  expect(starButtonA).toHaveAttribute('aria-pressed', 'true')
+  expect(starButtonB).toHaveAttribute('aria-pressed', 'true')
+})

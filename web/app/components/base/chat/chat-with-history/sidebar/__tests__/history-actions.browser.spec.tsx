@@ -302,7 +302,7 @@ it('optimistically updates both sidebar and header on rename before settlement a
     .toBeVisible()
 })
 
-it('reconciles a successful rename in both sidebar and header after a concurrent pin refetches stale names', async () => {
+it('defers shared list refetch while a concurrent rename is pending and reconciles both updates on settle', async () => {
   const pendingPin = createDeferred<unknown>()
   const pendingRename = createDeferred<unknown>()
   pinRoute().mockReturnValueOnce(pendingPin.promise)
@@ -320,16 +320,34 @@ it('reconciles a successful rename in both sidebar and header after a concurrent
   await userEvent.keyboard('{Enter}')
   await expect.poll(renameRoute).toHaveBeenCalledOnce()
 
-  // A succeeds first and refetches both lists while B's rename has not persisted on the server yet.
+  const hiddenSidebar = page.getByRole('complementary', {
+    name: 'Conversation history',
+    includeHidden: true,
+  })
+  const hiddenHeader = page.getByRole('region', {
+    name: 'Current conversation',
+    includeHidden: true,
+  })
+  const callsBeforePinResolve = conversationsRoute().mock.calls.length
+
+  // A succeeds first while B's rename is still pending: shared-list refetch waits so B is not wiped.
   conversationsRoute().mockImplementation(
-    conversationLists([...pinnedConversations, conversations[0]!], [conversations[1]!]),
+    conversationLists(
+      [...pinnedConversations, conversations[0]!],
+      [{ ...conversations[1]!, name: 'Renamed second' }],
+    ),
   )
   pendingPin.resolve({ result: 'success' })
-  await expect.poll(() => conversationsRoute().mock.calls.length).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => hiddenSidebar.element().textContent).toContain('Renamed second')
+  await expect.poll(() => hiddenHeader.element().textContent).toContain('Renamed second')
+  expect(conversationsRoute().mock.calls.length).toBe(callsBeforePinResolve)
 
-  // Now B succeeds: modal closes and both sidebar and header must show B's new name.
+  // Now B succeeds: deferred refetch reconciles and both sidebar and header show B's new name.
   pendingRename.resolve({ result: 'success' })
   await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  await expect
+    .poll(() => conversationsRoute().mock.calls.length)
+    .toBeGreaterThanOrEqual(callsBeforePinResolve + 2)
   await expect
     .element(conversationHistory().getByRole('button', { name: 'Renamed second' }))
     .toBeVisible()
