@@ -132,8 +132,8 @@ class FakeSpaces:
     """
 
     def __init__(self, readable: Iterable[str], blocked: Iterable[str] = ()) -> None:
-        self.readable_ids = set(readable)
-        self.blocked_ids = set(blocked)
+        self.readable_ids: set[str] = set(readable)
+        self.blocked_ids: set[str] = set(blocked)
         self.checks: set[tuple[str, str | None]] = set()
         self.calls: list[tuple[str, tuple[str, ...] | None]] = []
 
@@ -157,7 +157,7 @@ class DeploymentSwitch:
     """The deployment's agent-connections setting; a test turns it off by clearing ``on``."""
 
     def __init__(self) -> None:
-        self.on = True
+        self.on: bool = True
 
 
 class RefusingCapabilityIssuer:
