@@ -230,9 +230,8 @@ const Panel: FC = () => {
         />
       </div>
       {showLeftPanel && (
-        <button
-          type="button"
-          aria-label={t(($) => $['debug.variableInspect.title'], { ns: 'workflowDebug' })}
+        <div
+          aria-hidden="true"
           className={styles.backdrop}
           onClick={() => setShowLeftPanel(false)}
         />
