@@ -240,19 +240,17 @@ class MCPAppApi(Resource):
             except ValidationError as e:
                 raise MCPRequestError(mcp_types.INVALID_PARAMS, f"Invalid MCP request: {str(e)}")
 
-    def _retrieve_end_user(self, tenant_id: str, app_id: str, session_id: str) -> EndUser | None:
-        """Get end user - manages its own database session"""
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
-            return session.scalar(
-                select(EndUser)
-                .where(
-                    EndUser.tenant_id == tenant_id,
-                    EndUser.app_id == app_id,
-                    EndUser.session_id == session_id,
-                    EndUser.type == EndUserType.MCP,
-                )
-                .limit(1)
+    def _retrieve_end_user(self, tenant_id: str, app_id: str, session_id: str, session: Session) -> EndUser | None:
+        return session.scalar(
+            select(EndUser)
+            .where(
+                EndUser.tenant_id == tenant_id,
+                EndUser.app_id == app_id,
+                EndUser.session_id == session_id,
+                EndUser.type == EndUserType.MCP,
             )
+            .limit(1)
+        )
 
     def _create_end_user(self, name: str, tenant_id: str, app_id: str, session_id: str, session: Session) -> EndUser:
         """Create end user in existing session"""
@@ -295,12 +293,17 @@ class MCPAppApi(Resource):
                         code=mcp_types.INVALID_REQUEST, message=f"Forwarded identity rejected: {e}"
                     ),
                 )
-            end_user = self._retrieve_end_user(app.tenant_id, app.id, email)
-            if not end_user:
-                with sessionmaker(db.engine, expire_on_commit=False).begin() as end_user_session:
+            with sessionmaker(db.engine, expire_on_commit=False).begin() as end_user_session:
+                # Serialize lookup and creation across requests, without locking application execution.
+                end_user_session.scalar(
+                    select(AppMCPServer.id).where(AppMCPServer.id == mcp_server.id).with_for_update()
+                )
+                end_user = self._retrieve_end_user(app.tenant_id, app.id, email, end_user_session)
+                if not end_user:
                     end_user = self._create_end_user(email, app.tenant_id, app.id, email, end_user_session)
         else:
-            end_user = self._retrieve_end_user(mcp_server.tenant_id, app.id, mcp_server.id)
+            with sessionmaker(db.engine, expire_on_commit=False).begin() as end_user_session:
+                end_user = self._retrieve_end_user(mcp_server.tenant_id, app.id, mcp_server.id, end_user_session)
 
             if not end_user and isinstance(mcp_request.root, mcp_types.InitializeRequest):
                 client_info = mcp_request.root.params.clientInfo
