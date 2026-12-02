@@ -92,6 +92,7 @@ from services.dify_builder.build_presentation import build_node_summary
 from services.dify_builder.execution_messages import change_scope_label
 from services.dify_builder.initial_draft import build_intents_for_draft
 from services.dify_builder.knowledge_source_intent import (
+    can_refresh_legacy_selection,
     current_source_intent,
     established_source_required,
     has_knowledge_requirement,
@@ -291,13 +292,13 @@ def handle_goal_analysis(env: Env, turn: Turn, s: Session, fc: DifyBuilderContex
     first collects a fresh required change request in this existing form gate.
     If planning returns no usable plan, keep this waiting state and prior plan."""
     kind = action_kind(turn)
+    if kind == "rediscover_resources" and can_refresh_legacy_selection(fc):
+        fc.resource_selection = {}
+        fc.form_fields = []
+        return StepResult(next=PcState.BUILD_INITIAL_PLAN, context=fc)
     if kind != "submit_requirements":
         return StepResult(next=PcState.BUILD_GOAL_ANALYSIS, context=fc)
     if fc.resource_selection.get("knowledge_decision_pending"):
-        if knowledge_spaces.get_knowledge_fs_features().enabled:
-            fc.resource_selection = {}
-            fc.form_fields = []
-            return StepResult(next=PcState.BUILD_INITIAL_PLAN, context=fc)
         return _handle_knowledge_decision(env, turn, s, fc)
 
     visible_fields = build_form_fields(fc.form_fields)

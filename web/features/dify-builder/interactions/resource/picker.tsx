@@ -41,7 +41,7 @@ export const ResourcePicker = memo(
           id: spacePrefix + space.control_space_id,
           label: space.name,
           meta: '',
-          readiness: 'ready',
+          readiness: undefined,
         })),
     ]
 
@@ -90,11 +90,13 @@ export const ResourcePicker = memo(
                 >
                   {resource.meta}
                   {resource.meta && ' · '}
-                  {resource.readiness === 'ready'
-                    ? t(($) => $.resourceReady, { ns: 'difyBuilder' })
-                    : resource.readiness === 'missing_config'
-                      ? t(($) => $.resourceNeedsAuthorization, { ns: 'difyBuilder' })
-                      : t(($) => $.resourceNeedsSetup, { ns: 'difyBuilder' })}
+                  {resource.readiness == null
+                    ? null
+                    : resource.readiness === 'ready'
+                      ? t(($) => $.resourceReady, { ns: 'difyBuilder' })
+                      : resource.readiness === 'missing_config'
+                        ? t(($) => $.resourceNeedsAuthorization, { ns: 'difyBuilder' })
+                        : t(($) => $.resourceNeedsSetup, { ns: 'difyBuilder' })}
                 </span>
               </span>
               <Checkbox

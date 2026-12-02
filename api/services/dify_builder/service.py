@@ -64,6 +64,7 @@ from services.dify_builder.agent.model_resolver import validate_model_config
 from services.dify_builder.application import recovery
 from services.dify_builder.application.ports import Repository
 from services.dify_builder.application.verification import publication_decision
+from services.dify_builder.knowledge_source_intent import can_refresh_legacy_selection
 from services.dify_builder.receipt_snapshot import apply_receipt_snapshot
 from services.dify_builder.repair_gate import NO_REPAIR_ACTIONS, NO_REPAIR_DECISION_COPY
 
@@ -499,10 +500,9 @@ def _actions_for(
             ),
         ]
 
-    if (
-        state == PcState.BUILD_RESOURCE_RECOMMENDATION
-        and fc is not None
-        and fc.resource_selection.get("refresh_required")
+    if fc is not None and (
+        (state == PcState.BUILD_RESOURCE_RECOMMENDATION and fc.resource_selection.get("refresh_required"))
+        or (state == PcState.BUILD_GOAL_ANALYSIS and can_refresh_legacy_selection(fc))
     ):
         # The existing client renders generic decisions only when no active
         # resource form is projected. A second button beside the resource form
@@ -820,7 +820,7 @@ _BACKEND_ACTIONS_FOR: dict[PcState, frozenset[str]] = {
     PcState.FIX_AWAIT_TESTDATA: frozenset({"provide_testdata"}),
     PcState.FIX_AWAIT_DECISION: frozenset({"run_verify", "publish", "keep_draft", "re_fix", "undo"}),
     PcState.CHECKLIST_AWAIT_RECHECK: frozenset({"recheck", "undo"}),
-    PcState.BUILD_GOAL_ANALYSIS: frozenset({"submit_requirements"}),
+    PcState.BUILD_GOAL_ANALYSIS: frozenset({"submit_requirements", "rediscover_resources"}),
     # BUILD_INITIAL_PLAN is a working/pass-through state now (state.py) -- it
     # no longer gates on any action, so it has no entry here, matching every
     # other working Build/Edit state (BUILD_TEST_AND_REPAIR, BUILD_PUBLISH, ...).
@@ -2016,6 +2016,12 @@ class DifyBuilderService:
             expected = "rediscover_resources" if fc.resource_selection.get("refresh_required") else "confirm_resources"
             if action.kind != expected:
                 raise BadRequestError(f"action {action.kind} is not allowed for the current resource selection")
+        if s.current_state == PcState.BUILD_GOAL_ANALYSIS and action.kind in {
+            "submit_requirements",
+            "rediscover_resources",
+        }:
+            if (action.kind == "rediscover_resources") != can_refresh_legacy_selection(fc):
+                raise BadRequestError("Refresh the current knowledge selection before continuing.")
         if not internal_allowed and (
             lifecycle_limited or action.kind not in _BACKEND_ACTIONS_FOR.get(s.current_state, frozenset())
         ):
