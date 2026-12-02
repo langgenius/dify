@@ -1,6 +1,6 @@
 """Agent Workspace transaction participants and physical collection persistence."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy import ColumnElement, delete, or_, select, tuple_
 from sqlalchemy.engine import CursorResult
@@ -10,7 +10,11 @@ from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, W
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
     Agent,
+    AgentConfigDraft,
+    AgentConfigRevision,
+    AgentConfigSnapshot,
     AgentConfigVersionKind,
+    AgentDebugConversation,
     AgentHomeSnapshot,
     AgentStatus,
     AgentWorkingResourceStatus,
@@ -20,6 +24,7 @@ from models.agent import (
 )
 from models.workflow import WorkflowNodeExecutionModel
 from services.agent.resource_collection_store import (
+    AgentDeletionInvariantError,
     AgentResourceCollectionError,
     RetiredBindingReference,
     RetiredWorkspaceReferences,
@@ -430,3 +435,75 @@ class AgentResourceCollectionRepository:
                 raise AgentResourceCollectionError(
                     f"Retired Home Snapshot {home_snapshot_id} changed during collection"
                 )
+
+    def purge_archived_agents(self, *, tenant_id: str, agent_ids: Iterable[str]) -> None:
+        """Idempotently hard-delete eligible archived Agent aggregates.
+
+        Lock existing targets by Agent ID to serialize concurrent purges.
+        Missing targets are a no-op. Every stored target must be ``ARCHIVED``,
+        have no ACTIVE Workspace Binding or Home Snapshot, and all dependent rows
+        and Agents are deleted and committed in one transaction; an exception
+        before commit leaves the transaction to roll back without a partial
+        aggregate deletion. Workflow-owned binding references are retained.
+        """
+        candidates = tuple(sorted({agent_id for agent_id in agent_ids if agent_id}))
+        if not candidates:
+            return
+
+        with self._sessions.begin() as session:
+            agents = session.scalars(
+                select(Agent)
+                .where(Agent.tenant_id == tenant_id, Agent.id.in_(candidates))
+                .order_by(Agent.id)
+                .with_for_update()
+            ).all()
+            if not agents:
+                return
+
+            stored_ids = [agent.id for agent in agents]
+            non_archived_ids = [agent.id for agent in agents if agent.status != AgentStatus.ARCHIVED]
+            if non_archived_ids:
+                raise AgentDeletionInvariantError(
+                    f"Agents must be ARCHIVED before deletion: {', '.join(non_archived_ids)}"
+                )
+
+            active_binding_id = session.scalar(
+                select(AgentWorkspaceBinding.id)
+                .where(
+                    AgentWorkspaceBinding.tenant_id == tenant_id,
+                    AgentWorkspaceBinding.agent_id.in_(stored_ids),
+                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
+                )
+                .limit(1)
+            )
+            if active_binding_id is not None:
+                raise AgentDeletionInvariantError(f"Agent aggregate still has ACTIVE Binding {active_binding_id}")
+
+            active_home_id = session.scalar(
+                select(AgentHomeSnapshot.id)
+                .where(
+                    AgentHomeSnapshot.tenant_id == tenant_id,
+                    AgentHomeSnapshot.agent_id.in_(stored_ids),
+                    AgentHomeSnapshot.status == AgentWorkingResourceStatus.ACTIVE,
+                )
+                .limit(1)
+            )
+            if active_home_id is not None:
+                raise AgentDeletionInvariantError(f"Agent aggregate still has ACTIVE Home Snapshot {active_home_id}")
+
+            for model in (
+                AgentDebugConversation,
+                AgentConfigRevision,
+                AgentConfigDraft,
+                AgentConfigSnapshot,
+                AgentHomeSnapshot,
+                AgentWorkspaceBinding,
+            ):
+                session.execute(
+                    delete(model).where(
+                        model.tenant_id == tenant_id,
+                        model.agent_id.in_(stored_ids),
+                    )
+                )
+            for agent in sorted(agents, key=lambda item: (item.icon or "", item.id)):
+                session.delete(agent)
