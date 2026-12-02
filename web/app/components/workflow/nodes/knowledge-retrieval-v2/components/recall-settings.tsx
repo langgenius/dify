@@ -14,7 +14,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
 import TopKItem from '@/app/components/base/param-item/top-k-item'
@@ -50,7 +50,6 @@ const RecallSettings: FC<Props> = ({
   topK,
 }) => {
   const { t } = useTranslation(['workflow', 'dataset', 'common', 'modelProvider'])
-  const [open, setOpen] = useState(false)
   const { currentModel, currentProvider, modelList } =
     useModelListAndDefaultModelAndCurrentProviderAndModel(ModelTypeEnum.rerank)
   const systemModel = useMemo(
@@ -74,19 +73,13 @@ const RecallSettings: FC<Props> = ({
   const usingSystemModel = !rerankingModel
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (readonly) return
-        setOpen(nextOpen)
-      }}
-    >
+    <Popover>
       <PopoverTrigger
+        disabled={readonly}
         render={
           <Button
             variant="ghost"
             size="small"
-            disabled={readonly}
             className="data-popup-open:bg-components-button-ghost-bg-hover"
           >
             <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
