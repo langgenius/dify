@@ -2,6 +2,7 @@ from flask_restx import Resource
 from pydantic import Field
 
 from configs import dify_config
+from constants.workflow_agent import WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
 from controllers.common.schema import register_response_schema_models
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
@@ -26,6 +27,9 @@ class ConsoleFeatureResponse(FeatureModel, ResponseModel):
     end_user_auth_enabled: bool = Field(
         description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
         "Does not control WebApp login, Guest personal Connections, or runtime authorization."
+    )
+    workflow_agent_text_variable_character_limit: int = Field(
+        description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
     )
 
 
@@ -72,19 +76,19 @@ class FeatureApi(Resource):
     @console_account_admission()
     @cloud_utm_record
     def get(self, request_context: RequestContext):
-        """Get workspace features and Console EndUser auth configuration availability.
+        """Get workspace features and Console-only limits and settings.
 
         Preconditions: an admitted Console account has an active workspace; the
         Console feature flag comes only from trusted deployment configuration.
-        Postconditions: preserve workspace features and report the Console-only
-        configuration gate without changing WebApp login, Guest personal-Connection
-        policies, runtime authorization, or state. Feature-query failures propagate unchanged.
+        Postconditions: report workspace features, EndUser auth configuration availability,
+        and the limit enforced by Workflow Agent. Feature-query failures propagate unchanged.
         """
         return dump_response(
             ConsoleFeatureResponse,
             {
                 **application_services().feature_queries.get_features(request_context).model_dump(mode="json"),
                 "end_user_auth_enabled": dify_config.CONSOLE_END_USER_AUTH_ENABLED,
+                "workflow_agent_text_variable_character_limit": WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT,
             },
         )
 

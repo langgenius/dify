@@ -15,7 +15,11 @@ from dify_trace_sdk.events import WorkflowRunCompleted
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
-from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY, keep_agent_and_tool_ids
+from core.workflow.node_execution_process_data import (
+    WORKFLOW_TOOL_ROOT_APP_ID_KEY,
+    keep_agent_and_tool_ids,
+    recover_agent_input_text_truncations,
+)
 from core.workflow.system_variables import SystemVariableKey
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from core.workflow.workflow_run_outputs import project_node_outputs_for_workflow_run
@@ -402,8 +406,9 @@ class WorkflowPersistenceLayer(Layer):
     def _append_retry_history(self, execution: WorkflowNodeExecution, event: NodeRunRetryEvent) -> None:
         """Append a validated full attempt before repository truncation or offload."""
         finished_at = naive_utc_now()
+        result = recover_agent_input_text_truncations(event.node_run_result)
         process_data = keep_agent_and_tool_ids(
-            event.node_run_result.process_data,
+            result.process_data,
             execution.process_data,
         )
         process_data = dict(process_data or {})
@@ -411,17 +416,17 @@ class WorkflowPersistenceLayer(Layer):
         history = list(raw_history) if isinstance(raw_history, list) else []
         projected_outputs = project_node_outputs_for_workflow_run(
             node_type=execution.node_type,
-            inputs=event.node_run_result.inputs,
-            outputs=event.node_run_result.outputs,
+            inputs=result.inputs,
+            outputs=result.outputs,
         )
         attempt = WorkflowNodeRetryAttempt(
             retry_index=event.retry_index,
-            inputs=event.node_run_result.inputs,
-            process_data=event.node_run_result.process_data,
+            inputs=result.inputs,
+            process_data=result.process_data,
             outputs=projected_outputs,
-            error=event.node_run_result.error or event.error,
+            error=result.error or event.error,
             elapsed_time=max((finished_at - event.start_at).total_seconds(), 0.0),
-            execution_metadata={key.value: value for key, value in event.node_run_result.metadata.items()},
+            execution_metadata={key.value: value for key, value in result.metadata.items()},
             created_at=to_utc_timestamp(event.start_at),
             finished_at=to_utc_timestamp(finished_at),
         )
@@ -463,6 +468,7 @@ class WorkflowPersistenceLayer(Layer):
         update_outputs: bool = True,
         finished_at: datetime | None = None,
     ) -> None:
+        node_result = recover_agent_input_text_truncations(node_result)
         actual_finished_at = finished_at or naive_utc_now()
         domain_execution.status = status
         domain_execution.finished_at = actual_finished_at

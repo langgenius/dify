@@ -42,6 +42,7 @@ from clients.agent_backend import (
     AgentBackendRunEventAdapter,
     AgentBackendStreamError,
     AgentBackendStreamInternalEvent,
+    AgentBackendValidationError,
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
@@ -646,6 +647,7 @@ def _node(
     capture_agent_evaluation_trace: bool = False,
     continue_agent_session: bool = True,
     agent_session_generation: str = "",
+    invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
 ) -> DifyAgentNode:
     graph_init_params = InitParams(
         workflow_id="workflow-1",
@@ -656,7 +658,7 @@ def _node(
                 app_id="app-1",
                 user_id="user-1",
                 user_from=UserFrom.ACCOUNT,
-                invoke_from=InvokeFrom.DEBUGGER,
+                invoke_from=invoke_from,
                 workflow_tool_invocation_id=workflow_tool_invocation_id,
                 capture_agent_evaluation_trace=capture_agent_evaluation_trace,
             )
@@ -1268,6 +1270,52 @@ def test_agent_node_run_maps_failed_agent_backend_run_to_node_result():
     assert result.error == "fake failure"
     assert result.error_type == "unit_test"
     assert store.saved[0][2] == SessionSnapshot(layers={})
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "accepted", "expect_diagnostic"),
+    [
+        (InvokeFrom.DEBUGGER, True, True),
+        (InvokeFrom.DEBUGGER, False, False),
+        (InvokeFrom.WEB_APP, True, False),
+    ],
+)
+def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
+    monkeypatch: pytest.MonkeyPatch, invoke_from: InvokeFrom, accepted: bool, expect_diagnostic: bool
+):
+    original_get = FakeVariablePool.get
+
+    def get(pool, selector):
+        if tuple(selector) == ("previous-node", "text"):
+            return StringSegment(value="x" * 4_500)
+        return original_get(pool, selector)
+
+    monkeypatch.setattr(FakeVariablePool, "get", get)
+    resolver = FakeBindingResolver()
+    resolver.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {"workflow_prompt": "Read {{#previous-node.text#}}."}
+    )
+    client = FakeAgentBackendRunClient(scenario=FakeAgentBackendScenario.FAILED)
+    if not accepted:
+        reject = MagicMock(side_effect=AgentBackendValidationError("request rejected", detail={}))
+        monkeypatch.setattr(client, "create_run", reject)
+
+    events = list(_node(agent_backend_client=client, binding_resolver=resolver, invoke_from=invoke_from)._run())
+
+    result = cast(StreamCompletedEvent, events[-1]).node_run_result
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
+    if expect_diagnostic:
+        assert agent_log["input_text_truncations"] == (
+            {
+                "selector": ("previous-node", "text"),
+                "original_characters": 4_500,
+                "limit": 4_000,
+                "sent_characters": 4_000,
+            },
+        )
+    else:
+        assert "input_text_truncations" not in agent_log
 
 
 def test_agent_node_saves_success_snapshot_and_reuses_existing_snapshot():
