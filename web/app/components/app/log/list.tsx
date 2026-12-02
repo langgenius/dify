@@ -253,6 +253,9 @@ const ConversationList: FC<IConversationList> = ({
                   </td>
                 </tr>
               ) : (
+                // Omit hover/focus intent prefetching on log rows: both detail GET endpoints call
+                // mark_console_read (clearing unread markers on unopened logs), while chatMessages
+                // uses gcTime: 0 and suspends alongside detail in ChatConversationContent.
                 logs.data.map((log) => {
                   const { endUser, isLeftEmpty, isRightEmpty, leftValue, rightValue } =
                     getConversationRowValues({
