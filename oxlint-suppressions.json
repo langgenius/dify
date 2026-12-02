@@ -382,12 +382,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/app/annotation/edit-annotation-modal/edit-item/index.tsx": {
@@ -699,7 +693,7 @@
   },
   "web/app/components/app/configuration/debug/index.tsx": {
     "typescript/no-explicit-any": {
-      "count": 3
+      "count": 1
     },
     "typescript/no-floating-promises": {
       "count": 3

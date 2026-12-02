@@ -209,4 +209,40 @@ describe('BatchModal', () => {
     })
     vi.useRealTimers()
   })
+
+  it('keeps polling and calls onAdded when the dialog is dismissed while processing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const { rerender, props } = renderComponent()
+    await selectFile(user)
+
+    annotationBatchImportMock.mockResolvedValue({
+      job_id: 'job-bg',
+      job_status: ProcessStatus.PROCESSING,
+    })
+    checkAnnotationBatchImportProgressMock
+      .mockResolvedValueOnce({ job_id: 'job-bg', job_status: ProcessStatus.PROCESSING })
+      .mockResolvedValueOnce({ job_id: 'job-bg', job_status: ProcessStatus.COMPLETED })
+
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' }))
+    await waitFor(() => expect(checkAnnotationBatchImportProgressMock).toHaveBeenCalledTimes(1))
+
+    rerender(<BatchModal {...props} isShow={false} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
+
+    await waitFor(() => {
+      expect(checkAnnotationBatchImportProgressMock).toHaveBeenCalledTimes(2)
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'success',
+        message: 'appAnnotation.batchModal.completed',
+      })
+      expect(props.onAdded).toHaveBeenCalledTimes(1)
+    })
+    expect(props.onCancel).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
 })

@@ -224,3 +224,20 @@ it.each([false, true])(
     await expectActivePage(screen, 2)
   },
 )
+
+it('keeps reduced-motion autoplay stopped after Embla reinitializes on resize', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await emulateReducedMotion(true)
+  const screen = await setup({
+    autoPlay: true,
+    autoPlayInterval: 1000,
+    pauseWhenOffscreen: false,
+  })
+  await expectActivePage(screen, 1)
+  await page.viewport(720, 600)
+  await waitForAnimationFrames()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(screen.getByRole('textbox', { name: 'Page 1 draft' }).element().checkVisibility()).toBe(
+    true,
+  )
+})
