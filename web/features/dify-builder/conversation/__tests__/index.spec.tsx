@@ -5,6 +5,7 @@ import type { MarkdownProps } from '@/app/components/base/markdown'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { DifyBuilderConversation } from '..'
 import { InteractionForm } from '../../interactions/form/form'
 import { ResourcePicker } from '../../interactions/resource/picker'
@@ -452,7 +453,7 @@ describe('DifyBuilderConversation test data form', () => {
         },
       }
 
-      render(
+      renderWithConsoleQuery(
         <ResourcePicker
           item={resourceCard}
           busy={false}

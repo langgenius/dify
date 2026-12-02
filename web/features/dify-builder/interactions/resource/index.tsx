@@ -1,7 +1,7 @@
 import type { DifyBuilderActiveInteraction } from '../../types'
 import type { SubmitInteraction } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDifyBuilderLocale } from '../../i18n/use-builder-locale'
 import { useBuilderText } from '../../i18n/use-builder-text'
@@ -22,7 +22,6 @@ export const ResourceInteraction = ({
 }) => {
   const locale = useDifyBuilderLocale()
   const { t } = useTranslation(['common', 'difyBuilder'], { lng: locale })
-  const formId = useId()
   const actionId = activeInteraction.action_id
   const payloadRef = useRef<Record<string, unknown> | null>(null)
   if (payloadRef.current === null) {
@@ -51,8 +50,8 @@ export const ResourceInteraction = ({
       description={renderText(card.payload.description)}
       footer={
         <Button
-          type="submit"
-          form={formId}
+          type="button"
+          onClick={handleSubmit}
           size="small"
           variant="primary"
           loading={pending}
@@ -62,21 +61,13 @@ export const ResourceInteraction = ({
         </Button>
       }
     >
-      <form
-        id={formId}
-        onSubmit={(event) => {
-          event.preventDefault()
-          void handleSubmit()
+      <ResourcePicker
+        item={card}
+        busy={busy || pending}
+        onActionPayloadChange={(changedActionId, nextPayload) => {
+          if (changedActionId === actionId) payloadRef.current = nextPayload
         }}
-      >
-        <ResourcePicker
-          item={card}
-          busy={busy || pending}
-          onActionPayloadChange={(changedActionId, nextPayload) => {
-            if (changedActionId === actionId) payloadRef.current = nextPayload
-          }}
-        />
-      </form>
+      />
     </InteractionDockShell>
   )
 }

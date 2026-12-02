@@ -30,8 +30,14 @@ const useToggleExpend = ({ ref, hasFooter = true, isInNode }: Params) => {
   const [wrapHeight, setWrapHeight] = useState<number | undefined>(undefined)
 
   useLayoutEffect(() => {
-    if (!ref?.current) return
-    setWrapHeight(ref.current.clientHeight)
+    const element = ref?.current
+    if (!element) return
+    const updateHeight = () => setWrapHeight(element.clientHeight)
+    updateHeight()
+    if (!isExpand || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(element)
+    return () => observer.disconnect()
   }, [isExpand, ref])
 
   const chromeHeight = hasFooter ? CHROME_HEIGHT_WITH_FOOTER : CHROME_HEIGHT_WITHOUT_FOOTER
@@ -42,7 +48,7 @@ const useToggleExpend = ({ ref, hasFooter = true, isInNode }: Params) => {
     if (!isExpand) return ''
 
     if (isInNode)
-      return 'fixed top-[166px] right-[9px] bottom-2 z-10 rounded-xl bg-components-panel-bg p-4 in-data-[workflow-node-editor-area]:absolute in-data-[workflow-node-editor-area]:inset-2'
+      return 'fixed top-[166px] right-[9px] bottom-2 z-10 rounded-xl bg-components-panel-bg p-4'
 
     // Fill the nearest positioned ancestor entirely. Previously hardcoded
     // `top-[52px] left-4 right-6` offsets assumed a 52px header above the

@@ -1,7 +1,7 @@
 import type { TestResultCard as TestResultPayload } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { DifyBuilderActiveInteraction, DifyBuilderDecision, SessionView } from '../../types'
 import type { Locale } from '@/i18n/locale'
-import { act, render, screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
 import { Suspense } from 'react'
@@ -14,6 +14,7 @@ import frenchBuilder from '@/i18n/locales/fr-FR/dify-builder.json'
 import chineseCommon from '@/i18n/locales/zh-Hans/common.json'
 import chineseBuilder from '@/i18n/locales/zh-Hans/dify-builder.json'
 import chineseWorkflow from '@/i18n/locales/zh-Hans/workflow.json'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { ConversationCard } from '../../conversation/conversation-card'
 import { TestResultCard } from '../../conversation/test-result'
 import { DifyBuilderInteractionDock } from '../../interactions/interaction-dock'
@@ -69,7 +70,7 @@ const renderInteraction = ({
   const view: SessionView = createSessionView({ reply_language: replyLanguage, ...sessionView })
   store.set(difyBuilderSessionViewAtom, view)
   const submitInteraction = vi.fn(async () => true)
-  render(
+  renderWithConsoleQuery(
     <I18nClientProvider locale={accountLocale} resource={{}}>
       <Provider store={store}>
         <Suspense fallback={<p>Loading translations</p>}>

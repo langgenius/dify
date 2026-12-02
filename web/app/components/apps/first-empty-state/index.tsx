@@ -60,7 +60,7 @@ function LegacyEmptyActions({
         <span className="system-xs-medium-uppercase uppercase">
           {t(($) => $['firstEmpty.or'], { ns: 'app' })}
         </span>
-        <div className="h-px min-w-0 flex-1 bg-linear-to-r from-background-body/0 to-divider-regular" />
+        <div className="h-px min-w-0 flex-1 bg-linear-to-r from-divider-regular to-background-body/0" />
       </div>
       <FirstEmptyActionCard
         description={t(($) => $['firstEmpty.importDescription'], { ns: 'app' })}

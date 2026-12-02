@@ -75,10 +75,19 @@ const resourceResponse = (
   const selectedIds = Array.isArray(payload.resource_ids)
     ? payload.resource_ids.filter((value): value is string => typeof value === 'string')
     : []
-  const selectedIdSet = new Set(selectedIds)
-  const selectedLabels = (activeInteraction.card.payload.recommended ?? [])
-    .filter((resource) => selectedIdSet.has(resource.id))
-    .map((resource) => resource.label || resource.id)
+  const labels = new Map(
+    (activeInteraction.card.payload.recommended ?? []).map((resource) => [
+      resource.id,
+      resource.label,
+    ]),
+  )
+  const manualLabels = payload.resource_labels
+  if (manualLabels && typeof manualLabels === 'object') {
+    for (const [id, label] of Object.entries(manualLabels)) {
+      if (id.startsWith('knowledge-fs:') && typeof label === 'string') labels.set(id, label)
+    }
+  }
+  const selectedLabels = selectedIds.map((id) => labels.get(id) || id)
 
   return {
     reply_language: copy.replyLanguage,
