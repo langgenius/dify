@@ -1,10 +1,7 @@
 import type { StateCreator } from 'zustand'
 import type { SliceFromInjection } from './store/workflow'
-import { createContext, useState } from 'react'
-import { createWorkflowStore } from './store/workflow'
-
-type WorkflowStore = ReturnType<typeof createWorkflowStore>
-export const WorkflowContext = createContext<WorkflowStore | null>(null)
+import { useState } from 'react'
+import { createWorkflowStore, WorkflowContext } from './store/workflow'
 
 type WorkflowProviderProps = {
   children: React.ReactNode

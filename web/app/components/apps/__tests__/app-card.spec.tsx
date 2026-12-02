@@ -7,7 +7,7 @@ import type { ComponentProps, ReactElement } from 'react'
 import type { AppListDialogHandles } from '../app-list-dialogs'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { toast } from '@/app/notifications'
@@ -23,6 +23,7 @@ import { AppListDialogs } from '../app-list-dialogs'
 import { StarredAppCard } from '../starred-app-card'
 
 const api = vi.hoisted(() => ({
+  appDetail: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.get>(),
   copy: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.copy.post>(),
   update: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.put>(),
   star: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.star.post>(),
@@ -46,6 +47,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.get': (input) => api.appDetail(input),
       'apps.byAppId.copy.post': api.copy,
       'apps.byAppId.put': api.update,
       'apps.byAppId.star.post': api.star,
@@ -183,6 +185,11 @@ describe('AppCard', () => {
         },
       })),
     }
+    api.appDetail
+      .mockReset()
+      .mockImplementation(async ({ params }) =>
+        createAppDetailFixture({ id: params.app_id, name: 'Test App' }),
+      )
     api.installedRequest.mockReset().mockResolvedValue(Response.json(installedApps))
     api.copy
       .mockReset()
@@ -942,5 +949,92 @@ describe('AppCard', () => {
     expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
     expect(openWindow).not.toHaveBeenCalled()
     expect(api.installedRequest).not.toHaveBeenCalled()
+  })
+
+  describe('Intent prefetching', () => {
+    it('prefetches app detail on sustained hover or focus and ignores fast sweeps and fresh cache hits', async () => {
+      const { queryClient } = render(
+        <AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />,
+      )
+      const cardLink = screen.getByRole('link', { name: 'Test App' })
+      const expectedKey = consoleQuery.apps.byAppId.get.queryKey({
+        input: { params: { app_id: mockApp.id } },
+      })
+
+      vi.useFakeTimers()
+      try {
+        // Fast sweep across card grid fires 0 requests.
+        fireEvent.pointerEnter(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100)
+        })
+        fireEvent.pointerLeave(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200)
+        })
+        expect(api.appDetail).not.toHaveBeenCalled()
+
+        // Sustained hover populates exact destination query key.
+        fireEvent.pointerEnter(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(150)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+        expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: mockApp.id })
+
+        // Repeated hover within staleTime fires 0 extra requests.
+        fireEvent.pointerLeave(cardLink)
+        fireEvent.pointerEnter(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(150)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('prefetches app detail for StarredAppCard on sustained focus and skips preview-only cards', async () => {
+      const starredApp = createMockApp({ id: 'starred-app-1', name: 'Starred App' })
+      const previewOnlyApp = createMockApp({
+        id: 'preview-only-app',
+        name: 'Preview Only App',
+        created_by: 'another-user',
+        maintainer: 'another-user',
+        permission_keys: [AppACLPermission.Preview],
+      })
+      const { queryClient } = render(
+        <>
+          <StarredAppCard dialogs={dialogs} onDelete={onDelete} app={starredApp} />
+          <AppCard dialogs={dialogs} onDelete={onDelete} app={previewOnlyApp} />
+        </>,
+      )
+
+      const starredLink = screen.getByRole('link', { name: 'Starred App' })
+      const previewCard = screen.getByRole('button', { name: 'Preview Only App' })
+      const expectedKey = consoleQuery.apps.byAppId.get.queryKey({
+        input: { params: { app_id: starredApp.id } },
+      })
+
+      vi.useFakeTimers()
+      try {
+        fireEvent.focus(starredLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(80)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+        expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: starredApp.id })
+
+        // Preview-only cards must never prefetch app detail.
+        fireEvent.pointerEnter(previewCard)
+        fireEvent.focus(previewCard)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 })

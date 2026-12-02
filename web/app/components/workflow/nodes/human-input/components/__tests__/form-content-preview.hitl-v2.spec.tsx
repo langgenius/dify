@@ -309,7 +309,7 @@ it('submits number, boolean and JSON dependency values using their declared type
   await user.click(screen.getByRole('button', { name: previewLabel }))
   await user.type(await screen.findByLabelText(/amount/), '0')
   expect(screen.getByRole('checkbox')).not.toBeChecked()
-  await user.click(screen.getByTestId('monaco-editor'))
+  await user.click(await screen.findByTestId('monaco-editor'))
   await user.paste('{"term":30}')
   await submitPreview(user)
 
@@ -349,7 +349,7 @@ it('collects variable defaults and select options without treating output fields
   await user.click(screen.getByRole('button', { name: previewLabel }))
   await user.type(await screen.findByRole('textbox', { name: /draft/ }), 'Default feedback')
   expect(screen.queryByRole('textbox', { name: /feedback/ })).not.toBeInTheDocument()
-  await user.click(screen.getByTestId('monaco-editor'))
+  await user.click(await screen.findByTestId('monaco-editor'))
   await user.paste('["approve","revise"]')
   await submitPreview(user)
 

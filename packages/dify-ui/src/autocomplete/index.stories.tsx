@@ -552,12 +552,12 @@ function CommandPaletteList() {
                   )}
                   <span className="min-w-0">
                     <AutocompleteItemText className="block">{item.label}</AutocompleteItemText>
-                    <span className="block truncate system-xs-regular text-text-tertiary">
+                    <span className="block truncate system-xs-regular text-text-secondary">
                       {item.description}
                     </span>
                   </span>
                 </span>
-                <Kbd className="text-text-quaternary">Enter</Kbd>
+                <Kbd className="text-text-secondary">Enter</Kbd>
               </AutocompleteItem>
             )}
           </AutocompleteCollection>

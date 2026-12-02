@@ -34,10 +34,6 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
   return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: marketplace })
 })
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  checkTaskStatus: checkTask,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -45,7 +41,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.upload.github.post': uploadGithub,
+      'workspaces.current.plugin.tasks.byTaskId.get': checkTask,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
@@ -180,7 +176,7 @@ it('aggregates finished, failed and running installs and polls only the unfinish
     screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
   ).toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-  expect(checkTask).toHaveBeenCalledExactlyOnceWith('running-task')
+  expect(checkTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'running-task' } })
   expect(onInstalled).toHaveBeenCalledWith(
     expect.arrayContaining(plugins.map(({ plugin_id }) => expect.objectContaining({ plugin_id }))),
     [

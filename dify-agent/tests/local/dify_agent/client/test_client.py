@@ -928,6 +928,31 @@ def test_create_run_is_not_retried_after_timeout() -> None:
     assert attempts == 1
 
 
+@pytest.mark.parametrize("chunk_size", [1, 3, 8, 64])
+def test_sse_line_decoder_is_independent_of_chunk_boundaries(chunk_size: int) -> None:
+    data_line = "data: a\x85b\u2028c\u2029d"
+    text = f"id: 1\r\n{data_line}\r\r: keepalive\n\npartial"
+    decoder = client_module._SSELineDecoder()
+
+    lines: list[str] = []
+    for start in range(0, len(text), chunk_size):
+        lines.extend(decoder.decode(text[start : start + chunk_size]))
+
+    assert lines == ["id: 1", data_line, "", ": keepalive", ""]
+    assert decoder.flush() == ["partial"]
+    assert decoder.flush() == []
+
+
+@pytest.mark.parametrize("line", ["", "data: ok"])
+def test_sse_line_decoder_flushes_a_trailing_cr_at_eof(line: str) -> None:
+    decoder = client_module._SSELineDecoder()
+
+    assert decoder.decode(line + "\r") == []
+    assert decoder.decode("") == []
+    assert decoder.flush() == [line]
+    assert decoder.flush() == []
+
+
 def test_sync_sse_parser_supports_comments_multiline_data_and_id_fill() -> None:
     payload = RUN_EVENT_ADAPTER.dump_json(RunStartedEvent(run_id="run-1"), exclude={"id"}).decode()
     before_type, after_type = payload.split('"type"', maxsplit=1)

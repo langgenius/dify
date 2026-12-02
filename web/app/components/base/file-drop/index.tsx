@@ -2,7 +2,7 @@
 
 import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { useRender } from '@langgenius/dify-ui/use-render'
-import { createContext, use, useCallback, useMemo, useRef, useState } from 'react'
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { expandDataTransferItems, matchesAccept } from './utils'
 
 type FileDropEventDetails =
@@ -20,7 +20,7 @@ type FileDropState = {
 }
 
 type FileDropSharedProps = Omit<useRender.ComponentProps<'div', FileDropState>, 'onDrop'> & {
-  /** One rule for the file picker and for dropped files, in the `<input accept>` format. */
+  /** Configures the native file picker and, unless `validate={false}`, filters selected files using `<input accept>` syntax. */
   accept?: string
   disabled?: boolean
   /** Replaces each dropped folder with the files inside it, recursively. */
@@ -39,7 +39,7 @@ type FileDropSingleProps = {
 
 type FileDropMultipleProps = {
   multiple: boolean
-  /** Applies when `multiple` is set: files past the limit are rejected, the first ones are kept. */
+  /** Type-accepted files past this limit are rejected with `count`, keeping the first ones. */
   maxFiles?: number
   validate?: true
   onFileSelect?: never
@@ -75,14 +75,21 @@ function useFileDropContext() {
   return context
 }
 
-function isOwnFileDrag(event: {
-  currentTarget: Element
-  target: EventTarget
-  dataTransfer: DataTransfer
-}) {
+function isNode(value: unknown, root: Element): value is Node {
+  const NodeCtor = root.ownerDocument.defaultView?.Node ?? Node
+  return value instanceof NodeCtor
+}
+
+function isOwnFileDrag<
+  E extends {
+    currentTarget: Element
+    target: EventTarget
+    dataTransfer: DataTransfer | null
+  },
+>(event: E): event is E & { target: Node; dataTransfer: DataTransfer } {
   return (
-    event.dataTransfer.types.includes('Files') &&
-    event.target instanceof Node &&
+    (event.dataTransfer?.types.includes('Files') ?? false) &&
+    isNode(event.target, event.currentTarget) &&
     event.currentTarget.contains(event.target)
   )
 }
@@ -106,8 +113,11 @@ function FileDrop({
   ...elementProps
 }: FileDropProps) {
   const [dragging, setDragging] = useState(false)
-  const dragTargetsRef = useRef<EventTarget[]>([])
+  const dragTargetsRef = useRef<Set<Node>>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const dropEpochRef = useRef(0)
+
+  if (disabled && dragging) setDragging(false)
 
   const selectFiles = (files: File[], eventDetails: FileDropEventDetails) => {
     if (!files.length) return
@@ -128,8 +138,8 @@ function FileDrop({
       rejections.push({ file, reason: 'type' })
       return false
     })
-    if (multiple && maxFiles !== undefined) {
-      const limit = Math.max(0, maxFiles)
+    if (maxFiles !== undefined) {
+      const limit = Number.isNaN(maxFiles) ? 0 : Math.max(0, maxFiles)
       if (accepted.length > limit) {
         rejections.push(
           ...accepted.slice(limit).map((file) => ({ file, reason: 'count' as const })),
@@ -143,6 +153,22 @@ function FileDrop({
     }
     if (rejections.length) onFilesReject?.(rejections, eventDetails)
   }
+
+  const latestRef = useRef({ disabled, selectFiles })
+  useEffect(() => {
+    latestRef.current = { disabled, selectFiles }
+  })
+  useEffect(() => {
+    if (!disabled) return
+    dragTargetsRef.current?.clear()
+    dropEpochRef.current += 1
+  }, [disabled])
+  useEffect(
+    () => () => {
+      dropEpochRef.current += 1
+    },
+    [],
+  )
 
   const openPicker = useCallback(() => inputRef.current?.click(), [])
   const state: FileDropState = { dragging: dragging && !disabled, disabled }
@@ -162,8 +188,8 @@ function FileDrop({
           event.preventDefault()
           event.stopPropagation()
           if (disabled) return
-          if (!dragTargetsRef.current.includes(event.target))
-            dragTargetsRef.current = [...dragTargetsRef.current, event.target]
+          const targets = (dragTargetsRef.current ??= new Set())
+          targets.add(event.target)
           setDragging(true)
         },
         onDragOver(event) {
@@ -177,30 +203,37 @@ function FileDrop({
           event.preventDefault()
           event.stopPropagation()
           const root = event.currentTarget
-          dragTargetsRef.current = dragTargetsRef.current.filter(
-            (target) => target !== event.target && target instanceof Node && root.contains(target),
-          )
-          if (!dragTargetsRef.current.length) setDragging(false)
+          const targets = dragTargetsRef.current
+          if (!targets) return
+          if (isNode(event.relatedTarget, root) && !root.contains(event.relatedTarget)) {
+            targets.clear()
+            setDragging(false)
+            return
+          }
+          targets.delete(event.target)
+          for (const target of targets) {
+            if (!root.contains(target)) targets.delete(target)
+          }
+          if (!targets.size) setDragging(false)
         },
         onDrop(event) {
           if (!isOwnFileDrag(event)) return
           event.preventDefault()
           event.stopPropagation()
-          dragTargetsRef.current = []
+          dragTargetsRef.current?.clear()
           setDragging(false)
           if (disabled) return
           const source = { reason: 'drop', event: event.nativeEvent } as const
-          if (expandDirectories) {
-            void expandDataTransferItems(event.dataTransfer.items).then((files) =>
-              selectFiles(files, source),
-            )
+          if (expandDirectories && event.dataTransfer.items) {
+            const epoch = dropEpochRef.current
+            void expandDataTransferItems(event.dataTransfer.items).then((files) => {
+              if (dropEpochRef.current !== epoch || latestRef.current.disabled) return
+              latestRef.current.selectFiles(files, source)
+            })
             return
           }
           selectFiles(Array.from(event.dataTransfer.files), source)
         },
-      },
-      elementProps,
-      {
         children: (
           <>
             {children}
@@ -213,14 +246,17 @@ function FileDrop({
               disabled={disabled}
               onClick={(event) => event.stopPropagation()}
               onChange={(event) => {
+                event.stopPropagation()
                 const files = Array.from(event.currentTarget.files ?? [])
                 event.currentTarget.value = ''
+                if (disabled) return
                 selectFiles(files, { reason: 'input-change', event: event.nativeEvent })
               }}
             />
           </>
         ),
       },
+      elementProps,
     ),
   })
 
@@ -230,18 +266,23 @@ function FileDrop({
 type FileDropTriggerProps = useRender.ComponentProps<'button', FileDropState>
 
 /** Opens the system file picker. It is the keyboard and screen reader path to the drop area. */
-function FileDropTrigger({ render, ...elementProps }: FileDropTriggerProps) {
+function FileDropTrigger({
+  render,
+  disabled: disabledProp,
+  ...elementProps
+}: FileDropTriggerProps) {
   const context = useFileDropContext()
-  const disabled = context.disabled || !!elementProps.disabled
+  const disabled = context.disabled || !!disabledProp
   return useRender({
     render,
     defaultTagName: 'button',
     state: { dragging: context.dragging, disabled },
-    props: mergeProps<'button'>({ type: 'button', onClick: context.openPicker }, elementProps, {
-      disabled,
-    }),
+    props: mergeProps<'button'>(
+      { type: 'button', disabled, onClick: disabled ? undefined : context.openPicker },
+      elementProps,
+    ),
   })
 }
 
 export { FileDrop, FileDropTrigger }
-export type { FileDropProps, FileDropRejection }
+export type { FileDropEventDetails, FileDropProps, FileDropRejection }

@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
 import { webAppQuery } from '../index'
+import { isWebAppQueryKey } from '../webapp-query'
 
 const clients: QueryClient[] = []
 const unsubscribers: Array<() => void> = []
@@ -454,5 +455,24 @@ describe('webAppQuery scoped queryKey generation and prefix invalidation', () =>
     expect(client.getQueryState(session1Apps.queryKey)?.isInvalidated).toBe(true)
     expect(client.getQueryState(session2Apps.queryKey)?.isInvalidated).toBe(true)
     expect(client.getQueryState(unscopedFeatures.queryKey)?.isInvalidated).toBe(false)
+  })
+
+  it('recognizes both legacy and generated webAppQuery keys without matching console or marketplace keys', () => {
+    expect(isWebAppQueryKey(['webapp', 'conversations'])).toBe(true)
+    expect(isWebAppQueryKey(webAppQuery.site.get.queryOptions().queryKey)).toBe(true)
+    expect(
+      isWebAppQueryKey(
+        webAppQuery.me.apps.get.infiniteOptions({
+          input: () => ({ query: { view: 'recent', limit: 100 } }),
+          initialPageParam: undefined as string | undefined,
+          getNextPageParam: () => undefined,
+        }).queryKey,
+      ),
+    ).toBe(true)
+
+    expect(isWebAppQueryKey([['console', 'systemFeatures', 'get'], { type: 'query' }])).toBe(false)
+    expect(isWebAppQueryKey([['marketplace', 'pluginDetail'], { type: 'query' }])).toBe(false)
+    expect(isWebAppQueryKey(['console', 'account', 'profile'])).toBe(false)
+    expect(isWebAppQueryKey([])).toBe(false)
   })
 })

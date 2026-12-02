@@ -1,4 +1,5 @@
 import type { HumanInputFormDefinition } from '@/features/human-input/form/types'
+import type { Locale } from '@/i18n'
 
 type HumanInputV2AccessResponse = {
   challengeToken: string
@@ -43,7 +44,7 @@ export type HumanInputV2FormTransport = {
   ) => Promise<HumanInputFormDefinition>
   requestAccess: (
     token: string,
-    options?: HumanInputV2RequestOptions,
+    options?: HumanInputV2RequestOptions & { language?: Locale },
   ) => Promise<HumanInputV2AccessResponse>
   submit: (
     token: string,

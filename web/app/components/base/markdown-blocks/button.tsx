@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import type { ExtraProps } from 'streamdown'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
 import { getMarkdownButtonAppearance } from './button-appearance'
 import { isValidUrl } from './utils'
 
@@ -13,7 +13,7 @@ function getStringProperty(value: unknown) {
 }
 
 const MarkdownButton = ({ node }: MarkdownButtonProps) => {
-  const { onSend } = useChatContext()
+  const onSend = useChatContextSelector((value) => value.onSend)
   const appearance = getMarkdownButtonAppearance(
     node?.properties.dataVariant,
     node?.properties.dataSize,

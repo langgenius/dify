@@ -57,7 +57,7 @@ vi.mock('../../context', () => ({
 
 // Mock segment list context
 let mockFullScreen = false
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (
     selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
   ) => {

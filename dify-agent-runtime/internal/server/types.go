@@ -12,6 +12,7 @@ type RunJobRequest struct {
 	Timeout          float64           `json:"timeout,omitempty"`
 	OutputLimit      int               `json:"output_limit,omitempty"`
 	IdleFlushSeconds float64           `json:"idle_flush_seconds,omitempty"`
+	TunnelID         string            `json:"tunnel_id,omitempty"`
 }
 
 // TerminalSize specifies the initial PTY geometry.
@@ -86,9 +87,15 @@ type DeleteJobResponse struct {
 	Deleted bool   `json:"deleted"`
 }
 
+// CreateTunnelResponse is the response for POST /v1/tunnels.
+type CreateTunnelResponse struct {
+	TunnelID string `json:"tunnel_id"`
+}
+
 // HealthResponse is the health check response.
 type HealthResponse struct {
-	Status string `json:"status"`
+	Status       string   `json:"status"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // ErrorDetail is the machine-readable API error payload.

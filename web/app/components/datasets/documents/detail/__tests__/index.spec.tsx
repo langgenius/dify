@@ -608,6 +608,10 @@ vi.mock('@/service/console', async (importOriginal) => {
         mocks.resume(input),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.documents.byDocumentId.indexingStatus.get': (input) =>
+        mocks.indexing(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.resume.patch': (input) =>
+        mocks.resume(input),
       'datasets.byDatasetId.documents.byDocumentId.get': (input: {
         query?: { metadata?: string }
       }) =>

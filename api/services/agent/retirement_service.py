@@ -21,7 +21,7 @@ from models.agent import (
 )
 from models.model import App, AppMode, Site
 from models.workflow import Workflow
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.workspace_service import AgentWorkspaceService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
@@ -74,6 +74,7 @@ class WorkflowAgentRetirementService:
                     )
                 ).all()
                 backing_app_ids = sorted({agent.backing_app_id for agent in retired_agents if agent.backing_app_id})
+                workspaces = AgentWorkspaceRepository(session=session)
                 for app_id in backing_app_ids:
                     AgentWorkspaceService.retire_all_for_app(
                         session=session,
@@ -105,8 +106,7 @@ class WorkflowAgentRetirementService:
                             )
                         retired_bindings.append(binding.id)
                     retired_snapshots.extend(
-                        AgentHomeSnapshotService.retire_all_for_agent(
-                            session=session,
+                        workspaces.retire_home_snapshots_for_agent(
                             tenant_id=tenant_id,
                             agent_id=agent_id,
                         )

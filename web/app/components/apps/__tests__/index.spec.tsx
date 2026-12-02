@@ -113,6 +113,11 @@ const marketplaceTemplate = {
   },
 } satisfies Awaited<ReturnType<typeof marketplaceClient.templateDetail>>
 
+// Warm the lazy TryApp chunk once outside per-test timeouts so cold module loading under coverage does not flake in CI.
+beforeAll(async () => {
+  await import('../../explore/try-app')
+}, 15_000)
+
 beforeEach(() => {
   api.params = new URLSearchParams()
   api.push.mockReset()

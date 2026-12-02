@@ -126,10 +126,9 @@ export function SourceActions({
       onAccepted?.(result)
 
       try {
-        await queryClient.invalidateQueries(
-          {
-            queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          },
+        await invalidateQueryKeys(
+          queryClient,
+          [consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key()],
           { throwOnError: true },
         )
       } catch {

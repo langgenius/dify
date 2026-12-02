@@ -16,6 +16,8 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { TagSelector } from '@/features/tag-management/tag-selector'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
+import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import {
   getAppACLCapabilities,
@@ -129,6 +131,16 @@ export const AppCard = memo(
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
+    const intentHandlers = usePrefetchOnIntent({
+      enabled: !isPreviewOnly && Boolean(app.id),
+      onPrefetch: (prefetch) => {
+        prefetch(
+          consoleQuery.apps.byAppId.get.queryOptions({
+            input: { params: { app_id: app.id } },
+          }),
+        )
+      },
+    })
     const appCardContent = (
       <>
         <AppCardSummary
@@ -197,6 +209,7 @@ export const AppCard = memo(
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={appCardClassName}
+              {...intentHandlers}
             >
               {appCardContent}
             </StudioListLink>

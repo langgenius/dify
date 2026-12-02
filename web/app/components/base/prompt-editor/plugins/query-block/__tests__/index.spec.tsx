@@ -8,12 +8,8 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import {
-  DELETE_QUERY_BLOCK_COMMAND,
-  INSERT_QUERY_BLOCK_COMMAND,
-  QueryBlock,
-  QueryBlockNode,
-} from '../index'
+import { DELETE_QUERY_BLOCK_COMMAND } from '../commands'
+import { INSERT_QUERY_BLOCK_COMMAND, QueryBlock, QueryBlockNode } from '../index'
 
 const renderQueryBlock = (
   props: {

@@ -5,12 +5,13 @@ import SSOAuth from '../sso-auth'
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
+  searchParams: new URLSearchParams(),
   toastError: vi.fn(),
 }))
 
 vi.mock('@/next/navigation', () => ({
   useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => mocks.searchParams,
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -40,10 +41,11 @@ describe('SSOAuth', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
+    mocks.searchParams = new URLSearchParams()
   })
 
   it.each(['saml', 'oidc', 'oauth2'] as const)(
-    'should redirect to the %s provider url on success',
+    'should redirect to the %s provider url on success without an invite token',
     async (protocol) => {
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
@@ -53,11 +55,31 @@ describe('SSOAuth', () => {
       await clickSSOButton()
 
       await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
-      expect(String((fetchSpy.mock.calls[0]![0] as Request).url)).toContain(
-        `/enterprise/sso/${protocol}/login`,
-      )
+      const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
+      expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
+      expect(requestUrl.search).toBe('')
       if (protocol !== 'saml') expect(document.cookie).toContain(`user-${protocol}-state=state`)
       expect(mocks.toastError).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['saml', 'oidc', 'oauth2'] as const)(
+    'should forward the invite token for %s when present',
+    async (protocol) => {
+      mocks.searchParams = new URLSearchParams({
+        invite_token: encodeURIComponent('a+b/c=d&next=/apps'),
+      })
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(jsonResponse({ url: 'https://idp.example.com/login', state: 'state' }))
+      render(<SSOAuth protocol={protocol} />)
+
+      await clickSSOButton()
+
+      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
+      const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
+      expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
+      expect(requestUrl.searchParams.get('invite_token')).toBe('a+b/c=d&next=/apps')
     },
   )
 

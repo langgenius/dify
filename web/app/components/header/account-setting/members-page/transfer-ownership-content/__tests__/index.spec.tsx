@@ -15,6 +15,11 @@ const mockConsoleState = vi.hoisted(() => ({
   current: {} as Partial<ConsoleStateFixture>,
 }))
 
+vi.mock('#i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#i18n')>()),
+  useLocale: () => 'ja-JP',
+}))
+
 vi.mock('@/context/workspace-state', async () => {
   const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
   return createWorkspaceStateModuleMock(() => mockConsoleState.current)
@@ -171,7 +176,7 @@ describe('TransferOwnershipContent', () => {
     await goToTransferStep(user)
     expect(
       consoleClient.workspaces.current.members.sendOwnerTransferConfirmEmail.post,
-    ).toHaveBeenCalledWith({ body: {} }, expect.anything())
+    ).toHaveBeenCalledWith({ body: { language: 'ja-JP' } }, expect.anything())
     expect(consoleClient.workspaces.current.members.ownerTransferCheck.post).toHaveBeenCalledWith(
       {
         body: { code: '123456', token: 'step-token' },

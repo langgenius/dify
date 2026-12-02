@@ -64,6 +64,7 @@ jobs:
           filters: |
             api:
               - 'api/**'
+              - 'dify-agent/pyproject.toml'
               - 'scripts/ast_grep_guard.py'
               - 'scripts/check_no_new_getattr.py'
               - 'scripts/check_no_spec_mock.py'
@@ -123,6 +124,7 @@ jobs:
             e2e:
               - 'api/**'
               - 'e2e/**'
+              - 'openspec/specs/*/spec.md'
               - 'web/**'
               - 'packages/**'
               - 'package.json'

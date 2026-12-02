@@ -1,12 +1,12 @@
 import type { FC } from 'react'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useSelectOrDelete } from '../../hooks'
-import { DELETE_HITL_INPUT_BLOCK_COMMAND } from './'
+import { DELETE_HITL_INPUT_BLOCK_COMMAND } from './commands'
 import ComponentUi from './component-ui'
 
 type HITLInputComponentProps = {

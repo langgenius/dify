@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack
 import json
 import logging
 import re
@@ -201,7 +202,7 @@ CompleteRemoteCommandResult = CompleteShellCommandResult
 
 
 class Capability(AbstractCapability[Deps]):
-    """Own one ShellSession, bootstrap once and clean jobs on every outcome."""
+    """Own one ShellSession, negotiate its Agent Stub channel, and clean jobs on every outcome."""
 
     def __init__(self, name: str):
         self.id = name
@@ -258,24 +259,74 @@ class Capability(AbstractCapability[Deps]):
         session = ShellSession(self.name, ctx.deps)
         ctx.deps.resources.shells[self.name] = session
         try:
-            state = session.runtime_state
-            if not state.initialized:
-                script = _workspace_bootstrap_script(session.config)
-                if script:
-                    result = await session._run_internal_script_complete(script, cwd=session._require_workspace_cwd())
-                    if result.exit_code != 0 or not result.output_complete:
-                        raise RuntimeError(
-                            f"Failed to bootstrap shell workspace: {result.status} exit_code={result.exit_code}"
+            # Teardown invariant: tracked shell jobs are deleted first while the
+            # reverse tunnel is still open, then ``channel_stack`` closes the
+            # tunnel before the enclosing ``RuntimeCapability`` releases the lease.
+            async with AsyncExitStack() as channel_stack:
+                execution_context = session._resolve_execution_context()
+                services = ctx.deps.services
+                should_negotiate_tunnel = execution_context is not None and (
+                    services.agent_stub_channel_mode == "tunnel"
+                    or (services.agent_stub_channel_mode == "auto" and services.embedded_agent_stub_app is not None)
+                )
+                if should_negotiate_tunnel and execution_context is not None:
+                    # Lazy server-only imports preserve client-safe module import boundaries.
+                    from dify_agent.agent_stub.server.tokens.agent_stub import (
+                        AGENT_STUB_TOKEN_SCOPE_CONNECT,
+                        AgentStubPrincipal,
+                    )
+                    from dify_agent.agent_stub.tunnel.channel import open_agent_stub_channel
+
+                    direct_available = (
+                        services.agent_stub_channel_mode != "tunnel"
+                        and services.agent_stub_api_base_url is not None
+                        and services.agent_stub_token_factory is not None
+                    )
+                    resolved_execution_context = execution_context
+
+                    # Read live ``session.agent_stub_session_id`` on each inbound stream
+                    # so KnowledgeFS session rotation takes effect without reconnecting;
+                    # ``token_id=""`` is filled by ``AgentStubTunnelClient`` as ``tunnel:<id>``.
+                    def resolve_principal() -> AgentStubPrincipal:
+                        return AgentStubPrincipal(
+                            execution_context=resolved_execution_context,
+                            session_id=session.agent_stub_session_id,
+                            scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
+                            token_id="",
                         )
-                state.initialized = True
-                session.save_state(state)
-            return await handler()
+
+                    session.agent_stub_tunnel_id = await channel_stack.enter_async_context(
+                        open_agent_stub_channel(
+                            channel_mode=services.agent_stub_channel_mode,
+                            lease=session._require_resource(),
+                            embedded_asgi_app=services.embedded_agent_stub_app,
+                            principal_resolver=resolve_principal,
+                            direct_available=direct_available,
+                        )
+                    )
+                try:
+                    state = session.runtime_state
+                    if not state.initialized:
+                        script = _workspace_bootstrap_script(session.config)
+                        if script:
+                            result = await session._run_internal_script_complete(
+                                script, cwd=session._require_workspace_cwd()
+                            )
+                            if result.exit_code != 0 or not result.output_complete:
+                                raise RuntimeError(
+                                    f"Failed to bootstrap shell workspace: {result.status} exit_code={result.exit_code}"
+                                )
+                        state.initialized = True
+                        session.save_state(state)
+                    return await handler()
+                finally:
+                    try:
+                        await session._delete_tracked_jobs_best_effort(session.runtime_state.job_ids)
+                    finally:
+                        session._clear_tracked_jobs()
+                        session.agent_stub_tunnel_id = None
         finally:
-            try:
-                await session._delete_tracked_jobs_best_effort(session.runtime_state.job_ids)
-            finally:
-                session._clear_tracked_jobs()
-                del ctx.deps.resources.shells[self.name]
+            ctx.deps.resources.shells.pop(self.name, None)
 
 
 @dataclass(slots=True)
@@ -289,6 +340,8 @@ class ShellSession:
 
     name: str
     deps: Deps
+    # Active reverse-tunnel id negotiated by ShellCapability.wrap_run (None in direct mode).
+    agent_stub_tunnel_id: str | None = field(default=None, init=False, repr=False)
     # KnowledgeFS installs these hooks for the run so CLI results reach the
     # model through a trusted side channel instead of untrusted shell output.
     agent_stub_session_id: str | None = field(default=None, init=False, repr=False)
@@ -306,16 +359,29 @@ class ShellSession:
     def runtime_state(self) -> State:
         return State.model_validate(self.deps.layers[self.name]["state"])
 
+    @property
+    def has_agent_stub_channel(self) -> bool:
+        """Return True when an active reverse tunnel or allowed direct Agent Stub channel is available."""
+        if self.agent_stub_tunnel_id is not None:
+            return True
+        if self.deps.services.agent_stub_channel_mode == "tunnel":
+            return False
+        return (
+            self.deps.services.agent_stub_api_base_url is not None
+            and self.deps.services.agent_stub_token_factory is not None
+        )
+
     def save_state(self, state: State) -> None:
         self.deps.layers[self.name]["state"] = state.model_dump(mode="json")
 
-    def build_prefix_prompt(self) -> str:
+    def _resolve_execution_context(self) -> DifyExecutionContextLayerConfig | None:
         context_name = self.config.execution_context
-        context = (
-            DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
-            if context_name
-            else None
-        )
+        if not context_name:
+            return None
+        return DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
+
+    def build_prefix_prompt(self) -> str:
+        context = self._resolve_execution_context()
         is_build_draft = context is not None and context.agent_config_version_kind == "build_draft"
         working = _BUILD_DRAFT_WORKING_LOCATION_PROMPT if is_build_draft else _DEFAULT_WORKING_LOCATION_PROMPT
         return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working}"
@@ -324,13 +390,19 @@ class ShellSession:
         """Start a shell job in the current workspace and return its output and status."""
 
         try:
-            env = self._build_shell_command_env(include_agent_stub_env=True)
-            agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
+            tunnel_id = self.agent_stub_tunnel_id
+            if tunnel_id is not None:
+                env = self._build_shell_command_env(include_agent_stub_env=False)
+                agent_stub_token: str | None = None
+            else:
+                env = self._build_shell_command_env(include_agent_stub_env=True)
+                agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
             result = await self._require_resource().commands.run(
                 _wrap_user_script(script, self.config),
                 cwd=self._require_workspace_cwd(),
                 env=env,
                 timeout=timeout,
+                tunnel_id=tunnel_id,
             )
             # Register the remote job before observing output so cancellation during
             # a tail request still leaves cleanup with its job and redaction token.
@@ -490,17 +562,23 @@ class ShellSession:
         max_output_bytes: int = _REMOTE_COMPLETE_OUTPUT_MAX_BYTES,
         inject_agent_stub_env: bool = False,
     ) -> CompleteRemoteCommandResult:
+        tunnel_id = self.agent_stub_tunnel_id if inject_agent_stub_env else None
+        if tunnel_id is not None:
+            env = self._build_shell_command_env(include_agent_stub_env=False)
+        else:
+            env = self._build_shell_command_env(
+                include_agent_stub_env=inject_agent_stub_env,
+                require_agent_stub_env=inject_agent_stub_env,
+            )
         return await execute_complete_with_commands(
             self._require_resource().commands,
             script,
             cwd=self._require_workspace_cwd(),
-            env=self._build_shell_command_env(
-                include_agent_stub_env=inject_agent_stub_env,
-                require_agent_stub_env=inject_agent_stub_env,
-            ),
+            env=env,
             timeout=timeout,
             max_output_bytes=max_output_bytes,
             mode="stdio",
+            tunnel_id=tunnel_id,
         )
 
     async def run_remote_script(
@@ -590,12 +668,11 @@ class ShellSession:
         env["HOME"] = self._require_resource().layout.home_dir
         if not include_agent_stub_env:
             return env
-        context_name = self.config.execution_context
-        execution_context = (
-            DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
-            if context_name
-            else None
-        )
+        if self.deps.services.agent_stub_channel_mode == "tunnel":
+            if require_agent_stub_env:
+                raise RuntimeError("Agent Stub reverse tunnel is required in tunnel channel mode.")
+            return env
+        execution_context = self._resolve_execution_context()
         agent_stub_env = build_shell_agent_stub_env(
             agent_stub_api_base_url=self.deps.services.agent_stub_api_base_url,
             execution_context=execution_context,

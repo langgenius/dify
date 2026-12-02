@@ -133,10 +133,10 @@ const saveProfile = useMutation({
 
 ### Safe Policy Invalidation
 
-Enforced by `dify/prefer-invalidate-query-keys` in `web/service/console/policies/**` and `web/service/webapp/**`:
+Enforced by `dify/prefer-invalidate-query-keys` across `web/` (excluding tests, mocks, stories, `web/service/query-invalidation.ts`, and `web/service/console/mutation-invalidation.ts`):
 
-- **Never** call `client.invalidateQueries(...)` directly (or via destructured alias) in policy code; use `invalidateQueryKeys(client, [key])` ([Query invalidation][query-invalidation]), which cancels in-flight first loads and unobserved fetches first so pre-write responses cannot overwrite writes.
-- Intentional special options (such as `refetchType: 'none'`) require `// oxlint-disable-next-line dify/prefer-invalidate-query-keys -- <reason>`.
+- **Never** call `client.invalidateQueries(...)` directly (or via destructured alias); use `invalidateQueryKeys(client, [key], options?)` ([Query invalidation][query-invalidation]), which cancels in-flight first loads and unobserved fetches first so pre-write responses cannot overwrite writes.
+- Pass supported options (`exact`, `predicate`, `refetchType`, `cancelRefetch`, `throwOnError`) to `invalidateQueryKeys` (`refetchType: 'none'` and `cancelRefetch: false` preserve in-flight fetches without cancelling them); rare unsupported filter options require `// oxlint-disable-next-line dify/prefer-invalidate-query-keys -- <reason>`.
 - Before direct cache writes (`setQueryData`, `setQueriesData`), `await client.cancelQueries(...)` if `client.isFetching(...)` matches those keys.
 
 ```ts
