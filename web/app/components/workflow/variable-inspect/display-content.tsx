@@ -60,7 +60,7 @@ export function DisplayContent(props: DisplayContentProps) {
   const parentMode = useMemo(() => {
     if (previewType !== PreviewType.Chunks || !schemaType || !jsonString) return undefined
     if (schemaType === 'parent_child_structure')
-      return JSON.parse(jsonString!)?.parent_mode as ParentMode
+      return JSON.parse(jsonString)?.parent_mode as ParentMode
     return undefined
   }, [previewType, schemaType, jsonString])
 
@@ -133,7 +133,7 @@ export function DisplayContent(props: DisplayContentProps) {
           (previewType === PreviewType.Markdown ? (
             <Markdown
               className="grow overflow-auto rounded-lg px-4 py-3"
-              content={(mdString ?? '') as string}
+              content={mdString ?? ''}
             />
           ) : (
             <ChunkCardList

@@ -274,7 +274,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
         {/* knowledge */}
         <Field
           title={t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' })}
-          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflowModels' })!}
+          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflowModels' })}
         >
           <>
             <VarReferencePicker

@@ -3,7 +3,7 @@ import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import type { ReactElement } from 'react'
 import type { ToolDefaultValue, ToolValue } from './types'
 import type { CustomCollectionBackend } from '@/app/components/tools/types'
-import type { BlockEnum, OnSelectBlock } from '@/app/components/workflow/types'
+import type { BlockEnum } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -180,7 +180,7 @@ export function ToolPickerContent({
           onValueChange={setSearchText}
           tags={tags}
           onTagsChange={setTags}
-          placeholder={t(($) => $.searchTools, { ns: 'plugin' })!}
+          placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
           // The picker replaces the focused menu item inside an already-open popover.
           // Focusing search keeps keyboard users in the same add-tool workflow.
           /* oxlint-disable-next-line jsx-a11y/no-autofocus -- The picker replaces the focused menu item in an open popover. */
@@ -204,7 +204,7 @@ export function ToolPickerContent({
         toolContentClassName="max-w-full"
         tags={tags}
         searchText={searchText}
-        onSelect={handleSelect as OnSelectBlock}
+        onSelect={handleSelect}
         onSelectMultiple={handleSelectMultiple}
         buildInTools={builtinToolList || []}
         installedPluginIds={installedPluginIds}

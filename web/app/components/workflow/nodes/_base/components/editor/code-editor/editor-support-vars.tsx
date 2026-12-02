@@ -57,7 +57,7 @@ const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProp
   useEffect(() => {
     if (isShowVarPicker && popupRef.current) {
       const windowWidth = window.innerWidth
-      const { width, height } = popupRef.current!.getBoundingClientRect()
+      const { width, height } = popupRef.current.getBoundingClientRect()
       const newPopupPosition = { ...popupPosition }
       if (popupPosition.x + width > windowWidth - TO_WINDOW_OFFSET)
         newPopupPosition.x = windowWidth - width - TO_WINDOW_OFFSET
@@ -146,7 +146,7 @@ const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProp
       <Editor
         {...editorProps}
         onMount={onEditorMounted}
-        placeholder={t(($) => $['common.jinjaEditorPlaceholder'], { ns: 'workflow' })!}
+        placeholder={t(($) => $['common.jinjaEditorPlaceholder'], { ns: 'workflow' })}
       />
       {isShowVarPicker &&
         createPortal(

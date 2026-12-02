@@ -43,7 +43,7 @@ const NextStep = ({ selectedNode }: NextStepProps) => {
   )
   const outgoers = getOutgoers(selectedNode, nodes as Node[], edges)
   const connectedEdges = getConnectedEdges([selectedNode] as Node[], edges).filter(
-    (edge) => edge.source === selectedNode!.id,
+    (edge) => edge.source === selectedNode.id,
   )
 
   const list = useMemo(() => {
@@ -113,7 +113,7 @@ const NextStep = ({ selectedNode }: NextStepProps) => {
   return (
     <div className="flex py-1">
       <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-divider-regular bg-background-default shadow-xs">
-        <BlockIcon type={selectedNode!.data.type} {...toolIcons} />
+        <BlockIcon type={selectedNode.data.type} {...toolIcons} />
       </div>
       <Line list={list.length ? list.map((item) => item.nextNodes.length + 1) : [1]} />
       <div className="grow space-y-2">
@@ -121,8 +121,8 @@ const NextStep = ({ selectedNode }: NextStepProps) => {
           return (
             <Container
               key={index}
-              nodeId={selectedNode!.id}
-              nodeData={selectedNode!.data}
+              nodeId={selectedNode.id}
+              nodeData={selectedNode.data}
               sourceHandle={item.branch.id}
               nextNodes={item.nextNodes}
               branchName={item.branch.name}

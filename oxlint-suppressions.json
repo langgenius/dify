@@ -4517,21 +4517,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/__tests__/edge-contextmenu.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
-    }
-  },
-  "web/app/components/workflow/__tests__/features.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/__tests__/fixtures.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/__tests__/node-contextmenu.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 7
@@ -4542,28 +4527,8 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/block-selector/__tests__/factories.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/block-selector/__tests__/tabs.spec.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/all-start-blocks.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/block-selector/blocks.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -4579,16 +4544,6 @@
   },
   "web/app/components/workflow/block-selector/featured-triggers.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/marketplace-plugin/list.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/snippets/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -4610,36 +4565,10 @@
   "web/app/components/workflow/block-selector/snippets/use-insert-snippet.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/block-selector/tabs.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/tool-browser.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/block-selector/tool-picker.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/block-selector/tool/tool-list-flat-view/__tests__/list.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/block-selector/trigger-plugin/__tests__/trigger-plugin.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -4671,28 +4600,8 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/collaboration/hooks/__tests__/use-collaboration.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/collaboration/hooks/use-collaboration.ts": {
     "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/collaboration/services/__tests__/cursor-service.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/comment/__tests__/comment-layer-browser-env.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/comment/__tests__/workflow-comment-layer-canvas.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 2
     }
   },
@@ -4709,9 +4618,6 @@
   "web/app/components/workflow/comment/mention-input.spec.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/comment/mention-input.tsx": {
@@ -4752,9 +4658,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/header/test-run-menu-helpers.tsx": {
@@ -4765,11 +4668,6 @@
   "web/app/components/workflow/header/test-run-menu.tsx": {
     "react/only-export-components": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/header/undo-redo.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "web/app/components/workflow/hooks-store/__tests__/provider.spec.tsx": {
@@ -4792,34 +4690,14 @@
       "count": 6
     }
   },
-  "web/app/components/workflow/hooks/__tests__/use-auto-generate-webhook-url.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 5
-    }
-  },
   "web/app/components/workflow/hooks/__tests__/use-checklist.spec.tsx": {
     "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-edges-interactions-without-sync.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-edges-interactions.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 2
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-locate-node.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 9
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-node-plugin-installation.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-nodes-interactions.hitl-v2.spec.ts": {
@@ -4853,9 +4731,6 @@
   "web/app/components/workflow/hooks/use-edges-interactions.ts": {
     "typescript/no-floating-promises": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks/use-fetch-workflow-inspect-vars.ts": {
@@ -4890,9 +4765,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "web/app/components/workflow/hooks/use-nodes-sync-draft.ts": {
@@ -4905,11 +4777,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/use-workflow-run-event/__tests__/test-helpers.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/hooks/use-workflow-run-event/use-workflow-agent-log.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -4920,28 +4787,13 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/use-workflow-run-event/use-workflow-started.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-workflow-search.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
     }
   },
-  "web/app/components/workflow/hooks/use-workflow-update.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-workflow-variables.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/use-workflow.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -4951,48 +4803,17 @@
     }
   },
   "web/app/components/workflow/node-actions-menu/__tests__/context-menu-content.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 1
     }
   },
-  "web/app/components/workflow/node-actions-menu/__tests__/details.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/node-actions-menu/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
   },
-  "web/app/components/workflow/node-contextmenu.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/__tests__/lazy-panel.spec.tsx": {
     "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/form-input-item.helpers.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/form-input-item.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/node-handle.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -5011,10 +4832,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 11
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 9
     }
   },
   "web/app/components/workflow/nodes/_base/components/before-run-form/form.tsx": {
@@ -5025,16 +4843,6 @@
   "web/app/components/workflow/nodes/_base/components/before-run-form/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 5
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/branch-list/class-item.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/config-vision.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/_base/components/editor/base.tsx": {
@@ -5051,9 +4859,6 @@
   "web/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars.tsx": {
     "typescript/no-explicit-any": {
       "count": 6
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/_base/components/editor/code-editor/index.tsx": {
@@ -5064,11 +4869,6 @@
   "web/app/components/workflow/nodes/_base/components/entry-node-container.tsx": {
     "react/only-export-components": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/error-handle/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/_base/components/error-handle/types.ts": {
@@ -5082,16 +4882,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/file-type-item.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/file-upload-setting.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/_base/components/form-input-item.tsx": {
@@ -5136,19 +4926,9 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/memory-config.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/next-step/add.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/next-step/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "web/app/components/workflow/nodes/_base/components/node-control.tsx": {
@@ -5185,16 +4965,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/variable/__tests__/var-reference-picker.helpers.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/constant-field.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker/field.tsx": {
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
@@ -5203,16 +4973,6 @@
   "web/app/components/workflow/nodes/_base/components/variable/utils.ts": {
     "typescript/no-explicit-any": {
       "count": 27
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/var-full-path-panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/var-list.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.trigger.tsx": {
@@ -5313,13 +5073,10 @@
   },
   "web/app/components/workflow/nodes/_base/hooks/use-output-var-list.ts": {
     "typescript/no-explicit-any": {
-      "count": 8
+      "count": 5
     },
     "typescript/no-floating-promises": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 6
     }
   },
   "web/app/components/workflow/nodes/_base/hooks/use-var-list.ts": {
@@ -5377,20 +5134,7 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 5
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/answer/panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/assigner/components/var-list/__tests__/branches.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 3
     }
   },
   "web/app/components/workflow/nodes/assigner/hooks.ts": {
@@ -5405,9 +5149,6 @@
   },
   "web/app/components/workflow/nodes/assigner/utils.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -5432,11 +5173,6 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/nodes/data-source/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/data-source/types.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -5450,9 +5186,6 @@
   "web/app/components/workflow/nodes/document-extractor/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 4
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/end/__tests__/node.spec.tsx": {
@@ -5460,27 +5193,9 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/http/components/api-input.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/http/components/key-value/key-value-edit/input-item.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/http/components/key-value/key-value-edit/item.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/http/components/timeout/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 9
     }
   },
   "web/app/components/workflow/nodes/http/hooks/use-key-value-list.ts": {
@@ -5509,34 +5224,9 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/nodes/human-input-v2/migration/provider.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/__tests__/human-input.hitl-v2.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/__tests__/human-input.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/__tests__/method-selector.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/method-item.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/recipient/email-input.tsx": {
@@ -5578,23 +5268,8 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/nodes/human-input/hooks/use-single-run-form-params.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input/shared/panel-sections.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/if-else/__tests__/integration.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/if-else/__tests__/use-config.helpers.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -5608,21 +5283,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/if-else/components/condition-list/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/if-else/default.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/iteration/__tests__/integration.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/iteration/node.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 1
@@ -5631,26 +5291,10 @@
   "web/app/components/workflow/nodes/iteration/use-config.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/iteration/use-interactions.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/iteration/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-base/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -5664,48 +5308,13 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/nodes/knowledge-retrieval-v2/components/recall-settings.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval-v2/config-helpers.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval-v2/use-single-run-form-params.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/__tests__/integration.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/condition-item.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/condition-string.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/metadata-trigger.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/hooks/use-knowledge-input-manager.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -5717,42 +5326,11 @@
   "web/app/components/workflow/nodes/knowledge-retrieval/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/utils.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/list-operator/__tests__/integration.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/list-operator/components/__tests__/filter-condition.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/list-operator/components/extract-input.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/list-operator/components/filter-condition.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/llm/components/__tests__/config-prompt.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 5
     }
   },
   "web/app/components/workflow/nodes/llm/components/__tests__/panel-memory-section.spec.tsx": {
@@ -5763,9 +5341,6 @@
   "web/app/components/workflow/nodes/llm/components/config-prompt.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor.tsx": {
@@ -5798,22 +5373,9 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/llm/hooks/__tests__/use-llm-prompt-config.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/llm/hooks/__tests__/use-llm-structured-output-config.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/llm/panel.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/llm/use-config.ts": {
@@ -5824,9 +5386,6 @@
   "web/app/components/workflow/nodes/llm/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 9
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/llm/utils.ts": {
@@ -5844,16 +5403,6 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/nodes/loop/default.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/loop/panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/loop/types.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -5862,26 +5411,6 @@
   "web/app/components/workflow/nodes/loop/use-config.ts": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/loop/use-interactions.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/parameter-extractor/components/extract-parameter/import-from-tool.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/parameter-extractor/components/extract-parameter/update.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/parameter-extractor/components/reasoning-mode-picker.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/parameter-extractor/use-config.ts": {
@@ -5901,27 +5430,11 @@
   "web/app/components/workflow/nodes/parameter-extractor/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 6
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/question-classifier/components/__tests__/class-item.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/question-classifier/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 6
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/start-placeholder/__tests__/panel.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/start-placeholder/panel.tsx": {
@@ -5950,18 +5463,10 @@
   "web/app/components/workflow/nodes/start/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/template-transform/use-config.ts": {
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/tool/__tests__/panel.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6008,15 +5513,7 @@
   },
   "web/app/components/workflow/nodes/tool/hooks/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
-      "count": 6
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/tool/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 5
     }
   },
   "web/app/components/workflow/nodes/tool/output-schema-utils.ts": {
@@ -6041,15 +5538,7 @@
   },
   "web/app/components/workflow/nodes/trigger-plugin/default.ts": {
     "typescript/no-explicit-any": {
-      "count": 10
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/trigger-plugin/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 9
     }
   },
   "web/app/components/workflow/nodes/trigger-plugin/panel.tsx": {
@@ -6065,9 +5554,6 @@
   "web/app/components/workflow/nodes/trigger-plugin/use-config.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/trigger-schedule/__tests__/panel.spec.tsx": {
@@ -6085,27 +5571,9 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/variable-assigner/__tests__/panel.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/variable-assigner/__tests__/use-config.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/variable-assigner/components/__tests__/node-group-item.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/variable-assigner/components/add-variable/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/variable-assigner/components/var-group-item.tsx": {
@@ -6114,18 +5582,10 @@
     },
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/variable-assigner/default.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/variable-assigner/panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6160,11 +5620,6 @@
       "count": 1
     },
     "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/note-node/note-editor/plugins/link-editor-plugin/hooks.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6215,9 +5670,6 @@
     }
   },
   "web/app/components/workflow/panel/__tests__/workflow-preview.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 3
     }
@@ -6230,11 +5682,6 @@
   "web/app/components/workflow/panel/chat-variable-panel/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/panel/chat-variable-panel/components/__tests__/variable-modal.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/panel/chat-variable-panel/components/object-value-item.tsx": {
@@ -6261,9 +5708,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/comments-panel/index.tsx": {
@@ -6288,9 +5732,6 @@
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/debug-and-preview.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 5
     }
@@ -6322,9 +5763,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/hooks.ts": {
@@ -6333,9 +5771,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 4
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 22
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/user-input.tsx": {
@@ -6354,9 +5789,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/env-panel/variable-modal.tsx": {
@@ -6408,16 +5840,8 @@
     }
   },
   "web/app/components/workflow/run/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 7
-    },
     "vitest/no-conditional-expect": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/run/__tests__/result-panel.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/run/__tests__/special-result-panel.spec.tsx": {
@@ -6462,11 +5886,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/run/loop-log/__tests__/loop-result-panel.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/run/loop-log/index.tsx": {
@@ -6520,11 +5939,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/run/tracing-list.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/run/tracing-panel.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -6535,10 +5949,7 @@
   },
   "web/app/components/workflow/run/utils/format-log/agent/index.ts": {
     "typescript/no-explicit-any": {
-      "count": 11
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 9
     }
   },
   "web/app/components/workflow/run/workflow-tool-tracing.tsx": {
@@ -6551,11 +5962,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/shortcuts/__tests__/workflow-canvas.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/shortcuts/use-workflow-hotkeys.ts": {
     "typescript/no-floating-promises": {
       "count": 8
@@ -6564,11 +5970,6 @@
   "web/app/components/workflow/simple-node/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 6
-    }
-  },
-  "web/app/components/workflow/store/__tests__/inspect-vars-slice.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/store/index.ts": {
@@ -6596,11 +5997,6 @@
       "count": 10
     }
   },
-  "web/app/components/workflow/utils/plugin-install-check.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/utils/tool.ts": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -6609,19 +6005,11 @@
   "web/app/components/workflow/utils/workflow-init.ts": {
     "typescript/no-explicit-any": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/utils/workflow.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/variable-inspect/display-content.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/variable-inspect/group.tsx": {
@@ -6638,14 +6026,8 @@
     }
   },
   "web/app/components/workflow/variable-inspect/listening.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 2
-    },
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/variable-inspect/panel.tsx": {
@@ -6654,12 +6036,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    },
-    "typescript/no-explicit-any": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/variable-inspect/right.tsx": {
@@ -6667,23 +6043,14 @@
       "count": 2
     },
     "typescript/no-explicit-any": {
-      "count": 3
+      "count": 2
     },
     "typescript/no-floating-promises": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/variable-inspect/trigger.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6711,18 +6078,8 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/workflow-history-store.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/workflow-preview/components/nodes/constants.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/workflow-preview/components/nodes/if-else/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
