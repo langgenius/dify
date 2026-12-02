@@ -1163,6 +1163,15 @@ export const zForgotPasswordSendPayload = z.object({
 })
 
 /**
+ * FormAccessRequestPayload
+ *
+ * Optional approval-page preference for the verification email.
+ */
+export const zFormAccessRequestPayload = z.object({
+  language: z.string().nullish(),
+})
+
+/**
  * FormAccessRequestResponse
  *
  * Response body returned after creating one OTP challenge.
@@ -3576,6 +3585,8 @@ export const zPostFormHumanInputV2PublicByFormTokenPath = z.object({
  * Form submitted
  */
 export const zPostFormHumanInputV2PublicByFormTokenResponse = zFormSubmitResponse
+
+export const zPostFormHumanInputV2PublicByFormTokenAccessRequestBody = zFormAccessRequestPayload
 
 export const zPostFormHumanInputV2PublicByFormTokenAccessRequestPath = z.object({
   form_token: z.string(),

@@ -53,8 +53,8 @@ describe('LoopLogTrigger', () => {
         </div>,
       )
 
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/))!.toBeInTheDocument()
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/))!.toBeInTheDocument()
+      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/)).toBeInTheDocument()
+      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/)).toBeInTheDocument()
 
       await user.click(screen.getByRole('button'))
 

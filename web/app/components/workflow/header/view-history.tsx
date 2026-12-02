@@ -53,7 +53,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
               type="button"
               className={cn(
                 'flex h-8 items-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 shadow-xs',
-                'cursor-pointer text-[13px] font-medium text-components-button-secondary-text hover:bg-components-button-secondary-bg-hover',
+                'text-[13px] font-medium text-components-button-secondary-text hover:bg-components-button-secondary-bg-hover',
                 'data-popup-open:bg-components-button-secondary-bg-hover',
               )}
             >
@@ -70,7 +70,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                 <button
                   type="button"
                   aria-label={t(($) => $['common.viewRunHistory'], { ns: 'workflow' })}
-                  className="group flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-state-accent-hover data-popup-open:bg-state-accent-hover"
+                  className="group flex size-7 items-center justify-center rounded-md hover:bg-state-accent-hover data-popup-open:bg-state-accent-hover"
                   onClick={() => {
                     onClearLogAndMessageModal?.()
                   }}
@@ -102,7 +102,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
             <button
               type="button"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              className="flex size-6 shrink-0 cursor-pointer items-center justify-center"
+              className="flex size-6 shrink-0 items-center justify-center"
               onClick={() => {
                 onClearLogAndMessageModal?.()
                 setOpen(false)
@@ -133,10 +133,11 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                   status === WorkflowRunningStatus.Stopped ||
                   status === WorkflowRunningStatus.Paused
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={item.id}
                     className={cn(
-                      'mb-0.5 flex cursor-pointer rounded-lg px-2 py-1.75 hover:bg-state-base-hover',
+                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                       item.id === historyWorkflowData?.id &&
                         'bg-state-accent-hover hover:bg-state-accent-hover',
                     )}
@@ -182,7 +183,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                         {formatTimeFromNow((finishedAt || item.created_at || 0) * 1000)}
                       </div>
                     </div>
-                  </div>
+                  </button>
                 )
               })}
             </div>

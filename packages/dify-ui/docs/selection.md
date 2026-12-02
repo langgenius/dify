@@ -15,6 +15,10 @@ domain value type through its public API.
 - `Tabs` selects which related panel is shown and provides `tablist` and `tabpanel` semantics.
   Choose it whenever the choice swaps the content it controls, whatever the control looks like.
   `TabsIndicator` inside `TabsList` owns the active underline and its motion; tabs do not draw one.
+- [`CheckboxGroup`] holds the multiple-selection value of the checkboxes it renders; each checkbox
+  only states which value it stands for. Selection beyond what the group renders, such as other
+  pages or filtered-out rows, stays in the owner's domain state, which hands the group only the
+  part it can show.
 - [`Autocomplete`] accepts free-form text with optional suggestions.
 - [`Combobox`] selects and remembers one or more values from a searchable collection.
 - [`Select`] chooses from a closed, scannable list without text entry.
@@ -165,6 +169,7 @@ the domain boundary unless the upstream primitive contract changes.
 
 [Date and time pickers]: ../src/date-time/README.md
 [`Autocomplete`]: https://base-ui.com/react/components/autocomplete
+[`CheckboxGroup`]: https://base-ui.com/react/components/checkbox-group
 [`Combobox`]: https://base-ui.com/react/components/combobox
 [`RadioGroup`]: https://base-ui.com/react/components/radio
 [`Select`]: https://base-ui.com/react/components/select

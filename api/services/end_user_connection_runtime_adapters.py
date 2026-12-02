@@ -36,11 +36,13 @@ from services.workflow_test_credentials import BuilderScope
 if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
 def get_tool_runtime(
     *,
     run_context: DifyRunContext,
+    knowledge_retrieval: "KnowledgeRetriever",
     workflow_id: str,
     graph: Mapping[str, Any],
     node_id: str,
@@ -74,6 +76,7 @@ def get_tool_runtime(
                 tool_invoke_from=ToolInvokeFrom.WORKFLOW,
                 credential_id=root.credential_id,
                 execution_driver=execution_driver,
+                knowledge_retrieval=knowledge_retrieval,
             )
         elif run_context.invoke_from == InvokeFrom.DEBUGGER and run_context.user_from == UserFrom.ACCOUNT:
             from extensions.ext_application_services import application_services
@@ -227,6 +230,7 @@ def get_tool_runtime(
             variable_pool,
             tool_runtime=tool,
             execution_driver=execution_driver,
+            knowledge_retrieval=knowledge_retrieval,
             workflow_tool_definition=workflow_tool_definition,
         )
     except ConnectionError as exc:

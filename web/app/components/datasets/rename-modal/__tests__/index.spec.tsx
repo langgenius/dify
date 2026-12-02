@@ -432,7 +432,7 @@ describe('RenameDatasetModal', () => {
       })
 
       render(<RenameDatasetModal {...defaultProps} dataset={dataset} />)
-      expect(screen.getByDisplayValue('Test Dataset'))!.toBeInTheDocument()
+      expect(screen.getByDisplayValue('Test Dataset')).toBeInTheDocument()
 
       // Save and verify the icon_url is handled correctly
       const saveButton = screen.getByRole('button', { name: 'common.operation.save' })

@@ -2,6 +2,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
+from unittest.mock import create_autospec
 
 import httpx
 import pytest
@@ -33,8 +34,10 @@ from services.end_user_connection_revision_adapters import PluginConnectionRevis
 from services.end_user_connections.contracts import UpdateConnectionInput
 from services.end_user_connections.errors import ConnectionConflictError
 from services.end_user_connections.runtime import ConnectionRuntimeService
+from services.file_service import UploadFileCreator
 from tests.helpers.end_user_api_key import PROVIDER
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture
@@ -114,6 +117,7 @@ def runtime(harness: OAuthHarness, selected: str) -> DifyToolNodeRuntime:
         context(harness, {"tool-1": selected}),
         workflow_id=harness.base.workflow_id,
         graph={"nodes": [{"id": "tool-1", "data": node_data()}]},
+        knowledge_retrieval=make_knowledge_retriever(),
     )
 
 
@@ -198,7 +202,10 @@ def test_reuse_inherits_only_credentials_and_uses_the_run_graph(harness: OAuthHa
         )
     ]
     loader = DifyToolNodeRuntime(
-        context(harness, {"tool-1": selected.id}, graph), workflow_id=harness.base.workflow_id, graph=graph
+        context(harness, {"tool-1": selected.id}, graph),
+        workflow_id=harness.base.workflow_id,
+        graph=graph,
+        knowledge_retrieval=make_knowledge_retriever(),
     )
     with harness.base.sessions.begin() as session:
         app = session.get(App, harness.base.context.app_id)
@@ -225,6 +232,7 @@ def test_independent_nodes_for_same_provider_keep_distinct_choices(harness: OAut
         ),
         workflow_id=harness.base.workflow_id,
         graph={"nodes": [{"id": key, "data": node_data()} for key in ("tool-1", "tool-2")]},
+        knowledge_retrieval=make_knowledge_retriever(),
     )
     for key, secret in [("tool-1", "first-secret"), ("tool-2", "second-secret")]:
         handle = loader.get_runtime(node_id=key, node_data=ToolNodeData.model_validate(node_data()), variable_pool=None)
@@ -360,6 +368,7 @@ def test_runtime_respects_fixed_graph_client_selection(harness: OAuthHarness, mo
             context(harness, {"tool-1": selected.id}, {"nodes": [{"id": "tool-1", "data": data}]}),
             workflow_id=harness.base.workflow_id,
             graph={"nodes": [{"id": "tool-1", "data": data}]},
+            knowledge_retrieval=make_knowledge_retriever(),
         )
         if selected == custom:
             with pytest.raises(ToolRuntimeResolutionError, match="OAuth client"):
@@ -382,6 +391,7 @@ def test_runtime_context_cannot_be_used_under_another_execution(harness: OAuthHa
         outer,
         workflow_id="other" if failure == "workflow" else harness.base.workflow_id,
         graph={"nodes": [{"id": "tool-1", "data": node_data()}]},
+        knowledge_retrieval=make_knowledge_retriever(),
     )
     with pytest.raises(ToolRuntimeResolutionError, match="identity"):
         loader.get_runtime(node_id="tool-1", node_data=ToolNodeData.model_validate(node_data()), variable_pool=None)
@@ -412,6 +422,7 @@ def test_reuse_of_workspace_source_keeps_existing_resolution(
         outer,
         workflow_id=harness.base.workflow_id,
         graph={"nodes": [{"id": "root", "data": root}, {"id": "child", "data": child}]},
+        knowledge_retrieval=make_knowledge_retriever(),
     )
     result = loader._tool_from_handle(
         loader.get_runtime(node_id="child", node_data=ToolNodeData.model_validate(child), variable_pool=None)
@@ -441,6 +452,7 @@ def test_invalid_reuse_is_a_node_error_without_fallback(
                 {"id": "chain", "data": chain},
             ]
         },
+        knowledge_retrieval=make_knowledge_retriever(),
     )
     workspace = mocker.spy(ToolManager, "get_tool_runtime")
     with pytest.raises(ToolRuntimeResolutionError):
@@ -479,7 +491,10 @@ def test_actual_tool_cannot_differ_from_the_pinned_graph(harness: OAuthHarness, 
         child.pop("end_user_auth")
         graph["nodes"].append({"id": "child", "data": child})
     loader = DifyToolNodeRuntime(
-        context(harness, {"tool-1": selected.id}), workflow_id=harness.base.workflow_id, graph=graph
+        context(harness, {"tool-1": selected.id}),
+        workflow_id=harness.base.workflow_id,
+        graph=graph,
+        knowledge_retrieval=make_knowledge_retriever(),
     )
     with pytest.raises(ToolRuntimeResolutionError, match="compatible"):
         loader.get_runtime(
@@ -506,6 +521,8 @@ def test_deleted_connection_uses_normal_tool_node_failure(harness: OAuthHarness)
             graph_config=graph,
             run_context={"_dify": context(harness, {"tool-1": selected.id})},
             call_depth=0,
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
         ),
         runtime_state=RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id=harness.base.workflow_id),
     )

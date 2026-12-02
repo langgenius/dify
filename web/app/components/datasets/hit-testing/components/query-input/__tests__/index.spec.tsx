@@ -158,7 +158,7 @@ describe('QueryInput', () => {
       ] satisfies DatasetQueryContentResponse[],
     }
     render(<QueryInput {...props} />)
-    expect(screen.getByRole('button', { name: /input\.testing/ }))!.toBeDisabled()
+    expect(screen.getByRole('button', { name: /input\.testing/ })).toBeDisabled()
   })
 
   it('should disable submit button when text exceeds 200 characters', () => {
@@ -169,7 +169,7 @@ describe('QueryInput', () => {
       ] satisfies DatasetQueryContentResponse[],
     }
     render(<QueryInput {...props} />)
-    expect(screen.getByRole('button', { name: /input\.testing/ }))!.toBeDisabled()
+    expect(screen.getByRole('button', { name: /input\.testing/ })).toBeDisabled()
   })
 
   it('should show loading state on submit button when loading', () => {
@@ -465,7 +465,7 @@ describe('QueryInput', () => {
     it('should show keyword_search when isEconomy is true', () => {
       render(<QueryInput {...defaultProps} isEconomy={true} />)
 
-      expect(screen.getByText('dataset.retrieval.keyword_search.title'))!.toBeInTheDocument()
+      expect(screen.getByText('dataset.retrieval.keyword_search.title')).toBeInTheDocument()
     })
   })
 })

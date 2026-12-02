@@ -1,11 +1,12 @@
-import type { ComponentProps, FC } from 'react'
+import type { OnMount } from '@monaco-editor/react'
+import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { Editor } from '@monaco-editor/react'
 import copy from 'copy-to-clipboard'
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import LazyMonacoEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/lazy-monaco-editor'
 import { useResolvedTheme } from '@/features/theme/hooks'
 
 type CodeEditorProps = {
@@ -20,9 +21,8 @@ type CodeEditorProps = {
   topContent?: React.ReactNode
 } & React.HTMLAttributes<HTMLDivElement>
 
-type EditorOnMount = NonNullable<ComponentProps<typeof Editor>['onMount']>
-type MonacoEditor = Parameters<EditorOnMount>[0]
-type Monaco = Parameters<EditorOnMount>[1]
+type MonacoEditor = Parameters<OnMount>[0]
+type Monaco = Parameters<OnMount>[1]
 
 const CodeEditor: FC<CodeEditorProps> = ({
   value,
@@ -50,7 +50,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
     }
   }, [theme])
 
-  const handleEditorDidMount = useCallback<EditorOnMount>(
+  const handleEditorDidMount = useCallback<OnMount>(
     (editor, monaco) => {
       editorRef.current = editor
       monacoRef.current = monaco
@@ -168,8 +168,8 @@ const CodeEditor: FC<CodeEditorProps> = ({
         </div>
       )}
       {topContent}
-      <div className={cn('relative overflow-hidden', editorWrapperClassName)}>
-        <Editor
+      <div className={cn('relative flex flex-col overflow-hidden', editorWrapperClassName)}>
+        <LazyMonacoEditor
           defaultLanguage="json"
           theme={isMounted ? editorTheme : 'default-theme'} // sometimes not load the default theme
           value={value}

@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Publicat",
   "agentDetail.configure.publishBar.publishedAt": "Publicat {{time}}",
   "agentDetail.configure.publishBar.publishing": "Se publică…",
-  "agentDetail.configure.publishBar.saved": "Salvat acum 5 min",
+  "agentDetail.configure.publishBar.saved": "Salvat",
   "agentDetail.configure.publishBar.savedAt": "Salvat {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Modificări nepublicate",
   "agentDetail.configure.publishBar.upToDate": "La zi",

@@ -2,7 +2,7 @@ import json
 from collections import UserString
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch, sentinel
+from unittest.mock import ANY, MagicMock, patch, sentinel
 
 import pytest
 from pytest_mock import MockerFixture
@@ -32,6 +32,8 @@ from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel, RedisChannel
 from graphon.engine.filter import EngineEventFilterContext, ResponseStreamFilter, filter_engine_events
 from graphon.engine_events import (
+    FrameStartedEvent,
+    FrameVariablesUpdatedEvent,
     GraphRunAbortedEvent,
     GraphRunFailedEvent,
     GraphRunPausedEvent,
@@ -59,7 +61,7 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.utils.condition.entities import Condition
-from graphon.variables.variables import StringVariable
+from graphon.variables.variables import SecretVariable, StringVariable
 from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputForm
 from models.workflow import Workflow, WorkflowType
@@ -67,6 +69,7 @@ from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.workflow.mock_config import MockConfig, MockConfigBuilder
 from tests.helpers.workflow.table_runner import WorkflowRunner
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import (
     _workflow_tool_container_outer_graph as _outer_graph,
 )
@@ -79,6 +82,41 @@ from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import 
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """Unit coverage for Dify's in-memory ResponseStreamFilter boundary behavior."""
+
+
+def test_response_stream_excludes_frame_variable_values() -> None:
+    pool = VariablePool()
+    pool.add(("env", "secret"), SecretVariable(name="secret", value="private-environment-value"))
+    pool.add(("sys", "query"), "first-history-marker")
+    state = RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0.0)
+    params = build_test_graph_init_params()
+    graph = (
+        Graph.new()
+        .add_root(
+            StartNode("start", StartNodeData(title="Start", variables=[]), init_params=params, runtime_state=state)
+        )
+        .add_node(
+            AnswerNode(
+                "answer",
+                AnswerNodeData(title="Answer", answer="Echo: {{#sys.query#}}"),
+                init_params=params,
+                runtime_state=state,
+            ),
+            from_node_id="start",
+        )
+        .build()
+    )
+    entry = WorkflowEntry(graph_config=params.graph_config, graph=graph, call_depth=0, graph_runtime_state=state)
+
+    events = list(entry.run())
+
+    assert not any(isinstance(event, (FrameStartedEvent, FrameVariablesUpdatedEvent)) for event in events)
+    assert "".join(event.chunk for event in events if isinstance(event, NodeRunStreamChunkEvent)) == (
+        "Echo: first-history-marker"
+    )
+    assert any(isinstance(event, NodeRunSucceededEvent) and event.node_id == "start" for event in events)
+    assert isinstance(events[-1], GraphRunSucceededEvent)
+    assert events[-1].outputs["answer"] == "Echo: first-history-marker"
 
 
 def _build_issue_170_mock_config() -> tuple[WorkflowRunner, MockConfig]:
@@ -504,6 +542,7 @@ class TestWorkflowEntryCases:
                 user_id="user",
                 user_inputs=inputs,
                 variable_pool=variable_pool,
+                knowledge_retrieval=make_knowledge_retriever(),
                 execution_driver=None,
             )
 
@@ -607,6 +646,7 @@ class TestWorkflowEntryCases:
                 user_id="user",
                 user_inputs={},
                 variable_pool=variable_pool,
+                knowledge_retrieval=make_knowledge_retriever(),
                 execution_driver=None,
             )
 
@@ -1168,6 +1208,7 @@ class TestWorkflowEntryHelpersCases:
                     user_id="user-id",
                     user_inputs={},
                     variable_pool=sentinel.variable_pool,
+                    knowledge_retrieval=make_knowledge_retriever(),
                     execution_driver=None,
                 )
 
@@ -1232,6 +1273,7 @@ class TestWorkflowEntryHelpersCases:
                     user_id="user-id",
                     user_inputs={},
                     variable_pool=variable_pool,
+                    knowledge_retrieval=make_knowledge_retriever(),
                     variable_loader=variable_loader,
                     execution_driver=None,
                 )
@@ -1286,6 +1328,7 @@ class TestWorkflowEntryHelpersCases:
                     user_id="user-id",
                     user_inputs={"question": "hello"},
                     variable_pool=sentinel.variable_pool,
+                    knowledge_retrieval=make_knowledge_retriever(),
                     execution_driver=None,
                 )
 
@@ -1354,6 +1397,7 @@ class TestWorkflowEntryHelpersCases:
                     user_id="user-id",
                     user_inputs={"question": "hello"},
                     variable_pool=sentinel.variable_pool,
+                    knowledge_retrieval=make_knowledge_retriever(),
                     execution_driver=None,
                 )
 
@@ -1411,6 +1455,7 @@ class TestWorkflowEntryHelpersCases:
                         user_id="user-id",
                         user_inputs={},
                         variable_pool=sentinel.variable_pool,
+                        knowledge_retrieval=make_knowledge_retriever(),
                         execution_driver=None,
                     )
 
@@ -1444,6 +1489,7 @@ class TestWorkflowEntryHelpersCases:
                     tenant_id="tenant-id",
                     user_id="user-id",
                     user_inputs={},
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
         def test_run_free_node_rejects_missing_node_class(self, monkeypatch: pytest.MonkeyPatch):
@@ -1460,6 +1506,7 @@ class TestWorkflowEntryHelpersCases:
                     tenant_id="tenant-id",
                     user_id="user-id",
                     user_inputs={},
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
         def test_run_free_node_uses_empty_mapping_when_selector_extraction_is_not_implemented(
@@ -1520,6 +1567,7 @@ class TestWorkflowEntryHelpersCases:
                     tenant_id="tenant-id",
                     user_id="user-id",
                     user_inputs={"question": "hello"},
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
             assert node.id == "node-id"
@@ -1541,6 +1589,8 @@ class TestWorkflowEntryHelpersCases:
                 ),
                 run_context={"_dify": "context"},
                 call_depth=0,
+                knowledge_retrieval=ANY,
+                knowledge_index_files=ANY,
             )
             dify_node_factory_cls.assert_called_once_with(
                 graph_init_context=sentinel.graph_init_context,
@@ -1602,6 +1652,7 @@ class TestWorkflowEntryHelpersCases:
                         tenant_id="tenant-id",
                         user_id="user-id",
                         user_inputs={"question": "hello"},
+                        knowledge_retrieval=make_knowledge_retriever(),
                     )
 
         def test_handle_special_values_serializes_nested_files(self):

@@ -12,7 +12,7 @@ Use this skill to route component architecture decisions to its bundled referenc
 - Component moves, module boundaries, props, types, or owner placement: read [`references/ownership.md`][ownership].
 - Dify UI wrappers or primitive state styling: read the package's [Public API authoring] and [Styling] contracts.
 - Jotai, form drafts, route identity, URL state, or persistence: read [`references/state.md`][state].
-- Generated contracts, nullable API data, Query, mutations, SSR, auth, or workspace state: read [`references/data.md`][data].
+- Generated contracts, nullable API data, Jotai Query atoms, SSR, auth, or workspace state: read [`references/data.md`][data]. For TanStack Query hooks, generated clients, cache policies, invalidation, or SSE streaming, use the [`frontend-data-fetching`][frontend-data-fetching] skill.
 - Hotkeys, focus, dialogs, menus, popovers, or other secondary surfaces: read [`references/interactions.md`][interactions] and the overlay guide it references when applicable. Also read [`references/state.md`][state] when the surface owns a draft or other local session state.
 - Effects, navigation, memoization, preloading, or render cost: read [`references/runtime.md`][runtime].
 
@@ -28,6 +28,7 @@ Identify the behavior owner, state lifetime, and public contract from the nearby
 [Public API authoring]: ../../../packages/dify-ui/docs/authoring.md
 [Styling]: ../../../packages/dify-ui/docs/styling.md
 [data]: references/data.md
+[frontend-data-fetching]: ../frontend-data-fetching/SKILL.md
 [interactions]: references/interactions.md
 [ownership]: references/ownership.md
 [runtime]: references/runtime.md

@@ -8,7 +8,7 @@ type Variant = 'default' | 'destructive'
 const VariantContext = createContext<Variant>('default')
 
 const containerVariants: Record<Variant, string> = {
-  default: 'border-components-panel-border bg-white/18',
+  default: 'border-components-panel-border bg-background-default-lighter',
   destructive: 'border-state-destructive-border bg-state-destructive-hover',
 }
 

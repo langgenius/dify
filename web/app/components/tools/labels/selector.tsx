@@ -28,7 +28,7 @@ function LabelSelector({ value, onChange }: LabelSelectorProps) {
       <div className="relative">
         <PopoverTrigger
           className={cn(
-            'flex h-10 cursor-pointer items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal px-3 text-start hover:bg-components-input-bg-hover',
+            'flex h-10 items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal px-3 text-start hover:bg-components-input-bg-hover',
             'data-popup-open:bg-components-input-bg-hover data-popup-open:hover:bg-components-input-bg-hover',
           )}
         >

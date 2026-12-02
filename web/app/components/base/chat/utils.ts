@@ -3,6 +3,7 @@ import type { IChatItem } from './chat/type'
 import type { ChatItem, ChatItemInTree } from './types'
 import type { AppConversationData, ConversationItem } from '@/models/share'
 import type { shareConversationsQueryOptions } from '@/service/share-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { UUID_NIL } from './constants'
 
 async function decodeBase64AndDecompress(base64String: string) {
@@ -293,22 +294,62 @@ function updateConversationList(
   const state = queryClient.getQueryState(queryKey)
   const keepStale = state?.data === undefined || state.isInvalidated
   queryClient.setQueryData(queryKey, updater)
-  if (keepStale) queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' })
+  if (keepStale)
+    void invalidateQueryKeys(queryClient, [queryKey], { exact: true, refetchType: 'none' })
 }
 
-/** Writes a generated conversation into the conversation list cache. */
+/**
+ * Writes a generated conversation into the conversation list cache, updating an
+ * already-pinned conversation in place instead of reinserting it into the unpinned list.
+ */
 function writeGeneratedConversation(
   queryClient: QueryClient,
   queryKey: ConversationListQueryKey,
   conversation: ConversationItem,
+  pinnedQueryKey?: ConversationListQueryKey,
 ) {
-  updateConversationList(queryClient, queryKey, (data) =>
-    withGeneratedConversation(data, conversation),
+  const inPinned = Boolean(
+    pinnedQueryKey &&
+    queryClient.getQueryData(pinnedQueryKey)?.data.some((item) => item.id === conversation.id),
   )
+  const inUnpinned = Boolean(
+    queryClient.getQueryData(queryKey)?.data.some((item) => item.id === conversation.id),
+  )
+  if (inPinned && pinnedQueryKey) {
+    updateConversationList(
+      queryClient,
+      pinnedQueryKey,
+      (data) =>
+        data && {
+          ...data,
+          data: data.data.map((item) =>
+            item.id === conversation.id ? { ...item, ...conversation } : item,
+          ),
+        },
+    )
+  }
+  if (!inPinned || inUnpinned) {
+    updateConversationList(queryClient, queryKey, (data) =>
+      withGeneratedConversation(data, conversation),
+    )
+  }
+}
+
+/**
+ * Marks a history answer the server recorded as failed. Agent errors can carry provider
+ * details, so their answers omit the server's reason and show the generic one.
+ */
+function getHistoryAnswerError(
+  message: { status?: string | null; error?: string | null },
+  { withReason = true }: { withReason?: boolean } = {},
+): Pick<ChatItem, 'isError' | 'errorMessage'> {
+  if (message.status !== 'error') return {}
+  return { isError: true, errorMessage: (withReason && message.error) || undefined }
 }
 
 export {
   buildChatItemTree,
+  getHistoryAnswerError,
   getLastAnswer,
   getProcessedInputsFromUrlParams,
   getProcessedSystemVariablesFromUrlParams,

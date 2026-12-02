@@ -41,7 +41,14 @@ from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
     LogstoreWorkflowNodeExecutionRepository,
 )
-from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent, NodeRunSucceededEvent
+from graphon.engine_events import (
+    NodeEvent,
+    NodeRunFailedEvent,
+    NodeRunPauseRequestedEvent,
+    NodeRunStartedEvent,
+    NodeRunSucceededEvent,
+)
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -52,6 +59,8 @@ from graphon.errors import WorkflowNodeRunFailedError
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.node_events import NodeRunResult
 from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpRequestNode, HttpRequestNodeConfig
+from graphon.nodes.start.entities import StartNodeData
+from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import StringVariable
 from graphon.variables.input_entities import VariableEntityType
@@ -78,7 +87,7 @@ from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowType
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
@@ -87,6 +96,7 @@ from services.errors.workflow_service import (
     WorkflowDraftInitializationBusyError,
     WorkflowInUseError,
 )
+from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
 from services.workflow_ref_service import WorkflowRef
 from services.workflow_service import (
@@ -98,6 +108,7 @@ from services.workflow_service import (
 )
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """
@@ -3371,6 +3382,34 @@ class TestWorkflowServiceCases:
             with pytest.raises(ValueError, match="no result returned"):
                 service._execute_node_safely(invoke_fn)
 
+        def test_execute_node_safely_ignores_other_external_wait_types(self, service: WorkflowService) -> None:
+            state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
+            node = StartNode(
+                "start",
+                StartNodeData(title="Start", variables=[]),
+                init_params=build_test_graph_init_params(),
+                runtime_state=state,
+            )
+            reason = ExternalWait(
+                wait_type="other.approval",
+                wait_id="approval",
+                node_id=node.id,
+                node_title=node.title,
+                node_execution_id="execution",
+                frame_id="root",
+            )
+
+            def events() -> Generator[NodeEvent]:
+                yield NodeRunPauseRequestedEvent(
+                    id=reason.node_execution_id,
+                    node_id=node.id,
+                    node_type=node.node_type,
+                    reason=reason,
+                )
+
+            with pytest.raises(ValueError, match="no result returned"):
+                service._execute_node_safely(lambda: (node, events()))
+
         # --- _apply_error_strategy with FAIL_BRANCH strategy ---
 
         def test_execute_node_safely_should_apply_error_strategy_on_failed_status(
@@ -3862,7 +3901,10 @@ class TestWorkflowServiceCases:
                 patch("services.workflow_service._setup_variable_pool"),
                 patch("services.workflow_service.DraftVarLoader"),
                 patch("services.workflow_service.WorkflowEntry.single_step_run") as mock_run,
-                patch("services.workflow_service.DifyCoreRepositoryFactory") as mock_repo_factory,
+                patch.object(
+                    WorkflowRepositoryFactory,
+                    "create_workflow_node_execution_repository",
+                ) as create_node_repository,
                 patch("services.workflow_service.DraftVariableSaver") as mock_saver_cls,
                 patch("services.workflow_service.storage"),
             ):
@@ -3882,7 +3924,7 @@ class TestWorkflowServiceCases:
                 mock_run.return_value = (mock_node, [mock_event])
 
                 mock_repo = MagicMock()
-                mock_repo_factory.create_workflow_node_execution_repository.return_value = mock_repo
+                create_node_repository.return_value = mock_repo
 
                 service._node_execution_service_repo = MagicMock()
                 mock_execution_record = MagicMock()
@@ -3900,6 +3942,7 @@ class TestWorkflowServiceCases:
                     user_inputs={"key": "val"},
                     query="hi",
                     files=[],
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
                 # Assert
@@ -3943,7 +3986,7 @@ class TestWorkflowServiceCases:
                 patch("services.workflow_service.add_variables_to_pool") as mock_add_variables_to_pool,
                 patch("services.workflow_service.DraftVarLoader"),
                 patch("services.workflow_service.WorkflowEntry.single_step_run") as mock_run,
-                patch("services.workflow_service.DifyCoreRepositoryFactory"),
+                patch.object(WorkflowRepositoryFactory, "create_workflow_node_execution_repository"),
                 patch("services.workflow_service.DraftVariableSaver"),
                 patch("services.workflow_service.storage"),
             ):
@@ -3978,6 +4021,7 @@ class TestWorkflowServiceCases:
                     user_inputs={},
                     query="",
                     files=None,
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
                 # Assert
@@ -4034,6 +4078,10 @@ class TestWorkflowServiceCases:
                     user_id=account.id,
                 ),
                 runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=build_file_service(
+                    session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+                ),
             ).create_node(
                 {
                     "id": node_id,
@@ -4061,6 +4109,7 @@ class TestWorkflowServiceCases:
                     user=account,
                     app_id=app.id,
                     triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                    files=build_file_service(session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)),
                 )
                 if repository_type is LogstoreWorkflowNodeExecutionRepository:
                     config_overrides(
@@ -4070,7 +4119,7 @@ class TestWorkflowServiceCases:
                         )
                     )
                     service._node_execution_service_repo = (
-                        DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+                        WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
                             session_maker=sessionmaker(sqlite_engine)
                         )
                     )
@@ -4128,8 +4177,9 @@ class TestWorkflowServiceCases:
                     "services.workflow_service.WorkflowEntry.single_step_run",
                     side_effect=lambda **kwargs: (node, node_events(kwargs["variable_pool"])),
                 ),
-                patch(
-                    "services.workflow_service.DifyCoreRepositoryFactory.create_workflow_node_execution_repository",
+                patch.object(
+                    WorkflowRepositoryFactory,
+                    "create_workflow_node_execution_repository",
                     return_value=repository,
                 ),
                 patch("services.workflow_service.DraftVariableSaver"),
@@ -4139,7 +4189,12 @@ class TestWorkflowServiceCases:
                 ) as async_save,
             ):
                 result = service.run_draft_workflow_node(
-                    app_model=app, draft_workflow=workflow, node_id=node_id, user_inputs={}, account=account
+                    app_model=app,
+                    draft_workflow=workflow,
+                    node_id=node_id,
+                    user_inputs={},
+                    account=account,
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
             assert result.id == execution_id
@@ -4418,7 +4473,14 @@ class TestWorkflowServiceCases:
                 patch.object(service, "_handle_single_step_result", return_value=node_execution),
                 patch("services.workflow_service.WorkflowEntry.run_free_node"),
             ):
-                result = service.run_free_workflow_node({}, "tenant-1", "user-1", "node-1", {})
+                result = service.run_free_workflow_node(
+                    {},
+                    "tenant-1",
+                    "user-1",
+                    "node-1",
+                    {},
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
                 assert result == node_execution
 
         def test_validate_graph_structure_coexist_error(self, service: WorkflowService) -> None:
@@ -4729,7 +4791,12 @@ class TestWorkflowAgentPreviewIdentityCases:
         with sessions.begin() as session:
             session.add_all([app, account, workflow, agent, snapshot, binding])
         repository = SQLAlchemyWorkflowNodeExecutionRepository(
-            sessions, tenant_id, account, app_id, WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
+            sessions,
+            tenant_id,
+            account,
+            app_id,
+            WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            files=build_file_service(session_factory=sessions),
         )
         observed_created_at = []
         execution_ids: list[str] = []
@@ -4836,8 +4903,9 @@ class TestWorkflowAgentPreviewIdentityCases:
                 "services.workflow_service.WorkflowDraftVariableService.prefill_conversation_variable_default_values"
             ),
             patch.object(DifyAgentNode, "run", events),
-            patch(
-                "services.workflow_service.DifyCoreRepositoryFactory.create_workflow_node_execution_repository",
+            patch.object(
+                WorkflowRepositoryFactory,
+                "create_workflow_node_execution_repository",
                 return_value=repository,
             ),
             patch("services.workflow_service.DraftVariableSaver.save"),
@@ -4848,9 +4916,23 @@ class TestWorkflowAgentPreviewIdentityCases:
         ):
             if outcome in {"exception", "cancel"}:
                 with pytest.raises(RuntimeError if outcome == "exception" else PreviewCancelled):
-                    service.run_draft_workflow_node(app, workflow, node_id, {}, account)
+                    service.run_draft_workflow_node(
+                        app,
+                        workflow,
+                        node_id,
+                        {},
+                        account,
+                        knowledge_retrieval=make_knowledge_retriever(),
+                    )
             else:
-                response = service.run_draft_workflow_node(app, workflow, node_id, {}, account)
+                response = service.run_draft_workflow_node(
+                    app,
+                    workflow,
+                    node_id,
+                    {},
+                    account,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
                 assert response.id == response.node_execution_id == execution_ids[0]
 
         assert len(execution_ids) == 1
@@ -4907,7 +4989,14 @@ class TestWorkflowAgentPreviewIdentityCases:
             ) as prefill,
             pytest.raises(ValueError, match="does not belong"),
         ):
-            WorkflowService(sessions).run_draft_workflow_node(app, workflow, "agent", {}, account)
+            WorkflowService(sessions).run_draft_workflow_node(
+                app,
+                workflow,
+                "agent",
+                {},
+                account,
+                knowledge_retrieval=make_knowledge_retriever(),
+            )
         prefill.assert_not_called()
         with sessions() as session:
             assert session.scalar(select(func.count()).select_from(WorkflowNodeExecutionModel)) == 0

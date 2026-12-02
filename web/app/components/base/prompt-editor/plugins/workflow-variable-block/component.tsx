@@ -1,5 +1,5 @@
-import type { UpdateWorkflowNodesMapPayload } from './index'
-import type { WorkflowNodesMap } from './node'
+import type { WorkflowNodesMap } from '../../types'
+import type { UpdateWorkflowNodesMapPayload } from './commands'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import {
   PreviewCard,
@@ -11,7 +11,7 @@ import {
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { COMMAND_PRIORITY_EDITOR } from 'lexical'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, use, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import {
@@ -24,8 +24,13 @@ import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/com
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils'
 import { useSelectOrDelete } from '../../hooks'
-import { DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND, UPDATE_WORKFLOW_NODES_MAP } from './index'
-import { WorkflowVariableBlockNode } from './node'
+import { hasRegisteredNodeType } from '../../utils'
+import {
+  DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+  UPDATE_WORKFLOW_NODES_MAP,
+  WORKFLOW_VARIABLE_BLOCK_NODE_TYPE,
+} from './commands'
+import { WorkflowVariableWarningContext } from './context'
 import { useLlmModelPluginInstalled } from './use-llm-model-plugin-installed'
 
 type WorkflowVariableBlockComponentProps = {
@@ -47,6 +52,7 @@ const WorkflowVariableBlockComponent = ({
   getVarType,
 }: WorkflowVariableBlockComponentProps) => {
   const { t } = useTranslation(['workflow'])
+  const getWarning = use(WorkflowVariableWarningContext)
   const [editor] = useLexicalComposerContext()
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND)
   const variablesLength = variables.length
@@ -82,7 +88,7 @@ const WorkflowVariableBlockComponent = ({
   const store = useStoreApi()
 
   useEffect(() => {
-    if (!editor.hasNodes([WorkflowVariableBlockNode]))
+    if (!hasRegisteredNodeType(editor, WORKFLOW_VARIABLE_BLOCK_NODE_TYPE))
       throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
 
     return mergeRegister(
@@ -125,6 +131,7 @@ const WorkflowVariableBlockComponent = ({
         handleVariableJump()
       }}
       isExceptionVariable={isException}
+      warningMsg={getWarning?.(variables)}
       errorMsg={
         !variableValid
           ? t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })

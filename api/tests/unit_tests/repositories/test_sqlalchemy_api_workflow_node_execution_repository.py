@@ -11,10 +11,10 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_ROOT_APP_ID_KEY,
 )
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowNodeExecutionStatus
-from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.workflow import (
     ExecutionOffLoadType,
@@ -23,10 +23,10 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
 )
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
-from repositories.factory import DifyAPIRepositoryFactory
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -251,7 +251,7 @@ def test_app_deletion_removes_nested_caller_records_and_offloads(
             ),
         )
         with patch("extensions.logstore.repositories.logstore_api_workflow_node_execution_repository.AliyunLogStore"):
-            repository = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory)
+            repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory)
     else:
         repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
 
@@ -300,6 +300,51 @@ def test_workflow_history_and_last_execution_exclude_recursive_tool_nodes(
     assert [execution.id for execution in history] == [root_id]
     assert latest is not None
     assert latest.id == root_id
+
+
+def test_last_run_keeps_durable_external_preview_identity_while_paused(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    ids = [str(uuid4()) for _ in range(4)]
+    with sqlite_session_factory.begin() as session:
+        for index, (record_id, origin, status, metadata) in enumerate(
+            (
+                (ids[0], "workflow-run", "succeeded", None),
+                (ids[1], "single-step", "paused", {"agent_log": {"external_wait": True, "invocation_id": "inv"}}),
+                (ids[2], "single-step", "paused", None),
+                (ids[3], "workflow-tool", "paused", {"agent_log": {"external_wait": True, "invocation_id": "tool"}}),
+            )
+        ):
+            row = WorkflowNodeExecutionModel(
+                id=record_id,
+                tenant_id="tenant",
+                app_id="app",
+                workflow_id="workflow",
+                node_execution_id=f"logical-{index}",
+                node_id="same-node",
+                node_type="agent",
+                title="External",
+                index=index,
+                status=WorkflowNodeExecutionStatus(status),
+                triggered_from=WorkflowNodeExecutionTriggeredFrom(origin),
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by="account",
+                execution_metadata=json.dumps(metadata) if metadata else None,
+            )
+            row.created_at = datetime(2026, 1, 1) + timedelta(seconds=index)
+            session.add(row)
+    repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
+    latest = repository.get_node_last_execution("tenant", "app", "workflow", "same-node")
+    assert latest is not None
+    assert latest.id == ids[1]  # Return this exact pending caller, never the older successful full Run.
+    assert latest.node_execution_id == "logical-1"
+    with sqlite_session_factory.begin() as session:
+        current = session.get(WorkflowNodeExecutionModel, ids[1])
+        assert current is not None
+        current.status = WorkflowNodeExecutionStatus.SUCCEEDED
+    terminal = repository.get_node_last_execution("tenant", "app", "workflow", "same-node")
+    assert terminal is not None
+    assert terminal.id == ids[1]
 
 
 def test_workflow_tool_children_are_scoped_to_exact_parent_and_run(

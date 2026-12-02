@@ -13,7 +13,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from controllers.service_api import bp as service_api_blueprint
-from controllers.service_api import flask_admission, wraps
+from controllers.service_api import wraps
 from controllers.service_api.flask_admission import (
     service_api_account_admission,
     service_api_app_admission,
@@ -87,8 +87,7 @@ def admission_app(
                 )
             )
 
-    monkeypatch.setattr(wraps, "application_services", lambda: account_application_services)
-    monkeypatch.setattr(flask_admission, "application_services", lambda: account_application_services)
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
     monkeypatch.setitem(wraps.db._app_engines, app, {None: sqlite_engine})
     session_proxy = scoped_session(sqlite_session_factory)
     monkeypatch.setattr(wraps.db, "session", session_proxy)

@@ -14,7 +14,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { ORPCError } from '@orpc/client'
-import { skipToken, useMutation, useQueries, useQuery } from '@tanstack/react-query'
+import { queryOptions, skipToken, useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -398,27 +398,29 @@ function AgentWorkingDirectoryContent({
         )
   const isFileDataPreview = hasFileDataPreview(selectedWorkingDirectoryFile?.icon)
   const shouldReadFile = !!selectedWorkingDirectoryFile && !isFileDataPreview
-  const fileReadQuery = useQuery({
-    ...fileReadQueryOptions,
-    enabled: open && shouldReadFile,
-    queryFn: async (context): Promise<SandboxReadResponse> => {
-      try {
-        return await fileReadQueryOptions.queryFn(context)
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          return {
-            binary: false,
-            path: selectedWorkingDirectoryFile?.id ?? '',
-            text: null,
-            truncated: false,
+  const fileReadQuery = useQuery(
+    queryOptions({
+      ...fileReadQueryOptions,
+      enabled: open && shouldReadFile,
+      queryFn: async (context): Promise<SandboxReadResponse> => {
+        try {
+          return await fileReadQueryOptions.queryFn(context)
+        } catch (error) {
+          if (isNotFoundError(error)) {
+            return {
+              binary: false,
+              path: selectedWorkingDirectoryFile?.id ?? '',
+              text: null,
+              truncated: false,
+            }
           }
-        }
 
-        throw error
-      }
-    },
-    retry: false,
-  })
+          throw error
+        }
+      },
+      retry: false,
+    }),
+  )
   const agentSandboxDownloadMutation = useMutation(
     consoleQuery.agent.byAgentId.sandbox.files.download.post.mutationOptions(),
   )
@@ -431,53 +433,55 @@ function AgentWorkingDirectoryContent({
   const isFileDownloadPending =
     agentSandboxDownloadMutation.isPending || workflowSandboxDownloadMutation.isPending
   const isFileReadLoading = shouldReadFile && fileReadQuery.isPending
-  const fileUrlQuery = useQuery({
-    queryKey: [
-      'agent-v2',
-      'working-directory',
-      'file-url',
-      source.type,
-      source.type === 'agent' ? source.agentId : source.appId,
-      source.type === 'agent' ? source.callerType : source.workflowRunId,
-      source.type === 'agent' ? source.callerId : source.nodeId,
-      source.type === 'workflow-node' ? source.nodeExecutionId : undefined,
-      selectedWorkingDirectoryFilePath,
-    ],
-    queryFn: async () => {
-      if (!selectedWorkingDirectoryFilePath)
-        throw new Error('Missing selected working directory file')
+  const fileUrlQuery = useQuery(
+    queryOptions({
+      queryKey: [
+        'agent-v2',
+        'working-directory',
+        'file-url',
+        source.type,
+        source.type === 'agent' ? source.agentId : source.appId,
+        source.type === 'agent' ? source.callerType : source.workflowRunId,
+        source.type === 'agent' ? source.callerId : source.nodeId,
+        source.type === 'workflow-node' ? source.nodeExecutionId : undefined,
+        selectedWorkingDirectoryFilePath,
+      ],
+      queryFn: async () => {
+        if (!selectedWorkingDirectoryFilePath)
+          throw new Error('Missing selected working directory file')
 
-      if (source.type === 'agent') {
-        return consoleClient.agent.byAgentId.sandbox.files.download.post({
-          params: {
-            agent_id: source.agentId,
-          },
-          body: {
-            caller_type: source.callerType,
-            caller_id: source.callerId,
-            path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
-          },
-        })
-      }
+        if (source.type === 'agent') {
+          return consoleClient.agent.byAgentId.sandbox.files.download.post({
+            params: {
+              agent_id: source.agentId,
+            },
+            body: {
+              caller_type: source.callerType,
+              caller_id: source.callerId,
+              path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
+            },
+          })
+        }
 
-      return consoleClient.apps.byAppId.workflowRuns.byWorkflowRunId.agentNodes.byNodeId.sandbox.files.download.post(
-        {
-          params: {
-            app_id: source.appId,
-            workflow_run_id: source.workflowRunId,
-            node_id: source.nodeId,
+        return consoleClient.apps.byAppId.workflowRuns.byWorkflowRunId.agentNodes.byNodeId.sandbox.files.download.post(
+          {
+            params: {
+              app_id: source.appId,
+              workflow_run_id: source.workflowRunId,
+              node_id: source.nodeId,
+            },
+            body: {
+              node_execution_id: source.nodeExecutionId,
+              path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
+            },
           },
-          body: {
-            node_execution_id: source.nodeExecutionId,
-            path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
-          },
-        },
-      )
-    },
-    enabled: open && isFileDataPreview,
-    refetchOnWindowFocus: false,
-    retry: false,
-  })
+        )
+      },
+      enabled: open && isFileDataPreview,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }),
+  )
   const handleDownloadFile = useCallback(
     async (action: AgentSkillDetailDownloadAction) => {
       if (!selectedWorkingDirectoryFile || isFileDownloadPending) return

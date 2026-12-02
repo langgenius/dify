@@ -99,7 +99,7 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
                 </div>
                 <button
                   type="button"
-                  className="mb-2 flex min-h-6 cursor-pointer items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mb-2 flex min-h-6 items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                   onClick={onHide}
                 >
                   <RiArrowLeftLine aria-hidden="true" className="size-4" />

@@ -34,7 +34,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.snippets.bySnippetId.workflows.draft.get
     >(),
-  close: vi.fn<typeof import('@/service/fetch').postWithKeepalive>(),
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
@@ -42,10 +41,6 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/snippets/snippet-1/orchestrate',
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
-vi.mock('@/service/fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/fetch')>()),
-  postWithKeepalive: api.close,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -105,7 +100,6 @@ beforeEach(() => {
     hash: 'refreshed',
     updated_at: 3,
   })
-  api.close.mockReset()
   useSnippetDraftStore.getState().reset()
   useSnippetDetailStore.getState().reset()
 })
@@ -188,16 +182,21 @@ it.each([true, false])(
         sidebar().queryByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
       ).not.toBeInTheDocument()
     }
-    act(() => window.dispatchEvent(new Event('beforeunload')))
+    await act(async () => window.dispatchEvent(new Event('beforeunload')))
     if (canEdit)
-      expect(api.close).toHaveBeenCalledWith(
-        expect.stringContaining('/snippets/snippet-1/workflows/draft'),
-        expect.objectContaining({ input_fields: fields }),
+      expect(api.save).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          params: { snippet_id: 'snippet-1' },
+          body: expect.objectContaining({ input_fields: fields }),
+        }),
+        { context: { keepalive: true } },
       )
-    else expect(api.close).not.toHaveBeenCalled()
+    else expect(api.save).not.toHaveBeenCalled()
     await act(async () => unmount())
-    if (canEdit)
-      expect(api.save).toHaveBeenCalledWith(
+    if (canEdit) {
+      expect(api.save).toHaveBeenCalledTimes(2)
+      expect(api.save).toHaveBeenNthCalledWith(
+        2,
         expect.objectContaining({
           params: { snippet_id: 'snippet-1' },
           body: expect.objectContaining({
@@ -205,7 +204,7 @@ it.each([true, false])(
           }),
         }),
       )
-    else expect(api.save).not.toHaveBeenCalled()
+    } else expect(api.save).not.toHaveBeenCalled()
   },
 )
 
