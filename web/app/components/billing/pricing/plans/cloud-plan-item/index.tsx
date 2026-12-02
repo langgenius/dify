@@ -195,7 +195,7 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
                   <span className="sr-only">
                     {t(($) => $['plansCommon.originalAnnualPrice'], { ns: 'billing' })}
                   </span>
-                  ${planInfo.price * 12}
+                  {`$${planInfo.price * 12}`}
                 </span>
               )}
               <span className="title-4xl-semi-bold text-text-primary">
@@ -204,7 +204,7 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
                     {t(($) => $['plansCommon.discountedAnnualPrice'], { ns: 'billing' })}
                   </span>
                 )}
-                ${isYearly ? planInfo.price * 10 : planInfo.price}
+                {`$${isYearly ? planInfo.price * 10 : planInfo.price}`}
               </span>
               <span className="pb-0.5 system-md-regular text-text-tertiary">
                 {t(($) => $['plansCommon.priceTip'], { ns: 'billing' })}

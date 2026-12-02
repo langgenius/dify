@@ -37,14 +37,16 @@ export default function DraggableBlockPlugin({
     const onMove = (event: MouseEvent) => {
       setIsSupportDrag(checkSupportDrag(event.target instanceof Element ? event.target : null))
     }
+    let currentRoot: HTMLElement | null = null
     const unregister = editor.registerRootListener((root, previousRoot) => {
       previousRoot?.removeEventListener('mousemove', onMove)
       setIsSupportDrag(false)
-      root?.addEventListener('mousemove', onMove)
+      currentRoot = root
+      currentRoot?.addEventListener('mousemove', onMove)
     })
     return () => {
       unregister()
-      editor.getRootElement()?.removeEventListener('mousemove', onMove)
+      currentRoot?.removeEventListener('mousemove', onMove)
     }
   }, [editor])
 
