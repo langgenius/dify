@@ -63,13 +63,12 @@ export const NewCustomToolButton = ({ onRefreshData }: Props) => {
         <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
         {addSwaggerAPIAsToolLabel}
       </Button>
-      {isShowEditCustomCollectionModal && (
-        <EditCustomToolModal
-          payload={null}
-          onHide={() => setIsShowEditCustomCollectionModal(false)}
-          onAdd={doCreateCustomToolCollection}
-        />
-      )}
+      <EditCustomToolModal
+        open={isShowEditCustomCollectionModal}
+        payload={null}
+        onHide={() => setIsShowEditCustomCollectionModal(false)}
+        onAdd={doCreateCustomToolCollection}
+      />
     </>
   )
 }
@@ -96,13 +95,12 @@ const Contribute = ({ onRefreshData, stepByStepTourTarget }: Props) => {
           stepByStepTourTarget={stepByStepTourTarget}
         />
       )}
-      {isShowEditCustomCollectionModal && (
-        <EditCustomToolModal
-          payload={null}
-          onHide={() => setIsShowEditCustomCollectionModal(false)}
-          onAdd={doCreateCustomToolCollection}
-        />
-      )}
+      <EditCustomToolModal
+        open={isShowEditCustomCollectionModal}
+        payload={null}
+        onHide={() => setIsShowEditCustomCollectionModal(false)}
+        onAdd={doCreateCustomToolCollection}
+      />
     </>
   )
 }

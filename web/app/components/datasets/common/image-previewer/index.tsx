@@ -24,10 +24,15 @@ export type ImageInfo = {
 }
 
 type ImagePreviewerProps = {
+  open?: boolean
   images: ImageInfo[]
   initialIndex?: number
   onClose: () => void
 }
+
+const isSameImageList = (nextImages: ImageInfo[], prevImages: ImageInfo[]) =>
+  nextImages.length === prevImages.length &&
+  nextImages.every((image, index) => image.url === prevImages[index]?.url)
 
 function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePreviewerProps) {
   const formatForDisplay = useFormatForDisplay()
@@ -257,17 +262,40 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
   )
 }
 
-function ImagePreviewer(props: ImagePreviewerProps) {
+function ImagePreviewer({ open = true, images, initialIndex = 0, onClose }: ImagePreviewerProps) {
+  const [retained, setRetained] = useState<{ images: ImageInfo[]; initialIndex: number }>(() =>
+    images.length > 0 ? { images, initialIndex } : { images: [], initialIndex: 0 },
+  )
+  if (
+    open &&
+    images.length > 0 &&
+    (!isSameImageList(images, retained.images) || initialIndex !== retained.initialIndex)
+  ) {
+    setRetained({ images, initialIndex })
+  }
+
+  const activeImages = images.length > 0 ? images : retained.images
+  const activeInitialIndex = images.length > 0 ? initialIndex : retained.initialIndex
+
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetained({ images: [], initialIndex: 0 })
       }}
       disablePointerDismissal
     >
       <DialogPortal>
-        <ImagePreviewerContent {...props} />
+        {activeImages.length > 0 && (
+          <ImagePreviewerContent
+            images={activeImages}
+            initialIndex={activeInitialIndex}
+            onClose={onClose}
+          />
+        )}
       </DialogPortal>
     </Dialog>
   )

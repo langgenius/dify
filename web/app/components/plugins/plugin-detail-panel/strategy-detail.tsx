@@ -28,6 +28,7 @@ import { API_PREFIX } from '@/config'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 
 type Props = Readonly<{
+  open?: boolean
   provider: AgentStrategyProviderIdentity
   tenantId: string
   detail: AgentStrategyEntity
@@ -44,7 +45,7 @@ const getOutputType = (schema: unknown): string => {
   return schema.type.slice(0, 1).toLocaleUpperCase() + schema.type.slice(1)
 }
 
-const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
+const StrategyDetail: FC<Props> = ({ open = true, provider, tenantId, detail, onHide }) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['common', 'tools', 'plugin', 'workflow'])
 
@@ -71,11 +72,11 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
 
   return (
     <Drawer
-      open
+      open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onHide()
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onHide()
       }}
     >
       <DrawerPortal>

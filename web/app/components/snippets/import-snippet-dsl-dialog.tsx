@@ -58,11 +58,13 @@ const SnippetImportStatus = {
 const getImportedSnippetId = (response: SnippetDSLImportResponse) => response.snippet_id
 
 function SnippetDSLConfirmDialog({
+  open = true,
   versions = { importedVersion: '', systemVersion: '' },
   confirmDisabled = false,
   onCancel,
   onConfirm,
 }: {
+  open?: boolean
   versions?: { importedVersion: string; systemVersion: string }
   confirmDisabled?: boolean
   onCancel: () => void
@@ -72,9 +74,9 @@ function SnippetDSLConfirmDialog({
 
   return (
     <AlertDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onCancel()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
       }}
     >
       <AlertDialogContent>
@@ -110,58 +112,33 @@ function SnippetDSLConfirmDialog({
 }
 
 function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps) {
-  const dslUrlInputId = useId()
   const { t } = useTranslation(['common', 'snippet'])
   const { push } = useRouter()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateAndModifySnippet = canCreateAndModifySnippets(workspacePermissionKeys)
-  const { mutateAsync: importSnippet, isPending: isImporting } = useMutation(
-    consoleQuery.workspaces.current.customizedSnippets.imports.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
   const { mutateAsync: confirmSnippetImport, isPending: isConfirmingImport } = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.imports.byImportId.confirm.post.mutationOptions(
       { meta: { errorToast: false } },
     ),
   )
-  const [currentTab, setCurrentTab] = useState<ImportSnippetDSLDialogTab>(
-    ImportSnippetDSLDialogTab.FromFile,
-  )
-  const [currentFile, setCurrentFile] = useState<File>()
-  const [fileContent, setFileContent] = useState('')
-  const [dslUrl, setDslUrl] = useState('')
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const [versions, setVersions] = useState<{ importedVersion: string; systemVersion: string }>()
   const [importId, setImportId] = useState<string>()
 
-  const readFile = useCallback((file: File) => {
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      const result = event.target?.result
-      setFileContent(typeof result === 'string' ? result : '')
-    }
-    reader.readAsText(file)
-  }, [])
-
-  const handleFileChange = useCallback(
-    (file?: File) => {
-      setCurrentFile(file)
-      if (file) readFile(file)
-      else setFileContent('')
-    },
-    [readFile],
-  )
+  const handleClose = useCallback(() => {
+    setShowConfirmModal(false)
+    onClose()
+  }, [onClose])
 
   const handleImportSuccess = useCallback(
     (response: SnippetDSLImportResponse) => {
       const snippetId = getImportedSnippetId(response)
 
-      onClose()
+      handleClose()
 
       if (snippetId) push(`/snippets/${snippetId}/orchestrate`)
     },
-    [onClose, push],
+    [handleClose, push],
   )
 
   const handleImportResponse = useCallback(
@@ -189,34 +166,6 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
     [handleImportSuccess],
   )
 
-  const handleImport = useCallback(async () => {
-    if (!canCreateAndModifySnippet) return
-
-    try {
-      const response = await importSnippet({
-        body: {
-          mode: currentTab === ImportSnippetDSLDialogTab.FromFile ? 'yaml-content' : 'yaml-url',
-          yaml_content: currentTab === ImportSnippetDSLDialogTab.FromFile ? fileContent : undefined,
-          yaml_url: currentTab === ImportSnippetDSLDialogTab.FromUrl ? dslUrl : undefined,
-        },
-      })
-
-      handleImportResponse(response)
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
-      )
-    }
-  }, [
-    t,
-    canCreateAndModifySnippet,
-    currentTab,
-    dslUrl,
-    fileContent,
-    handleImportResponse,
-    importSnippet,
-  ])
-
   const handleConfirmImport: MouseEventHandler = useCallback(async () => {
     if (!canCreateAndModifySnippet || !importId) return
 
@@ -231,6 +180,100 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
       )
     }
   }, [canCreateAndModifySnippet, confirmSnippetImport, handleImportResponse, importId, t])
+
+  return (
+    <>
+      <Dialog open={isOpen} onOpenChange={(open) => !open && !showConfirmModal && handleClose()}>
+        <DialogContent className="w-120">
+          <ImportSnippetDSLDialogContent
+            canCreateAndModifySnippet={canCreateAndModifySnippet}
+            isConfirmingImport={isConfirmingImport}
+            onClose={handleClose}
+            onImportResponse={handleImportResponse}
+          />
+        </DialogContent>
+      </Dialog>
+      <SnippetDSLConfirmDialog
+        open={showConfirmModal}
+        versions={versions}
+        confirmDisabled={isConfirmingImport || !canCreateAndModifySnippet}
+        onCancel={() => setShowConfirmModal(false)}
+        onConfirm={handleConfirmImport}
+      />
+    </>
+  )
+}
+
+function ImportSnippetDSLDialogContent({
+  canCreateAndModifySnippet,
+  isConfirmingImport,
+  onClose,
+  onImportResponse,
+}: {
+  canCreateAndModifySnippet: boolean
+  isConfirmingImport: boolean
+  onClose: () => void
+  onImportResponse: (response: SnippetDSLImportResponse) => void
+}) {
+  const dslUrlInputId = useId()
+  const { t } = useTranslation(['common', 'snippet'])
+  const { mutateAsync: importSnippet, isPending: isImporting } = useMutation(
+    consoleQuery.workspaces.current.customizedSnippets.imports.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const [currentTab, setCurrentTab] = useState<ImportSnippetDSLDialogTab>(
+    ImportSnippetDSLDialogTab.FromFile,
+  )
+  const [currentFile, setCurrentFile] = useState<File>()
+  const [fileContent, setFileContent] = useState('')
+  const [dslUrl, setDslUrl] = useState('')
+
+  const readFile = useCallback((file: File) => {
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const result = event.target?.result
+      setFileContent(typeof result === 'string' ? result : '')
+    }
+    reader.readAsText(file)
+  }, [])
+
+  const handleFileChange = useCallback(
+    (file?: File) => {
+      setCurrentFile(file)
+      if (file) readFile(file)
+      else setFileContent('')
+    },
+    [readFile],
+  )
+
+  const handleImport = useCallback(async () => {
+    if (!canCreateAndModifySnippet) return
+
+    try {
+      const response = await importSnippet({
+        body: {
+          mode: currentTab === ImportSnippetDSLDialogTab.FromFile ? 'yaml-content' : 'yaml-url',
+          yaml_content: currentTab === ImportSnippetDSLDialogTab.FromFile ? fileContent : undefined,
+          yaml_url: currentTab === ImportSnippetDSLDialogTab.FromUrl ? dslUrl : undefined,
+        },
+      })
+
+      onImportResponse(response)
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
+      )
+    }
+  }, [
+    t,
+    canCreateAndModifySnippet,
+    currentTab,
+    dslUrl,
+    fileContent,
+    onImportResponse,
+    importSnippet,
+  ])
 
   const handleTabChange = (value: string | number) => {
     if (value === ImportSnippetDSLDialogTab.FromFile)
@@ -247,93 +290,74 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
 
   return (
     <>
-      <Dialog open={isOpen} onOpenChange={(open) => !open && !showConfirmModal && onClose()}>
-        <DialogContent className="w-120">
-          <DialogHeader>
-            <DialogTitle>{t(($) => $.importDialogTitle, { ns: 'snippet' })}</DialogTitle>
-            <DialogHeaderCloseButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            />
-          </DialogHeader>
-          <form
-            className="contents"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (importDisabled || isSubmitting) return
-              void handleImport()
-            }}
+      <DialogHeader>
+        <DialogTitle>{t(($) => $.importDialogTitle, { ns: 'snippet' })}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <form
+        className="contents"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (importDisabled || isSubmitting) return
+          void handleImport()
+        }}
+      >
+        <Tabs className="contents" value={currentTab} onValueChange={handleTabChange}>
+          <TabsList
+            aria-label={t(($) => $.importDialogTitle, { ns: 'snippet' })}
+            className="h-9 shrink-0 gap-6 border-b border-divider-subtle px-6"
           >
-            <Tabs className="contents" value={currentTab} onValueChange={handleTabChange}>
-              <TabsList
-                aria-label={t(($) => $.importDialogTitle, { ns: 'snippet' })}
-                className="h-9 shrink-0 gap-6 border-b border-divider-subtle px-6"
-              >
-                <TabsTab
-                  value={ImportSnippetDSLDialogTab.FromFile}
-                  className="h-full pt-0 pb-0"
-                  disabled={isSubmitting}
-                >
-                  {t(($) => $.importFromDSLFile, { ns: 'snippet' })}
-                </TabsTab>
-                <TabsTab
-                  value={ImportSnippetDSLDialogTab.FromUrl}
-                  className="h-full pt-0 pb-0"
-                  disabled={isSubmitting}
-                >
-                  {t(($) => $.importFromDSLUrl, { ns: 'snippet' })}
-                </TabsTab>
-                <TabsIndicator />
-              </TabsList>
-              <TabsPanel
-                value={ImportSnippetDSLDialogTab.FromFile}
-                tabIndex={-1}
-                render={<DialogBody />}
-              >
-                <Uploader className="mt-0" file={currentFile} updateFile={handleFileChange} />
-              </TabsPanel>
-              <TabsPanel
-                value={ImportSnippetDSLDialogTab.FromUrl}
-                tabIndex={-1}
-                render={<DialogBody />}
-              >
-                <label
-                  htmlFor={dslUrlInputId}
-                  className="mb-1 block system-md-semibold text-text-secondary"
-                >
-                  DSL URL
-                </label>
-                <Input
-                  id={dslUrlInputId}
-                  placeholder={t(($) => $.importFromDSLUrlPlaceholder, { ns: 'snippet' })}
-                  value={dslUrl}
-                  onChange={(event) => setDslUrl(event.target.value)}
-                />
-              </TabsPanel>
-            </Tabs>
-            <DialogFooter>
-              <Button disabled={isSubmitting} onClick={onClose}>
-                {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </Button>
-              <Button
-                disabled={importDisabled}
-                loading={isSubmitting}
-                type="submit"
-                variant="primary"
-              >
-                {t(($) => $['operation.create'], { ns: 'common' })}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      {showConfirmModal && (
-        <SnippetDSLConfirmDialog
-          versions={versions}
-          confirmDisabled={isConfirmingImport || !canCreateAndModifySnippet}
-          onCancel={() => setShowConfirmModal(false)}
-          onConfirm={handleConfirmImport}
-        />
-      )}
+            <TabsTab
+              value={ImportSnippetDSLDialogTab.FromFile}
+              className="h-full pt-0 pb-0"
+              disabled={isSubmitting}
+            >
+              {t(($) => $.importFromDSLFile, { ns: 'snippet' })}
+            </TabsTab>
+            <TabsTab
+              value={ImportSnippetDSLDialogTab.FromUrl}
+              className="h-full pt-0 pb-0"
+              disabled={isSubmitting}
+            >
+              {t(($) => $.importFromDSLUrl, { ns: 'snippet' })}
+            </TabsTab>
+            <TabsIndicator />
+          </TabsList>
+          <TabsPanel
+            value={ImportSnippetDSLDialogTab.FromFile}
+            tabIndex={-1}
+            render={<DialogBody />}
+          >
+            <Uploader className="mt-0" file={currentFile} updateFile={handleFileChange} />
+          </TabsPanel>
+          <TabsPanel
+            value={ImportSnippetDSLDialogTab.FromUrl}
+            tabIndex={-1}
+            render={<DialogBody />}
+          >
+            <label
+              htmlFor={dslUrlInputId}
+              className="mb-1 block system-md-semibold text-text-secondary"
+            >
+              DSL URL
+            </label>
+            <Input
+              id={dslUrlInputId}
+              placeholder={t(($) => $.importFromDSLUrlPlaceholder, { ns: 'snippet' })}
+              value={dslUrl}
+              onChange={(event) => setDslUrl(event.target.value)}
+            />
+          </TabsPanel>
+        </Tabs>
+        <DialogFooter>
+          <Button disabled={isSubmitting} onClick={onClose}>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
+          </Button>
+          <Button disabled={importDisabled} loading={isSubmitting} type="submit" variant="primary">
+            {t(($) => $['operation.create'], { ns: 'common' })}
+          </Button>
+        </DialogFooter>
+      </form>
     </>
   )
 }

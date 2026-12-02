@@ -1,8 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import type { Collection } from '@/app/components/tools/types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
-import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentTool } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -201,7 +200,7 @@ const AgentTools: FC = () => {
                   supportAddCustomTool
                   onSelect={handleSelectTool}
                   onSelectMultiple={handleSelectMultipleTool}
-                  selectedTools={tools as ToolValue[]}
+                  selectedTools={tools}
                 />
               </>
             )}
@@ -403,17 +402,16 @@ const AgentTools: FC = () => {
           ))}
         </div>
       </Panel>
-      {isShowSettingTool && (
-        <SettingBuiltInTool
-          toolName={currentTool?.tool_name as string}
-          setting={currentTool?.tool_parameters}
-          collection={currentTool?.collection as ToolWithProvider}
-          onSave={handleToolSettingChange}
-          onHide={() => setIsShowSettingTool(false)}
-          credentialId={currentTool?.credential_id}
-          onAuthorizationItemClick={handleAuthorizationItemClick}
-        />
-      )}
+      <SettingBuiltInTool
+        open={isShowSettingTool}
+        toolName={currentTool?.tool_name}
+        setting={currentTool?.tool_parameters}
+        collection={currentTool?.collection}
+        onSave={handleToolSettingChange}
+        onHide={() => setIsShowSettingTool(false)}
+        credentialId={currentTool?.credential_id}
+        onAuthorizationItemClick={handleAuthorizationItemClick}
+      />
     </>
   )
 }

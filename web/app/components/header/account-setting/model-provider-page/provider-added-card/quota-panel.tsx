@@ -335,13 +335,14 @@ const QuotaPanel: FC<QuotaPanelProps> = ({ providers }) => {
           </div>
         </div>
       </div>
-      {isShowInstallModal && selectedPlugin && canInstallPlugin && (
+      {selectedPlugin && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           canUpdatePlugin={canUpdatePlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={isShowInstallModal}
             manifest={selectedPlugin.manifest}
             uniqueIdentifier={selectedPlugin.uniqueIdentifier}
             onClose={hideInstallFromMarketplace}

@@ -182,26 +182,24 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
         )}
       </div>
 
-      {isShowEditModal && (
-        <Dialog
-          open
-          disablePointerDismissal
-          onOpenChange={(open) => {
-            if (!open) hideEditModal()
-          }}
-        >
-          <DialogContent className="w-93">
-            <InputField
-              nodeId={nodeId}
-              isEdit
-              payload={formInput}
-              unavailableVariableNames={unavailableVariableNames}
-              onChange={handleChange}
-              onCancel={hideEditModal}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
+      <Dialog
+        open={isShowEditModal}
+        disablePointerDismissal
+        onOpenChange={(open) => {
+          if (!open) hideEditModal()
+        }}
+      >
+        <DialogContent className="w-93">
+          <InputField
+            nodeId={nodeId}
+            isEdit
+            payload={formInput}
+            unavailableVariableNames={unavailableVariableNames}
+            onChange={handleChange}
+            onCancel={hideEditModal}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

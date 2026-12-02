@@ -26,6 +26,7 @@ import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
 type Props = Readonly<{
+  open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
@@ -52,7 +53,27 @@ const normalizeFormType = (type: string): FormTypeEnum => {
   }
 }
 
-export const OAuthEditModal = ({ onClose, subscription, pluginDetail }: Props) => {
+export const OAuthEditModal = ({ open = true, onClose, subscription, pluginDetail }: Props) => {
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <DialogContent backdropProps={{ forceRender: true }}>
+        <OAuthEditModalContent
+          onClose={onClose}
+          subscription={subscription}
+          pluginDetail={pluginDetail}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
   const detail = usePluginStore((state) => state.detail)
   const { refetch } = useSubscriptionList()
@@ -171,36 +192,28 @@ export const OAuthEditModal = ({ onClose, subscription, pluginDetail }: Props) =
     : t(($) => $['operation.save'], { ns: 'common' })
 
   return (
-    <Dialog
-      open
-      disablePointerDismissal
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody>
-          {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
-          <BaseForm
-            formSchemas={formSchemas}
-            ref={formRef}
-            labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-            formClassName="space-y-4"
-          />
-        </DialogBody>
-        <DialogFooter>
-          <Button onClick={onClose} disabled={isUpdating}>
-            {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
-          <Button variant="primary" onClick={handleConfirm} disabled={isUpdating}>
-            {confirmButtonText}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
+        <BaseForm
+          formSchemas={formSchemas}
+          ref={formRef}
+          labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
+          formClassName="space-y-4"
+        />
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={onClose} disabled={isUpdating}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </Button>
+        <Button variant="primary" onClick={handleConfirm} disabled={isUpdating}>
+          {confirmButtonText}
+        </Button>
+      </DialogFooter>
+    </>
   )
 }

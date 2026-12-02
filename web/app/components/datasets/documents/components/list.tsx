@@ -325,19 +325,18 @@ const DocumentList = ({
         )}
       </Dialog>
 
-      {isShowEditModal && (
-        <EditMetadataBatchModal
-          datasetId={datasetId}
-          documentNum={selectedIds.length}
-          list={originalList}
-          onSave={handleSave}
-          onHide={hideEditModal}
-          onShowManage={() => {
-            hideEditModal()
-            onManageMetadata()
-          }}
-        />
-      )}
+      <EditMetadataBatchModal
+        open={isShowEditModal}
+        datasetId={datasetId}
+        documentNum={selectedIds.length}
+        list={originalList}
+        onSave={handleSave}
+        onHide={hideEditModal}
+        onShowManage={() => {
+          hideEditModal()
+          onManageMetadata()
+        }}
+      />
     </div>
   )
 }

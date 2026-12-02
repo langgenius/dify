@@ -54,13 +54,12 @@ const ImageUploaderInChunk = ({ disabled, className }: ImageUploaderInChunkProps
           />
         ))}
       </div>
-      {previewImages.length > 0 && (
-        <ImagePreviewer
-          images={previewImages}
-          initialIndex={previewIndex}
-          onClose={handleClosePreview}
-        />
-      )}
+      <ImagePreviewer
+        open={previewImages.length > 0}
+        images={previewImages}
+        initialIndex={previewIndex}
+        onClose={handleClosePreview}
+      />
     </div>
   )
 }

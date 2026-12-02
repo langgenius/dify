@@ -77,12 +77,13 @@ function Item({ marketplace, payload }: Props) {
             version={payload.latest_version}
           />
         </div>
-        {isShowInstallModal && canInstallPlugin && (
+        {canInstallPlugin && (
           <PluginInstallPermissionProvider
             canInstallPlugin={canInstallPlugin}
             currentDifyVersion={currentDifyVersion}
           >
             <InstallFromMarketplace
+              open={isShowInstallModal}
               uniqueIdentifier={payload.latest_package_identifier}
               manifest={payload}
               onSuccess={hideInstallModal}

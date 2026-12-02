@@ -126,14 +126,13 @@ const CreateFromDSLModal = ({
           </form>
         </DialogContent>
       </Dialog>
-      {showConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={handleCancelConfirm}
-          onConfirm={onDSLConfirm}
-          confirmDisabled={isConfirming}
-        />
-      )}
+      <DSLConfirmModal
+        open={showConfirmModal}
+        versions={versions}
+        onCancel={handleCancelConfirm}
+        onConfirm={onDSLConfirm}
+        confirmDisabled={isConfirming}
+      />
     </>
   )
 }

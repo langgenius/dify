@@ -46,6 +46,8 @@ const Empty = ({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const queryClient = useQueryClient()
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [retainedFile, setRetainedFile] = useState<File | null>(null)
+  if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
   const enable_marketplace = useMarketplace() !== null
   const { data: plugin_installation_permission } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -191,9 +193,10 @@ const Empty = ({
             </div>
           </div>
         </div>
-        {selectedFile && (
+        {retainedFile && (
           <InstallFromLocalPackage
-            file={selectedFile}
+            open={Boolean(selectedFile)}
+            file={retainedFile}
             installContextCategory={installContextCategory}
             onClose={() => setSelectedFile(null)}
             onSuccess={noop}

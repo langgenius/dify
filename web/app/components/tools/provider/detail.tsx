@@ -501,16 +501,18 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     </>
                   )}
                 </div>
-                {isShowEditCollectionToolModal && canManageTools && (
+                {canManageTools && (
                   <EditCustomToolModal
+                    open={isShowEditCollectionToolModal}
                     payload={customCollection}
                     onHide={() => setIsShowEditCustomCollectionModal(false)}
                     onEdit={doUpdateCustomToolCollection}
                     onRemove={() => setShowConfirmDelete(true)}
                   />
                 )}
-                {workflowToolDrawerOpen && canManageTools && (
+                {canManageTools && (
                   <WorkflowToolDrawer
+                    open={workflowToolDrawerOpen}
                     payload={customCollection as unknown as WorkflowToolDrawerPayload}
                     onHide={() => setWorkflowToolDrawerOpen(false)}
                     onRemove={() => setShowConfirmDelete(true)}
