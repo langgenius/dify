@@ -37,6 +37,18 @@ const {
   }
 })
 
+// boundary: Exercise annotation creation independently of the downgrade preview.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    subscriptionDowngradePreview: {
+      ...actual.subscriptionDowngradePreview,
+      hideAnnotationCreation: false,
+    },
+  }
+})
+
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =

@@ -1,6 +1,6 @@
 'use client'
 
-import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { DialogContentProps, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
@@ -26,6 +26,7 @@ type PlanLimitDialogProps = {
   title: string
   description: ReactNode
   dismissLabel?: string
+  finalFocus?: DialogContentProps['finalFocus']
   upgradeLabelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | null
 } & PlanLimitDialogControlProps
 
@@ -37,6 +38,7 @@ export function PlanLimitDialog({
   handle,
   defaultOpen,
   dismissLabel,
+  finalFocus,
   upgradeLabelKey = 'upgradeBtn.plan',
 }: PlanLimitDialogProps) {
   const descriptionId = useId()
@@ -49,7 +51,7 @@ export function PlanLimitDialog({
       defaultOpen={defaultOpen}
       onOpenChange={(nextOpen) => !nextOpen && onClose?.()}
     >
-      <DialogContent aria-describedby={descriptionId}>
+      <DialogContent aria-describedby={descriptionId} finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <p id={descriptionId} className="system-md-regular text-text-secondary">

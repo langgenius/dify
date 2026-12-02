@@ -51,6 +51,18 @@ vi.mock('@/service/log', async (importOriginal) => ({
   fetchRunDetail: api.run,
   fetchTracingList: api.tracing,
 }))
+// boundary: Exercise annotation creation independently of the downgrade preview.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    subscriptionDowngradePreview: {
+      ...actual.subscriptionDowngradePreview,
+      hideAnnotationCreation: false,
+    },
+  }
+})
+
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =

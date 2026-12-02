@@ -26,6 +26,7 @@ import Log from '@/app/components/base/chat/chat/log'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import AnnotationCtrlButton from '@/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button'
 import NewAudioButton from '@/app/components/base/new-audio-button'
+import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
 import { useChatContext } from '../context'
 
 type OperationProps = {
@@ -191,8 +192,11 @@ function Operation({
     !isOpeningStatement && config?.supportFeedback && !!onFeedback && !!config?.supportAnnotation
   const canManageAnnotation =
     !readonly && !!onAnnotationAdded && !!onAnnotationEdited && !!onAnnotationRemoved
+  const hideAnnotationCreation =
+    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.hideAnnotationCreation
   const shouldShowAnnotationAction =
     canManageAnnotation &&
+    (!!annotation?.id || !hideAnnotationCreation) &&
     hasPublicContent &&
     !!config?.supportAnnotation &&
     !!config.annotation_reply?.enabled &&

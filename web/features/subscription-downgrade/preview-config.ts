@@ -5,14 +5,16 @@ export const subscriptionDowngradePreview: Readonly<{
   showAppRetentionNotice?: boolean
   showMemberLimitNotice?: boolean
   showExhaustedPaidCredits?: boolean
+  hideAnnotationCreation?: boolean
   disableFirstApp?: boolean
   disabledAppId?: string
 }> = {
   enabled: true,
-  canUpgrade: false,
+  canUpgrade: true,
   showAppRetentionNotice: true,
   showMemberLimitNotice: true,
   showExhaustedPaidCredits: true,
+  hideAnnotationCreation: true,
   disableFirstApp: true,
   disabledAppId: 'c3029e0d-af4d-4b37-af7d-b712a179a95b',
 }
