@@ -7,7 +7,7 @@ from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, RootModel, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from controllers.common.access_response import mcp_server_not_found_response
@@ -143,55 +143,22 @@ class MCPAppApi(Resource):
             else:
                 return self._protocol_version_error_response(request_id, header_value)
 
-        forwarded_email = None
-        token = request.headers.get(FORWARDED_IDENTITY_HEADER)
-        if (
-            request_id is not None
-            and isinstance(mcp_request.root, mcp_types.CallToolRequest)
-            and token is not None
-            and FeatureService.is_mcp_identity_forwarding_enabled()
-        ):
-            try:
-                if not token.strip():
-                    raise MCPTokenError("forwarded identity token is empty")
-                forwarded_email = EnterpriseService.verify_mcp_identity_token(token, identity[1])
-            except MCPTokenError as e:
-                return helper.compact_generate_response(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": request_id,
-                        "error": {
-                            "code": mcp_types.INVALID_REQUEST,
-                            "message": f"Forwarded identity rejected: {e}",
-                        },
-                    }
-                )
-
         try:
-            # Parsing and verification may have taken time. Revalidate in the
+            # Reading/parsing may have taken time. Revalidate in the original
             # execution transaction and use fresh, attached ORM records. A code
             # reassigned to a different server/App/tenant is not this request's identity.
             # A plain session rather than sessions.begin(): app generation may commit this
             # session itself (e.g. when it creates a conversation) and keep using it, which a
             # begin() context manager rejects as operating on a closed transaction.
             with sessions() as session:
-                mcp_server, app = self._get_mcp_server_and_app(
-                    server_code, session, lock_server=forwarded_email is not None
-                )
+                mcp_server, app = self._get_mcp_server_and_app(server_code, session)
                 self._validate_server_status(mcp_server)
                 if (mcp_server.id, app.id, app.tenant_id) != identity:
                     raise MCPServerNotFoundError()
-                forwarded_user = None
-                if forwarded_email is not None:
-                    forwarded_user = self._retrieve_end_user(
-                        app.tenant_id, app.id, forwarded_email, session
-                    ) or self._create_end_user(forwarded_email, app.tenant_id, app.id, forwarded_email, session)
-                    # Serialize get-or-create on the server row, not application execution.
-                    session.commit()
                 user_input_form = self._get_user_input_form(app, session=session)
 
                 response = self._process_mcp_message(
-                    mcp_request, request_id, app, mcp_server, user_input_form, session, protocol_version, forwarded_user
+                    mcp_request, request_id, app, mcp_server, user_input_form, session, protocol_version
                 )
                 session.commit()
                 return response
@@ -215,14 +182,9 @@ class MCPAppApi(Resource):
         }
         return helper.compact_generate_response(error_response)
 
-    def _get_mcp_server_and_app(
-        self, server_code: str, session: Session, *, lock_server: bool = False
-    ) -> tuple[AppMCPServer, App]:
-        """Load the target in a fresh transaction; lock it before reading users when creating a forwarded identity."""
-        query = select(AppMCPServer).where(AppMCPServer.server_code == server_code).limit(1)
-        if lock_server:
-            query = query.with_for_update()
-        mcp_server = session.scalar(query)
+    def _get_mcp_server_and_app(self, server_code: str, session: Session) -> tuple[AppMCPServer, App]:
+        """Get and validate MCP server and app in one query session"""
+        mcp_server = session.scalar(select(AppMCPServer).where(AppMCPServer.server_code == server_code).limit(1))
         if not mcp_server:
             raise MCPServerNotFoundError()
 
@@ -248,14 +210,13 @@ class MCPAppApi(Resource):
         user_input_form: list[VariableEntity],
         session: Session,
         protocol_version: str,
-        forwarded_user: EndUser | None,
     ) -> Response:
         """Process MCP message (notification or request)"""
         if isinstance(mcp_request, mcp_types.ClientNotification):
             return self._handle_notification(mcp_request)
         else:
             return self._handle_request(
-                mcp_request, request_id, app, mcp_server, user_input_form, session, protocol_version, forwarded_user
+                mcp_request, request_id, app, mcp_server, user_input_form, session, protocol_version
             )
 
     def _handle_notification(self, mcp_request: mcp_types.ClientNotification) -> Response:
@@ -275,14 +236,13 @@ class MCPAppApi(Resource):
         user_input_form: list[VariableEntity],
         session: Session,
         protocol_version: str,
-        forwarded_user: EndUser | None,
     ) -> Response:
         """Handle MCP request"""
         if request_id is None:
             raise MCPRequestError(mcp_types.INVALID_REQUEST, "Request ID is required")
 
         result = self._handle_mcp_request(
-            app, mcp_server, mcp_request, user_input_form, session, request_id, protocol_version, forwarded_user
+            app, mcp_server, mcp_request, user_input_form, session, request_id, protocol_version
         )
         if result is None:
             # This shouldn't happen for requests, but handle gracefully
@@ -382,10 +342,33 @@ class MCPAppApi(Resource):
         session: Session,
         request_id: int | str,
         protocol_version: str,
-        end_user: EndUser | None,
     ) -> mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | None:
-        """Run as the verified user, or resolve the shared user when no identity was forwarded."""
-        if end_user is None:
+        """Handle MCP request and return response"""
+        forwarded_identity_token = request.headers.get(FORWARDED_IDENTITY_HEADER)
+        if (
+            forwarded_identity_token
+            and FeatureService.is_mcp_identity_forwarding_enabled()
+            and isinstance(mcp_request.root, mcp_types.CallToolRequest)
+        ):
+            try:
+                email = EnterpriseService.verify_mcp_identity_token(forwarded_identity_token, app.id)
+            except MCPTokenError as e:
+                return mcp_types.JSONRPCError(
+                    jsonrpc="2.0",
+                    id=request_id,
+                    error=mcp_types.ErrorData(
+                        code=mcp_types.INVALID_REQUEST, message=f"Forwarded identity rejected: {e}"
+                    ),
+                )
+            with sessionmaker(bind=session.get_bind(), expire_on_commit=False).begin() as end_user_session:
+                # Serialize lookup and creation across requests, without locking application execution.
+                end_user_session.scalar(
+                    select(AppMCPServer.id).where(AppMCPServer.id == mcp_server.id).with_for_update()
+                )
+                end_user = self._retrieve_end_user(app.tenant_id, app.id, email, end_user_session)
+                if not end_user:
+                    end_user = self._create_end_user(email, app.tenant_id, app.id, email, end_user_session)
+        else:
             end_user = self._retrieve_end_user(mcp_server.tenant_id, app.id, mcp_server.id, session)
 
             if not end_user and isinstance(mcp_request.root, mcp_types.InitializeRequest):
