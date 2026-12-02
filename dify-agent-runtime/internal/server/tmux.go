@@ -85,15 +85,18 @@ func (t *TmuxController) IsOutputPipeActive(jobID JobID) (*bool, error) {
 }
 
 // CreateJobSession creates a new tmux session for a job.
+// When tunnelTokenPath is non-empty, it is passed via --ro-file so the runner
+// grants Landlock read-only access to that single tunnel token file without
+// leaking the path into the job's environment.
 func (t *TmuxController) CreateJobSession(
 	jobID JobID,
 	jobDir, cwd string,
 	cols, rows int,
 	mode jobmode.Mode,
+	tunnelTokenPath string,
 ) error {
-	runnerCmd := shellJoin([]string{
-		t.config.RunnerPath(), jobDir, string(jobID), cwd, string(mode),
-	})
+	runnerArgs := t.buildRunnerArgs(jobDir, jobID, cwd, mode, tunnelTokenPath)
+	runnerCmd := shellJoin(runnerArgs)
 	result, err := t.runTmuxNoCheck(
 		"-f", "/dev/null",
 		"new-session", "-d",
@@ -110,6 +113,21 @@ func (t *TmuxController) CreateJobSession(
 			strings.TrimSpace(result.stderr))
 	}
 	return nil
+}
+
+func (t *TmuxController) buildRunnerArgs(
+	jobDir string,
+	jobID JobID,
+	cwd string,
+	mode jobmode.Mode,
+	tunnelTokenPath string,
+) []string {
+	args := []string{t.config.RunnerPath()}
+	if tunnelTokenPath != "" {
+		args = append(args, "--ro-file", tunnelTokenPath)
+	}
+	args = append(args, jobDir, string(jobID), cwd, string(mode))
+	return args
 }
 
 // EnableOutputPipe attaches the sanitize→output pipeline via tmux pipe-pane.

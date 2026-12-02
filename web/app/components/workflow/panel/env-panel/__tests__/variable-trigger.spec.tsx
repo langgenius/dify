@@ -4,8 +4,7 @@ import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
-import { WorkflowContext } from '@/app/components/workflow/context'
-import { createWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import VariableTrigger from '../variable-trigger'
 
 vi.mock(

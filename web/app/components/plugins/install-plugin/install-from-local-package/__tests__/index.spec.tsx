@@ -22,13 +22,16 @@ vi.mock('@/service/plugins', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/plugins')>()),
   uploadFile: upload,
   uninstallPlugin: uninstall,
-  checkTaskStatus: pollTask,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.byTaskId.get': pollTask,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
@@ -227,7 +230,9 @@ it.each([TaskStatus.success, TaskStatus.failed])(
     pollTask.mockReturnValue(task.promise)
     renderInstaller()
     await startInstall(user)
-    await waitFor(() => expect(pollTask).toHaveBeenCalledExactlyOnceWith('install-task'))
+    await waitFor(() =>
+      expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'install-task' } }),
+    )
     expect(screen.getByRole('button', { name: 'plugin.installModal.installing' })).toBeDisabled()
     task.resolve({
       task: {

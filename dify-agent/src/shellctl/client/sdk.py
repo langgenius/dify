@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from urllib.parse import quote
 
 import httpx2 as httpx
 
@@ -26,6 +27,7 @@ from shellctl.shared.constants import (
     SHELL_TOOL_HTTP_TIMEOUT_GRACE_SECONDS,
 )
 from shellctl.shared.schemas import (
+    CreateTunnelResponse,
     DeleteJobResponse,
     HealthResponse,
     JobInfo,
@@ -137,6 +139,25 @@ class ShellctlClient:
         response = await self._client.get("/healthz")
         return self._decode_response(response)
 
+    async def create_tunnel(self) -> CreateTunnelResponse:
+        """Allocate a reverse proxy tunnel in shellctl."""
+
+        response = await self._client.post(
+            "/v1/tunnels",
+            headers=self._auth_headers(),
+        )
+        return CreateTunnelResponse.model_validate(self._decode_response(response))
+
+    async def delete_tunnel(self, tunnel_id: str) -> None:
+        """Close and remove one reverse proxy tunnel idempotently."""
+
+        response = await self._client.delete(
+            f"/v1/tunnels/{quote(tunnel_id, safe='')}",
+            headers=self._auth_headers(),
+        )
+        if response.is_error:
+            _ = self._decode_response(response)
+
     async def run(
         self,
         script: str,
@@ -146,13 +167,18 @@ class ShellctlClient:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         terminal: TerminalSize | None = None,
         mode: JobMode = JobMode.PTY,
+        tunnel_id: str | None = None,
     ) -> JobResult:
         """Create a new job and wait for initial output or completion.
 
         `cwd` and `env` preset the script's working directory and environment
         overlay on the server side. `mode="stdio"` provides stdout-only public
         output for non-interactive commands; the default PTY mode remains
-        interactive and merges stdout with stderr.
+        interactive and merges stdout with stderr. When `tunnel_id` is supplied,
+        shellctl binds the job to that reverse proxy tunnel, injects the UDS
+        `DIFY_AGENT_STUB_API_BASE_URL` endpoint, strips any caller-supplied
+        `DIFY_AGENT_STUB_AUTH_JWE`, and grants Landlock read-only access solely
+        to that tunnel's token file.
         """
 
         payload = RunJobRequest(
@@ -164,6 +190,7 @@ class ShellctlClient:
             timeout=timeout,
             output_limit=self.output_limit,
             idle_flush_seconds=self.idle_flush_seconds,
+            tunnel_id=tunnel_id,
         )
         response = await self._client.post(
             "/v1/jobs/run",

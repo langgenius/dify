@@ -15,6 +15,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -70,21 +71,14 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     datasetACLCapabilities.canDelete
 
   const queryClient = useQueryClient()
-  const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-  }, [queryClient])
-  const invalidDatasetDetail = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.get.queryKey({
+  const refreshDataset = useCallback(() => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.get.key(),
+      consoleQuery.datasets.byDatasetId.get.queryKey({
         input: { params: { dataset_id: dataset.id } },
       }),
-    })
-  }, [queryClient, dataset.id])
-
-  const refreshDataset = useCallback(() => {
-    invalidDatasetList()
-    invalidDatasetDetail()
-  }, [invalidDatasetDetail, invalidDatasetList])
+    ])
+  }, [dataset.id, queryClient])
 
   const { mutateAsync: exportPipelineConfig } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.exports.get.mutationOptions({
@@ -185,7 +179,7 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
           <DeleteDatasetConfirmation
             datasetId={dataset.id}
             isPending={deletion.isPending}
-            error={deletion.isError ? t(($) => $['api.actionFailed'], { ns: 'common' }) : undefined}
+            error={deletion.error}
             onConfirm={() => {
               if (deletion.isPending) return
               deletion.mutate(

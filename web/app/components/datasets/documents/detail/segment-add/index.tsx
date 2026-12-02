@@ -83,7 +83,7 @@ export function SegmentAdd({
             <div className="m-1 inline-flex items-center">
               <button
                 type="button"
-                className="cursor-pointer rounded-md border-none bg-transparent px-1.5 py-1 text-start system-xs-medium text-components-button-ghost-text hover:bg-components-button-ghost-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                className="rounded-md border-none bg-transparent px-1.5 py-1 text-start system-xs-medium text-components-button-ghost-text hover:bg-components-button-ghost-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                 onClick={clearImportStatus}
               >
                 {t(($) => $['list.batchModal.ok'], { ns: 'datasetDocuments' })}
@@ -103,7 +103,7 @@ export function SegmentAdd({
             <div className="m-1 inline-flex items-center">
               <button
                 type="button"
-                className="cursor-pointer rounded-md border-none bg-transparent px-1.5 py-1 text-start system-xs-medium text-components-button-ghost-text hover:bg-components-button-ghost-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                className="rounded-md border-none bg-transparent px-1.5 py-1 text-start system-xs-medium text-components-button-ghost-text hover:bg-components-button-ghost-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                 onClick={clearImportStatus}
               >
                 {t(($) => $['list.batchModal.ok'], { ns: 'datasetDocuments' })}

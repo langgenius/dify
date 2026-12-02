@@ -19,6 +19,7 @@ import {
 } from '@/app/components/workflow/utils/published-workflow'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useNodesSyncDraft } from './use-nodes-sync-draft'
 
@@ -85,14 +86,11 @@ export const useSnippetRun = () => {
   const queryClient = useQueryClient()
 
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const invalidateRunHistory = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: workflowRunHistoryQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [workflowRunHistoryQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()

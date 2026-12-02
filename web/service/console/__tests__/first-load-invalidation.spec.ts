@@ -1,9 +1,10 @@
 import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
-import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
+import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { createDeferred } from '@/test/deferred'
-import { invalidateQueryKeys } from '../policies/shared'
+import { createMutationInvalidation } from '../mutation-invalidation'
 
 type List = { data: string[] }
 
@@ -30,9 +31,19 @@ const annotationListKey = (): QueryKey =>
  * Mounts a list whose responses resolve only when the test says so, in the
  * order the test chooses.
  */
-function mountList(queryKey: QueryKey) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function mountList(queryKey: QueryKey, { withFallback = false } = {}) {
+  const invalidation = createMutationInvalidation()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+    ...(withFallback && {
+      mutationCache: new MutationCache({
+        onSuccess: (_data, _variables, _result, mutation) =>
+          invalidation.onMutationSuccess(mutation),
+      }),
+    }),
+  })
   clients.push(client)
+  if (withFallback) unsubscribers.push(invalidation.attach(client))
   const responses: Array<ReturnType<typeof createDeferred<List>>> = []
   const queryFn = vi.fn(() => {
     const response = createDeferred<List>()
@@ -95,6 +106,128 @@ describe('invalidation during a first load', () => {
     expect(seen.every((data) => data !== undefined)).toBe(true)
     expect(observer.getCurrentResult().data).toEqual({ data: ['after write'] })
   })
+
+  it('scopes first-load cancellation and invalidation to exact matches when exact is true', async () => {
+    const exactKey = consoleQuery.apps.byAppId.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    })
+    const prefixKey: QueryKey = exactKey.slice(0, -1)
+    const { observer, queryFn, responses, client } = mountList(prefixKey)
+    const childResponses: Array<ReturnType<typeof createDeferred<List>>> = []
+    const childFn = vi.fn(() => {
+      const response = createDeferred<List>()
+      childResponses.push(response)
+      return response.promise
+    })
+    const childObserver = new QueryObserver<List>(client, { queryKey: exactKey, queryFn: childFn })
+    unsubscribers.push(childObserver.subscribe(() => undefined))
+    await settle()
+
+    const invalidation = invalidateQueryKeys(client, [prefixKey], { exact: true })
+    await settle()
+    expect(queryFn).toHaveBeenCalledTimes(2)
+    expect(childFn).toHaveBeenCalledTimes(1)
+
+    responses[1]!.resolve({ data: ['prefix after write'] })
+    responses[0]!.resolve({ data: ['prefix before write'] })
+    childResponses[0]!.resolve({ data: ['child initial'] })
+    await invalidation
+    await settle()
+
+    expect(observer.getCurrentResult().data).toEqual({ data: ['prefix after write'] })
+    expect(childObserver.getCurrentResult().data).toEqual({ data: ['child initial'] })
+    expect(client.getQueryState(exactKey)?.isInvalidated).toBe(false)
+  })
+
+  it('marks queries stale without cancelling an in-flight first load when refetchType is none', async () => {
+    const { observer, queryFn, responses, client } = mountList(annotationListKey())
+    const cancelSpy = vi.spyOn(client, 'cancelQueries')
+
+    await invalidateQueryKeys(client, [annotationListKey()], { refetchType: 'none' })
+
+    expect(cancelSpy).not.toHaveBeenCalled()
+    expect(queryFn).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(annotationListKey())?.isInvalidated).toBe(true)
+
+    responses[0]!.resolve({ data: ['first load'] })
+    await settle()
+    expect(observer.getCurrentResult().data).toEqual({ data: ['first load'] })
+  })
+
+  it('preserves an in-flight first load without cancelling when cancelRefetch is false', async () => {
+    const { observer, queryFn, responses, client } = mountList(annotationListKey())
+    const cancelSpy = vi.spyOn(client, 'cancelQueries')
+
+    const invalidation = invalidateQueryKeys(client, [annotationListKey()], {
+      cancelRefetch: false,
+    })
+
+    expect(cancelSpy).not.toHaveBeenCalled()
+    expect(queryFn).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(annotationListKey())?.isInvalidated).toBe(true)
+
+    responses[0]!.resolve({ data: ['first load'] })
+    await invalidation
+    await settle()
+    expect(observer.getCurrentResult().data).toEqual({ data: ['first load'] })
+  })
+
+  it('scopes first-load cancellation and invalidation with predicate', async () => {
+    const matchingKey = consoleQuery.apps.byAppId.annotations.get.queryKey({
+      input: { params: { app_id: 'app-1' }, query: { page: 1, limit: 10 } },
+    })
+    const otherKey = consoleQuery.apps.byAppId.annotations.get.queryKey({
+      input: { params: { app_id: 'app-2' }, query: { page: 1, limit: 10 } },
+    })
+    const prefixKey = consoleQuery.apps.byAppId.annotations.get.key()
+    const { observer, queryFn, responses, client } = mountList(matchingKey)
+    const otherResponses: Array<ReturnType<typeof createDeferred<List>>> = []
+    const otherFn = vi.fn(() => {
+      const response = createDeferred<List>()
+      otherResponses.push(response)
+      return response.promise
+    })
+    const otherObserver = new QueryObserver<List>(client, { queryKey: otherKey, queryFn: otherFn })
+    unsubscribers.push(otherObserver.subscribe(() => undefined))
+    await settle()
+
+    const invalidation = invalidateQueryKeys(client, [prefixKey], {
+      predicate: (query) =>
+        (query.queryKey[1] as { input?: { params?: { app_id?: string } } } | undefined)?.input
+          ?.params?.app_id === 'app-1',
+    })
+    await settle()
+    expect(queryFn).toHaveBeenCalledTimes(2)
+    expect(otherFn).toHaveBeenCalledTimes(1)
+
+    responses[1]!.resolve({ data: ['app-1 after write'] })
+    responses[0]!.resolve({ data: ['app-1 before write'] })
+    otherResponses[0]!.resolve({ data: ['app-2 initial'] })
+    await invalidation
+    await settle()
+
+    expect(observer.getCurrentResult().data).toEqual({ data: ['app-1 after write'] })
+    expect(otherObserver.getCurrentResult().data).toEqual({ data: ['app-2 initial'] })
+    expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false)
+  })
+
+  it('forwards throwOnError to invalidateQueries when a refetch rejects', async () => {
+    const failure = new Error('refresh failed')
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    clients.push(client)
+    const queryKey = annotationListKey()
+    client.setQueryData(queryKey, { data: ['initial'] })
+    const observer = new QueryObserver<List>(client, {
+      queryKey,
+      queryFn: vi.fn().mockRejectedValue(failure),
+      staleTime: Infinity,
+    })
+    unsubscribers.push(observer.subscribe(() => undefined))
+
+    await expect(invalidateQueryKeys(client, [queryKey], { throwOnError: true })).rejects.toBe(
+      failure,
+    )
+  })
 })
 
 describe('annotation policies', () => {
@@ -135,7 +268,7 @@ describe('annotation policies', () => {
     ['create', () => consoleQuery.apps.byAppId.annotations.post.mutationOptions()],
     ['delete', () => consoleQuery.apps.byAppId.annotations.byAnnotationId.delete.mutationOptions()],
     ['batch delete', () => consoleQuery.apps.byAppId.annotations.delete.mutationOptions()],
-  ])('%s refreshes the annotation quota', async (_, options) => {
+  ])('%s leaves the annotation quota to the fallback', async (_, options) => {
     const client = new QueryClient()
     clients.push(client)
     const invalidated = vi.spyOn(client, 'invalidateQueries')
@@ -149,9 +282,10 @@ describe('annotation policies', () => {
       { client, meta: undefined },
     )
 
-    expect(invalidated.mock.calls.map(([filters]) => filters?.queryKey)).toContainEqual(
+    expect(invalidated.mock.calls.map(([filters]) => filters?.queryKey)).not.toContainEqual(
       consoleQuery.features.get.key(),
     )
+    expect(options().meta?.alsoInvalidate).toEqual(['features'])
   })
 
   it('does not refresh after a failed write', async () => {
@@ -188,10 +322,11 @@ describe('annotation policies', () => {
   })
 
   it('waits for the annotation list on an add but not for the quota', async () => {
-    const { client, queryFn, responses } = mountList(annotationListKey())
+    const { client, queryFn, responses } = mountList(annotationListKey(), { withFallback: true })
     responses[0]!.resolve({ data: ['loaded'] })
     await settle()
-    const quotaFn = vi.fn(() => new Promise(() => undefined))
+    const quotaLoad = createDeferred<unknown>()
+    const quotaFn = vi.fn().mockReturnValueOnce(quotaLoad.promise).mockResolvedValue({})
     const quota = new QueryObserver(client, {
       queryKey: consoleQuery.features.get.queryKey(),
       queryFn: quotaFn,
@@ -215,10 +350,13 @@ describe('annotation policies', () => {
     expect(queryFn).toHaveBeenCalledTimes(2)
     expect(added).toBe(false)
 
-    // The list lands; the quota refetch is still pending and does not hold the add.
+    // The list lands; the quota's first load is still pending and does not hold the add.
     responses[1]!.resolve({ data: ['after write'] })
     await adding
     expect(added).toBe(true)
-    expect(quotaFn).toHaveBeenCalledTimes(2)
+    // That observed load started before the write: the fallback restarts it.
+    await vi.waitFor(() => expect(quotaFn).toHaveBeenCalledTimes(2))
+    quotaLoad.resolve({})
+    await vi.waitFor(() => expect(quota.getCurrentResult().isSuccess).toBe(true))
   })
 })

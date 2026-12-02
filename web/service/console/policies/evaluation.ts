@@ -1,5 +1,5 @@
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 // Starting, cancelling and retrying a run wait for the run history (cancel and retry also for
 // the run's detail). A config save waits for its reload (see below).

@@ -5,7 +5,9 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createHttpError } from '@/service/http-error'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { MembersPage } from '../index'
 
 const {
@@ -35,7 +37,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': async () =>
-        (await import('@dify/contracts/api/console/features/zod.gen')).zGetFeaturesResponse.parse({
+        (await import('@/test/console/features-fixture')).createFeaturesFixture({
           is_allow_transfer_workspace: true,
         }),
       'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
@@ -136,7 +138,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   contactsEnabled.mockReturnValue(false)
   accounts = structuredClone(defaultAccounts)
-  membersRequest.mockImplementation(async () => ({ accounts }))
+  membersRequest.mockImplementation(async ({ query: { page, limit } }) => ({
+    accounts: accounts.slice((page - 1) * limit, page * limit),
+    total: accounts.length,
+    pending_total: accounts.filter((account) => account.status === 'pending').length,
+  }))
   removeMember.mockImplementation(async ({ params }: { params: { member_id: string } }) => {
     accounts = accounts.filter((account) => account.id !== params.member_id)
     return { result: 'success', tenant_id: 'tenant-1' }
@@ -185,7 +191,10 @@ describe('MembersPage removal', () => {
       contactsEnabled.mockReturnValue(enabled)
       accounts[1] = { ...accounts[1]!, status }
       const user = userEvent.setup()
-      const { queryClient } = await renderMembersPage()
+      // Contacts refresh through the invalidation fallback, as in the app.
+      const { queryClient } = await renderMembersPage({
+        queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+      })
       queryClient.setQueryData(contactOptionsKey, { cached: true })
       const dialog = await openAdminRemoval(user)
       expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
@@ -198,12 +207,36 @@ describe('MembersPage removal', () => {
       await waitFor(() =>
         expect(removeMember).toHaveBeenCalledExactlyOnceWith({ params: { member_id: '2' } }),
       )
-      expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true)
+      await waitFor(() =>
+        expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true),
+      )
     },
   )
 })
 
 describe('MembersPage', () => {
+  it('loads the next page while keeping the workspace total', async () => {
+    const user = userEvent.setup()
+    accounts.push(
+      ...Array.from({ length: 49 }, (_, i) => ({
+        ...defaultAccounts[1]!,
+        id: `extra-${i}`,
+        name: `Member ${i}`,
+        email: `extra${i}@example.com`,
+      })),
+    )
+    await renderMembersPage()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(screen.queryByText('Member 48')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    expect(await screen.findByText('Member 48')).toBeInTheDocument()
+    expect(screen.queryByText('Admin User')).not.toBeInTheDocument()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(membersRequest).toHaveBeenCalledWith({
+      query: expect.objectContaining({ page: 2, limit: 50 }),
+    })
+  })
+
   it('shows account roles and the created time fallback in separate table cells', async () => {
     accounts[1] = { ...accounts[1]!, last_active_at: null, created_at: 1700000000 }
     await renderMembersPage()
@@ -328,9 +361,16 @@ describe('MembersPage', () => {
     expect(dialog).toBeInTheDocument()
     expect(updateRoles).toHaveBeenCalledOnce()
     await act(async () => {
-      rejectSave(new Error('Save failed'))
+      rejectSave(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'invalid_role',
+          message: 'Server says why',
+        }),
+      )
     })
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.invalid_role',
+    )
     expect(within(dialog).getByText('Next role')).toBeInTheDocument()
     await user.click(save)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

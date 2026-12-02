@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { Theme } from '../../embedded-chatbot/theme/theme'
 import type { EnableType, OnSend } from '../../types'
 import type { InputForm } from '../type'
@@ -12,12 +12,17 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
+import { FileDrop } from '@/app/components/base/file-drop'
 import { FileListInChatInput } from '@/app/components/base/file-uploader'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
-import { FileContextProvider, useFileStore } from '@/app/components/base/file-uploader/store'
+import {
+  FileContextProvider,
+  useStore as useFilesStore,
+  useFileStore,
+} from '@/app/components/base/file-uploader/store'
 import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { TransferMethod } from '@/types/app'
 import { useCheckInputsForms } from '../check-input-forms-hooks'
 import { useTextAreaHeight } from './hooks'
@@ -49,6 +54,8 @@ type ChatInputAreaProps = {
   theme?: Theme | null
   isResponding?: boolean
   disabled?: boolean
+  disabledInputAction?: ReactNode
+  inputRef?: RefObject<HTMLTextAreaElement | null>
   sendButtonLabel?: string
   sendButtonLoading?: boolean
   footerNotice?: ReactNode
@@ -69,7 +76,7 @@ const ChatInputArea = ({
   inputLabel,
   showFeatureBar,
   showFileUpload,
-  featureBarReadonly = readonly,
+  featureBarReadonly,
   featureBarDisabled,
   onFeatureBarClick,
   visionConfig = { enabled: false },
@@ -82,6 +89,8 @@ const ChatInputArea = ({
   theme,
   isResponding,
   disabled,
+  disabledInputAction,
+  inputRef,
   sendButtonLabel,
   sendButtonLoading,
   footerNotice,
@@ -92,7 +101,8 @@ const ChatInputArea = ({
   const footerNoticeLabelId = useId()
   const textareaId = useId()
 
-  const { t } = useTranslation(['appDebug', 'common'])
+  const { t } = useTranslation(['appDebug', 'common', 'datasetCreation'])
+  const describeRequestError = useRequestErrorDescriber()
   const {
     wrapperRef,
     textareaRef,
@@ -103,16 +113,12 @@ const ChatInputArea = ({
   } = useTextAreaHeight()
   const [query, setQuery] = useState('')
   const canSend = !disabled && !readonly && !!query.trim()
+  const isFeatureBarReadonly = featureBarReadonly ?? readonly
   const [showVoiceInput, setShowVoiceInput] = useState(false)
+  if ((disabled || readonly) && showVoiceInput) setShowVoiceInput(false)
   const filesStore = useFileStore()
-  const {
-    handleDragFileEnter,
-    handleDragFileLeave,
-    handleDragFileOver,
-    handleDropFile,
-    handleClipboardPasteFile,
-    isDragActive,
-  } = useFile(visionConfig, false)
+  const fileCount = useFilesStore((state) => state.files.length)
+  const { handleClipboardPasteFile, handleLocalFileUpload } = useFile(visionConfig, false)
   const { checkInputsForm } = useCheckInputsForms()
   const historyRef = useRef([''])
   const [currentIndex, setCurrentIndex] = useState(-1)
@@ -186,6 +192,7 @@ const ChatInputArea = ({
     }, 50)
   }
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (disabled) return
     // Determine if this key combo should trigger send:
     // sendOnEnter=true (default): Enter sends, Shift+Enter inserts newline
     // sendOnEnter=false: Shift+Enter sends, Enter inserts newline
@@ -219,6 +226,7 @@ const ChatInputArea = ({
     }
   }
   const handleShowVoiceInput = useCallback(() => {
+    if (disabled || readonly) return
     const textareaElement = textareaRef.current
     if (textareaElement) {
       const activeElement = textareaElement.ownerDocument.activeElement
@@ -229,7 +237,7 @@ const ChatInputArea = ({
     }
     voiceInputCompletedRef.current = false
     setShowVoiceInput(true)
-  }, [textareaRef])
+  }, [disabled, readonly, textareaRef])
   const handleVoiceInputStartError = useCallback(
     (error: unknown) => {
       toast.error(
@@ -245,10 +253,13 @@ const ChatInputArea = ({
   const handleVoiceInputError = useCallback(
     (error?: unknown) => {
       toast.error(
-        getRequestErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }),
+        describeRequestError(
+          error,
+          t(($) => $['api.actionFailed'], { ns: 'common' }),
+        ),
       )
     },
-    [t],
+    [t, describeRequestError],
   )
   const handleHideVoiceInput = useCallback(() => {
     setShowVoiceInput(false)
@@ -291,25 +302,34 @@ const ChatInputArea = ({
       onSend={handleSend}
       sendButtonLabel={sendButtonLabel}
       sendButtonLoading={sendButtonLoading}
-      disabled={!canSend}
+      disabled={disabled}
+      sendDisabled={!canSend}
       theme={theme}
     />
   )
   const shouldShowFooterNotice = footerNotice !== undefined && footerNotice !== null
   const shouldShowFooterNoticeTooltip =
     footerNoticeTooltip !== undefined && footerNoticeTooltip !== null
+  const fileLimit = visionConfig.number_limits
+  const multipleFiles = !!fileLimit && fileLimit > 1
   return (
     <>
-      <div
+      <FileDrop
+        disabled={disabled || !visionConfig.enabled || (!!fileLimit && fileCount >= fileLimit)}
+        multiple={multipleFiles}
+        maxFiles={fileLimit ? fileLimit - fileCount : undefined}
+        onFilesSelect={(dropped) => dropped.forEach(handleLocalFileUpload)}
+        onFilesReject={() => {
+          if (!multipleFiles)
+            toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
+        }}
         className={cn(
-          'pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md',
-          isDragActive &&
-            'border border-dashed border-components-option-card-option-selected-border',
+          'pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md data-dragging:border-dashed data-dragging:border-components-option-card-option-selected-border',
           disabled && 'pointer-events-none border-components-panel-border opacity-50 shadow-none',
         )}
       >
         <div className="px-2.25 pt-2.25">
-          <FileListInChatInput fileConfig={visionConfig!} />
+          <FileListInChatInput fileConfig={visionConfig!} disabled={disabled} />
         </div>
         <div className="relative max-h-39.5 overflow-x-hidden overflow-y-auto px-2.25">
           <div ref={wrapperRef} className="flex items-center justify-between">
@@ -329,6 +349,7 @@ const ChatInputArea = ({
                 id={textareaId}
                 ref={(ref) => {
                   textareaRef.current = ref ?? undefined
+                  if (inputRef) inputRef.current = ref
                 }}
                 className={cn(
                   'w-full resize-none bg-transparent p-1 body-lg-regular leading-6 text-text-primary outline-hidden',
@@ -345,18 +366,16 @@ const ChatInputArea = ({
                       )
                 }
                 // oxlint-disable-next-line jsx-a11y/no-autofocus -- Existing chat behavior focuses the composer as soon as it opens.
-                autoFocus={autoFocus}
+                autoFocus={autoFocus && !disabled}
                 minRows={1}
                 value={query}
-                onChange={(e) => handleQueryChange(e.target.value)}
+                onChange={(e) => {
+                  if (!disabled) handleQueryChange(e.target.value)
+                }}
                 onKeyDown={handleKeyDown}
                 onCompositionStart={handleCompositionStart}
                 onCompositionEnd={handleCompositionEnd}
-                onPaste={handleClipboardPasteFile}
-                onDragEnter={handleDragFileEnter}
-                onDragLeave={handleDragFileLeave}
-                onDragOver={handleDragFileOver}
-                onDrop={handleDropFile}
+                onPaste={disabled ? undefined : handleClipboardPasteFile}
                 readOnly={readonly}
                 disabled={disabled}
               />
@@ -377,7 +396,10 @@ const ChatInputArea = ({
           </div>
         )}
         {isMultipleLine && <div className="px-2.25">{operation}</div>}
-      </div>
+        {disabled && disabledInputAction ? (
+          <div className="pointer-events-auto absolute inset-0">{disabledInputAction}</div>
+        ) : null}
+      </FileDrop>
       {shouldShowFooterNotice && (
         <div className="m-1 mt-0 -translate-y-2 rounded-b-[10px] border-s border-e border-b border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 pt-4">
           <div className="flex items-center gap-1">
@@ -408,8 +430,10 @@ const ChatInputArea = ({
           <FeatureBar
             showFileUpload={showFileUpload}
             disabled={featureBarDisabled}
-            onFeatureBarClick={featureBarReadonly ? noop : onFeatureBarClick}
-            hideEditEntrance={featureBarReadonly}
+            onFeatureBarClick={
+              featureBarDisabled || isFeatureBarReadonly ? noop : onFeatureBarClick
+            }
+            hideEditEntrance={isFeatureBarReadonly}
           />
         </div>
       )}

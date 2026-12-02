@@ -22,8 +22,15 @@ from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
 from enums import DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
+from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
+from services.app_definition_query_service import require_service_api_end_user_workflow_access
+from services.consumer_service import CONSUMER_APP_MODES
+from services.end_user_connection_execution_adapters import (
+    prepare_installed_connection_execution,
+    prepare_web_connection_execution,
+)
 from services.errors.app import (
     QuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
@@ -31,10 +38,12 @@ from services.errors.app import (
     WorkflowNotFoundError,
 )
 from services.errors.llm import InvokeRateLimitError
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService, unlimited
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
+from services.workflow_test_execution import require_workflow_test_credentials
 from tasks.app_generate.workflow_execute_task import AppExecutionParams, workflow_based_app_execution_task
 
 logger = logging.getLogger(__name__)
@@ -74,6 +83,9 @@ def _release_session_connection(session: Session) -> None:
 
 
 class AppGenerateService:
+    def __init__(self, *, knowledge_retrieval: KnowledgeRetriever) -> None:
+        self._knowledge_retrieval = knowledge_retrieval
+
     @staticmethod
     def _build_streaming_task_on_subscribe(
         start_task: Callable[[], None],
@@ -117,10 +129,9 @@ class AppGenerateService:
 
         return _on_subscribe
 
-    @classmethod
     @trace_span(AppGenerateHandler)
     def generate(
-        cls,
+        self,
         app_model: App,
         user: Account | EndUser,
         args: Mapping[str, Any],
@@ -132,6 +143,9 @@ class AppGenerateService:
     ):
         """
         App Content Generate
+        Record personal use only after an Account-linked Browser WebApp request
+        is accepted. Rejected requests and other invocation sources do not record
+        use; preference failures do not change the accepted execution result.
         :param app_model: app model
         :param user: user
         :param args: args
@@ -139,10 +153,11 @@ class AppGenerateService:
         :param streaming: streaming
         :return:
         """
-        return cls._run_with_guardrails(
+        used_at = naive_utc_now()
+        result = self._run_with_guardrails(
             app_model=app_model,
             streaming=streaming,
-            action=lambda rate_limit, request_id: cls._dispatch_generate(
+            action=lambda rate_limit, request_id: self._dispatch_generate(
                 app_model=app_model,
                 user=user,
                 args=args,
@@ -154,6 +169,27 @@ class AppGenerateService:
                 request_id=request_id,
             ),
         )
+        if (
+            invoke_from == InvokeFrom.WEB_APP
+            and isinstance(user, EndUser)
+            and user.account_id is not None
+            and app_model.mode in CONSUMER_APP_MODES
+        ):
+            from extensions.ext_application_services import application_services
+            from services.consumer_service import ConsumerIdentity
+
+            try:
+                application_services().consumer.record_usage(
+                    ConsumerIdentity(user.account_id),
+                    tenant_id=app_model.tenant_id,
+                    app_id=app_model.id,
+                    end_user_id=user.id,
+                    used_at=used_at,
+                )
+            except Exception:
+                # A preference write must not fail an already accepted execution.
+                logger.warning("Failed to record personal WebApp usage for App %s", app_model.id)
+        return result
 
     @classmethod
     def _run_with_guardrails(
@@ -173,7 +209,7 @@ class AppGenerateService:
                 ) from caught_error
 
         # app level rate limiter
-        max_active_request = cls._get_max_active_requests(app_model)
+        max_active_request = cls.get_max_active_requests(app_model)
         rate_limit = RateLimit(app_model.id, max_active_request)
         request_id = RateLimit.gen_request_key()
         try:
@@ -189,9 +225,8 @@ class AppGenerateService:
             if not streaming:
                 rate_limit.exit(request_id)
 
-    @classmethod
     def _dispatch_generate(
-        cls,
+        self,
         *,
         app_model: App,
         user: Account | EndUser,
@@ -212,7 +247,7 @@ class AppGenerateService:
             case AppMode.COMPLETION:
                 return rate_limit.generate(
                     CompletionAppGenerator.convert_to_event_stream(
-                        CompletionAppGenerator().generate(
+                        CompletionAppGenerator(knowledge_retrieval=self._knowledge_retrieval).generate(
                             session=session,
                             app_model=app_model,
                             user=user,
@@ -226,7 +261,10 @@ class AppGenerateService:
             case AppMode.AGENT_CHAT:
                 return rate_limit.generate(
                     AgentChatAppGenerator.convert_to_event_stream(
-                        AgentChatAppGenerator(execution_driver=WorkflowRunAgg.run).generate(
+                        AgentChatAppGenerator(
+                            execution_driver=WorkflowRunAgg.run,
+                            knowledge_retrieval=self._knowledge_retrieval,
+                        ).generate(
                             session=session,
                             app_model=app_model,
                             user=user,
@@ -254,7 +292,7 @@ class AppGenerateService:
             case AppMode.CHAT:
                 return rate_limit.generate(
                     ChatAppGenerator.convert_to_event_stream(
-                        ChatAppGenerator().generate(
+                        ChatAppGenerator(knowledge_retrieval=self._knowledge_retrieval).generate(
                             session=session,
                             app_model=app_model,
                             user=user,
@@ -266,27 +304,60 @@ class AppGenerateService:
                     request_id=request_id,
                 )
             case AppMode.ADVANCED_CHAT:
-                workflow_id = args.get("workflow_id")
-                workflow = cls._get_workflow(app_model, invoke_from, workflow_id, session=session)
+                workflow_id = (
+                    None if invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE} else args.get("workflow_id")
+                )
+                workflow = self._get_workflow(app_model, invoke_from, workflow_id, session=session)
+                if invoke_from == InvokeFrom.DEBUGGER:
+                    if not isinstance(user, Account):
+                        raise ValueError("Builder tests require an Account.")
+                    require_workflow_test_credentials(
+                        app=app_model,
+                        user=user,
+                        workflow=workflow,
+                        node_id=None,
+                    )
+                workflow_run_id = str(uuid.uuid4())
+                connection_context = (
+                    prepare_web_connection_execution(app=app_model, user=user, workflow=workflow, args=args)
+                    if invoke_from == InvokeFrom.WEB_APP
+                    else prepare_installed_connection_execution(app=app_model, user=user, workflow=workflow, args=args)
+                    if invoke_from == InvokeFrom.EXPLORE
+                    else None
+                )
+                if invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE}:
+                    args = {
+                        key: value
+                        for key, value in args.items()
+                        if key
+                        not in {
+                            "workflow_id",
+                            "connection_revision",
+                            "connections",
+                            "_installed_app_id",
+                            "_installed_workspace_id",
+                        }
+                    }
 
                 if streaming:
                     # Streaming mode: subscribe to SSE and enqueue the execution on first subscriber
                     payload = AppExecutionParams.new(
                         app_model=app_model,
                         workflow=workflow,
+                        connection_context=connection_context,
                         user=user,
                         args=args,
                         invoke_from=invoke_from,
                         streaming=True,
                         call_depth=0,
-                        workflow_run_id=str(uuid.uuid4()),
+                        workflow_run_id=workflow_run_id,
                     )
                     payload_json = payload.model_dump_json()
 
                     def on_subscribe():
                         workflow_based_app_execution_task.delay(payload_json)
 
-                    on_subscribe = cls._build_streaming_task_on_subscribe(on_subscribe)
+                    on_subscribe = self._build_streaming_task_on_subscribe(on_subscribe)
                     return rate_limit.generate(
                         AdvancedChatAppGenerator.convert_to_event_stream(
                             AdvancedChatAppGenerator.retrieve_events(
@@ -304,16 +375,20 @@ class AppGenerateService:
                     session_factory=session_factory.get_session_maker(),
                     state_owner_user_id=workflow.created_by,
                 )
-                advanced_generator = AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run)
+                advanced_generator = AdvancedChatAppGenerator(
+                    execution_driver=WorkflowRunAgg.run,
+                    knowledge_retrieval=self._knowledge_retrieval,
+                )
                 return rate_limit.generate(
                     advanced_generator.convert_to_event_stream(
                         advanced_generator.generate(
                             app_model=app_model,
                             workflow=workflow,
+                            connection_context=connection_context,
                             user=user,
                             args=args,
                             invoke_from=invoke_from,
-                            workflow_run_id=str(uuid.uuid4()),
+                            workflow_run_id=workflow_run_id,
                             streaming=False,
                             pause_state_config=pause_config,
                             session=session,
@@ -322,27 +397,60 @@ class AppGenerateService:
                     request_id=request_id,
                 )
             case AppMode.WORKFLOW:
-                workflow_id = args.get("workflow_id")
-                workflow = cls._get_workflow(app_model, invoke_from, workflow_id, session=session)
-                cls._ensure_workflow_service_mode_available(workflow=workflow, invoke_from=invoke_from)
+                workflow_id = (
+                    None if invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE} else args.get("workflow_id")
+                )
+                workflow = self._get_workflow(app_model, invoke_from, workflow_id, session=session)
+                if invoke_from == InvokeFrom.DEBUGGER:
+                    if not isinstance(user, Account):
+                        raise ValueError("Builder tests require an Account.")
+                    require_workflow_test_credentials(
+                        app=app_model,
+                        user=user,
+                        workflow=workflow,
+                        node_id=None,
+                    )
+                self._ensure_workflow_service_mode_available(workflow=workflow, invoke_from=invoke_from)
+                workflow_run_id = str(uuid.uuid4())
+                connection_context = (
+                    prepare_web_connection_execution(app=app_model, user=user, workflow=workflow, args=args)
+                    if invoke_from == InvokeFrom.WEB_APP
+                    else prepare_installed_connection_execution(app=app_model, user=user, workflow=workflow, args=args)
+                    if invoke_from == InvokeFrom.EXPLORE
+                    else None
+                )
+                if invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE}:
+                    args = {
+                        key: value
+                        for key, value in args.items()
+                        if key
+                        not in {
+                            "workflow_id",
+                            "connection_revision",
+                            "connections",
+                            "_installed_app_id",
+                            "_installed_workspace_id",
+                        }
+                    }
                 if streaming:
                     payload = AppExecutionParams.new(
                         app_model=app_model,
                         workflow=workflow,
+                        connection_context=connection_context,
                         user=user,
                         args=args,
                         invoke_from=invoke_from,
                         streaming=True,
                         call_depth=0,
                         root_node_id=root_node_id,
-                        workflow_run_id=str(uuid.uuid4()),
+                        workflow_run_id=workflow_run_id,
                     )
                     payload_json = payload.model_dump_json()
 
                     def on_subscribe():
                         workflow_based_app_execution_task.delay(payload_json)
 
-                    on_subscribe = cls._build_streaming_task_on_subscribe(on_subscribe)
+                    on_subscribe = self._build_streaming_task_on_subscribe(on_subscribe)
                     return rate_limit.generate(
                         WorkflowAppGenerator.convert_to_event_stream(
                             MessageBasedAppGenerator.retrieve_events(
@@ -362,15 +470,20 @@ class AppGenerateService:
                 _release_session_connection(session)
                 return rate_limit.generate(
                     WorkflowAppGenerator.convert_to_event_stream(
-                        WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run).generate(
+                        WorkflowAppGenerator(
+                            execution_driver=WorkflowRunAgg.run,
+                            knowledge_retrieval=self._knowledge_retrieval,
+                        ).generate(
                             app_model=app_model,
                             workflow=workflow,
+                            connection_context=connection_context,
                             user=user,
                             execution_identity=build_workflow_execution_identity(user),
                             args=args,
                             invoke_from=invoke_from,
                             streaming=False,
                             root_node_id=root_node_id,
+                            workflow_run_id=workflow_run_id,
                             call_depth=0,
                             pause_state_config=pause_config,
                         ),
@@ -386,9 +499,8 @@ class AppGenerateService:
             raise TriggerWorkflowServiceModeUnavailableError()
 
     @staticmethod
-    def _get_max_active_requests(app: App) -> int:
-        """
-        Get the maximum number of active requests allowed for an app.
+    def get_max_active_requests(app: App) -> int:
+        """Get the maximum number of active requests allowed for an app.
 
         Returns the smaller value between app's custom limit and global config limit.
         A value of 0 means infinite (no limit).
@@ -398,6 +510,10 @@ class AppGenerateService:
 
         Returns:
             The maximum number of active requests allowed
+
+        Precondition: ``app`` has its invocation limits loaded.
+        Postcondition: returns the strictest positive App/global limit, or zero
+        when both limits are unlimited; no state is changed.
         """
         app_limit = app.max_active_requests or dify_config.APP_DEFAULT_ACTIVE_REQUESTS
         config_limit = dify_config.APP_MAX_ACTIVE_REQUESTS
@@ -406,9 +522,17 @@ class AppGenerateService:
         limits = [limit for limit in [app_limit, config_limit] if limit > 0]
         return min(limits) if limits else 0
 
-    @classmethod
+    @staticmethod
+    def _get_max_active_requests(app: App) -> int:
+        """Preserve the private compatibility entry point for existing callers.
+
+        Precondition: ``app`` satisfies :meth:`get_max_active_requests`.
+        Postcondition: returns the same limit as the public helper without side effects.
+        """
+        return AppGenerateService.get_max_active_requests(app)
+
     def generate_single_iteration(
-        cls,
+        self,
         app_model: App,
         user: Account,
         node_id: str,
@@ -421,9 +545,18 @@ class AppGenerateService:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
             case AppMode.ADVANCED_CHAT:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                workflow = self._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                require_workflow_test_credentials(
+                    app=app_model,
+                    user=user,
+                    workflow=workflow,
+                    node_id=node_id,
+                )
                 return AdvancedChatAppGenerator.convert_to_event_stream(
-                    AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run).single_iteration_generate(
+                    AdvancedChatAppGenerator(
+                        execution_driver=WorkflowRunAgg.run,
+                        knowledge_retrieval=self._knowledge_retrieval,
+                    ).single_iteration_generate(
                         app_model=app_model,
                         workflow=workflow,
                         node_id=node_id,
@@ -434,9 +567,18 @@ class AppGenerateService:
                     )
                 )
             case AppMode.WORKFLOW:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                workflow = self._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                require_workflow_test_credentials(
+                    app=app_model,
+                    user=user,
+                    workflow=workflow,
+                    node_id=node_id,
+                )
                 return AdvancedChatAppGenerator.convert_to_event_stream(
-                    WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run).single_iteration_generate(
+                    WorkflowAppGenerator(
+                        execution_driver=WorkflowRunAgg.run,
+                        knowledge_retrieval=self._knowledge_retrieval,
+                    ).single_iteration_generate(
                         app_model=app_model,
                         workflow=workflow,
                         node_id=node_id,
@@ -452,9 +594,8 @@ class AppGenerateService:
             case _:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
 
-    @classmethod
     def generate_single_loop(
-        cls,
+        self,
         app_model: App,
         user: Account,
         node_id: str,
@@ -467,9 +608,18 @@ class AppGenerateService:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
             case AppMode.ADVANCED_CHAT:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                workflow = self._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                require_workflow_test_credentials(
+                    app=app_model,
+                    user=user,
+                    workflow=workflow,
+                    node_id=node_id,
+                )
                 return AdvancedChatAppGenerator.convert_to_event_stream(
-                    AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run).single_loop_generate(
+                    AdvancedChatAppGenerator(
+                        execution_driver=WorkflowRunAgg.run,
+                        knowledge_retrieval=self._knowledge_retrieval,
+                    ).single_loop_generate(
                         app_model=app_model,
                         workflow=workflow,
                         node_id=node_id,
@@ -480,9 +630,18 @@ class AppGenerateService:
                     )
                 )
             case AppMode.WORKFLOW:
-                workflow = cls._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                workflow = self._get_workflow(app_model, InvokeFrom.DEBUGGER, session=session)
+                require_workflow_test_credentials(
+                    app=app_model,
+                    user=user,
+                    workflow=workflow,
+                    node_id=node_id,
+                )
                 return AdvancedChatAppGenerator.convert_to_event_stream(
-                    WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run).single_loop_generate(
+                    WorkflowAppGenerator(
+                        execution_driver=WorkflowRunAgg.run,
+                        knowledge_retrieval=self._knowledge_retrieval,
+                    ).single_loop_generate(
                         app_model=app_model,
                         workflow=workflow,
                         node_id=node_id,
@@ -507,12 +666,13 @@ class AppGenerateService:
         *,
         session: Session,
     ) -> Workflow:
-        """
-        Get workflow
-        :param app_model: app model
-        :param invoke_from: invoke from
-        :param workflow_id: optional workflow id to specify a specific version
-        :return:
+        """Select an owned workflow and validate its Service API execution policy.
+
+        Use the caller's session and the requested published version, or the
+        app's draft for Debugger and current publication otherwise. Return the
+        selected workflow unchanged. Invalid/missing versions retain their
+        existing errors; Service API personal-auth graphs are rejected before
+        any graph execution or streaming task is scheduled.
         """
         workflow_service = WorkflowService()
 
@@ -527,9 +687,7 @@ class AppGenerateService:
             )
             if not workflow:
                 raise WorkflowNotFoundError(f"Workflow not found with id: {workflow_id}")
-            return workflow
-
-        if invoke_from == InvokeFrom.DEBUGGER:
+        elif invoke_from == InvokeFrom.DEBUGGER:
             # fetch draft workflow by app_model
             workflow = workflow_service.get_draft_workflow(app_model=app_model, session=session)
 
@@ -541,5 +699,8 @@ class AppGenerateService:
 
             if not workflow:
                 raise ValueError("Workflow not published")
+
+        if invoke_from == InvokeFrom.SERVICE_API:
+            require_service_api_end_user_workflow_access(workflow.graph_dict)
 
         return workflow

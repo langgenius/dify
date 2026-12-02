@@ -26,7 +26,7 @@ const Panel: FC<NodePanelProps<EndNodeType>> = ({ id, data }) => {
               <button
                 type="button"
                 aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $[`${i18nPrefix}.output.variable`], { ns: 'workflow' })}`}
-                className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                 onClick={handleAddVariable}
               >
                 <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />

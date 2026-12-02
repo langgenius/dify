@@ -1,7 +1,7 @@
 """Exercise Agent Console routes with real admission and persistence."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import partial
 from http import HTTPStatus
@@ -59,13 +59,30 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
+from controllers.console.app.agent_config_inspector import (
+    AgentConfigFilesUploadApi,
+    AgentConfigFilesUploadByAgentApi,
+    AgentConfigManifestApi,
+    AgentConfigManifestByAgentApi,
+    AgentConfigSkillFileDownloadByAgentApi,
+)
+from controllers.console.app.audio import AgentChatMessageAudioApi, AgentChatMessageTextApi, AgentTextToSpeechVoicesApi
+from controllers.console.app.completion import (
+    _BUILD_CHAT_FINALIZATION_QUERY,
+    AgentBuildChatFinalizeApi,
+    AgentChatMessageApi,
+    AgentChatMessageStopApi,
+)
+from controllers.console.app.message import AgentChatMessageListApi
 from controllers.console.wraps import _is_setup_completed
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
 from events.app_event import app_was_updated
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from extensions.ext_redis import RedisClientWrapper
+from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
@@ -79,17 +96,23 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
     AgentDebugConversation,
     AgentHomeSnapshot,
+    AgentKind,
     AgentScope,
     AgentSource,
+    AgentStatus,
     AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
 from models.engine import db
-from models.enums import ApiTokenType
+from models.enums import ApiTokenType, CreatorUserRole
 from models.knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSAppSpaceJoinStatus,
@@ -103,20 +126,25 @@ from models.knowledge_fs_cutover import (
     KnowledgeFSWorkspaceCutoverLedger,
     KnowledgeFSWorkspaceCutoverPhase,
 )
-from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation
-from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
+from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, UploadFile
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowType
-from repositories.app.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
+from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.knowledge_spaces import authorize_composer_knowledge
+from services.app_task_service import AppTaskControlService
 from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
+from services.feature_service import FeatureService
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.model_factories import make_app, make_message, make_upload_file, make_workflow
 from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
 
 @dataclass(frozen=True)
@@ -127,7 +155,9 @@ class Harness:
     tenant_id: str
     headers: dict[str, str]
 
-    def create_agent(self, *, published: bool = False, tenant_id: str | None = None) -> tuple[str, str]:
+    def create_agent(
+        self, *, published: bool = False, tenant_id: str | None = None, name: str = "Agent"
+    ) -> tuple[str, str]:
         tenant_id = tenant_id or self.tenant_id
         with self.sessions.begin() as session:
             app = App(
@@ -145,7 +175,7 @@ class Harness:
             session.flush()
             agent = Agent(
                 tenant_id=tenant_id,
-                name="Agent",
+                name=name,
                 app_id=app.id,
                 created_by=self.account_id,
                 scope=AgentScope.ROSTER,
@@ -222,6 +252,19 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         api.add_resource(SnippetAgentComposerValidateApi, f"{snippet_composer}/validate")
         api.add_resource(SnippetAgentComposerCandidatesApi, f"{snippet_composer}/candidates")
         api.add_resource(SnippetAgentComposerSaveToRosterApi, f"{snippet_composer}/save-to-roster")
+        api.add_resource(AgentConfigManifestApi, "/apps/<uuid:app_id>/agent/config/manifest")
+        api.add_resource(AgentConfigFilesUploadApi, "/apps/<uuid:app_id>/agent/config/files/batch")
+        api.add_resource(AgentConfigManifestByAgentApi, "/agent/<uuid:agent_id>/config/manifest")
+        api.add_resource(AgentConfigFilesUploadByAgentApi, "/agent/<uuid:agent_id>/config/files/batch")
+        api.add_resource(
+            AgentConfigSkillFileDownloadByAgentApi, "/agent/<uuid:agent_id>/config/skills/<string:name>/files/download"
+        )
+        api.add_resource(AgentChatMessageApi, "/agent/<uuid:agent_id>/chat-messages")
+        api.add_resource(AgentBuildChatFinalizeApi, "/agent/<uuid:agent_id>/build-chat/finalize")
+        api.add_resource(AgentChatMessageStopApi, "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
+        api.add_resource(AgentChatMessageAudioApi, "/agent/<uuid:agent_id>/audio-to-text")
+        api.add_resource(AgentChatMessageTextApi, "/agent/<uuid:agent_id>/text-to-audio")
+        api.add_resource(AgentTextToSpeechVoicesApi, "/agent/<uuid:agent_id>/text-to-audio/voices")
         api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
         api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
         api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
@@ -231,6 +274,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
         api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
         api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+        api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
         api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
         api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
         api.add_resource(AgentAppCopyApi, "/agent/<uuid:agent_id>/copy")
@@ -801,10 +845,13 @@ def test_node_composer_resolves_only_the_current_workspace(
     """Read, save and calculate impact through the routes using tenant-scoped draft data."""
     surface, path, app_id = node_composer_target.surface, node_composer_target.path, node_composer_target.app_id
     state = harness.client.get(path, headers=harness.headers)
-    assert state.status_code == HTTPStatus.OK, state.get_json()
-    assert state.get_json()["variant"] == "workflow"
-    assert state.get_json()["binding"] is None
-    assert state.get_json()["app_id"] == app_id
+    body = state.get_json()
+    assert state.status_code == HTTPStatus.OK, body
+    assert body["variant"] == "workflow"
+    assert body["binding"] is None
+    assert body["app_id"] == app_id
+    assert body["soul_lock"] == {"locked": False, "can_unlock": False, "reason": "workflow_only_empty"}
+    assert body["save_options"] == ["node_job_only", "save_to_roster"]
     impact = harness.client.post(
         f"{path}/impact",
         headers=harness.headers,
@@ -871,7 +918,15 @@ def test_node_composer_resolves_only_the_current_workspace(
             session.get_one(CustomizedSnippet, app_id).tenant_id = str(uuid4())
     unavailable = harness.client.get(path, headers=harness.headers)
     assert unavailable.status_code == HTTPStatus.NOT_FOUND
-    assert unavailable.get_json()["code"] == ("app_not_found" if surface == "workflow" else "not_found")
+    expected_code = "app_not_found" if surface == "workflow" else "not_found"
+    assert unavailable.get_json()["code"] == expected_code
+    unavailable_impact = harness.client.post(
+        f"{path}/impact",
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert unavailable_impact.status_code == HTTPStatus.NOT_FOUND
+    assert unavailable_impact.get_json()["code"] == expected_code
 
 
 def test_node_composer_checks_edit_and_roster_create_permissions(
@@ -914,7 +969,7 @@ def test_node_composer_checks_edit_and_roster_create_permissions(
 def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
     harness: Harness, node_composer_target: NodeComposerTarget
 ) -> None:
-    """Persist the current editor's Build conversation on first GET and reuse it on repeated GET."""
+    """Persist the editor's Build conversation, then reuse it and report its committed message count."""
     target = node_composer_target
     with harness.sessions.begin() as session:
         backing_app = App(
@@ -965,7 +1020,9 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
     assert first.status_code == HTTPStatus.OK, first.get_json()
     conversation_id = first.get_json()["debug_conversation_id"]
     assert conversation_id
-    with harness.sessions() as session:
+    assert first.get_json()["debug_conversation_has_messages"] is False
+    assert first.get_json()["debug_conversation_message_count"] == 0
+    with harness.sessions.begin() as session:
         mapping = session.scalars(mapping_query).one()
         assert mapping.conversation_id == conversation_id
         assert mapping.tenant_id == harness.tenant_id
@@ -974,35 +1031,143 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
         conversation = session.get_one(Conversation, conversation_id)
         assert conversation.app_id == backing_app_id
         assert conversation.from_account_id == harness.account_id
+        session.add_all(
+            make_message(
+                message_id=str(uuid4()),
+                app_id=backing_app_id,
+                conversation_id=conversation_id,
+                inputs={},
+                query="Check my draft",
+                message={},
+                answer="The draft is ready.",
+                from_source=conversation.from_source,
+                from_account_id=harness.account_id,
+            )
+            for _ in range(2)
+        )
 
     second = harness.client.get(target.path, headers=harness.headers)
     assert second.status_code == HTTPStatus.OK, second.get_json()
     assert second.get_json()["debug_conversation_id"] == conversation_id
+    assert second.get_json()["debug_conversation_has_messages"] is True
+    assert second.get_json()["debug_conversation_message_count"] == 2
     with harness.sessions() as session:
         assert list(session.scalars(select(Conversation.id).where(Conversation.app_id == backing_app_id))) == [
             conversation_id
         ]
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(None, id="owned-historical-snapshot"),
+        pytest.param("other-agent", id="other-agents-snapshot"),
+        pytest.param("published-binding", id="no-draft-binding"),
+        pytest.param("archived-inline", id="archived-inline-agent"),
+        pytest.param("wrong-inline-node", id="wrong-inline-node"),
+        pytest.param("wrong-roster-scope", id="wrong-roster-scope"),
+    ],
+)
+def test_node_composer_get_requires_owned_snapshot_and_draft_binding(
+    harness: Harness, node_composer_target: NodeComposerTarget, failure: str | None
+) -> None:
+    """Preview an owned historical snapshot through the draft binding, without initializing a rejected request."""
+    target = node_composer_target
+    with harness.sessions.begin() as session:
+        inline_agent = Agent(
+            tenant_id=harness.tenant_id,
+            name="Inline Agent",
+            scope=AgentScope.WORKFLOW_ONLY,
+            source=AgentSource.WORKFLOW,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_node_id="other-node" if failure == "wrong-inline-node" else "node-1",
+            status=AgentStatus.ARCHIVED if failure == "archived-inline" else AgentStatus.ACTIVE,
+        )
+        snapshot_owner = inline_agent
+        if failure == "other-agent":
+            snapshot_owner = Agent(
+                tenant_id=harness.tenant_id, name="Other Agent", scope=AgentScope.ROSTER, source=AgentSource.ROSTER
+            )
+            session.add(snapshot_owner)
+        historical_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=snapshot_owner.id,
+            version=1,
+            config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Historical prompt"}}),
+        )
+        current_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=inline_agent.id, version=2, config_snapshot=AgentSoulConfig()
+        )
+        inline_agent.active_config_snapshot_id = current_snapshot.id
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version="2026-01-01 00:00:00" if failure == "published-binding" else Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=(
+                WorkflowAgentBindingType.ROSTER_AGENT
+                if failure == "wrong-roster-scope"
+                else WorkflowAgentBindingType.INLINE_AGENT
+            ),
+            agent_id=inline_agent.id,
+            current_snapshot_id=current_snapshot.id,
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+        session.add_all([inline_agent, historical_snapshot, current_snapshot, binding])
+        agent_id, historical_id, current_id, binding_id = (
+            inline_agent.id,
+            historical_snapshot.id,
+            current_snapshot.id,
+            binding.id,
+        )
+
+    response = harness.client.get(target.path, headers=harness.headers, query_string={"snapshot_id": historical_id})
+    body = response.get_json()
+    with harness.sessions() as session:
+        stored_agent = session.get_one(Agent, agent_id)
+        assert stored_agent.active_config_snapshot_id == current_id
+        assert session.get_one(WorkflowAgentNodeBinding, binding_id).current_snapshot_id == current_id
+        if failure is None:
+            assert response.status_code == HTTPStatus.OK, body
+            assert body["active_config_snapshot"]["id"] == historical_id
+            assert body["binding"]["current_snapshot_id"] == historical_id
+            assert body["agent_soul"]["prompt"]["system_prompt"] == "Historical prompt"
+            assert stored_agent.backing_app_id
+            assert body["backing_app_id"] == body["agent"]["backing_app_id"] == stored_agent.backing_app_id
+            assert body["hidden_app_backed"] is True
+            assert body["agent"]["hidden_app_backed"] is True
+        else:
+            assert response.status_code == HTTPStatus.NOT_FOUND, body
+            expected_code = "agent_not_found_error" if failure == "archived-inline" else "agent_version_not_found_error"
+            assert body["code"] == expected_code
+            assert stored_agent.backing_app_id is None
+            assert session.scalar(select(App.id).where(App.mode == AppMode.AGENT)) is None
+            assert session.scalar(select(AgentDebugConversation.id)) is None
+            assert session.scalar(select(Conversation.id)) is None
+
+
 def test_node_composer_copy_validate_and_candidates(
     harness: Harness, node_composer_target: NodeComposerTarget, composer_backends: ComposerBackends
 ) -> None:
-    """Copy a published roster snapshot, validate the node and load candidates through the mounted routes."""
+    """Reject unavailable sources without creating inline state, then copy a published active roster Agent once."""
     target = node_composer_target
-    source_agent_id, _ = harness.create_agent(published=True)
+    copy_path = f"{target.path}/copy-from-roster"
+    source_agent_id, source_app_id = harness.create_agent()
     with harness.sessions.begin() as session:
         source = session.get_one(Agent, source_agent_id)
-        snapshot_id = source.active_config_snapshot_id
-        assert snapshot_id is not None
-        session.add(
-            AgentConfigSnapshot(
-                id=snapshot_id,
-                tenant_id=harness.tenant_id,
-                agent_id=source_agent_id,
-                version=1,
-                config_snapshot=AgentSoulConfig(),
-            )
+        stale_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=source_agent_id, version=1, config_snapshot=AgentSoulConfig()
         )
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=source_agent_id,
+            version=2,
+            config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Copy this prompt"}}),
+        )
+        stale_snapshot_id, snapshot_id = stale_snapshot.id, snapshot.id
+        source.active_config_snapshot_id = snapshot_id
         binding = WorkflowAgentNodeBinding(
             tenant_id=harness.tenant_id,
             app_id=target.app_id,
@@ -1011,25 +1176,134 @@ def test_node_composer_copy_validate_and_candidates(
             node_id="node-1",
             binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
             agent_id=source_agent_id,
-            current_snapshot_id=snapshot_id,
+            current_snapshot_id=stale_snapshot_id,
             node_job_config=WorkflowNodeJobConfig(workflow_prompt="Run"),
         )
-        session.add(binding)
+        published_skill = Skill(tenant_id=harness.tenant_id, name="published-skill", display_name="Published Skill")
+        draft_skill = Skill(tenant_id=harness.tenant_id, name="draft-skill", display_name="Draft Skill")
+        session.add_all([stale_snapshot, snapshot, binding, published_skill, draft_skill])
+        session.flush()
+        skill_id = published_skill.id
+        session.add_all(
+            [
+                AgentSkillBindingSnapshot(
+                    tenant_id=harness.tenant_id,
+                    agent_id=source_agent_id,
+                    config_snapshot_id=snapshot_id,
+                    skill_id=skill_id,
+                    priority=0,
+                ),
+                AgentSkillBinding(
+                    tenant_id=harness.tenant_id, agent_id=source_agent_id, skill_id=draft_skill.id, priority=0
+                ),
+            ]
+        )
         binding_id = binding.id
 
-    copied = harness.client.post(
-        f"{target.path}/copy-from-roster", json={"source_agent_id": source_agent_id}, headers=harness.headers
+    payload = {"source_agent_id": source_agent_id, "source_snapshot_id": snapshot_id, "idempotency_key": "copy-node"}
+    wrong_source = harness.client.post(
+        copy_path, json={**payload, "source_agent_id": str(uuid4())}, headers=harness.headers
     )
+    assert wrong_source.status_code == HTTPStatus.BAD_REQUEST, wrong_source.get_json()
+    assert wrong_source.get_json()["code"] == "invalid_composer_config_error"
+
+    unpublished = harness.client.post(copy_path, json=payload, headers=harness.headers)
+    assert unpublished.status_code == HTTPStatus.BAD_REQUEST, unpublished.get_json()
+    assert unpublished.get_json()["code"] == "invalid_composer_config_error"
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).agent_kind = AgentKind.EXTERNAL_A2A
+        session.add(
+            AgentConfigRevision(
+                tenant_id=harness.tenant_id,
+                agent_id=source_agent_id,
+                current_snapshot_id=snapshot_id,
+                revision=1,
+                operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+            )
+        )
+    external_source = harness.client.post(copy_path, json=payload, headers=harness.headers)
+    assert external_source.status_code == HTTPStatus.NOT_FOUND, external_source.get_json()
+    assert external_source.get_json()["code"] == "agent_not_found_error"
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).agent_kind = AgentKind.DIFY_AGENT
+
+    for scope, status in (
+        (AgentScope.ROSTER, AgentStatus.ARCHIVED),
+        (AgentScope.WORKFLOW_ONLY, AgentStatus.ACTIVE),
+    ):
+        with harness.sessions.begin() as session:
+            source = session.get_one(Agent, source_agent_id)
+            source.scope = scope
+            source.status = status
+        rejected = harness.client.post(copy_path, json=payload, headers=harness.headers)
+        assert rejected.status_code == HTTPStatus.BAD_REQUEST, rejected.get_json()
+        assert rejected.get_json()["code"] == "invalid_composer_config_error"
+        assert rejected.get_json()["message"] == "Source agent must be an active roster agent."
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).scope = AgentScope.ROSTER
+
+    stale = harness.client.post(
+        copy_path, json={**payload, "source_snapshot_id": stale_snapshot_id}, headers=harness.headers
+    )
+    assert stale.status_code == HTTPStatus.CONFLICT, stale.get_json()
+    assert stale.get_json()["code"] == "agent_version_conflict_error"
+    with harness.sessions() as session:
+        persisted_binding = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert persisted_binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        assert persisted_binding.agent_id == source_agent_id
+        assert persisted_binding.current_snapshot_id == stale_snapshot_id
+        assert list(session.scalars(select(Agent.id))) == [source_agent_id]
+        assert list(session.scalars(select(App.id).where(App.mode == AppMode.AGENT))) == [source_app_id]
+        assert set(session.scalars(select(AgentConfigSnapshot.id))) == {stale_snapshot_id, snapshot_id}
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
+        assert session.scalar(select(Conversation.id)) is None
+
+    copied = harness.client.post(copy_path, json=payload, headers=harness.headers)
     assert copied.status_code == HTTPStatus.OK, copied.get_json()
     copied_state = copied.get_json()
     copied_agent_id = copied_state["agent"]["id"]
+    copied_snapshot_id = copied_state["active_config_snapshot"]["id"]
+    conversation_id = copied_state["debug_conversation_id"]
     assert copied_agent_id != source_agent_id
     assert copied_state["binding"]["binding_type"] == "inline_agent"
+    assert copied_state["node_job"]["workflow_prompt"] == "Run"
+    assert copied_state["agent_soul"]["prompt"]["system_prompt"] == "Copy this prompt"
+    assert conversation_id
+
+    retried = harness.client.post(copy_path, json=payload, headers=harness.headers)
+    assert retried.status_code == HTTPStatus.OK, retried.get_json()
+    retried_state = retried.get_json()
+    assert retried_state["agent"]["id"] == copied_agent_id
+    assert retried_state["active_config_snapshot"]["id"] == copied_snapshot_id
+    assert retried_state["debug_conversation_id"] == conversation_id
+
+    without_retry_key = harness.client.post(
+        copy_path, json={**payload, "idempotency_key": None}, headers=harness.headers
+    )
+    assert without_retry_key.status_code == HTTPStatus.BAD_REQUEST, without_retry_key.get_json()
+    assert without_retry_key.get_json()["code"] == "invalid_composer_config_error"
     with harness.sessions() as session:
         persisted_binding = session.get_one(WorkflowAgentNodeBinding, binding_id)
         assert persisted_binding.agent_id == copied_agent_id
         assert persisted_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        assert persisted_binding.current_snapshot_id == copied_snapshot_id
+        assert persisted_binding.node_job_config.workflow_prompt == "Run"
         assert session.get_one(Agent, source_agent_id).active_config_snapshot_id == snapshot_id
+        assert list(session.scalars(select(Agent.id).where(Agent.scope == AgentScope.WORKFLOW_ONLY))) == [
+            copied_agent_id
+        ]
+        assert list(session.scalars(select(AgentDebugConversation.conversation_id))) == [conversation_id]
+        assert list(session.scalars(select(Conversation.id))) == [conversation_id]
+        assert list(
+            session.scalars(select(AgentSkillBinding.skill_id).where(AgentSkillBinding.agent_id == copied_agent_id))
+        ) == [skill_id]
+        copied_skill_snapshots = session.scalars(
+            select(AgentSkillBindingSnapshot).where(AgentSkillBindingSnapshot.agent_id == copied_agent_id)
+        ).all()
+        assert [(row.config_snapshot_id, row.skill_id) for row in copied_skill_snapshots] == [
+            (copied_snapshot_id, skill_id)
+        ]
 
     validated = harness.client.post(
         f"{target.path}/validate",
@@ -1049,6 +1323,58 @@ def test_node_composer_copy_validate_and_candidates(
     assert candidate_state["allowed_node_job_candidates"]["previous_node_outputs"] == []
     assert "time/*" in {tool["id"] for tool in candidate_state["allowed_soul_candidates"]["dify_tools"]}
     assert composer_backends.tool_tenants == [harness.tenant_id]
+
+
+def test_node_composer_copy_retry_preserves_binding_after_inline_agent_cleanup(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Retrying a historical dangling inline binding returns its node state without recreating resources."""
+    target = node_composer_target
+    missing_agent_id, missing_snapshot_id = str(uuid4()), str(uuid4())
+    with harness.sessions.begin() as session:
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+            agent_id=missing_agent_id,
+            current_snapshot_id=missing_snapshot_id,
+            node_job_config=WorkflowNodeJobConfig(workflow_prompt="Keep this node job"),
+        )
+        session.add(binding)
+        binding_id = binding.id
+
+    response = harness.client.post(
+        f"{target.path}/copy-from-roster",
+        json={"source_agent_id": str(uuid4()), "idempotency_key": "copy-node"},
+        headers=harness.headers,
+    )
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    state = response.get_json()
+    assert state["binding"]["id"] == binding_id
+    assert state["binding"]["binding_type"] == WorkflowAgentBindingType.INLINE_AGENT.value
+    assert state["binding"]["agent_id"] == missing_agent_id
+    assert state["binding"]["current_snapshot_id"] == missing_snapshot_id
+    assert state["node_job"]["workflow_prompt"] == "Keep this node job"
+    assert state["agent"] is None
+    assert state["active_config_snapshot"] is None
+    assert state["debug_conversation_id"] is None
+    assert state["debug_conversation_message_count"] == 0
+    with harness.sessions() as session:
+        persisted_binding = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert persisted_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        assert persisted_binding.agent_id == missing_agent_id
+        assert persisted_binding.current_snapshot_id == missing_snapshot_id
+        assert persisted_binding.node_job_config.workflow_prompt == "Keep this node job"
+        assert session.scalar(select(Agent.id)) is None
+        assert session.scalar(select(App.id).where(App.mode == AppMode.AGENT)) is None
+        assert session.scalar(select(AgentConfigSnapshot.id)) is None
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
+        assert session.scalar(select(Conversation.id)) is None
 
 
 @pytest.mark.parametrize("target_failure", ["missing", "foreign", "unsupported-mode"])
@@ -1079,6 +1405,724 @@ def test_workflow_composer_validates_payload_before_resolving_unavailable_app(
     )
     assert valid.status_code == HTTPStatus.NOT_FOUND, valid.get_json()
     assert valid.get_json()["code"] == "app_not_found"
+
+
+def test_agent_config_selects_personal_build_draft_and_persists_shared_file_upload(harness: Harness) -> None:
+    """Exercise the real Agent asset routes with distinct shared and owner-scoped Build drafts."""
+    agent_id, _ = harness.create_agent()
+    with harness.sessions.begin() as session:
+        shared = AgentConfigDraft(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            draft_type=AgentConfigDraftType.DRAFT,
+            config_snapshot=AgentSoulConfig(),
+        )
+        build = AgentConfigDraft(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            account_id=harness.account_id,
+            draft_owner_key=harness.account_id,
+            config_snapshot=AgentSoulConfig(),
+        )
+        upload = UploadFile(
+            tenant_id=harness.tenant_id,
+            storage_type=StorageType.LOCAL,
+            key="uploads/review.txt",
+            name="review.txt",
+            size=5,
+            extension="txt",
+            mime_type="text/plain",
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=harness.account_id,
+            created_at=naive_utc_now(),
+            used=False,
+        )
+        session.add_all([shared, build, upload])
+        session.flush()
+        shared_id, build_id, upload_id = shared.id, build.id, upload.id
+    path = f"/console/api/agent/{agent_id}/config"
+    manifest = harness.client.get(f"{path}/manifest?draft_type=debug_build", headers=harness.headers)
+    assert manifest.status_code == HTTPStatus.OK, manifest.get_json()
+    assert manifest.get_json()["config_version"]["id"] == build_id
+    missing = harness.client.get(f"{path}/skills/missing/files/download?path=README.md", headers=harness.headers)
+    assert missing.status_code == HTTPStatus.NOT_FOUND, missing.get_json()
+    response = harness.client.post(
+        f"{path}/files/batch", headers=harness.headers, json={"upload_file_ids": [upload_id]}
+    )
+    assert response.status_code == HTTPStatus.CREATED, response.get_json()
+    assert response.get_json()["config_version"]["id"] == shared_id
+    with harness.sessions() as session:
+        draft = session.get_one(AgentConfigDraft, shared_id)
+        assert [ref.file_id for ref in AgentSoulConfig.model_validate(draft.config_snapshot_dict).config_files] == [
+            upload_id
+        ]
+        assert not AgentSoulConfig.model_validate(
+            session.get_one(AgentConfigDraft, build_id).config_snapshot_dict
+        ).config_files
+
+
+@pytest.mark.parametrize("foreign", [False, True], ids=["missing", "foreign"])
+def test_agent_config_rejects_unavailable_agent(harness: Harness, foreign: bool) -> None:
+    """Return the same Agent error for missing and foreign IDs on reads and uploads."""
+    agent_id = harness.create_agent(tenant_id=str(uuid4()))[0] if foreign else str(uuid4())
+    path = f"/console/api/agent/{agent_id}/config"
+    manifest = harness.client.get(f"{path}/manifest", headers=harness.headers)
+    upload = harness.client.post(
+        f"{path}/files/batch", headers=harness.headers, json={"upload_file_ids": [str(uuid4())]}
+    )
+    for response in (manifest, upload):
+        assert response.status_code == HTTPStatus.NOT_FOUND, response.get_json()
+        assert response.get_json()["code"] == "agent_not_found_error"
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+
+
+@pytest.mark.parametrize("failure", ["missing", "foreign", "unsupported-mode"])
+def test_workflow_config_rejects_unavailable_app(harness: Harness, failure: str) -> None:
+    """Require a tenant-owned Workflow or Chatflow App before reaching node config."""
+    app_id = str(uuid4())
+    if failure != "missing":
+        with harness.sessions.begin() as session:
+            session.add(
+                make_app(
+                    app_id=app_id,
+                    tenant_id=str(uuid4()) if failure == "foreign" else harness.tenant_id,
+                    mode=AppMode.COMPLETION if failure == "unsupported-mode" else AppMode.WORKFLOW,
+                )
+            )
+    path = f"/console/api/apps/{app_id}/agent/config"
+    manifest = harness.client.get(f"{path}/manifest?node_id=node-1", headers=harness.headers)
+    upload = harness.client.post(
+        f"{path}/files/batch?node_id=node-1", headers=harness.headers, json={"upload_file_ids": [str(uuid4())]}
+    )
+    for response in (manifest, upload):
+        assert response.status_code == HTTPStatus.NOT_FOUND, response.get_json()
+        assert response.get_json()["code"] == "app_not_found"
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        ("unbound", HTTPStatus.BAD_REQUEST, "agent_not_bound"),
+        ("foreign-binding", HTTPStatus.BAD_REQUEST, "agent_not_bound"),
+        ("foreign-agent", HTTPStatus.NOT_FOUND, "agent_not_found_error"),
+    ],
+)
+def test_workflow_config_requires_owned_node_binding_and_agent(
+    harness: Harness, failure: str, status: HTTPStatus, code: str
+) -> None:
+    """Reject a different node, a foreign binding, or a binding to a foreign Agent."""
+    tenant_id = str(uuid4()) if failure == "foreign-agent" else harness.tenant_id
+    agent_id, _ = harness.create_agent(tenant_id=tenant_id)
+    app_id = str(uuid4())
+    with harness.sessions.begin() as session:
+        workflow = make_workflow(app_id=app_id, tenant_id=harness.tenant_id, created_by=harness.account_id)
+        session.add_all(
+            [
+                make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=AppMode.WORKFLOW),
+                workflow,
+                WorkflowAgentNodeBinding(
+                    tenant_id=str(uuid4()) if failure == "foreign-binding" else harness.tenant_id,
+                    app_id=app_id,
+                    workflow_id=workflow.id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="other-node" if failure == "unbound" else "node-1",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    agent_id=agent_id,
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+            ]
+        )
+    response = harness.client.post(
+        f"/console/api/apps/{app_id}/agent/config/files/batch?node_id=node-1",
+        headers=harness.headers,
+        json={"upload_file_ids": [str(uuid4())]},
+    )
+    assert response.status_code == status, response.get_json()
+    assert response.get_json()["code"] == code
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+
+
+@pytest.mark.parametrize(
+    ("workflow_version", "binding_version"),
+    [
+        ("2026-01-01 00:00:00", "2026-01-01 00:00:00"),
+        ("2026-01-01 00:00:00", Workflow.VERSION_DRAFT),
+        (Workflow.VERSION_DRAFT, "2026-01-01 00:00:00"),
+    ],
+    ids=["published-only", "published-workflow", "published-binding"],
+)
+def test_workflow_config_rejects_non_draft_node_binding(
+    harness: Harness, workflow_version: str, binding_version: str
+) -> None:
+    """Require a draft workflow and binding before reading config or preparing an asset write."""
+    agent_id, _ = harness.create_agent()
+    app_id = str(uuid4())
+    with harness.sessions.begin() as session:
+        workflow = make_workflow(
+            app_id=app_id, tenant_id=harness.tenant_id, created_by=harness.account_id, version=workflow_version
+        )
+        soul = AgentSoulConfig(config_note="Existing config")
+        snapshot = AgentConfigSnapshot(tenant_id=harness.tenant_id, agent_id=agent_id, version=1, config_snapshot=soul)
+        session.get_one(Agent, agent_id).active_config_snapshot_id = snapshot.id
+        upload_file = make_upload_file(tenant_id=harness.tenant_id, created_by=harness.account_id)
+        snapshot_id, upload_file_id = snapshot.id, upload_file.id
+        session.add_all(
+            [
+                make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=AppMode.WORKFLOW),
+                workflow,
+                snapshot,
+                upload_file,
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    app_id=app_id,
+                    workflow_id=workflow.id,
+                    workflow_version=binding_version,
+                    node_id="node-1",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    agent_id=agent_id,
+                    current_snapshot_id=snapshot_id,
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+            ]
+        )
+
+    path = f"/console/api/apps/{app_id}/agent/config"
+    manifest = harness.client.get(f"{path}/manifest?node_id=node-1", headers=harness.headers)
+    uploaded = harness.client.post(
+        f"{path}/files/batch?node_id=node-1", headers=harness.headers, json={"upload_file_ids": [upload_file_id]}
+    )
+    for response in (manifest, uploaded):
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+        assert response.get_json()["code"] == "agent_not_bound"
+    with harness.sessions() as session:
+        assert session.scalars(select(AgentConfigDraft)).all() == []
+        stored_snapshot = session.get_one(AgentConfigSnapshot, snapshot_id)
+        assert AgentSoulConfig.model_validate(stored_snapshot.config_snapshot_dict) == soul
+
+
+def test_workflow_config_selects_only_draft_agent_when_published_binding_exists(harness: Harness) -> None:
+    """Read the draft binding's Agent and limit asset writes to that Agent's shared draft."""
+    app_id = str(uuid4())
+    with harness.sessions.begin() as session:
+        app = make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=AppMode.WORKFLOW)
+        published_workflow = make_workflow(
+            app_id=app_id, tenant_id=harness.tenant_id, created_by=harness.account_id, version="2026-01-01 00:00:00"
+        )
+        draft_workflow = make_workflow(app_id=app_id, tenant_id=harness.tenant_id, created_by=harness.account_id)
+        app.workflow_id = published_workflow.id
+        upload_file = make_upload_file(tenant_id=harness.tenant_id, created_by=harness.account_id)
+        session.add_all([app, published_workflow, draft_workflow, upload_file])
+        upload_file_id = upload_file.id
+        targets: dict[str, tuple[str, str]] = {}
+        for workflow, name in ((published_workflow, "Published Agent"), (draft_workflow, "Draft Agent")):
+            agent = Agent(tenant_id=harness.tenant_id, name=name, scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
+            snapshot = AgentConfigSnapshot(
+                tenant_id=harness.tenant_id,
+                agent_id=agent.id,
+                version=1,
+                config_snapshot=AgentSoulConfig(config_note=name),
+            )
+            agent.active_config_snapshot_id = snapshot.id
+            session.add_all(
+                [
+                    agent,
+                    snapshot,
+                    WorkflowAgentNodeBinding(
+                        tenant_id=harness.tenant_id,
+                        app_id=app_id,
+                        workflow_id=workflow.id,
+                        workflow_version=workflow.version,
+                        node_id="node-1",
+                        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                        agent_id=agent.id,
+                        current_snapshot_id=snapshot.id,
+                        node_job_config=WorkflowNodeJobConfig(),
+                    ),
+                ]
+            )
+            targets[workflow.version] = (agent.id, snapshot.id)
+        draft_agent_id, draft_snapshot_id = targets[Workflow.VERSION_DRAFT]
+
+    path = f"/console/api/apps/{app_id}/agent/config"
+    manifest = harness.client.get(f"{path}/manifest?node_id=node-1", headers=harness.headers)
+    assert manifest.status_code == HTTPStatus.OK, manifest.get_json()
+    assert manifest.get_json()["agent_id"] == draft_agent_id
+    assert manifest.get_json()["config_version"]["id"] == draft_snapshot_id
+
+    uploaded = harness.client.post(
+        f"{path}/files/batch?node_id=node-1", headers=harness.headers, json={"upload_file_ids": [upload_file_id]}
+    )
+    assert uploaded.status_code == HTTPStatus.CREATED, uploaded.get_json()
+    with harness.sessions() as session:
+        draft = session.scalars(select(AgentConfigDraft)).one()
+        assert uploaded.get_json()["config_version"]["id"] == draft.id
+        assert draft.agent_id == draft_agent_id
+        assert draft.base_snapshot_id == draft_snapshot_id
+        soul = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
+        assert [file.file_id for file in soul.config_files] == [upload_file_id]
+
+
+@pytest.mark.parametrize("failure", ["missing-build", "other-editor-build", "missing-snapshot", "other-agent-snapshot"])
+def test_agent_config_rejects_missing_or_unowned_config_version(harness: Harness, failure: str) -> None:
+    """Failed reads and uploads never fall back to, or prepare, a shared draft."""
+    agent_id, _ = harness.create_agent()
+    snapshot_id = str(uuid4()) if failure.endswith("snapshot") else None
+    with harness.sessions.begin() as session:
+        upload_file = make_upload_file(tenant_id=harness.tenant_id, created_by=harness.account_id)
+        owned_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        session.get_one(Agent, agent_id).active_config_snapshot_id = owned_snapshot.id
+        session.add_all([upload_file, owned_snapshot])
+        upload_file_id = upload_file.id
+        before_draft_ids: list[str] = []
+        if failure == "other-editor-build":
+            other_editor_id = str(uuid4())
+            draft = AgentConfigDraft(
+                tenant_id=harness.tenant_id,
+                agent_id=agent_id,
+                draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                account_id=other_editor_id,
+                draft_owner_key=other_editor_id,
+                config_snapshot=AgentSoulConfig(),
+            )
+            session.add(draft)
+            before_draft_ids.append(draft.id)
+        if snapshot_id is not None and failure == "other-agent-snapshot":
+            other_agent = Agent(
+                tenant_id=harness.tenant_id,
+                name="Other roster Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+            )
+            session.add_all(
+                [
+                    other_agent,
+                    AgentConfigSnapshot(
+                        id=snapshot_id,
+                        tenant_id=harness.tenant_id,
+                        agent_id=other_agent.id,
+                        version=1,
+                        config_snapshot=AgentSoulConfig(),
+                    ),
+                ]
+            )
+
+    query = {"version_id": snapshot_id} if snapshot_id is not None else {"draft_type": "debug_build"}
+    path = f"/console/api/agent/{agent_id}/config"
+    manifest = harness.client.get(f"{path}/manifest", headers=harness.headers, query_string=query)
+    upload = harness.client.post(
+        f"{path}/files/batch", headers=harness.headers, query_string=query, json={"upload_file_ids": [upload_file_id]}
+    )
+    for response in (manifest, upload):
+        assert response.status_code == HTTPStatus.NOT_FOUND, response.get_json()
+        assert response.get_json()["code"] == "config_version_not_found"
+    with harness.sessions() as session:
+        assert list(session.scalars(select(AgentConfigDraft.id))) == before_draft_ids
+
+
+def test_workflow_config_validates_request_before_resolving_missing_app(harness: Harness) -> None:
+    """An invalid query or body precedes target resolution after Console admission."""
+    path = f"/console/api/apps/{uuid4()}/agent/config"
+    manifest = harness.client.get(f"{path}/manifest?draft_type=invalid", headers=harness.headers)
+    assert manifest.status_code == HTTPStatus.BAD_REQUEST, manifest.get_json()
+    assert manifest.get_json()["code"] == "invalid_param"
+    upload = harness.client.post(f"{path}/files/batch", headers=harness.headers, json={"upload_file_ids": []})
+    assert upload.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, upload.get_json()
+    assert upload.get_json()["code"] == "unprocessable_entity"
+
+
+@dataclass(frozen=True)
+class _AgentGenerationCall:
+    app_id: str
+    account_id: str
+    args: dict[str, object]
+    invoke_from: InvokeFrom
+    streaming: bool
+
+
+@dataclass
+class _AgentGenerator:
+    calls: list[_AgentGenerationCall] = field(default_factory=list)
+    events: list[str] = field(default_factory=list)
+    closed_streams: int = 0
+    collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
+
+    def __call__(
+        self,
+        *,
+        app_model: App,
+        user: Account,
+        args: Mapping[str, object],
+        invoke_from: InvokeFrom,
+        session: Session,
+        streaming: bool,
+    ) -> Iterator[str]:
+        """Record the call and stage a write that requires the runtime's final commit."""
+        conversation_id = args["conversation_id"]
+        assert isinstance(conversation_id, str)
+        self.calls.append(_AgentGenerationCall(app_model.id, user.id, dict(args), invoke_from, streaming))
+        session.get_one(Conversation, conversation_id).name = f"Generation {len(self.calls)}"
+        return self._stream(conversation_id)
+
+    def _stream(self, conversation_id: str) -> Iterator[str]:
+        """Emit a complete SSE reply and distinguish draining through the terminal event from exhaustion."""
+        try:
+            self.events.append("ping")
+            yield "event: ping\n\n"
+            for event_name in ("message", "message_end"):
+                self.events.append(event_name)
+                payload = {"event": event_name, "conversation_id": conversation_id}
+                yield f"data: {json.dumps(payload)}\n\n"
+            self.events.append("exhausted")
+        finally:
+            self.closed_streams += 1
+
+
+@pytest.fixture
+def agent_generator(harness: Harness) -> _AgentGenerator:
+    """Keep the admitted runtime and database real while substituting its generation engine."""
+    app = harness.client.application
+    with app.app_context():
+        services = application_services()
+    generator = _AgentGenerator()
+
+    def collect_resources(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+        """Only observe retirement after it is visible to an independent transaction."""
+        with harness.sessions() as session:
+            for binding_id in binding_ids:
+                binding = session.get_one(AgentWorkspaceBinding, binding_id)
+                assert binding.tenant_id == tenant_id
+                assert binding.status == AgentWorkingResourceStatus.RETIRED
+        generator.collected_bindings.append((tenant_id, binding_ids))
+
+    runtime = AgentConsoleRuntime(
+        session_factory=harness.sessions,
+        preview_enabled=FeatureService.is_agent_preview_enabled,
+        generate=generator,
+        collect_resources=collect_resources,
+    )
+    app.extensions["application_services"] = replace(services, agent_apps=replace(services.agent_apps, runtime=runtime))
+    return generator
+
+
+def test_agent_preview_chat_creates_and_reuses_conversation(harness: Harness, agent_generator: _AgentGenerator) -> None:
+    """Start and resume Preview over SSE, committing generation work in the selected conversation."""
+    agent_id, app_id = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    headers = {**harness.headers, "X-Trace-Id": "preview-trace"}
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        started = harness.client.post(path, headers=headers, json={"inputs": {}, "query": "Start"}, buffered=True)
+        assert started.status_code == HTTPStatus.OK, started.get_data(as_text=True)
+        with harness.sessions() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            assert preview.draft_type == AgentConfigDraftType.DRAFT
+            assert preview.tenant_id == harness.tenant_id
+            assert (preview.account_id, preview.app_id) == (harness.account_id, app_id)
+            conversation_id = preview.conversation_id
+            assert session.get_one(Conversation, conversation_id).name == "Generation 1"
+        resumed = harness.client.post(
+            path,
+            headers=headers,
+            json={"inputs": {}, "query": "Resume", "conversation_id": conversation_id},
+            buffered=True,
+        )
+
+    for response in (started, resumed):
+        assert response.status_code == HTTPStatus.OK, response.get_data(as_text=True)
+        assert response.mimetype == "text/event-stream"
+        ping, message, end, trailing = response.get_data(as_text=True).split("\n\n")
+        assert (ping, trailing) == ("event: ping", "")
+        assert json.loads(message.removeprefix("data: ")) == {"event": "message", "conversation_id": conversation_id}
+        assert json.loads(end.removeprefix("data: ")) == {"event": "message_end", "conversation_id": conversation_id}
+
+    assert len(agent_generator.calls) == 2
+    for call, query in zip(agent_generator.calls, ("Start", "Resume"), strict=True):
+        assert (call.app_id, call.account_id, call.invoke_from, call.streaming) == (
+            app_id,
+            harness.account_id,
+            InvokeFrom.DEBUGGER,
+            True,
+        )
+        assert call.args["draft_type"] == "draft"
+        assert call.args["conversation_id"] == conversation_id
+        assert call.args["query"] == query
+        assert call.args["external_trace_id"] == "preview-trace"
+    with harness.sessions() as session:
+        assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+
+
+def _attach_preview_binding(
+    session: Session, *, tenant_id: str, app_id: str, conversation_id: str, agent_id: str
+) -> str:
+    """Stage an active Binding owned by the prior Preview conversation."""
+    workspace = AgentWorkspace(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id=conversation_id,
+        owner_scope_key="root",
+        backend_workspace_ref="preview-workspace",
+    )
+    binding = AgentWorkspaceBinding(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workspace_id=workspace.id,
+        agent_id=agent_id,
+        agent_config_version_id=str(uuid4()),
+        agent_config_version_kind=AgentConfigVersionKind.DRAFT,
+        backend_binding_ref="preview-binding",
+    )
+    session.get_one(Conversation, conversation_id).agent_workspace_binding_id = binding.id
+    session.add_all([workspace, binding])
+    return binding.id
+
+
+@pytest.mark.parametrize("has_binding", [False, True], ids=["without-binding", "with-binding"])
+def test_agent_preview_rotation_schedules_collection_only_for_a_retired_binding(
+    harness: Harness, agent_generator: _AgentGenerator, has_binding: bool
+) -> None:
+    """Rotate the Preview mapping and, if present, collect its prior Binding after commit."""
+    agent_id, app_id = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert response.status_code == HTTPStatus.OK, response.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            prior_id = preview.conversation_id
+            assert session.get_one(Conversation, prior_id).agent_workspace_binding_id is None
+            binding_id = None
+            if has_binding:
+                binding_id = _attach_preview_binding(
+                    session, tenant_id=harness.tenant_id, app_id=app_id, conversation_id=prior_id, agent_id=agent_id
+                )
+
+        rotated = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "Next preview"}, buffered=True
+        )
+
+    assert rotated.status_code == HTTPStatus.OK, rotated.get_data(as_text=True)
+    expected_collections = [(harness.tenant_id, (binding_id,))] if binding_id is not None else []
+    assert agent_generator.collected_bindings == expected_collections
+    with harness.sessions() as session:
+        new_id = session.get_one(AgentDebugConversation, preview_id).conversation_id
+        assert new_id != prior_id
+        assert session.get_one(Conversation, new_id).app_id == app_id
+        assert agent_generator.calls[-1].args["conversation_id"] == new_id
+
+
+def test_agent_preview_rotation_rolls_back_for_another_agents_binding(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """A Binding for another Agent prevents rotation even with a matching Conversation owner."""
+    agent_id, app_id = harness.create_agent()
+    other_agent_id, _ = harness.create_agent(name="Other Agent")
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        started = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert started.status_code == HTTPStatus.OK, started.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            prior_id = preview.conversation_id
+            binding_id = _attach_preview_binding(
+                session, tenant_id=harness.tenant_id, app_id=app_id, conversation_id=prior_id, agent_id=other_agent_id
+            )
+
+        rejected = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "Next preview"}, buffered=True
+        )
+
+    assert rejected.status_code == HTTPStatus.INTERNAL_SERVER_ERROR, rejected.get_json()
+    assert len(agent_generator.calls) == 1
+    assert agent_generator.collected_bindings == []
+    with harness.sessions() as session:
+        assert session.get_one(AgentDebugConversation, preview_id).conversation_id == prior_id
+        assert session.get_one(Conversation, prior_id).agent_workspace_binding_id == binding_id
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
+        assert set(session.scalars(select(Conversation.id).where(Conversation.app_id == app_id))) == {prior_id}
+
+
+def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Finalize with the fixed Build inputs and close the stream immediately after message_end."""
+    agent_id, app_id = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}"
+    started = harness.client.post(
+        f"{path}/chat-messages",
+        headers=harness.headers,
+        json={"inputs": {}, "query": "Build", "draft_type": "debug_build"},
+        buffered=True,
+    )
+    assert started.status_code == HTTPStatus.OK, started.get_data(as_text=True)
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        assert build.draft_type == AgentConfigDraftType.DEBUG_BUILD
+        assert (build.tenant_id, build.account_id, build.app_id) == (harness.tenant_id, harness.account_id, app_id)
+        conversation_id = build.conversation_id
+    agent_generator.events.clear()
+    closed_streams = agent_generator.closed_streams
+
+    response = harness.client.post(
+        f"{path}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-trace"},
+        json={"query": "Client-supplied query", "draft_type": "draft"},
+    )
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    assert response.get_json() == {"result": "success"}
+    assert len(agent_generator.calls) == 2
+    assert agent_generator.calls[-1] == _AgentGenerationCall(
+        app_id=app_id,
+        account_id=harness.account_id,
+        args={
+            "query": _BUILD_CHAT_FINALIZATION_QUERY,
+            "inputs": {},
+            "response_mode": "streaming",
+            "draft_type": "debug_build",
+            "auto_generate_name": False,
+            "external_trace_id": "finalize-trace",
+            "conversation_id": conversation_id,
+        },
+        invoke_from=InvokeFrom.DEBUGGER,
+        streaming=True,
+    )
+    assert agent_generator.events == ["ping", "message", "message_end"]
+    assert agent_generator.closed_streams == closed_streams + 1
+    with harness.sessions() as session:
+        assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+
+
+@pytest.mark.parametrize("foreign_agent", [False, True], ids=["missing-agent", "foreign-workspace"])
+def test_agent_chat_validates_payload_before_resolving_unavailable_agent(harness: Harness, foreign_agent: bool) -> None:
+    """After Console admission, reject invalid chat input before resolving an unavailable Agent."""
+    agent_id = harness.create_agent(tenant_id=str(uuid4()))[0] if foreign_agent else str(uuid4())
+    url = f"/console/api/agent/{agent_id}/chat-messages"
+    inputs: dict[str, object] = {}
+    for payload, status, code in (
+        ({"inputs": inputs}, HTTPStatus.BAD_REQUEST, "invalid_param"),
+        ({"inputs": inputs, "query": "Hello", "response_mode": "blocking"}, HTTPStatus.BAD_REQUEST, "bad_request"),
+        (
+            {"inputs": inputs, "query": "Hello", "response_mode": "streaming"},
+            HTTPStatus.NOT_FOUND,
+            "agent_not_found_error",
+        ),
+    ):
+        response = harness.client.post(url, headers=harness.headers, json=payload)
+
+        assert response.status_code == status, response.get_json()
+        assert response.get_json()["code"] == code
+
+
+def test_agent_chat_checks_conversation_ownership_before_invoking_generation(harness: Harness) -> None:
+    """Send an unowned conversation through real admission and runtime selection."""
+    agent_id, _ = harness.create_agent()
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.post(
+            f"/console/api/agent/{agent_id}/chat-messages",
+            headers=harness.headers,
+            json={"inputs": {}, "query": "Hello", "conversation_id": str(uuid4())},
+        )
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.get_json()["message"].startswith("Conversation Not Exists.")
+
+
+def test_agent_chat_rejects_preview_without_preparing_a_conversation(harness: Harness) -> None:
+    """Community preview attempts return the public policy error before creating a conversation."""
+    agent_id, _ = harness.create_agent()
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/chat-messages",
+        headers=harness.headers,
+        json={"inputs": {}, "query": "Hello"},
+    )
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+    assert response.get_json()["code"] == "agent_preview_unavailable"
+    with harness.sessions() as session:
+        conversation = session.scalar(
+            select(AgentDebugConversation.id).where(AgentDebugConversation.agent_id == agent_id)
+        )
+        assert conversation is None
+
+
+@pytest.mark.parametrize(
+    ("agent_exists", "task_owned"),
+    [(True, True), (True, False), (False, True)],
+    ids=["owned-task", "another-accounts-task", "missing-agent"],
+)
+def test_agent_chat_stop_requires_an_agent_before_setting_the_accounts_stop_flag(
+    harness: Harness, agent_exists: bool, task_owned: bool
+) -> None:
+    """Resolve the Agent before checking task ownership and set the stop flag only for its owner."""
+    agent_id = harness.create_agent()[0] if agent_exists else str(uuid4())
+    task_id = "task-with-non-uuid-id"
+    owner_key = f"generate_task_belong:{task_id}"
+    flag_key = f"generate_task_stopped:{task_id}"
+    owner_id = harness.account_id if task_owned else str(uuid4())
+    redis = _StopRedis(values={owner_key: f"account-{owner_id}".encode()})
+    app = harness.client.application
+    with app.app_context():
+        services = application_services()
+    app.extensions["application_services"] = replace(services, app_tasks=AppTaskControlService(redis_client=redis))
+    try:
+        response = harness.client.post(
+            f"/console/api/agent/{agent_id}/chat-messages/{task_id}/stop", headers=harness.headers
+        )
+    finally:
+        app.extensions["application_services"] = services
+
+    if agent_exists:
+        assert response.status_code == HTTPStatus.OK
+        assert response.get_json() == {"result": "success"}
+    else:
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert response.get_json()["code"] == "agent_not_found_error"
+    assert redis.reads == ([owner_key] if agent_exists else [])
+    if agent_exists and task_owned:
+        assert redis.values[flag_key] == b"1"
+        assert redis.expirations[flag_key] == 600
+    else:
+        assert flag_key not in redis.values
+
+
+def test_agent_asr_uses_account_owned_build_configuration(harness: Harness) -> None:
+    """Reject a missing Build draft and enforce that draft's ASR feature before upload handling."""
+    agent_id, _ = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}/audio-to-text"
+    missing = harness.client.post(path, headers=harness.headers, data={"draft_type": "debug_build"})
+    assert missing.status_code == HTTPStatus.NOT_FOUND
+    assert missing.get_json()["code"] == "agent_version_not_found_error"
+    with harness.sessions.begin() as session:
+        session.add(
+            AgentConfigDraft(
+                tenant_id=harness.tenant_id,
+                agent_id=agent_id,
+                draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                account_id=harness.account_id,
+                draft_owner_key=harness.account_id,
+                config_snapshot=AgentSoulConfig(),
+            )
+        )
+    disabled = harness.client.post(path, headers=harness.headers, data={"draft_type": "debug_build"})
+    assert disabled.status_code == HTTPStatus.BAD_REQUEST
+    assert disabled.get_json()["code"] == "speech_to_text_disabled"
 
 
 def test_publish_with_no_model_does_not_create_a_draft_or_enable_access(harness: Harness) -> None:
@@ -1239,6 +2283,150 @@ def test_publication_commits_knowledge_binding_with_the_snapshot(harness: Harnes
             assert skill_snapshot.config_snapshot_id == published_snapshot.id
             assert draft is not None
             assert draft.base_snapshot_id == published_snapshot.id
+
+
+def test_workflow_inspector_reads_snapshot_and_prepares_draft_only_for_asset_write(harness: Harness) -> None:
+    """Exercise the real workflow binding lookup, snapshot fallback, and commit before file mutation."""
+    with harness.sessions.begin() as session:
+        app = App(
+            tenant_id=harness.tenant_id,
+            name="Workflow",
+            mode=AppMode.WORKFLOW,
+            created_by=harness.account_id,
+            enable_site=False,
+            enable_api=False,
+        )
+        session.add(app)
+        session.flush()
+        app_id = app.id
+        session.add(
+            Workflow.new(
+                tenant_id=harness.tenant_id,
+                app_id=app_id,
+                type=WorkflowType.WORKFLOW,
+                version=Workflow.VERSION_DRAFT,
+                graph='{"nodes": [], "edges": []}',
+                features="{}",
+                created_by=harness.account_id,
+                environment_variables=[],
+                conversation_variables=[],
+                rag_pipeline_variables=[],
+            )
+        )
+        upload = UploadFile(
+            tenant_id=harness.tenant_id,
+            storage_type=StorageType.LOCAL,
+            key="uploads/asset.txt",
+            name="asset.txt",
+            size=5,
+            extension="txt",
+            mime_type="text/plain",
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=harness.account_id,
+            created_at=naive_utc_now(),
+            used=False,
+        )
+        session.add(upload)
+        session.flush()
+        upload_id = upload.id
+    node_path = f"/console/api/apps/{app_id}/workflows/draft/nodes/node-1/agent-composer"
+    node = harness.client.put(
+        node_path, headers=harness.headers, json={"variant": "workflow", "save_strategy": "node_job_only"}
+    )
+    assert node.status_code == HTTPStatus.OK, node.get_json()
+    agent_id = node.get_json()["agent"]["id"]
+
+    path = f"/console/api/apps/{app_id}/agent/config"
+    manifest = harness.client.get(f"{path}/manifest?node_id=node-1", headers=harness.headers)
+    assert manifest.status_code == HTTPStatus.OK, manifest.get_json()
+    assert manifest.get_json()["config_version"]["kind"] == "snapshot"
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentConfigDraft).where(AgentConfigDraft.agent_id == agent_id)) is None
+
+    uploaded = harness.client.post(
+        f"{path}/files/batch?node_id=node-1", headers=harness.headers, json={"upload_file_ids": [upload_id]}
+    )
+    assert uploaded.status_code == HTTPStatus.CREATED, uploaded.get_json()
+    assert uploaded.get_json()["config_version"]["kind"] == "draft"
+    assert uploaded.get_json()["files"][0]["file_id"] == upload_id
+
+
+@pytest.mark.parametrize("stale", [False, True], ids=["current-shared-draft", "stale-inline-draft"])
+def test_workflow_inspector_selects_effective_config_without_committing(harness: Harness, stale: bool) -> None:
+    """GET reads the current shared draft or active snapshot and leaves the stored draft intact."""
+    app_id = str(uuid4())
+    with harness.sessions.begin() as session:
+        workflow = make_workflow(app_id=app_id, tenant_id=harness.tenant_id, created_by=harness.account_id)
+        agent = Agent(
+            tenant_id=harness.tenant_id,
+            name="Inline Agent",
+            scope=AgentScope.WORKFLOW_ONLY,
+            source=AgentSource.WORKFLOW,
+        )
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=agent.id,
+            version=2,
+            config_snapshot=AgentSoulConfig(config_note="Active snapshot"),
+        )
+        previous_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=agent.id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        agent.active_config_snapshot_id = snapshot.id
+        draft = AgentConfigDraft(
+            tenant_id=harness.tenant_id,
+            agent_id=agent.id,
+            draft_type=AgentConfigDraftType.DRAFT,
+            base_snapshot_id=previous_snapshot.id if stale else snapshot.id,
+            config_snapshot=AgentSoulConfig(config_note="Shared draft"),
+        )
+        session.add_all(
+            [
+                make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=AppMode.WORKFLOW),
+                workflow,
+                agent,
+                previous_snapshot,
+                snapshot,
+                draft,
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    app_id=app_id,
+                    workflow_id=workflow.id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="node-1",
+                    binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+                    agent_id=agent.id,
+                    current_snapshot_id=snapshot.id,
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+            ]
+        )
+        session.flush()
+        agent_id, draft_id, snapshot_id = agent.id, draft.id, snapshot.id
+        draft_before = (draft.base_snapshot_id, draft.config_snapshot_dict, draft.updated_at)
+
+    commits: list[Session] = []
+    observe_commit = commits.append
+    event.listen(harness.sessions, "after_commit", observe_commit)
+    try:
+        manifest = harness.client.get(
+            f"/console/api/apps/{app_id}/agent/config/manifest?node_id=node-1", headers=harness.headers
+        )
+    finally:
+        event.remove(harness.sessions, "after_commit", observe_commit)
+
+    assert manifest.status_code == HTTPStatus.OK, manifest.get_json()
+    body = manifest.get_json()
+    assert body["agent_id"] == agent_id
+    assert body["config_version"]["id"] == (snapshot_id if stale else draft_id)
+    assert body["config_version"]["kind"] == ("snapshot" if stale else "draft")
+    assert body["note"] == ("Active snapshot" if stale else "Shared draft")
+    assert not commits
+    with harness.sessions() as session:
+        stored_draft = session.scalars(select(AgentConfigDraft).where(AgentConfigDraft.agent_id == agent_id)).one()
+        assert stored_draft.id == draft_id
+        draft_after = (stored_draft.base_snapshot_id, stored_draft.config_snapshot_dict, stored_draft.updated_at)
+        assert draft_after == draft_before
 
 
 @pytest.mark.parametrize(

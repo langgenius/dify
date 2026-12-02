@@ -151,7 +151,7 @@ describe('Knowledge space deletion', () => {
     await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: 'common.operation.more' }))
+      .element(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       .toHaveFocus()
     expect(remove).not.toHaveBeenCalled()
   })

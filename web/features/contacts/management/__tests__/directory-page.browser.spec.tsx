@@ -126,3 +126,59 @@ it('keeps keyboard-focused final rows above the floating bulk bar', async () => 
     queryClient.clear()
   }
 })
+
+it('vertically centers header and row checkboxes and coordinates selection via CheckboxGroup', async () => {
+  await page.viewport(1280, 720)
+  const { screen, queryClient } = await setup([alice, bob])
+  try {
+    const selectAll = screen.getByRole('checkbox', { name: 'contacts.directory.selectAll' })
+    const aliceCheckbox = screen.getByRole('checkbox', { name: /selectContact.*Alice/ })
+    const bobCheckbox = screen.getByRole('checkbox', { name: /selectContact.*Bob/ })
+    await expect.element(selectAll).toBeVisible()
+    await expect.element(aliceCheckbox).toBeVisible()
+
+    const headerRowRect = selectAll.element().closest('tr')!.getBoundingClientRect()
+    const headerCbRect = selectAll.element().getBoundingClientRect()
+    expect(
+      Math.abs(
+        (headerCbRect.top + headerCbRect.bottom) / 2 -
+          (headerRowRect.top + headerRowRect.bottom) / 2,
+      ),
+    ).toBeLessThanOrEqual(0.5)
+
+    const bodyRowRect = aliceCheckbox.element().closest('tr')!.getBoundingClientRect()
+    const bodyCbRect = aliceCheckbox.element().getBoundingClientRect()
+    expect(
+      Math.abs(
+        (bodyCbRect.top + bodyCbRect.bottom) / 2 - (bodyRowRect.top + bodyRowRect.bottom) / 2,
+      ),
+    ).toBeLessThanOrEqual(0.5)
+
+    await aliceCheckbox.click()
+    await expect.element(selectAll).toHaveAttribute('aria-checked', 'mixed')
+    await selectAll.click()
+    await expect.element(selectAll).toBeChecked()
+    await expect.element(aliceCheckbox).toBeChecked()
+    await expect.element(bobCheckbox).toBeChecked()
+    await selectAll.click()
+    await expect.element(selectAll).not.toBeChecked()
+    await expect.element(aliceCheckbox).not.toBeChecked()
+    await expect.element(bobCheckbox).not.toBeChecked()
+  } finally {
+    queryClient.clear()
+  }
+})
+
+it('keeps the select-all checkbox unchecked and disabled when only workspace contacts are listed', async () => {
+  await page.viewport(1280, 720)
+  const workspaceContact: HumanInputContact = { ...alice, type: 'workspace' }
+  const { screen, queryClient } = await setup([workspaceContact])
+  try {
+    const selectAll = screen.getByRole('checkbox', { name: 'contacts.directory.selectAll' })
+    await expect.element(selectAll).toBeVisible()
+    await expect.element(selectAll).toBeDisabled()
+    await expect.element(selectAll).not.toBeChecked()
+  } finally {
+    queryClient.clear()
+  }
+})

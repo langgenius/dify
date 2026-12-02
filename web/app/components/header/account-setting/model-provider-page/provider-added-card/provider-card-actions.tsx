@@ -37,7 +37,7 @@ import {
   checkGitHubPluginUpdate,
 } from '@/app/components/plugins/update-plugin/check-github-update'
 import MarketplaceUpdateDialog from '@/app/components/plugins/update-plugin/from-market-place'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import {
   invalidateMarketplacePluginLists,
   useMarketplace,
@@ -45,6 +45,7 @@ import {
 } from '@/features/marketplace/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { isEarlierThanVersion } from '@/utils/semver'
 
@@ -143,21 +144,13 @@ function ProviderCardActions(props: Props) {
 
   const handlePluginChanged = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.installedIds.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.get.key(),
-      }),
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.modelProviders.summary.get.key(),
+        consoleQuery.workspaces.current.plugin.installedIds.get.key(),
+        consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+        consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
+        consoleQuery.workspaces.current.modelProviders.get.key(),
+      ]),
       invalidateMarketplacePluginLists(queryClient),
     ])
     await onUpdate?.()
@@ -182,7 +175,7 @@ function ProviderCardActions(props: Props) {
         setInfoOpen(true)
       }
     } catch (error) {
-      toastRequestError(error)
+      reportRequestError(error)
     }
   }
   const handleUpdate = async () => {
@@ -206,7 +199,7 @@ function ProviderCardActions(props: Props) {
         setUpdateOpen(true)
       }
     } catch (error) {
-      toastRequestError(error)
+      reportRequestError(error)
     }
   }
   const remove = useMutation(

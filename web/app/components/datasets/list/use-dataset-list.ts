@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 type DatasetListQuery = {
   creatorIds: string[]
@@ -33,6 +34,6 @@ export const useInvalidDatasetList = () => {
   const queryClient = useQueryClient()
 
   return useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+    void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
 }

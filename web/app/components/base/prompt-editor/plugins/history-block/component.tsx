@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { RoleName } from './index'
+import type { RoleName } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RiMoreFill } from '@remixicon/react'
@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_HISTORY_EVENT_EMITTER } from '../../constants'
 import { useSelectOrDelete, useTrigger } from '../../hooks'
-import { DELETE_HISTORY_BLOCK_COMMAND } from './index'
+import { DELETE_HISTORY_BLOCK_COMMAND } from './commands'
 
 type HistoryBlockComponentProps = {
   nodeKey: string
@@ -22,7 +22,9 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
   onEditRole,
 }) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND)
+  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND, {
+    notifyOnRangeDelete: true,
+  })
   const [triggerRef, open, setOpen] = useTrigger<HTMLButtonElement>()
   const { eventEmitter } = useEventEmitterContextContext()
   const [localRoleName, setLocalRoleName] = useState<RoleName>(roleName)
@@ -56,7 +58,7 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.more'], { ns: 'common' })}
-              className={`flex h-4.5 w-4.5 cursor-pointer items-center justify-center rounded ${open ? 'bg-[#DD2590] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
+              className={`flex h-4.5 w-4.5 items-center justify-center rounded ${open ? 'bg-[#DD2590] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
               ref={triggerRef}
               onClick={(e) => e.preventDefault()}
             >
@@ -87,7 +89,7 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
             </div>
             <button
               type="button"
-              className="w-full cursor-pointer rounded-b-xl border-t border-black/5 px-4 py-3 text-start text-xs text-primary-600"
+              className="w-full rounded-b-xl border-t border-black/5 px-4 py-3 text-start text-xs text-primary-600"
               onClick={onEditRole}
             >
               {t(($) => $['promptEditor.history.modal.edit'], { ns: 'common' })}

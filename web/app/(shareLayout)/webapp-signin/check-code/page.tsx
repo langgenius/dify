@@ -12,11 +12,11 @@ import {
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
 import Countdown from '@/app/components/signin/countdown'
 import { toast } from '@/app/notifications'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { sendWebAppEMailLoginCode, webAppEmailLoginWithCode } from '@/service/common'
 import { fetchAccessToken } from '@/service/share'
+import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { encryptVerificationCode } from '@/utils/encryption'
 import { getClientLoginFallback } from '@/utils/login-redirect'
@@ -56,10 +56,12 @@ export default function CheckCode() {
         return
       }
       setLoading(true)
-      const ret = await webAppEmailLoginWithCode({
-        email,
-        code: encryptVerificationCode(code),
-        token,
+      const ret = await webAppClient.emailCodeLogin.validity.post({
+        body: {
+          email,
+          code: encryptVerificationCode(code),
+          token,
+        },
       })
       if (ret.result === 'success') {
         if (ret?.data?.access_token) {
@@ -69,11 +71,11 @@ export default function CheckCode() {
           appCode: loginRedirect.appCode,
           userId: embeddedUserId || undefined,
         })
-        setWebAppPassport(loginRedirect.address, access_token)
+        setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
         navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
       }
     } catch (error) {
-      toastRequestError(error)
+      reportRequestError(error)
     } finally {
       setLoading(false)
     }
@@ -91,7 +93,9 @@ export default function CheckCode() {
       return
     }
     try {
-      const ret = await sendWebAppEMailLoginCode(email, locale)
+      const ret = await webAppClient.emailCodeLogin.post({
+        body: { email, language: locale },
+      })
       if (ret.result === 'success') {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.data))
@@ -99,7 +103,7 @@ export default function CheckCode() {
         router.replace(`/webapp-signin/check-code?${params.toString()}`)
       }
     } catch (error) {
-      toastRequestError(error)
+      reportRequestError(error)
     }
   }
 
@@ -153,7 +157,7 @@ export default function CheckCode() {
       <button
         type="button"
         onClick={() => router.back()}
-        className="flex h-9 cursor-pointer appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       >
         <span className="inline-block rounded-full p-1">
           <span aria-hidden className="i-ri-arrow-left-line block size-3" />

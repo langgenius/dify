@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelectOrDelete } from '../../hooks'
-import { DELETE_QUERY_BLOCK_COMMAND } from './index'
+import { DELETE_QUERY_BLOCK_COMMAND } from './commands'
 
 type QueryBlockComponentProps = {
   nodeKey: string
@@ -9,7 +9,9 @@ type QueryBlockComponentProps = {
 
 const QueryBlockComponent: FC<QueryBlockComponentProps> = ({ nodeKey }) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_QUERY_BLOCK_COMMAND)
+  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_QUERY_BLOCK_COMMAND, {
+    notifyOnRangeDelete: true,
+  })
 
   return (
     <div

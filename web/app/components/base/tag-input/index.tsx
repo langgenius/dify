@@ -101,7 +101,7 @@ const TagInput = ({
             <button
               type="button"
               aria-label={`${t(($) => $['operation.remove'], { ns: 'common' })} ${item}`}
-              className="flex size-4 cursor-pointer items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="flex size-4 items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
               onClick={() => handleRemove(index)}
             >
               <span

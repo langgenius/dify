@@ -266,7 +266,7 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ src, srcs }) => {
       <button
         type="button"
         aria-label={playPauseLabel}
-        className="inline-flex shrink-0 cursor-pointer items-center justify-center border-none text-text-accent transition-all hover:text-text-accent-secondary disabled:text-components-button-primary-bg-disabled"
+        className="inline-flex shrink-0 items-center justify-center border-none text-text-accent transition-all hover:text-text-accent-secondary disabled:text-components-button-primary-bg-disabled"
         onClick={togglePlay}
         disabled={!isAudioAvailable}
       >
