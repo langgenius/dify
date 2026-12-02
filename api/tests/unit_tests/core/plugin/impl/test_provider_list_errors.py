@@ -55,15 +55,8 @@ def test_list_daemon_error_reaches_api_error_handler(monkeypatch: pytest.MonkeyP
 
 @pytest.fixture
 def rejected_error_decoder(monkeypatch: pytest.MonkeyPatch) -> tuple[int, str]:
-    from pydantic import ValidationError
-
     code = -500
-    diagnostic = json.dumps({"error_type": "PluginDaemonInternalServerError", "message": "fixture diagnostic"})
-    with pytest.raises(ValidationError) as rejected:
-        client_module.PluginDaemonError.model_validate({})
-
-    def reject_decoding(*_args: object, **_kwargs: object) -> object:
-        raise rejected.value
+    diagnostic = json.dumps({"error_type": None, "message": "fixture diagnostic"})
 
     def daemon_reply(*_args: object, **_kwargs: object) -> httpx.Response:
         return httpx.Response(
@@ -72,7 +65,6 @@ def rejected_error_decoder(monkeypatch: pytest.MonkeyPatch) -> tuple[int, str]:
             json={"code": code, "message": diagnostic, "data": None},
         )
 
-    monkeypatch.setattr(client_module.PluginDaemonError, "model_validate_json", reject_decoding)
     monkeypatch.setattr(PluginToolManager, "_request", daemon_reply)
     return code, diagnostic
 

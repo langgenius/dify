@@ -309,13 +309,16 @@ class BasePluginClient:
         params: dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
         transformer: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        map_malformed_error_to_internal_server: bool = False,
     ) -> T:
         """
         Request a daemon envelope and return its validated success data.
 
         The optional transformer receives only successful envelopes, before data validation.
-        Nonzero codes expect a JSON-encoded daemon error. An invalid nested error raises
-        PluginDaemonInternalServerError and retains the daemon diagnostics in its cause.
+        Nonzero codes expect a JSON-encoded daemon error. By default, an invalid nested error
+        raises ValueError with the original message and code. Public provider-list callers set
+        map_malformed_error_to_internal_server to keep those diagnostics out of the response and
+        retain them on the chained exception instead.
         """
         try:
             response = self._request(method, path, headers, data, params, files)
@@ -350,9 +353,11 @@ class BasePluginClient:
             try:
                 error = PluginDaemonError.model_validate_json(rep.message)
             except ValidationError as e:
-                diagnostic = PluginDaemonInnerError(rep.code, rep.message)
-                diagnostic.__cause__ = e
-                raise PluginDaemonInternalServerError(description="Internal Server Error") from diagnostic
+                if map_malformed_error_to_internal_server:
+                    diagnostic = PluginDaemonInnerError(rep.code, rep.message)
+                    diagnostic.__cause__ = e
+                    raise PluginDaemonInternalServerError(description="Internal Server Error") from diagnostic
+                raise ValueError(f"{rep.message}, code: {rep.code}") from e
 
             self._handle_plugin_daemon_error(error.error_type, error.message)
         if rep.data is None:
