@@ -33,7 +33,7 @@ class BatchGetSubscriptionPlanReq(BillingModel):
     tenant_ids: list[str]
 
 
-type BillingComplianceErrorReason = Literal[
+type BillingComplianceErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
     "",
     "CODEC",
     "VALIDATOR",
@@ -55,7 +55,7 @@ type BillingComplianceErrorReason = Literal[
 ]
 
 
-type BillingEducationErrorReason = Literal[
+type BillingEducationErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
     "",
     "CODEC",
     "VALIDATOR",
@@ -73,7 +73,7 @@ type BillingEducationErrorReason = Literal[
 ]
 
 
-type BillingInvoiceErrorReason = Literal[
+type BillingInvoiceErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
     "",
     "CODEC",
     "VALIDATOR",
@@ -90,7 +90,7 @@ type BillingInvoiceErrorReason = Literal[
 ]
 
 
-type BillingModelProviderErrorReason = Literal[
+type BillingModelProviderErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
     "",
     "CODEC",
     "VALIDATOR",
@@ -109,7 +109,7 @@ type BillingModelProviderErrorReason = Literal[
 ]
 
 
-type BillingQuotaErrorReason = Literal[
+type BillingQuotaErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
     "",
     "CODEC",
     "VALIDATOR",
@@ -131,7 +131,7 @@ type BillingQuotaErrorReason = Literal[
 ]
 
 
-type BillingSubscriptionErrorReason = Literal[
+type BillingSubscriptionErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
     "",
     "CODEC",
     "VALIDATOR",
@@ -308,7 +308,7 @@ class QuotaGetBalanceReply(BillingModel):
 class QuotaGetInfoReply(BillingModel):
     trigger_event: QuotaFeatureInfo
     api_rate_limit: QuotaFeatureInfo
-    app_runs: QuotaFeatureInfo | None
+    app_runs: QuotaFeatureInfo | None = None
 
 
 class QuotaReleaseReply(BillingModel):
