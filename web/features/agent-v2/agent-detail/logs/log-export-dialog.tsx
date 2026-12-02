@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { LogExportDialog } from '@/features/log-export/dialog'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
+import { logDayjs } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
 import { AgentLogSourcePicker } from './components/source-picker'
@@ -67,18 +68,25 @@ export function AgentLogExportDialog({
           ? { rows: preview.counts.row_count, logs: preview.counts.log_count }
           : undefined
       }
-      mapLastExport={(task, fileUrl, onViewProgress) => ({
-        status: task.status,
-        fileUrl,
-        expiresAt: task.expires_at,
-        onViewProgress,
-        start: task.filters.start,
-        end: task.filters.end,
-        sources: task.filters.sources.map(
-          (id) => sourceOptions.find((source) => source.id === id)?.app_name ?? id,
-        ),
-        identities: logIdentityLabels(task.filters, task.identity_labels ?? []),
-      })}
+      mapLastExport={(task, fileUrl, onViewProgress) => {
+        const parsedEnd = task.filters.end ? logDayjs(task.filters.end) : undefined
+        const inclusiveEnd =
+          parsedEnd && parsedEnd.isValid()
+            ? parsedEnd.subtract(1, 'minute').toISOString()
+            : task.filters.end
+        return {
+          status: task.status,
+          fileUrl,
+          expiresAt: task.expires_at,
+          onViewProgress,
+          start: task.filters.start,
+          end: inclusiveEnd,
+          sources: task.filters.sources.map(
+            (id) => sourceOptions.find((source) => source.id === id)?.app_name ?? id,
+          ),
+          identities: logIdentityLabels(task.filters, task.identity_labels ?? []),
+        }
+      }}
       buildCreateBody={(counts) => ({
         ...query,
         estimated_rows: counts?.rows,

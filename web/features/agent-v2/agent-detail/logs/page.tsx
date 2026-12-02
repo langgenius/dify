@@ -30,6 +30,7 @@ import { Sort } from '@/app/components/base/sort'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { getBrowserTimezone, userTimezoneQueryOptions } from '@/features/account-profile/client'
+import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
@@ -52,6 +53,7 @@ const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOption
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   const { t } = useTranslation(['agentV2'])
   const { t: tCommon } = useTranslation(['common'])
+  useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { data: accountTimezone, isError: isTimezoneError } = useQuery(userTimezoneQueryOptions())

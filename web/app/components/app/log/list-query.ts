@@ -22,14 +22,22 @@ export function buildAppLogQuery({
   limit,
   planState,
   timezone,
+  isChatMode = true,
 }: {
   requestQueryParams: QueryParam
   page: number
   limit: number
   planState: CloudSandboxPlanState
   timezone: string
+  isChatMode?: boolean
 }) {
-  return { ...toLogFilters(requestQueryParams, planState, timezone), page, limit }
+  const filters = toLogFilters(
+    isChatMode ? requestQueryParams : { ...requestQueryParams, sort_by: undefined },
+    planState,
+    timezone,
+  )
+  if (!isChatMode) delete filters.sort_by
+  return { ...filters, page, limit }
 }
 
 /**
@@ -77,6 +85,7 @@ export function getInitialCompletionLogListQueryOptions({
     limit: cachedState?.limit ?? APP_PAGE_LIMIT,
     planState,
     timezone,
+    isChatMode: false,
   })
 
   return consoleQuery.apps.byAppId.completionConversations.get.queryOptions({

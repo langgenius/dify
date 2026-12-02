@@ -20,7 +20,7 @@ import { getInitialWorkflowLogListQueryOptions } from '@/app/components/app/work
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { APP_PAGE_LIMIT } from '@/config'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { getBrowserTimezone, userProfileQueryOptions } from '@/features/account-profile/client'
 import { getCloudSandboxPlanState } from '@/features/logs/filters/cloud-sandbox-retention'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
@@ -132,7 +132,9 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   )
   const isEvaluationVisible = workspaceFeatures?.isEvaluationVisible ?? false
   const currentUserId = profileQuery.data?.profile.id
-  const userTimezone = profileQuery.data?.profile.timezone || 'UTC'
+  const userTimezone = profileQuery.data
+    ? profileQuery.data.profile.timezone || getBrowserTimezone()
+    : undefined
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures?.rbac_enabled
   const appDetail = detailQuery.data
@@ -331,7 +333,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
         return
       }
       case 'logs': {
-        if (!appACLCapabilities.canAccessLogAndAnnotation) return
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return
         if (appDetail.mode === 'workflow') {
           prefetch(
             getInitialWorkflowLogListQueryOptions({

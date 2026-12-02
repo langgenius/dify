@@ -1,7 +1,8 @@
 import type { LogExportStatusApi, LogExportTaskStatus } from '../types'
-import { act } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
+import { toast } from '@/app/notifications'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
-import { useLogExportProgress } from '../use-log-export'
+import { useLogExportDownloadErrorNotice, useLogExportProgress } from '../use-log-export'
 
 describe('useLogExportProgress', () => {
   beforeEach(() => {
@@ -73,4 +74,30 @@ describe('useLogExportProgress', () => {
     expect(statusRead).toHaveBeenCalledTimes(callsAfterGraceWindow)
     unmount()
   })
+})
+
+describe('useLogExportDownloadErrorNotice', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ['expired', 'appLog.export.downloadExpired'],
+    ['not_ready', 'appLog.export.downloadNotReady'],
+    ['forbidden', 'appLog.export.downloadForbidden'],
+    ['failed', 'appLog.export.downloadFailed'],
+  ] as const)(
+    'shows a toast for %s and strips export_download_error while keeping other query params',
+    (code, expectedKey) => {
+      const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+      window.history.replaceState(null, '', `/app/app-1/logs?page=2&export_download_error=${code}`)
+
+      renderHook(() => useLogExportDownloadErrorNotice())
+
+      expect(errorToast).toHaveBeenCalledExactlyOnceWith(expectedKey)
+      expect(window.location.pathname).toBe('/app/app-1/logs')
+      expect(window.location.search).toBe('?page=2')
+    },
+  )
 })

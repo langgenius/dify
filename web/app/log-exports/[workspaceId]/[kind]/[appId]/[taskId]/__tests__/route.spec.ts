@@ -150,12 +150,13 @@ describe('log export download route', () => {
   })
 
   it.each([
-    ['conversation', 404, `/dify/app/${ids.appId}/logs`],
-    ['workflow', 409, `/dify/app/${ids.appId}/logs`],
-    ['workflow', 403, `/dify/app/${ids.appId}/logs`],
-    ['agent', 404, `/dify/agents/${ids.appId}/logs`],
+    ['conversation', 404, `/dify/app/${ids.appId}/logs?export_download_error=expired`],
+    ['workflow', 409, `/dify/app/${ids.appId}/logs?export_download_error=not_ready`],
+    ['workflow', 403, `/dify/app/${ids.appId}/logs?export_download_error=forbidden`],
+    ['workflow', 500, `/dify/app/${ids.appId}/logs?export_download_error=failed`],
+    ['agent', 404, `/dify/agents/${ids.appId}/logs?export_download_error=expired`],
   ])(
-    'redirects %s %i download errors to the Logs page instead of returning raw JSON',
+    'redirects %s %i download errors to the Logs page with an error code',
     async (kind, status, expectedLocation) => {
       vi.stubGlobal(
         'fetch',

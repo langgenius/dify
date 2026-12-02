@@ -19,6 +19,7 @@ import {
 } from '@langgenius/dify-ui/progress'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { describeRequestError } from '@/service/request-error-message'
 import { toIntlLocale } from './types'
 import { useLogExportProgress } from './use-log-export'
 
@@ -41,6 +42,7 @@ export function LogExportProgressContent<
   cancellation: LogExportCancellation
 }) {
   const { t } = useTranslation(['appLog', 'common'])
+  const { t: tRequestErrors } = useTranslation(['requestErrors'])
   const intlLocale = toIntlLocale(useLocale())
   const { task, statusError, emailNotification, retry } = useLogExportProgress({
     byTaskId,
@@ -50,10 +52,11 @@ export function LogExportProgressContent<
 
   const title = t(($) => $['export.progressTitle'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
-  const ready = !statusError && task?.status === 'ready'
-  const failed = !statusError && task?.status === 'failed'
-  const canceled = !statusError && task?.status === 'canceled'
-  const active = !statusError && !ready && !failed && !canceled
+  const hasStatusError = statusError != null
+  const ready = task?.status === 'ready'
+  const failed = !hasStatusError && task?.status === 'failed'
+  const canceled = !hasStatusError && task?.status === 'canceled'
+  const active = !hasStatusError && !ready && !failed && !canceled
   const emailQueued = emailNotification?.state === 'queued'
   const progress = task?.progress
   const written = progress?.rows_written ?? 0
@@ -93,15 +96,27 @@ export function LogExportProgressContent<
     else statusText = t(($) => $['export.progressPreparing'], { ns: 'appLog' })
   }
 
-  const showCancel = !statusError && task?.status === 'pending'
+  const showCancel = !hasStatusError && task?.status === 'pending'
 
   let alertText: string | undefined
-  if (statusError) alertText = t(($) => $['export.statusFailed'], { ns: 'appLog' })
-  else if (failed) alertText = t(($) => $['export.failed'], { ns: 'appLog' })
-  else if (showCancel && cancellation.failed)
-    alertText = t(($) => $['export.cancelFailed'], { ns: 'appLog' })
-  else if (active && emailNotification?.updateFailed)
-    alertText = t(($) => $['export.emailUpdateFailed'], { ns: 'appLog' })
+  if (hasStatusError) {
+    alertText = describeRequestError(statusError, {
+      t: tRequestErrors,
+      fallback: t(($) => $['export.statusFailed'], { ns: 'appLog' }),
+    })
+  } else if (failed) {
+    alertText = t(($) => $['export.failed'], { ns: 'appLog' })
+  } else if (showCancel && cancellation.error != null) {
+    alertText = describeRequestError(cancellation.error, {
+      t: tRequestErrors,
+      fallback: t(($) => $['export.cancelFailed'], { ns: 'appLog' }),
+    })
+  } else if (active && emailNotification?.updateError != null) {
+    alertText = describeRequestError(emailNotification.updateError, {
+      t: tRequestErrors,
+      fallback: t(($) => $['export.emailUpdateFailed'], { ns: 'appLog' }),
+    })
+  }
 
   return (
     <>
@@ -183,8 +198,13 @@ export function LogExportProgressContent<
         <DialogClose render={<Button type="button" variant="secondary" />}>
           {closeLabel}
         </DialogClose>
-        {statusError && (
+        {hasStatusError && !ready && (
           <Button type="button" variant="primary" onClick={retry}>
+            {t(($) => $['operation.retry'], { ns: 'common' })}
+          </Button>
+        )}
+        {hasStatusError && ready && (
+          <Button type="button" variant="secondary" onClick={retry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         )}

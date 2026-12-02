@@ -12,25 +12,51 @@ import {
   useQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { isTransientHttpError } from '@/service/http-error'
 import { isLogExportActive } from './types'
 
 const READY_EMAIL_WAIT_TIMEOUT_MS = 10_000
+const DOWNLOAD_ERROR_QUERY_PARAM = 'export_download_error'
+
+const downloadErrorTranslationKey = {
+  expired: 'export.downloadExpired',
+  not_ready: 'export.downloadNotReady',
+  forbidden: 'export.downloadForbidden',
+  failed: 'export.downloadFailed',
+} as const
+
+export function useLogExportDownloadErrorNotice() {
+  const { t } = useTranslation(['appLog'])
+
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const code = url.searchParams.get(DOWNLOAD_ERROR_QUERY_PARAM)
+    if (!code) return
+    url.searchParams.delete(DOWNLOAD_ERROR_QUERY_PARAM)
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    const key = Object.hasOwn(downloadErrorTranslationKey, code)
+      ? downloadErrorTranslationKey[code as keyof typeof downloadErrorTranslationKey]
+      : downloadErrorTranslationKey.failed
+    toast.error(t(($) => $[key], { ns: 'appLog' }))
+  }, [t])
+}
 
 type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
 
 export type LogExportCancellation = {
   pending: boolean
-  failed: boolean
+  error: unknown
   onCancel: () => void
 }
 
 type LogExportEmailNotification = {
   state: LogExportEmailState
   pending: boolean
-  updateFailed: boolean
+  updateError: unknown
   onChange: (enabled: boolean) => void
 }
 
@@ -208,14 +234,14 @@ export function useLogExportProgress<TParams extends Record<string, string>, TSt
       ? {
           state: emailState ?? 'off',
           pending: emailStatusLoading || (!!emailUpdateForTask && emailMutation.isPending),
-          updateFailed: emailUpdateFailed,
+          updateError: emailUpdateFailed ? emailMutation.error : null,
           onChange: (enabled: boolean) => emailMutation.mutate({ params, body: { enabled } }),
         }
       : undefined
 
   return {
     task,
-    statusError: statusQuery.isError,
+    statusError: statusQuery.isError ? statusQuery.error : null,
     emailNotification,
     retry: () => {
       void statusQuery.refetch()

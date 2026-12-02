@@ -317,6 +317,7 @@ it('previews CSV rows and submits a Completion export with the list identities',
   await expect
     .poll(() => completionConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ end_user_ids: [endUserId], account_ids: [accountId] })
+  expect(completionConversations.get.mock.lastCall?.[0].query).not.toHaveProperty('sort_by')
 
   await trigger.click()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('CSV rows 4.')
@@ -357,8 +358,11 @@ it('can select identities beyond the visible Logs page and restores the last exp
     .toHaveTextContent(listFormat.format(['Conversations 2', 'CSV rows 4.']))
   await search.click()
   await userEvent.keyboard('{Enter}')
+  await expect.element(picker).toBeVisible()
   expect(conversationLogExports.post).not.toHaveBeenCalled()
   await userEvent.keyboard('{Escape}')
+  await expect.element(picker).not.toBeInTheDocument()
+  await expect.element(dialog).toBeVisible()
 
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   await expect.element(progressDownload).toBeVisible()

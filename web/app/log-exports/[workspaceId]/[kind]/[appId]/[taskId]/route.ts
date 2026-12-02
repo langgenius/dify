@@ -5,8 +5,22 @@ import { basePath } from '@/utils/var'
 const noStore = { 'Cache-Control': 'no-store' }
 const authRetryParam = 'auth_retry'
 
-function logsPagePath(kind: 'conversation' | 'workflow' | 'agent', app: string) {
-  return kind === 'agent' ? `${basePath}/agents/${app}/logs` : `${basePath}/app/${app}/logs`
+type DownloadErrorCode = 'expired' | 'forbidden' | 'not_ready' | 'failed'
+
+function logsPagePath(
+  kind: 'conversation' | 'workflow' | 'agent',
+  app: string,
+  error?: DownloadErrorCode,
+) {
+  const path = kind === 'agent' ? `${basePath}/agents/${app}/logs` : `${basePath}/app/${app}/logs`
+  return error ? `${path}?export_download_error=${error}` : path
+}
+
+function downloadErrorForStatus(status: number): DownloadErrorCode {
+  if (status === 404) return 'expired'
+  if (status === 409) return 'not_ready'
+  if (status === 403) return 'forbidden'
+  return 'failed'
 }
 
 export async function GET(
@@ -87,7 +101,7 @@ export async function GET(
       status: 303,
       headers: {
         ...noStore,
-        Location: logsPagePath(kind, app),
+        Location: logsPagePath(kind, app, downloadErrorForStatus(upstream.status)),
       },
     })
   }

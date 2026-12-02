@@ -172,6 +172,7 @@ it('keeps identities selectable after narrowing the list and exports both select
   fake.console.workspaces.current.summary.get.mockResolvedValue(workspace)
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({
+    accountProfile: { timezone: 'UTC' },
     systemFeatures: { deployment_edition: 'COMMUNITY' },
     currentWorkspace: workspace,
   })
@@ -226,6 +227,28 @@ it('keeps identities selectable after narrowing the list and exports both select
       agent_id: TEST_AGENT_ID,
       task_id: exportTaskId,
     })
+
+    await progress.getByRole('button', { name: 'Close', exact: true }).last().click()
+    exportApi.latest.get.mockResolvedValue({
+      task: {
+        task_id: exportTaskId,
+        status: 'ready',
+        estimated_rows: 3,
+        expires_at: null,
+        identity_labels: [],
+        filters: {
+          start: '2026-11-26T00:00:00Z',
+          end: '2026-12-03T00:00:00Z',
+          sources: [],
+          end_user_ids: [],
+          account_ids: [],
+        },
+      },
+    })
+    await exportButton.click()
+    const lastExport = dialog.getByRole('group', { name: 'Last export' })
+    await expect.element(lastExport.getByText(/Dec 2, 2026/)).toBeVisible()
+    await expect.element(lastExport.getByText(/Dec 3, 2026/)).not.toBeInTheDocument()
   } finally {
     queryClient.clear()
   }

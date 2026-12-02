@@ -36,8 +36,19 @@ type IdentitySearchProcedure<
   TError
 >
 
+const MAX_LOG_IDENTITIES_PER_SOURCE = 100
+
 function deduplicateIdentities(items: LogIdentity[]) {
   return [...new Map(items.map((item) => [identityKey(item), item])).values()]
+}
+
+function clampIdentitiesPerSource(items: LogIdentity[]) {
+  const counts: Record<LogIdentity['source'], number> = { 'end-user': 0, account: 0 }
+  return items.filter((item) => {
+    if (counts[item.source] >= MAX_LOG_IDENTITIES_PER_SOURCE) return false
+    counts[item.source] += 1
+    return true
+  })
 }
 
 export function LogIdentityField<TParams extends Record<string, string>, TError = Error>({
@@ -88,6 +99,9 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   const searching = searchTerm !== '' && (searchTerm !== keyword || searchQuery.isPending)
   const isField = variant === 'field'
   const hasSelection = value.length > 0
+  const selectedKeys = new Set(value.map(identityKey))
+  const selectedBySource: Record<LogIdentity['source'], number> = { 'end-user': 0, account: 0 }
+  for (const item of value) selectedBySource[item.source] += 1
   const label = t(($) => $['table.header.endUser'], { ns: 'appLog' })
   const allLabel = t(($) => $[isField ? 'export.identitiesAll' : 'status.all'], { ns: 'appLog' })
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
@@ -115,7 +129,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         else setSearch(next)
       }}
       value={value}
-      onValueChange={onChange}
+      onValueChange={(next) => onChange(clampIdentitiesPerSource(next))}
       onOpenChange={(open) => {
         if (!open) setSearch('')
       }}
@@ -175,6 +189,15 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                 aria-label={searchLabel}
                 placeholder={searchLabel}
                 enterKeyHint="search"
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.currentTarget.getAttribute('aria-activedescendant')
+                  ) {
+                    event.preventDefault()
+                    event.preventBaseUIHandler()
+                  }
+                }}
               />
             </ComboboxInputGroup>
             {searching || searchQuery.isError ? (
@@ -187,12 +210,18 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
               <ComboboxEmpty>{t(($) => $['export.noIdentities'], { ns: 'appLog' })}</ComboboxEmpty>
             )}
             <ComboboxList<LogIdentity> className="max-h-48">
-              {(item) => (
-                <ComboboxItem<LogIdentity> key={identityKey(item)} value={item}>
-                  <ComboboxItemText>{item.label}</ComboboxItemText>
-                  <ComboboxItemIndicator />
-                </ComboboxItem>
-              )}
+              {(item) => {
+                const key = identityKey(item)
+                const itemDisabled =
+                  !selectedKeys.has(key) &&
+                  selectedBySource[item.source] >= MAX_LOG_IDENTITIES_PER_SOURCE
+                return (
+                  <ComboboxItem<LogIdentity> key={key} value={item} disabled={itemDisabled}>
+                    <ComboboxItemText>{item.label}</ComboboxItemText>
+                    <ComboboxItemIndicator />
+                  </ComboboxItem>
+                )
+              }}
             </ComboboxList>
           </ComboboxPopup>
         </ComboboxPositioner>

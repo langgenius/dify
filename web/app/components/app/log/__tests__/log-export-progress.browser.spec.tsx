@@ -314,6 +314,27 @@ it('lets the user retry when polling export progress fails', async () => {
   await expect.element(progressDownload).toBeVisible()
 })
 
+it('keeps Download available when a follow-up email status poll fails after ready', async () => {
+  let polls = 0
+  nextStatus = () => {
+    polls += 1
+    if (polls === 1) return { status: 'ready', email_notification: 'waiting' }
+    throw apiError({ status: 500, message: 'Internal error' })
+  }
+  const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
+
+  await trigger.click()
+  await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
+  await expect.element(progressDownload).toBeVisible()
+  await expect
+    .element(progressDialog.getByRole('alert'))
+    .toHaveTextContent('appLog.export.statusFailed')
+  await expect.element(progressDownload).toBeVisible()
+  await expect
+    .element(progressDialog.getByRole('button', { name: 'common.operation.retry' }))
+    .toBeVisible()
+})
+
 it('opens task progress after creating an export and resumes polling it when reopened', async () => {
   previewRows = 300
   let current: TaskOverride = { status: 'processing', progress: null }

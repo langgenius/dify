@@ -418,13 +418,10 @@ export function LogExportDialog<
     exportsApi.byTaskId.cancel.post.mutationOptions({
       meta: { errorToast: false },
       onSuccess: (_task, { params: cancelParams }) => {
-        setProgressTask((current) => {
-          if (current?.task_id === cancelParams.task_id) {
-            setOpen(false)
-            return null
-          }
-          return current
-        })
+        if (progressTask?.task_id === cancelParams.task_id) {
+          setProgressTask(null)
+          setOpen(false)
+        }
         toast.success(t(($) => $['export.canceled'], { ns: 'appLog' }))
       },
     }),
@@ -475,9 +472,11 @@ export function LogExportDialog<
               pending:
                 cancelMutation.variables?.params.task_id === progressTask.task_id &&
                 cancelMutation.isPending,
-              failed:
+              error:
                 cancelMutation.variables?.params.task_id === progressTask.task_id &&
-                cancelMutation.isError,
+                cancelMutation.isError
+                  ? cancelMutation.error
+                  : null,
               onCancel: () =>
                 cancelMutation.mutate({ params: { ...params, task_id: progressTask.task_id } }),
             }}
