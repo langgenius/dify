@@ -10,10 +10,12 @@ import type {
   UseQueryOptions,
 } from '@tanstack/react-query'
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+
+const READY_EMAIL_WAIT_TIMEOUT_MS = 10_000
 
 export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
 export type LogExportCancellation = {
@@ -77,7 +79,9 @@ export function useLogExport<
   const [dialog, setDialog] = useState<'filters' | 'progress' | null>(null)
   const [progressTask, setProgressTask] = useState<ConversationLogExportStatusResponse>()
   const [taskIdAtSubmit, setTaskIdAtSubmit] = useState<string>()
+  const readyEmailWaitDeadlineRef = useRef<number | null>(null)
   const openProgress = (task: ConversationLogExportStatusResponse) => {
+    readyEmailWaitDeadlineRef.current = null
     setProgressTask(task)
     setDialog('progress')
   }
@@ -89,12 +93,20 @@ export function useLogExport<
     placeholderData: progressTask,
     staleTime: 0,
     retry: 1,
-    refetchInterval: ({ state }) =>
-      state.status !== 'error' &&
-      (isActive(state.data?.status) ||
-        (state.data?.status === 'ready' && state.data.email_notification === 'waiting'))
-        ? 1500
-        : false,
+    refetchInterval: ({ state }) => {
+      if (state.status === 'error') return false
+      if (isActive(state.data?.status)) {
+        readyEmailWaitDeadlineRef.current = null
+        return 1500
+      }
+      if (state.data?.status === 'ready' && state.data.email_notification === 'waiting') {
+        const now = Date.now()
+        readyEmailWaitDeadlineRef.current ??= now + READY_EMAIL_WAIT_TIMEOUT_MS
+        return now < readyEmailWaitDeadlineRef.current ? 1500 : false
+      }
+      readyEmailWaitDeadlineRef.current = null
+      return false
+    },
   })
   const cancelMutation = useMutation(
     cancelOptions({
