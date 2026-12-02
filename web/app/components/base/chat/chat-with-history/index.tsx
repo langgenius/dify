@@ -182,7 +182,7 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
     setCurrentConversationInputs,
     allInputsHidden,
     initUserVariables,
-  } = useChatWithHistory(installedAppInfo)
+  } = useChatWithHistory(installedAppInfo, { isNewAgent })
   const theme = createTheme(
     appData?.site?.chat_color_theme ?? null,
     appData?.site?.chat_color_theme_inverted ?? false,

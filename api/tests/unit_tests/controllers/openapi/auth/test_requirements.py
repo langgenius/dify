@@ -39,6 +39,7 @@ from controllers.openapi._contract import CapRequestBody, op_of
 from controllers.openapi._errors import (
     OpenApiErrorCode,
     OpenApiErrorFormatter,
+    PrivateAppAccessDenied,
     ServiceApiDisabled,
     SkillsDisabled,
     WebAppAccessRequiresEE,
@@ -48,6 +49,8 @@ from controllers.openapi.app_info import AgentServiceApiApi, ServiceApiApi
 from controllers.openapi.auth import subjects
 from controllers.openapi.auth.context import RouteContractError
 from controllers.openapi.auth.requirements import (
+    SET_AGENT_WEBAPP_ACCESS_OP,
+    SET_WEBAPP_ACCESS_OP,
     CheckAppAccess,
     CheckAppApiEnabled,
     CheckAppMode,
@@ -338,6 +341,26 @@ class TestRequirementsCases:
                     with pytest.raises(Forbidden, match="cannot resolve user for private app check"):
                         CheckAppAccess().run(subject, ctx, sqlite_session)
 
+        def test_refuses_a_private_app_with_a_typed_error_whose_hint_names_both_access_ops(
+            self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            persist(sqlite_session, make_app())
+            subject = account_subject()
+            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            monkeypatch.setattr(FEATURES, lambda: system_features(webapp_auth=False))
+            monkeypatch.setattr(ACCESS_MODE, lambda **_: webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value))
+            monkeypatch.setattr(f"{WEBAPP_AUTH}.is_user_allowed_to_access_webapp", lambda **_: False)
+
+            with pytest.raises(PrivateAppAccessDenied) as refused:
+                CheckAppAccess().run(subject, ctx, sqlite_session)
+
+            assert refused.value.code == 403
+            assert refused.value.error_code == OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED
+            assert refused.value.hint is not None
+            assert SET_WEBAPP_ACCESS_OP in refused.value.hint
+            assert SET_AGENT_WEBAPP_ACCESS_OP in refused.value.hint
+            assert refused.value.hints is None
+
 
 """The /openapi/v1 allow/deny matrix, and a snapshot of the generated document.
 
@@ -503,7 +526,7 @@ DENY_API_DISABLED = Expect(403, ServiceApiDisabled.description)
 DENY_UNKNOWN_APP = Expect(404, "app not found")
 DENY_ACCESS_MODE = Expect(403, "subject_not_allowed_for_access_mode")
 DENY_MODE_UNRESOLVED = Expect(403, "app or access mode not loaded")
-DENY_PRIVATE_APP = Expect(403, "user_not_allowed_for_private_app")
+DENY_PRIVATE_APP = Expect(403, PrivateAppAccessDenied.description)
 DENY_EDITION = Expect(404, note="endpoint-level edition gate, raised before the bearer is read")
 DENY_LICENSE = Expect(403, "license_invalid")
 DENY_RBAC = Expect(403, note="bare werkzeug Forbidden from enforce_rbac_checks")
@@ -614,6 +637,7 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
     Route("apps.list", "GET", "/apps", frozenset({Trait.ACCOUNT_PRIMARY}), query="workspace_id={workspace_id}"),
+    Route("apps.list.everywhere", "GET", "/apps", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.list", "GET", "/workspaces", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.describe", "GET", "/workspaces/{workspace_id}", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.switch", "POST", "/workspaces/{workspace_id}:switch", frozenset({Trait.ACCOUNT_PRIMARY})),
@@ -982,6 +1006,8 @@ ROUTES: tuple[Route, ...] = (
     Route("app_run.chat", "POST", "/apps/{app_id}/chat:run", _RUN_TRAITS),
     Route("app_run.advanced_chat", "POST", "/apps/{app_id}/advanced-chat:run", _RUN_TRAITS),
     Route("app_run.completion", "POST", "/apps/{app_id}/completion:run", _RUN_TRAITS),
+    Route("jobs.wait", "GET", "/apps/{app_id}/jobs/{job_id}:wait", _RUN_TRAITS),
+    Route("jobs.stop", "POST", "/apps/{app_id}/jobs/{job_id}:stop", _RUN_TRAITS),
     Route(
         "app_run.draft.workflow",
         "POST",
@@ -1532,6 +1558,19 @@ _DUAL_SUBJECT_RUN: dict[Case, Expect] = {
     Case.RBAC_ON_LOW_ROLE: ADMIT_NO_WORKSPACE_ROLE,
 }
 
+# The job routes skip the web-access check: a job is found only by its owner, and a draft test has no web access.
+_JOB: dict[Case, Expect] = {
+    **_DUAL_SUBJECT_RUN,
+    Case.EE_ACCOUNT_PRIVATE_REFUSED: ADMIT,
+    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
+    Case.EE_ACCOUNT_MODE_UNRESOLVED: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE_ALL: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
+    Case.EE_EXTERNAL_MODE_UNRESOLVED: ADMIT,
+    Case.RBAC_ON_DENIED: ADMIT,
+}
+
 
 _ACCOUNT_READER_APP: dict[Case, Expect] = {
     Case.MEMBER: ADMIT,
@@ -1585,7 +1624,18 @@ exception is the router's own answer: an external-SSO bearer is refused outside 
 MATRIX: dict[str, dict[Case, Expect]] = {
     "describe.account": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
     "workspaces.list": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
-    "apps.list": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "apps.list": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        # The one app list admits external SSO logins; outside enterprise their pipeline refuses them.
+        Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+    },
+    # No workspace named: no membership check, so a non-member is admitted and lists only its own workspaces' apps.
+    "apps.list.everywhere": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+        Case.NON_MEMBER: ADMIT,
+        Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_SCOPE,
+    },
     "workspaces.switch": dict(_ACCOUNT_MEMBER_NO_ROLE),
     # invite/remove check WORKSPACE_MEMBER_MANAGE; update_role checks WORKSPACE_ROLE_MANAGE
     # (matches check_member_permission's own add/remove vs update split)
@@ -1661,6 +1711,8 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "app_run.chat": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.advanced_chat": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.completion": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
+    "jobs.wait": dict(_JOB),
+    "jobs.stop": dict(_JOB),
     "app_run.stop": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.stop.task": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "human_input_form.get": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
@@ -1936,12 +1988,19 @@ def _settings_req(
     return (*base, CheckWorkspaceRole(roles)) if roles is not None else base
 
 
-_RESOURCE_RUN = (
+_RESOURCE_JOB = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
-    CheckAppAccess(),
+)
+_RESOURCE_RUN = (*_RESOURCE_JOB, CheckAppAccess())
+
+# apps.list and apps.list.everywhere are one handler: a workspace is optional.
+_REQ_APPS_LIST: tuple[Requirement, ...] = (
+    CheckSubject(allowed=(AccountSubject, ResourceAccessSubject, ExternalSsoSubject)),
+    CheckScope(Scope.APPS_READ),
+    CheckWorkspaceMember(),
 )
 
 DECLARED: dict[str, tuple[Requirement, ...]] = {
@@ -1997,7 +2056,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
         ),
         CheckWorkspaceRole(_OWNER_ADMIN),
     ),
-    "apps.list": (CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)), *_REQ_ACCOUNT_APPS_READ_MEMBER[1:]),
+    "apps.list": _REQ_APPS_LIST,
+    "apps.list.everywhere": _REQ_APPS_LIST,
     "workspaces.list": (
         CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
         *_REQ_ACCOUNT_WORKSPACE_READ[1:],
@@ -2091,6 +2151,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_run.chat": _RESOURCE_RUN,
     "app_run.advanced_chat": _RESOURCE_RUN,
     "app_run.completion": _RESOURCE_RUN,
+    "jobs.wait": _RESOURCE_JOB,
+    "jobs.stop": _RESOURCE_JOB,
     "app_run.draft.workflow": _draft_req(_auth_matrix_AppMode.WORKFLOW),
     "app_run.draft.advanced_chat": _draft_req(_auth_matrix_AppMode.ADVANCED_CHAT),
     "app_workflow.run.list": _REQ_RUN_HISTORY,
@@ -2407,6 +2469,7 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "task_id": str(uuid.uuid4()),
         "form_token": uuid.uuid4().hex,
         "run_id": str(uuid.uuid4()),
+        "job_id": str(uuid.uuid4()),
         "version_id": str(uuid.uuid4()),
         "skill_id": str(uuid.uuid4()),
         "env_id": str(uuid.uuid4()),
@@ -2693,6 +2756,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("put", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "422", "default"}),
     ("delete", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "default"}),
     ("get", "/_health"): frozenset({"200", "default"}),
+    ("post", "/mcp"): frozenset({"200", "default"}),
     ("get", "/_version"): frozenset({"200", "default"}),
     ("get", "/account"): frozenset({"200", "default"}),
     ("get", "/account/sessions"): frozenset({"200", "422", "default"}),
@@ -2734,6 +2798,8 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("post", "/apps/{app_id}/chat:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/advanced-chat:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/completion:run"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/jobs/{job_id}:wait"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}/jobs/{job_id}:stop"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/draft/workflow:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/draft/advanced-chat:run"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs"): frozenset({"200", "422", "default"}),
@@ -3102,6 +3168,21 @@ class TestAuthMatrixCases:
             "webapp_access.set",
             "webapp_access.describe.agent",
             "webapp_access.set.agent",
+            "workspaces.describe",
+            "skills.list",
+            "skills.describe",
+            "skills.versions",
+            "skills.export",
+            "skills.publish",
+            "skills.import",
+            "knowledge_bases.list",
+            "knowledge_fs.ls",
+            "knowledge_fs.tree",
+            "knowledge_fs.grep",
+            "knowledge_fs.find",
+            "knowledge_fs.diff",
+            "knowledge_fs.cat",
+            "knowledge_fs.stat",
         }
 
     @staticmethod
@@ -3130,7 +3211,7 @@ class TestAuthMatrixCases:
         # The remainder is the device-flow, documentation and catalog surface. Its size is
         # pinned rather than enumerated: a list of exemptions rots silently — the one this
         # replaced still named `swagger.json`, a route that is not registered at all.
-        assert len(unguarded) == 14
+        assert len(unguarded) == 15
 
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES, ids=[route.id for route in ROUTES])

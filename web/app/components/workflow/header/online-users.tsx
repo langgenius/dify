@@ -6,11 +6,11 @@ import type { CursorPosition, OnlineUser } from '../collaboration/types/collabor
 import { AvatarGroup } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { queryOptions, skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
@@ -53,7 +53,6 @@ const OnlineUsers = () => {
   })
   const currentUserId = currentUser.id
   const reactFlow = useReactFlow()
-  const [dropdownOpen, setDropdownOpen] = useState(false)
   const avatarAppId =
     isConnected && isCollaborationEnabled && !upgradeDialog && onlineUsers.length > 0
       ? appId
@@ -191,10 +190,8 @@ const OnlineUsers = () => {
 
   return (
     <Popover
-      open={dropdownOpen}
       onOpenChange={(open) => {
         if (open && avatarAppId) void refetchAvatars()
-        setDropdownOpen(open)
       }}
     >
       <PopoverTrigger
@@ -227,18 +224,14 @@ const OnlineUsers = () => {
           const isCurrentUser = user.user_id === currentUserId
           const avatarUrl = isConnected ? avatarUrls?.[user.sid] : undefined
           return (
-            <button
-              type="button"
+            <PopoverClose
               key={user.sid}
               disabled={isCurrentUser}
               className={cn(
                 'flex w-full items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 !isCurrentUser && 'hover:bg-state-base-hover',
               )}
-              onClick={() => {
-                jumpToUserCursor(user.user_id)
-                setDropdownOpen(false)
-              }}
+              onClick={() => jumpToUserCursor(user.user_id)}
             >
               <CollaboratorAvatar size="sm" collaborator={toCollaborator(user, avatarUrl)} />
               {renderDisplayName(
@@ -246,7 +239,7 @@ const OnlineUsers = () => {
                 'system-sm-regular text-text-primary',
                 'system-xs-regular text-text-tertiary',
               )}
-            </button>
+            </PopoverClose>
           )
         })}
       </PopoverContent>

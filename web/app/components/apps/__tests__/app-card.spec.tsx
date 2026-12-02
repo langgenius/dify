@@ -11,6 +11,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { toast } from '@/app/notifications'
+import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -353,6 +354,51 @@ describe('AppCard', () => {
         params: { app_id: starredApp.id },
       })
     })
+  })
+
+  it('optimistically sets aria-pressed on star before resolution and rolls back with toast on error', async () => {
+    const user = userEvent.setup()
+    const pendingStar = createDeferred<{ result: 'success' }>()
+    api.star.mockReturnValueOnce(pendingStar.promise)
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(starToggle)
+
+    await waitFor(() => expect(starToggle).toHaveAttribute('aria-pressed', 'true'))
+    expect(api.star).toHaveBeenCalledExactlyOnceWith({ params: { app_id: mockApp.id } })
+
+    await act(async () => {
+      pendingStar.reject(new Error('Star failed'))
+    })
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Star failed'))
+    expect(starToggle).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('optimistically clears aria-pressed on unstar before resolution and rolls back with toast on error', async () => {
+    const user = userEvent.setup()
+    const pendingUnstar = createDeferred<{ result: 'success' }>()
+    api.unstar.mockReturnValueOnce(pendingUnstar.promise)
+    const starredApp = createMockApp({ is_starred: true })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={starredApp} />)
+
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(starToggle)
+
+    await waitFor(() => expect(starToggle).toHaveAttribute('aria-pressed', 'false'))
+    expect(api.unstar).toHaveBeenCalledExactlyOnceWith({ params: { app_id: starredApp.id } })
+
+    await act(async () => {
+      pendingUnstar.reject(new Error('Unstar failed'))
+    })
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Unstar failed'))
+    expect(starToggle).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('should expose the same operations from the card context menu', async () => {
@@ -1020,7 +1066,7 @@ describe('AppCard', () => {
       try {
         fireEvent.focus(starredLink)
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(80)
+          await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
         })
         expect(api.appDetail).toHaveBeenCalledTimes(1)
         expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: starredApp.id })
