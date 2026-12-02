@@ -2746,7 +2746,6 @@ export default interface Resources {
     'platformPicker.addConflict': "The selected contacts couldn't be added because the data conflicts. Refresh the list and try again. Your selection has been kept."
     'platformPicker.addFailed': "The selected contacts couldn't be added. Your selection has been kept."
     'platformPicker.addForbidden': 'Adding platform contacts requires centralized IM management and permission to manage contacts.'
-    'platformPicker.allMembers': 'All Members'
     'platformPicker.description': 'Choose Platform contacts that are not already in this workspace Contacts directory.'
     'platformPicker.empty': 'No available Platform contacts match this search.'
     'platformPicker.error': "Platform contacts couldn't be loaded."

@@ -9,7 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { memo, useCallback, useLayoutEffect } from 'react'
+import { useCallback, useLayoutEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHumanInputMigration } from './context'
 
@@ -87,7 +87,7 @@ const HumanInputMigrationDialog = ({
   )
 }
 
-export default memo(HumanInputMigrationDialog)
+export default HumanInputMigrationDialog
 
 export function HumanInputMigrationConfirmation({ ownerId }: { ownerId: string }) {
   const migration = useHumanInputMigration()
