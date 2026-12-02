@@ -1,6 +1,5 @@
 'use client'
 
-import type { AgentSoulAppFeaturesConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { Features } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
@@ -56,8 +55,7 @@ function AgentContentModerationSettingsContent() {
       })
       setAppFeatures((appFeatures) => ({
         ...appFeatures,
-        sensitive_word_avoidance:
-          nextModeration as AgentSoulAppFeaturesConfig['sensitive_word_avoidance'],
+        sensitive_word_avoidance: nextModeration,
       }))
     },
     [featuresStore, setAppFeatures],

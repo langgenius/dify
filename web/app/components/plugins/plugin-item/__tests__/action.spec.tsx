@@ -59,7 +59,7 @@ const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps =>
   author: 'test-author',
   pluginUniqueIdentifier: 'test-author/test-plugin@1.0.0',
   pluginName: 'test-plugin',
-  category: 'tool' as PluginCategoryEnum,
+  category: 'tool',
   isShowFetchNewVersion: false,
   isShowInfo: false,
   isShowDelete: true,

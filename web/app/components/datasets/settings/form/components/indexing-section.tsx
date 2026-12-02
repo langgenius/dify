@@ -136,7 +136,7 @@ const IndexingSection = ({
           </div>
           <div className="min-w-0 grow">
             <IndexMethod
-              value={indexMethod!}
+              value={indexMethod}
               disabled={!currentDataset?.embedding_available || readonly}
               onChange={setIndexMethod}
               currentValue={currentDataset.indexing_technique ?? undefined}

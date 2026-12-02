@@ -68,7 +68,7 @@ const WorkflowVariableBlockComponent = ({
   const [localAvailableVariables, setLocalAvailableVariables] = useState<NodeOutPutVar[]>(
     availableVariables || [],
   )
-  const node = localWorkflowNodesMap![variables[isRagVar ? 1 : 0]!]
+  const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
   const sourceNodeId = variables[isRagVar ? 1 : 0]

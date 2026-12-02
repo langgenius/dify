@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
@@ -62,12 +61,12 @@ const defaultHookReturn: HookReturn = {
     data: [] as ConversationItem[],
     has_more: false,
     limit: 20,
-  } as AppConversationData,
+  },
   appConversationData: {
     data: [] as ConversationItem[],
     has_more: false,
     limit: 20,
-  } as AppConversationData,
+  },
   appConversationDataLoading: false,
   appChatListData: {
     data: [] as ConversationItem[],
@@ -80,7 +79,7 @@ const defaultHookReturn: HookReturn = {
   conversationList: [],
   setShowNewConversationItemInList: vi.fn(),
   newConversationInputs: {},
-  newConversationInputsRef: { current: {} } as unknown as RefObject<Record<string, unknown>>,
+  newConversationInputsRef: { current: {} },
   handleNewConversationInputsChange: vi.fn(),
   inputsForms: [],
   handleNewConversation: vi.fn(),

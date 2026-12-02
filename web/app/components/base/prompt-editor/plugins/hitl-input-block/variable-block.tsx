@@ -57,7 +57,7 @@ const HITLInputVariableBlockComponent = ({
   })()
   const [localWorkflowNodesMap, setLocalWorkflowNodesMap] =
     useState<WorkflowNodesMap>(workflowNodesMap)
-  const node = localWorkflowNodesMap![variables[isRagVar ? 1 : 0]!]
+  const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
   const variableValid = useMemo(() => {

@@ -651,7 +651,7 @@ describe('CheckCode', () => {
         ...window.location,
         origin: 'https://saas.dify.dev',
         replace: locationReplace,
-      } as unknown as Location)
+      })
 
       render(
         <QueryClientProvider client={queryClient}>

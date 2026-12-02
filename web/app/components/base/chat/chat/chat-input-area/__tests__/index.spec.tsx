@@ -141,8 +141,8 @@ const makeFile = (overrides: Partial<FileEntity> = {}): FileEntity =>
 // Helpers
 // ---------------------------------------------------------------------------
 const getTextarea = () =>
-  (screen.queryByPlaceholderText(/inputPlaceholder/i) ||
-    screen.queryByPlaceholderText(/inputDisabledPlaceholder/i)) as HTMLTextAreaElement | null
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputPlaceholder/i) ||
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputDisabledPlaceholder/i)
 
 // ---------------------------------------------------------------------------
 // Tests

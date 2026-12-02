@@ -102,7 +102,7 @@ const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
             {step === InstallStep.readyToInstall && (
               <Install
                 uniqueIdentifier={uniqueIdentifier}
-                payload={manifest!}
+                payload={manifest}
                 onCancel={onClose}
                 onInstalled={handleInstalled}
                 onFailed={handleFailed}
@@ -112,7 +112,7 @@ const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
             )}
             {completedSteps.includes(step) && (
               <Installed
-                payload={manifest!}
+                payload={manifest}
                 isMarketPayload
                 isFailed={step === InstallStep.installFailed}
                 errMsg={errorMsg}
