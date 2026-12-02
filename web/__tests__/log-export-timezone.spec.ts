@@ -41,6 +41,7 @@ describe('log date filters', () => {
   })
 
   it('generates offset-free Agent bounds in the account timezone', () => {
+    const anchoredAt = Date.now()
     expect(toAgentLogQuery(defaultAgentLogFilters, 'UTC')).toEqual({
       start: '2026-11-23 20:15',
       end: '2026-11-30 20:16',
@@ -48,6 +49,11 @@ describe('log date filters', () => {
     expect(toAgentLogQuery(defaultAgentLogFilters, 'Asia/Shanghai')).toEqual({
       start: '2026-11-24 04:15',
       end: '2026-12-01 04:16',
+    })
+    vi.setSystemTime(new Date('2026-11-30T20:19:00Z'))
+    expect(toAgentLogQuery(defaultAgentLogFilters, 'UTC', anchoredAt)).toEqual({
+      start: '2026-11-23 20:15',
+      end: '2026-11-30 20:16',
     })
   })
 

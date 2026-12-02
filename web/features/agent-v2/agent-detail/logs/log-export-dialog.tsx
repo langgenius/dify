@@ -35,6 +35,7 @@ export function AgentLogExportDialog({
 }) {
   const { t } = useTranslation(['appLog', 'agentV2'])
   const [selection, setSelection] = useState(currentFilters)
+  const [openedAt, setOpenedAt] = useState(() => Date.now())
   const planState = useCloudSandboxPlanStatus()
   const params = { agent_id: agentId }
   const taskParams = (taskId: string) => ({ ...params, task_id: taskId })
@@ -44,7 +45,7 @@ export function AgentLogExportDialog({
       select: (agent) => agent.name,
     }),
   )
-  const query = toAgentLogQuery(selection, timezone)
+  const query = toAgentLogQuery(selection, timezone, openedAt)
   const { create, latest, preview, dialogState, progressState, onViewProgress } = useLogExport({
     enabled: planState === 'unrestricted',
     latestOptions: exportsApi.latest.get.queryOptions({ input: { params } }),
@@ -72,7 +73,10 @@ export function AgentLogExportDialog({
       planState={planState}
       timezone={timezone}
       onOpenChange={(next) => {
-        if (next) setSelection(currentFilters)
+        if (next) {
+          setSelection(currentFilters)
+          setOpenedAt(Date.now())
+        }
         dialogState.onOpenChange(next)
       }}
       progress={progressState && { ...progressState, fileUrl: fileUrl(progressState.taskId) }}

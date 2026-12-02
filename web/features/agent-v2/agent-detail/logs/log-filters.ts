@@ -35,8 +35,9 @@ export const defaultAgentLogFilters: AgentLogFilters = {
 export function toAgentLogQuery(
   { period, customRange, sources, identities }: AgentLogFilters,
   timezone: string,
+  referenceTime?: dayjs.ConfigType,
 ): AgentLogFilterQuery {
-  const now = dayjs().tz(timezone)
+  const now = dayjs(referenceTime).tz(timezone)
   const format = 'YYYY-MM-DD HH:mm'
   const range =
     period === 'custom' && customRange ? customLogDateRange(customRange, timezone) : undefined
