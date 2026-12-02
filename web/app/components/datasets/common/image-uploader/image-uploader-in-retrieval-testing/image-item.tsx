@@ -72,7 +72,7 @@ const ImageItem = ({ file, showDeleteAction, onRemove, onReUpload, onPreview }: 
         </IconButton>
       )}
       {progress >= 0 && !fileIsUploaded(file) && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center border-2 border-effects-image-frame bg-background-overlay-alt">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center border-2 border-effects-image-frame bg-background-overlay-alt">
           <ProgressCircle
             value={progress}
             color="white"
