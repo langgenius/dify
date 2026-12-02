@@ -15,6 +15,7 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Pagination } from '@langgenius/dify-ui/pagination'
@@ -55,6 +56,7 @@ import { hasPermission } from '@/utils/permission'
 import { EditWorkspaceContent } from './edit-workspace-content'
 import { InviteModal } from './invite-modal'
 import { InvitedRow } from './invited-row'
+import { MemberAccessNotice } from './member-access-notice'
 import { MemberDetailsContent } from './member-details-content'
 import { MemberRow } from './member-row'
 import { MembersHeaderCard } from './members-header-card'
@@ -154,6 +156,13 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   // TODO(subscription-downgrade-preview): Use the real member limit and upgrade permission once available.
   const preview =
     systemFeatures.deployment_edition === 'CLOUD' && subscriptionDowngradePreview.enabled
+  // TODO(subscription-downgrade-preview): Show the notice from the workspace member lock state.
+  const showMemberLimitNotice = preview && subscriptionDowngradePreview.showMemberLimitNotice
+  // TODO(subscription-downgrade-preview): Replace the example status with the workspace member lock state.
+  const previewDisabledMemberId =
+    preview && page === 1
+      ? joinedAccounts.find((account) => account.role !== 'owner')?.id
+      : undefined
   const canUpgrade = !preview || canManageDowngradeBilling(isCurrentWorkspaceManager)
   const memberLimit =
     features.plan !== 'team' && features.members.limit !== 'unlimited'
@@ -316,22 +325,25 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   </div>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                {isMemberFull &&
-                  (canUpgrade ? (
-                    <UpgradeBtn className="shrink-0" loc="member-invite" />
-                  ) : (
-                    <span className="system-xs-regular text-text-tertiary">
-                      {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
-                    </span>
-                  ))}
-                {canManageMembers && !preview && (
-                  <div className="shrink-0">
-                    <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
-                  </div>
-                )}
-              </div>
+              {!showMemberLimitNotice && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {isMemberFull &&
+                    (canUpgrade ? (
+                      <UpgradeBtn className="shrink-0" loc="member-invite" />
+                    ) : (
+                      <span className="system-xs-regular text-text-tertiary">
+                        {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
+                      </span>
+                    ))}
+                  {canManageMembers && !preview && (
+                    <div className="shrink-0">
+                      <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
+                    </div>
+                  )}
+                </div>
+              )}
             </MembersHeaderCard>
+            {showMemberLimitNotice && <MemberAccessNotice canUpgrade={canUpgrade} />}
             <div
               ref={listRef}
               tabIndex={-1}
@@ -339,11 +351,14 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <table className="w-full min-w-150 table-fixed">
+              <table
+                className={cn('w-full table-fixed', canManageMembers ? 'min-w-190' : 'min-w-178')}
+              >
                 <colgroup>
                   <col className="w-65" />
                   <col className="w-30" />
                   <col />
+                  <col className="w-40" />
                   {canManageMembers && <col className="w-12" />}
                 </colgroup>
                 <thead>
@@ -356,6 +371,12 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     </th>
                     <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {roleColumnLabel}
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary"
+                    >
+                      {t(($) => $['members.status'], { ns: 'workspaceMembers' })}
                     </th>
                     {canManageMembers && <td />}
                   </tr>
@@ -379,6 +400,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                         })
                       }}
                       isCurrentUser={userProfileEmail === account.email}
+                      isDisabled={account.id === previewDisabledMemberId}
                       canManage={canManageMembers}
                       canTransferOwnership={
                         isCurrentWorkspaceOwner && features.is_allow_transfer_workspace
@@ -683,7 +705,7 @@ export function MembersPage() {
   return (
     <>
       {canManageMembers && workspaceId && <PendingInvitationsPrefetch workspaceId={workspaceId} />}
-      <Suspense fallback={<MembersPageSkeleton />}>
+      <Suspense fallback={<MembersPageSkeleton canManageMembers={canManageMembers} />}>
         <MembersPageContent language={language} canManageMembers={canManageMembers} />
       </Suspense>
     </>

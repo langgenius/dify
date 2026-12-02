@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Quản lý quyền truy cập của thành viên hoặc <upgrade>nâng cấp gói của bạn</upgrade>.",
+  "members.accessLimited": "Một số thành viên không thể truy cập không gian làm việc này do giới hạn của gói.",
   "members.adminTip": "Có thể xây dựng ứng dụng và quản lý cài đặt nhóm",
   "members.alreadyInTeam": "Đã ở trong nhóm",
   "members.alreadyInTeamTip": "Những người dùng này đã có quyền truy cập vào không gian làm việc này.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Gửi lời mời",
   "members.sendInviteCount_one": "Gửi {{count}} lời mời",
   "members.sendInviteCount_other": "Gửi {{count}} lời mời",
+  "members.status": "Trạng thái",
+  "members.statusActive": "Đang hoạt động",
+  "members.statusDisabled": "Đã tắt",
   "members.transferModal.codeLabel": "Mã xác thực",
   "members.transferModal.codePlaceholder": "Dán mã 6 chữ số",
   "members.transferModal.continue": "Tiếp tục",

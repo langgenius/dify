@@ -30,6 +30,7 @@ const renderMemberRow = (onRemove = vi.fn()) => {
                 onRemove={onRemove}
                 member={member}
                 isCurrentUser={false}
+                isDisabled={false}
                 canManage
                 canTransferOwnership={false}
                 allowMultipleRoles={false}

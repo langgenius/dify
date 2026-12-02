@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "सदस्यों का एक्सेस प्रबंधित करें या <upgrade>अपनी योजना अपग्रेड करें</upgrade>।",
+  "members.accessLimited": "योजना की सीमाओं के कारण कुछ सदस्य इस वर्कस्पेस को एक्सेस नहीं कर सकते।",
   "members.adminTip": "ऐप्स बना सकते हैं और टीम सेटिंग्स का प्रबंधन कर सकते हैं",
   "members.alreadyInTeam": "पहले से टीम में हैं",
   "members.alreadyInTeamTip": "इन उपयोगकर्ताओं के पास पहले से इस वर्कस्पेस की पहुंच है।",
@@ -75,6 +77,9 @@
   "members.sendInvite": "आमंत्रण भेजें",
   "members.sendInviteCount_one": "{{count}} आमंत्रण भेजें",
   "members.sendInviteCount_other": "{{count}} आमंत्रण भेजें",
+  "members.status": "स्थिति",
+  "members.statusActive": "सक्रिय",
+  "members.statusDisabled": "विकलांग",
   "members.transferModal.codeLabel": "पुष्टिकरण कोड",
   "members.transferModal.codePlaceholder": "6 अंकों का कोड पेस्ट करें",
   "members.transferModal.continue": "जारी रखें",

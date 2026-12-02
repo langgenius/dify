@@ -247,6 +247,12 @@ describe('MembersPage', () => {
     const row = screen.getByRole('row', { name: /admin@example.com/ })
     expect(within(row).getByRole('cell', { name: 'active:1700000000000' })).toBeInTheDocument()
     expect(within(row).getByRole('cell', { name: 'Admin' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('columnheader', { name: 'workspaceMembers.members.status' }),
+    ).toBeInTheDocument()
+    expect(
+      within(row).getByRole('cell', { name: 'workspaceMembers.members.statusActive' }),
+    ).toBeInTheDocument()
     expect(within(row).getByRole('button', { name: 'Admin User' })).not.toHaveTextContent(
       'admin@example.com',
     )

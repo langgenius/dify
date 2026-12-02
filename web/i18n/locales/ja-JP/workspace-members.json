@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "メンバーのアクセス権を管理するか、<upgrade>プランをアップグレード</upgrade>してください。",
+  "members.accessLimited": "プランの制限により、一部のメンバーはこのワークスペースにアクセスできません。",
   "members.adminTip": "アプリの構築およびチーム設定の管理ができます",
   "members.alreadyInTeam": "すでにチームに参加済み",
   "members.alreadyInTeamTip": "これらのユーザーはすでにこのワークスペースにアクセスできます。",
@@ -75,6 +77,9 @@
   "members.sendInvite": "招待を送る",
   "members.sendInviteCount_one": "{{count}} 件の招待を送信",
   "members.sendInviteCount_other": "{{count}} 件の招待を送信",
+  "members.status": "ステータス",
+  "members.statusActive": "アクティブ",
+  "members.statusDisabled": "無効",
   "members.transferModal.codeLabel": "認証コード",
   "members.transferModal.codePlaceholder": "6 桁のコードを入力してください",
   "members.transferModal.continue": "続行する",

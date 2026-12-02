@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Üye erişimini yönetin veya <upgrade>planınızı yükseltin</upgrade>.",
+  "members.accessLimited": "Plan sınırları nedeniyle bazı üyeler bu çalışma alanına erişemiyor.",
   "members.adminTip": "Uygulama oluşturabilir ve takım ayarlarını yönetebilir",
   "members.alreadyInTeam": "Zaten ekipte",
   "members.alreadyInTeamTip": "Bu kullanıcıların bu çalışma alanına zaten erişimi var.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Davetleri gönder",
   "members.sendInviteCount_one": "{{count}} davet gönder",
   "members.sendInviteCount_other": "{{count}} davet gönder",
+  "members.status": "Durum",
+  "members.statusActive": "Aktif",
+  "members.statusDisabled": "Devre Dışı",
   "members.transferModal.codeLabel": "Doğrulama kodu",
   "members.transferModal.codePlaceholder": "6 haneli kodu yapıştırın",
   "members.transferModal.continue": "Devam et",

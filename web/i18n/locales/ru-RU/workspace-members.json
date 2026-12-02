@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Управляйте доступом участников или <upgrade>перейдите на более высокий тариф</upgrade>.",
+  "members.accessLimited": "Из-за ограничений тарифа некоторые участники не могут получить доступ к этому рабочему пространству.",
   "members.adminTip": "Может создавать приложения и управлять настройками команды",
   "members.alreadyInTeam": "Уже в команде",
   "members.alreadyInTeamTip": "Эти пользователи уже имеют доступ к этому рабочему пространству.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Отправить приглашения",
   "members.sendInviteCount_one": "Отправить {{count}} приглашение",
   "members.sendInviteCount_other": "Отправить {{count}} приглашения",
+  "members.status": "Статус",
+  "members.statusActive": "Активен",
+  "members.statusDisabled": "Отключено",
   "members.transferModal.codeLabel": "Код подтверждения",
   "members.transferModal.codePlaceholder": "Вставьте 6-значный код",
   "members.transferModal.continue": "Продолжайте",

@@ -8295,6 +8295,8 @@ export default interface Resources {
     'nodes.questionClassifiers.topicPlaceholder': 'Write your topic name'
   }
   workspaceMembers: {
+    'members.accessLimitRecovery': 'Manage member access or <upgrade>upgrade your plan</upgrade>.'
+    'members.accessLimited': 'Some members can’t access this workspace due to plan limits.'
     'members.adminTip': 'Can build apps & manage team settings'
     'members.alreadyInTeam': 'Already in team'
     'members.alreadyInTeamTip': 'These users already have access to this workspace.'
@@ -8368,6 +8370,9 @@ export default interface Resources {
     'members.selectRole': 'Select a role'
     'members.sendInvite': 'Send invitations'
     'members.sendInviteCount': 'Send {{count}} invitation' | 'Send {{count}} invitations'
+    'members.status': 'Status'
+    'members.statusActive': 'Active'
+    'members.statusDisabled': 'Disabled'
     'members.transferModal.codeLabel': 'Verification code'
     'members.transferModal.codePlaceholder': 'Paste the 6-digit code'
     'members.transferModal.continue': 'Continue'

@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Kelola akses anggota atau <upgrade>tingkatkan paket Anda</upgrade>.",
+  "members.accessLimited": "Beberapa anggota tidak dapat mengakses workspace ini karena batas paket.",
   "members.adminTip": "Dapat membangun aplikasi & mengelola pengaturan tim",
   "members.alreadyInTeam": "Sudah ada di tim",
   "members.alreadyInTeamTip": "Pengguna ini sudah memiliki akses ke ruang kerja ini.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Kirim undangan",
   "members.sendInviteCount_one": "Kirim {{count}} undangan",
   "members.sendInviteCount_other": "Kirim {{count}} undangan",
+  "members.status": "Status",
+  "members.statusActive": "Aktif",
+  "members.statusDisabled": "Dinonaktifkan",
   "members.transferModal.codeLabel": "Kode verifikasi",
   "members.transferModal.codePlaceholder": "Tempel kode 6 digit",
   "members.transferModal.continue": "Terus",

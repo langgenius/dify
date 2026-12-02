@@ -120,11 +120,12 @@ export const InvitedRow = ({ ref, invitee, canManage, onRevoke }: InvitedRowProp
           </div>
         </div>
       </td>
-      <td className="py-2">
-        <InvitedStatus expiresAt={invitee.expiresAt} />
-      </td>
+      <td />
       <td className="px-3 py-2">
         <RoleBadges roleNames={[invitee.roleName]} />
+      </td>
+      <td className="px-3 py-2">
+        <InvitedStatus expiresAt={invitee.expiresAt} />
       </td>
       {canManage && (
         <td className="px-3 py-2">

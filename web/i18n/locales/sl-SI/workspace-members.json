@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Upravljajte dostop članov ali <upgrade>nadgradite svoj paket</upgrade>.",
+  "members.accessLimited": "Nekateri člani zaradi omejitev paketa ne morejo dostopati do tega delovnega prostora.",
   "members.adminTip": "Lahko ustvarja aplikacije in upravlja nastavitve ekipe",
   "members.alreadyInTeam": "Že v ekipi",
   "members.alreadyInTeamTip": "Ti uporabniki že imajo dostop do tega delovnega prostora.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Pošlji povabila",
   "members.sendInviteCount_one": "Pošlji {{count}} povabilo",
   "members.sendInviteCount_other": "Pošlji {{count}} povabil",
+  "members.status": "Stanje",
+  "members.statusActive": "Aktivno",
+  "members.statusDisabled": "Onemogočeno",
   "members.transferModal.codeLabel": "Koda za potrditev",
   "members.transferModal.codePlaceholder": "Prilepite 6-mestno kodo",
   "members.transferModal.continue": "Nadaljuj",

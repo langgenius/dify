@@ -2,6 +2,7 @@ import type {
   MemberInviteResponse,
   PendingWorkspaceInvitationResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
@@ -14,7 +15,11 @@ import { apiError, installFakeApi } from '@/test/fake-api'
 import { MembersPage } from '../index'
 
 // TODO(subscription-downgrade-preview): Use real downgrade and role states after API integration.
-const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: false }))
+const preview = vi.hoisted(() => ({
+  enabled: false,
+  canUpgrade: false,
+  showMemberLimitNotice: false,
+}))
 // boundary: Real invitation tests and downgrade scenarios choose their own preview state.
 vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
   subscriptionDowngradePreview: preview,
@@ -22,6 +27,7 @@ vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
 
 beforeEach(() => {
   preview.enabled = false
+  preview.showMemberLimitNotice = false
 })
 
 let fake: ReturnType<typeof installFakeApi>
@@ -148,23 +154,77 @@ const sendInvite = async (screen: Awaited<ReturnType<typeof render>>, emails: st
   await screen.getByRole('button', { name: /members\.sendInvite/ }).click()
 }
 
-it('previews the member limit without offering invitation or plan upgrade controls', async () => {
-  preview.enabled = true
-  const queryClient = setup([])
-  const screen = await render(
-    <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
-    </QueryClientTestProvider>,
-  )
+it.each([true, false])(
+  'previews the member limit without offering upgrade controls (notice=%s)',
+  async (showNotice) => {
+    preview.enabled = true
+    preview.showMemberLimitNotice = showNotice
+    const queryClient = setup([])
+    fake.console.workspaces.current.members.get.mockResolvedValue({
+      accounts: ['owner', 'admin', 'editor'].map((role) => ({
+        id: role,
+        name: role,
+        email: `${role}@example.com`,
+        avatar: null,
+        avatar_url: null,
+        created_at: 1770000000,
+        last_login_at: null,
+        last_active_at: null,
+        role,
+        status: 'active',
+      })),
+    })
+    const screen = await render(
+      <QueryClientTestProvider queryClient={queryClient}>
+        <NuqsTestingAdapter>
+          <MembersPage />
+        </NuqsTestingAdapter>
+      </QueryClientTestProvider>,
+    )
 
-  await expect.element(screen.getByText('billing.planLimit.contactWorkspaceAdmin')).toBeVisible()
-  await expect
-    .element(screen.getByRole('button', { name: /members\.invite$/ }))
-    .not.toBeInTheDocument()
-  await expect
-    .element(screen.getByRole('button', { name: 'billing.upgradeBtn.encourage' }))
-    .not.toBeInTheDocument()
-})
+    const notice = screen.getByText(/workspaceMembers\.members\.accessLimited/)
+    if (showNotice) {
+      await expect.element(notice).toBeVisible()
+      await expect
+        .element(notice)
+        .toHaveTextContent(
+          'workspaceMembers.members.accessLimited billing.planLimit.contactWorkspaceAdmin',
+        )
+    } else {
+      await expect.element(notice).not.toBeInTheDocument()
+      await expect
+        .element(screen.getByText('billing.planLimit.contactWorkspaceAdmin'))
+        .toBeVisible()
+    }
+    await expect
+      .element(
+        screen
+          .getByRole('row', { name: /owner@example\.com/ })
+          .getByRole('cell', { name: 'workspaceMembers.members.statusActive' }),
+      )
+      .toBeVisible()
+    await expect
+      .element(
+        screen
+          .getByRole('row', { name: /admin@example\.com/ })
+          .getByRole('cell', { name: 'workspaceMembers.members.statusDisabled' }),
+      )
+      .toBeVisible()
+    await expect
+      .element(
+        screen
+          .getByRole('row', { name: /editor@example\.com/ })
+          .getByRole('cell', { name: 'workspaceMembers.members.statusActive' }),
+      )
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: /members\.invite$/ }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: 'billing.upgradeBtn.encourage' }))
+      .not.toBeInTheDocument()
+  },
+)
 
 it('lists everyone who has not joined yet as invited in the members table', async () => {
   const email = 'invited@example.com'

@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "أدِر وصول الأعضاء أو <upgrade>رقِّ خطتك</upgrade>.",
+  "members.accessLimited": "يتعذّر على بعض الأعضاء الوصول إلى مساحة العمل هذه بسبب حدود الخطة.",
   "members.adminTip": "يمكنه بناء التطبيقات وإدارة إعدادات الفريق",
   "members.alreadyInTeam": "موجود بالفعل في الفريق",
   "members.alreadyInTeamTip": "هؤلاء المستخدمون لديهم بالفعل إمكانية الوصول إلى مساحة العمل هذه.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "إرسال الدعوات",
   "members.sendInviteCount_one": "إرسال {{count}} دعوة",
   "members.sendInviteCount_other": "إرسال {{count}} دعوة",
+  "members.status": "الحالة",
+  "members.statusActive": "نشط",
+  "members.statusDisabled": "معطل",
   "members.transferModal.codeLabel": "رمز التحقق",
   "members.transferModal.codePlaceholder": "الصق الرمز المكون من 6 أرقام",
   "members.transferModal.continue": "متابعة",

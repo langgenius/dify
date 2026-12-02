@@ -1,4 +1,6 @@
 {
+  "members.accessLimitRecovery": "Verwalten Sie den Zugriff der Mitglieder oder <upgrade>upgraden Sie Ihren Tarif</upgrade>.",
+  "members.accessLimited": "Aufgrund von Tariflimits haben einige Mitglieder keinen Zugriff auf diesen Arbeitsbereich.",
   "members.adminTip": "Kann Apps erstellen & Team-Einstellungen verwalten",
   "members.alreadyInTeam": "Bereits im Team",
   "members.alreadyInTeamTip": "Diese Benutzer haben bereits Zugriff auf diesen Arbeitsbereich.",
@@ -75,6 +77,9 @@
   "members.sendInvite": "Einladungen senden",
   "members.sendInviteCount_one": "{{count}} Einladung senden",
   "members.sendInviteCount_other": "{{count}} Einladungen senden",
+  "members.status": "Status",
+  "members.statusActive": "Aktiv",
+  "members.statusDisabled": "Deaktiviert",
   "members.transferModal.codeLabel": "Bestätigungscode",
   "members.transferModal.codePlaceholder": "Geben Sie den 6-stelligen Code ein",
   "members.transferModal.continue": "Fortsetzen",

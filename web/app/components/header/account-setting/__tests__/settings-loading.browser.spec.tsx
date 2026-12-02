@@ -1,5 +1,6 @@
 import type { NetworkAccessGroupListResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Resource } from 'i18next'
+import type { UrlUpdateEvent } from 'nuqs/adapters/testing'
 import type { AccountSettingTab } from '../constants'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -8,6 +9,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { I18nClientProvider } from '@/app/components/provider/i18n'
 import commonTranslations from '@/i18n/locales/en-US/common.json'
+import workspaceMembersTranslations from '@/i18n/locales/en-US/workspace-members.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createNetworkAccessGroupFixture } from '@/test/console/network-access'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -18,8 +20,17 @@ import AccountSetting from '../index'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ loadResource: vi.fn() }))
+const preview = vi.hoisted(() => ({
+  enabled: false,
+  canUpgrade: true,
+  showMemberLimitNotice: false,
+}))
 // boundary: defer the external translation load while keeping i18next and its consumers real.
 vi.mock('@/i18n/load-resource', () => ({ loadI18nResource: mocks.loadResource }))
+// boundary: These cases pick the preview state independently of the checkout configuration.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  subscriptionDowngradePreview: preview,
+}))
 
 const resources: Resource = {
   'en-US': {
@@ -34,9 +45,16 @@ const resources: Resource = {
       'settings.members': 'Members',
     },
     workspaceMembers: {
+      'members.accessLimited': workspaceMembersTranslations['members.accessLimited'],
+      'members.accessLimitRecovery': workspaceMembersTranslations['members.accessLimitRecovery'],
       'members.memberDetails.rolePermissionSummary':
         '{{role}}: <permissionList>{{permissions}}</permissionList>',
       'members.memberDetails.title': 'Member details',
+      'members.lastActive': workspaceMembersTranslations['members.lastActive'],
+      'members.name': workspaceMembersTranslations['members.name'],
+      'members.role': workspaceMembersTranslations['members.role'],
+      'members.status': workspaceMembersTranslations['members.status'],
+      'members.statusActive': workspaceMembersTranslations['members.statusActive'],
       'members.memberActions': 'Member actions',
       'members.editRole': 'Edit Role',
       'members.invite': 'Invite members',
@@ -59,6 +77,7 @@ function Settings({ initialTab }: { initialTab: AccountSettingTab }) {
 function renderSettings(
   initialTab: AccountSettingTab = ACCOUNT_SETTING_TAB.MEMBERS,
   systemFeatures: ConsoleQueryTestOptions['systemFeatures'] = {},
+  onUrlUpdate?: (event: UrlUpdateEvent) => void,
 ) {
   const queryClient = createConsoleQueryClient()
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
@@ -71,7 +90,7 @@ function renderSettings(
   return render(
     <Wrapper>
       <I18nClientProvider locale="en-US" resource={structuredClone(resources)}>
-        <NuqsTestingAdapter>
+        <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
           <Suspense fallback={<span>Loading settings</span>}>
             <Settings initialTab={initialTab} />
           </Suspense>
@@ -163,6 +182,8 @@ const fake = setupFakeApi(() => ({
 describe('Settings content loading', () => {
   beforeEach(() => {
     mocks.loadResource.mockReset()
+    preview.enabled = false
+    preview.showMemberLimitNotice = false
   })
 
   it('keeps the IP Policies deep link stable through loading, dismissal and first creation', async () => {
@@ -239,6 +260,7 @@ describe('Settings content loading', () => {
   })
 
   it('exposes working member actions after shared form translations load', async () => {
+    await page.viewport(1790, 772)
     const { started, finishLoading } = deferNamespace('permission')
     await renderSettings()
     await started
@@ -252,10 +274,42 @@ describe('Settings content loading', () => {
     await expect.element(page.getByRole('dialog', { name: 'Edit Role' })).toBeVisible()
     await userEvent.keyboard('{Escape}')
     await expect.element(page.getByRole('dialog', { name: 'Edit Role' })).not.toBeInTheDocument()
-    await expect.element(page.getByRole('table')).toBeVisible()
+    const table = page.getByRole('table')
+    await expect.element(table.getByRole('columnheader', { name: /^status$/i })).toBeVisible()
+    await expect.element(table.getByRole('cell', { name: /^active$/i })).toBeVisible()
+    expect(table.element().parentElement?.scrollWidth).toBe(
+      table.element().parentElement?.clientWidth,
+    )
     await page.getByRole('button', { name: 'Invite members' }).click()
     await expect.element(page.getByRole('dialog', { name: 'Invite team member' })).toBeVisible()
     await expect.element(page.getByText('Loading settings')).not.toBeInTheDocument()
+  })
+
+  it('places the member access notice above the table and opens pricing from its upgrade action', async () => {
+    await page.viewport(1790, 772)
+    preview.enabled = true
+    preview.showMemberLimitNotice = true
+    const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>()
+    await renderSettings(ACCOUNT_SETTING_TAB.MEMBERS, {}, onUrlUpdate)
+
+    const notice = page.getByText('Some members can’t access this workspace due to plan limits.', {
+      exact: false,
+    })
+    const workspaceName = page.getByText('Workspace', { exact: true })
+    const table = page.getByRole('table')
+    await expect.element(notice).toBeVisible()
+    await expect
+      .element(notice)
+      .toHaveTextContent(
+        'Some members can’t access this workspace due to plan limits. Manage member access or upgrade your plan.',
+      )
+    await expect.element(table).toBeVisible()
+    const noticeBounds = notice.element().getBoundingClientRect()
+    expect(noticeBounds.top).toBeGreaterThan(workspaceName.element().getBoundingClientRect().bottom)
+    expect(noticeBounds.bottom).toBeLessThan(table.element().getBoundingClientRect().top)
+
+    await page.getByRole('button', { name: 'upgrade your plan', exact: true }).click()
+    await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
   })
 
   it('keeps member details usable while the role permission translations load', async () => {

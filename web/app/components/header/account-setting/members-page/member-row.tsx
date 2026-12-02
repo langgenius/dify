@@ -2,7 +2,9 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MouseEvent, Ref } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,6 +18,7 @@ type MemberRowProps = {
   member: AccountWithRoleResponse
   onRemove: (row: HTMLTableRowElement | null) => void
   isCurrentUser: boolean
+  isDisabled: boolean
   canManage: boolean
   canTransferOwnership: boolean
   allowMultipleRoles: boolean
@@ -26,6 +29,7 @@ export const MemberRow = ({
   member,
   onRemove,
   isCurrentUser,
+  isDisabled,
   canManage,
   canTransferOwnership,
   allowMultipleRoles,
@@ -91,6 +95,21 @@ export const MemberRow = ({
       </td>
       <td className="px-3 py-2">
         <RoleBadges roleNames={roleNames} />
+      </td>
+      <td className="px-3 py-2">
+        <span
+          className={cn(
+            'flex items-center gap-1 system-xs-semibold-uppercase',
+            isDisabled ? 'text-text-tertiary' : 'text-util-colors-green-green-600',
+          )}
+        >
+          <span className="flex size-3 shrink-0 items-center justify-center">
+            <StatusDot status={isDisabled ? 'disabled' : 'success'} />
+          </span>
+          {t(($) => $[isDisabled ? 'members.statusDisabled' : 'members.statusActive'], {
+            ns: 'workspaceMembers',
+          })}
+        </span>
       </td>
       {canManage && (
         <td className="px-3 py-2">
