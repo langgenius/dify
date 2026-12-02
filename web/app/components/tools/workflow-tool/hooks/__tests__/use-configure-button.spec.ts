@@ -44,16 +44,15 @@ vi.mock('@/app/notifications', () => ({
 
 const createMockEmoji = () => ({ content: '🔧', background: '#ffffff' })
 
-const createMockInputVar = (overrides: Partial<InputVar> = {}): InputVar =>
-  ({
-    variable: 'test_var',
-    label: 'Test Variable',
-    type: InputVarType.textInput,
-    required: true,
-    max_length: 100,
-    options: [],
-    ...overrides,
-  }) as InputVar
+const createMockInputVar = (overrides: Partial<InputVar> = {}): InputVar => ({
+  variable: 'test_var',
+  label: 'Test Variable',
+  type: InputVarType.textInput,
+  required: true,
+  max_length: 100,
+  options: [],
+  ...overrides,
+})
 
 const createMockVariable = (
   overrides: Partial<WorkflowToolOutputVariable> = {},

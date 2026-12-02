@@ -1,5 +1,4 @@
 import type { RagPipelineWorkflowPublishResponse } from '@dify/contracts/api/console/rag/types.gen'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
 import type { Node } from '@/app/components/workflow/types'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -210,7 +209,7 @@ function renderPipeline({
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: {
         isWorkflowDataLoaded: true,
         knowledgeName: 'Documentation',

@@ -173,7 +173,7 @@ it('renames real downstream references while leaving another branch untouched', 
   await user.type(variableInput(), 'renamed')
   await user.click(submit())
   await waitFor(() => expect(store.getState().inputFieldEditPanelProps).toBeNull())
-  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent!)
+  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent)
   expect(graph.find((n: Node) => n.id === 'consumer').variables[0].value_selector).toEqual([
     'rag',
     'source-node',
@@ -205,7 +205,7 @@ it('requires confirmation to remove a referenced field and clears only its downs
   await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(store.getState().ragPipelineVariables).toEqual([])
-  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent!)
+  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent)
   expect(graph.find((n: Node) => n.id === 'consumer').variables[0].value_selector).toEqual([])
   expect(graph.find((n: Node) => n.id === 'unrelated').variables[0].value_selector).toEqual([
     'rag',

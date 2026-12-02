@@ -125,7 +125,7 @@ const Debug: FC<IDebug> = ({
     if (debugWithMultipleModel) {
       eventEmitter?.emit({
         type: APP_CHAT_WITH_MULTIPLE_MODEL_RESTART,
-      } as any)
+      })
       return
     }
 
@@ -338,7 +338,7 @@ const Debug: FC<IDebug> = ({
           message: '',
           files: completionFiles,
         },
-      } as any)
+      })
       return
     }
 

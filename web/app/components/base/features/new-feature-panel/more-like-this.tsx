@@ -44,7 +44,7 @@ const MoreLikeThis = ({ disabled, onChange }: Props) => {
       title={t(($) => $['feature.moreLikeThis.title'], { ns: 'appDebug' })}
       tooltip={t(($) => $['feature.moreLikeThis.tip'], { ns: 'appDebug' })}
       value={!!features.moreLikeThis?.enabled}
-      description={t(($) => $['feature.moreLikeThis.description'], { ns: 'appDebug' })!}
+      description={t(($) => $['feature.moreLikeThis.description'], { ns: 'appDebug' })}
       onChange={(state) => handleChange(FeatureEnum.moreLikeThis, state)}
       disabled={disabled}
     />

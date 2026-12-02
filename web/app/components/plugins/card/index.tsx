@@ -134,7 +134,7 @@ const Card = ({
     className,
   )
   if (isLoading) {
-    return <Placeholder wrapClassName={wrapClassName} loadingFileName={loadingFileName!} />
+    return <Placeholder wrapClassName={wrapClassName} loadingFileName={loadingFileName} />
   }
 
   if (isMarketplaceVariant) {
