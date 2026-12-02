@@ -337,6 +337,21 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             app.close()
 
 
+def test_worker_registers_schedule_executor_without_beat_poller() -> None:
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK=False,
+        ),
+    ):
+        with init_app(DifyApp(__name__)) as celery_app:
+            assert "tasks.workflow_schedule_tasks" in celery_app.loader.default_modules
+            assert "workflow_schedule_task" not in celery_app.conf.beat_schedule
+
+
 @pytest.fixture
 def tracing_celery(request: pytest.FixtureRequest) -> Iterator[Celery]:
     with (

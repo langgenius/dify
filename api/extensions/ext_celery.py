@@ -254,6 +254,7 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.app_deploy_trigger_tasks",  # enterprise plugin targets and independent result delivery
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting
         "tasks.async_workflow_tasks",  # trigger workers
+        "tasks.workflow_schedule_tasks",  # schedule executors run independently of the beat poller
         "tasks.collect_agent_resources_task",  # retired Agent resource collection
         "tasks.trigger_processing_tasks",  # async trigger processing
         "tasks.trigger_subscription_refresh_tasks",  # trigger subscription refresh
