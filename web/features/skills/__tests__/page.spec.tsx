@@ -618,11 +618,11 @@ describe('SkillsPage', () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/created-skill'))
   })
 
-  it('shows the server message when draft creation fails', async () => {
+  it('shows the translated reason when draft creation fails', async () => {
     const user = userEvent.setup()
     mocks.createSkillMutationFn.mockRejectedValueOnce(
-      createHttpError(new Response(null, { status: 400 }), {
-        code: 'invalid_param',
+      createHttpError(new Response(null, { status: 403 }), {
+        code: 'access_denied',
         message: 'Server says why',
       }),
     )
@@ -631,7 +631,7 @@ describe('SkillsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'skill.skillManagement.create' }))
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('Server says why')
+      expect(toast.error).toHaveBeenCalledWith('requestErrors.code.access_denied')
     })
   })
 
@@ -686,10 +686,7 @@ describe('SkillsPage', () => {
       const dialog = await openImportDialog(user)
       const file = new File(['skill'], fileName, { type: 'application/zip' })
 
-      await user.upload(
-        within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-        file,
-      )
+      await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
       expect(within(dialog).getByText(fileName)).toBeInTheDocument()
       expect(mocks.importSkillMutationFn).not.toHaveBeenCalled()
       await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
@@ -709,7 +706,7 @@ describe('SkillsPage', () => {
     const user = userEvent.setup()
     renderSkillsPage()
     const dialog = await openImportDialog(user)
-    const fileInput = within(dialog).getByLabelText('skill.skillManagement.importDialog.browse')
+    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!
     const openFilePicker = vi.spyOn(fileInput, 'click')
 
     try {
@@ -768,10 +765,7 @@ describe('SkillsPage', () => {
       renderSkillsPage()
       const dialog = await openImportDialog(user)
       const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
-      await user.upload(
-        within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-        file,
-      )
+      await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
       const dropZone = within(dialog).getByRole('group', {
         name: 'skill.skillManagement.importDialog.title',
       })
@@ -799,7 +793,7 @@ describe('SkillsPage', () => {
       renderSkillsPage()
       const dialog = await openImportDialog(user)
       await user.upload(
-        within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
+        dialog.querySelector<HTMLInputElement>('input[type="file"]')!,
         new File(['skill'], 'refund.skill', { type: 'application/zip' }),
       )
 
@@ -820,7 +814,7 @@ describe('SkillsPage', () => {
     renderSkillsPage()
     const dialog = await openImportDialog(user)
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
-    const fileInput = within(dialog).getByLabelText('skill.skillManagement.importDialog.browse')
+    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!
     await user.upload(fileInput, file)
 
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.remove' }))
@@ -838,41 +832,45 @@ describe('SkillsPage', () => {
   })
 
   it.each([
-    ['an unsupported extension', ['refund.txt']],
-    ['multiple packages', ['refund.skill', 'support.zip']],
-  ])('rejects dropping %s and allows correction before importing', async (_label, fileNames) => {
-    const user = userEvent.setup()
-    renderSkillsPage()
-    const dialog = await openImportDialog(user)
-    const dropZone = within(dialog).getByRole('group', {
-      name: 'skill.skillManagement.importDialog.title',
-    })
+    ['an unsupported extension', ['refund.txt'], ''],
+    ['a non-skill archive with zip MIME type', ['archive.jar'], 'application/zip'],
+    ['multiple packages', ['refund.skill', 'support.zip'], 'application/zip'],
+  ])(
+    'rejects dropping %s and allows correction before importing',
+    async (_label, fileNames, type) => {
+      const user = userEvent.setup()
+      renderSkillsPage()
+      const dialog = await openImportDialog(user)
+      const dropZone = within(dialog).getByRole('group', {
+        name: 'skill.skillManagement.importDialog.title',
+      })
 
-    fireEvent.drop(dropZone, {
-      dataTransfer: {
-        files: fileNames.map((fileName) => new File(['skill'], fileName)),
-        types: ['Files'],
-      },
-    })
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      'skill.skillManagement.importDialog.invalidFile',
-    )
-    expect(
-      within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }),
-    ).toBeDisabled()
-    expect(mocks.importSkillMutationFn).not.toHaveBeenCalled()
+      fireEvent.drop(dropZone, {
+        dataTransfer: {
+          files: fileNames.map((fileName) => new File(['skill'], fileName, { type })),
+          types: ['Files'],
+        },
+      })
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'skill.skillManagement.importDialog.invalidFile',
+      )
+      expect(
+        within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }),
+      ).toBeDisabled()
+      expect(mocks.importSkillMutationFn).not.toHaveBeenCalled()
 
-    const file = new File(['skill'], 'refund.zip', { type: 'application/zip' })
-    fireEvent.drop(dropZone, { dataTransfer: { files: [file], types: ['Files'] } })
-    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
-    expect(within(dialog).getByText('refund.zip')).toBeInTheDocument()
-    expect(mocks.importSkillMutationFn).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
+      const file = new File(['skill'], 'refund.zip', { type: 'application/zip' })
+      fireEvent.drop(dropZone, { dataTransfer: { files: [file], types: ['Files'] } })
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+      expect(within(dialog).getByText('refund.zip')).toBeInTheDocument()
+      expect(mocks.importSkillMutationFn).not.toHaveBeenCalled()
+      await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
 
-    await waitFor(() =>
-      expect(mocks.importSkillMutationFn).toHaveBeenCalledWith({ body: { file } }),
-    )
-  })
+      await waitFor(() =>
+        expect(mocks.importSkillMutationFn).toHaveBeenCalledWith({ body: { file } }),
+      )
+    },
+  )
 
   it('keeps the package stable and prevents repeat submission or dismissal while importing', async () => {
     const user = userEvent.setup()
@@ -885,7 +883,7 @@ describe('SkillsPage', () => {
     )
     renderSkillsPage()
     const dialog = await openImportDialog(user)
-    const fileInput = within(dialog).getByLabelText('skill.skillManagement.importDialog.browse')
+    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
     await user.upload(fileInput, file)
     const importButton = within(dialog).getByRole('button', {
@@ -955,8 +953,18 @@ describe('SkillsPage', () => {
         code: 'invalid_package',
         message: 'Server says why',
       }),
-      message: 'Server says why',
+      message: 'skill.skillManagement.importFailed',
     },
+    ...[
+      ['too_many_files', 'skill has more than 200 files'],
+      ['missing_skill_description', 'SKILL.md frontmatter needs a description'],
+      ['invalid_skill_md', 'SKILL.md frontmatter is not valid YAML'],
+      ['archive_too_large', 'archive exceeds 50 MB'],
+      ['skill_too_large', 'skill exceeds 20 MB'],
+    ].map(([code, message]) => ({
+      error: createHttpError(new Response(null, { status: 400 }), { code, message }),
+      message,
+    })),
     {
       error: new TypeError('Failed to fetch'),
       message: 'skill.skillManagement.importFailed',
@@ -968,10 +976,7 @@ describe('SkillsPage', () => {
     const dialog = await openImportDialog(user)
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
 
-    await user.upload(
-      within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-      file,
-    )
+    await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
     await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
 
     await waitFor(() => {
@@ -992,10 +997,7 @@ describe('SkillsPage', () => {
     const dialog = await openImportDialog(user)
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
 
-    await user.upload(
-      within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-      file,
-    )
+    await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
     await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
 
     await waitFor(() => {

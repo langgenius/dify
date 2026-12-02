@@ -13,7 +13,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
@@ -26,7 +26,7 @@ import {
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { AgentVersionRestore } from '../../version-restore'
 import { AgentPublishImpactDetails } from './publish-impact-details'
 import { AgentPublishSuccess } from './publish-success'
@@ -74,6 +74,7 @@ function getPublishState({
 }
 
 function PublishShortcut() {
+  const formatForDisplay = useFormatForDisplay()
   return (
     <KbdGroup aria-hidden>
       {formatForDisplay(PUBLISH_AGENT_HOTKEY, { parts: true }).map((key) => (
@@ -97,6 +98,7 @@ export function AgentConfigurePublishBar({
 }: AgentConfigurePublishBarProps) {
   const { t } = useTranslation(['agentV2'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const queryClient = useQueryClient()
   const draft = useAtomValue(agentComposerDraftAtom)
@@ -174,7 +176,12 @@ export function AgentConfigurePublishBar({
         staleTime: 0,
       })
     } catch (error) {
-      toast.error(getRequestErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
+      toast.error(
+        describeRequestError(
+          error,
+          tCommon(($) => $['api.actionFailed']),
+        ),
+      )
       return
     }
     const references = referencesResponse?.data ?? []

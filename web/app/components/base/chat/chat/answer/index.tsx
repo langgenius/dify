@@ -12,7 +12,8 @@ import Citation from '@/app/components/base/chat/chat/citation'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
 import { FileList } from '@/app/components/base/file-uploader'
 import ContentSwitch from '../content-switch'
-import { useChatContext } from '../context'
+import { useChatContextSelector } from '../context'
+import { areMessagePropsEqual } from '../utils'
 import AgentContent from './agent-content'
 import BasicContent from './basic-content'
 import HumanInputFilledFormList from './human-input-filled-form-list'
@@ -26,6 +27,7 @@ import WorkflowToolActivity from './workflow-tool-activity'
 
 type AnswerProps = {
   footer?: ReactNode
+  renderMessageFooter?: (item: ChatItem) => ReactNode
   answerActionPosition?: AnswerActionPosition
   item: ChatItem
   question: string
@@ -45,10 +47,12 @@ type AnswerProps = {
     content?: string
     showThoughts?: boolean
   }) => ReactNode
+  humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
 }
 const Answer: FC<AnswerProps> = ({
   footer,
+  renderMessageFooter,
   answerActionPosition,
   item,
   question,
@@ -63,6 +67,7 @@ const Answer: FC<AnswerProps> = ({
   switchSibling,
   hideAvatar,
   renderAgentContent,
+  humanInputFormDisabled,
   onHumanInputFormSubmit,
 }) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
@@ -94,7 +99,7 @@ const Answer: FC<AnswerProps> = ({
   const contentRef = useRef<HTMLDivElement>(null)
   const humanInputFormContainerRef = useRef<HTMLDivElement>(null)
 
-  const { getHumanInputNodeData } = useChatContext()
+  const getHumanInputNodeData = useChatContextSelector((value) => value.getHumanInputNodeData)
 
   const getContainerWidth = () => {
     if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
@@ -220,6 +225,7 @@ const Answer: FC<AnswerProps> = ({
               {humanInputFormDataList && humanInputFormDataList.length > 0 && (
                 <HumanInputFormList
                   humanInputFormDataList={humanInputFormDataList}
+                  disabled={humanInputFormDisabled}
                   onHumanInputFormSubmit={onHumanInputFormSubmit}
                   getHumanInputNodeData={getHumanInputNodeData}
                 />
@@ -342,7 +348,7 @@ const Answer: FC<AnswerProps> = ({
               ref={contentRef}
               className={cn(
                 'relative inline-block max-w-full rounded-2xl bg-chat-bubble-bg px-4 py-3 body-lg-regular text-text-primary',
-                workflowProcess && 'w-full',
+                (workflowProcess || hasWorkflowActivities || hasAgentContent) && 'w-full',
               )}
             >
               {!responding && (
@@ -431,10 +437,10 @@ const Answer: FC<AnswerProps> = ({
             {t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
         )}
-        {footer}
+        {footer ?? renderMessageFooter?.(item)}
       </div>
     </div>
   )
 }
 
-export default memo(Answer)
+export default memo(Answer, areMessagePropsEqual)

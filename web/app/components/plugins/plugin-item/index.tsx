@@ -128,7 +128,7 @@ const PluginItem: FC<Props> = ({
       <button
         type="button"
         aria-labelledby={titleId}
-        className="absolute inset-0 z-10 cursor-pointer rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="absolute inset-0 z-10 rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
         onClick={() => setSelectedItem({ type: 'plugin', id: plugin.plugin_id })}
       />
       <div

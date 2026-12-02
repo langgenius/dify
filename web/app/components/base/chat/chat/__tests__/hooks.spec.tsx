@@ -835,6 +835,7 @@ describe('useChat', () => {
     it('should restore responding state when a paused human input workflow resumes', async () => {
       let initialCallbacks: HookCallbacks
       let resumedCallbacks: HookCallbacks
+      const pauseReasons = [{ TYPE: 'human_input', node_id: 'n-1' }]
 
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
         initialCallbacks = options as HookCallbacks
@@ -850,19 +851,32 @@ describe('useChat', () => {
       })
       act(() => {
         initialCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
-        initialCallbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } })
+        initialCallbacks.onNodeStarted({ data: { node_id: 'n-1', id: 'n-1', title: 'Node 1' } })
+        initialCallbacks.onWorkflowPaused({
+          data: { workflow_run_id: 'wr-1', reasons: pauseReasons },
+        })
       })
       await act(async () => {
         await initialCallbacks.onCompleted()
       })
 
       expect(result.current.isResponding).toBe(false)
+      expect(result.current.chatList.at(-1)?.workflowProcess?.pauseReasons).toEqual(pauseReasons)
 
       act(() => {
         resumedCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
       })
 
       expect(result.current.isResponding).toBe(true)
+      expect(result.current.chatList.at(-1)?.workflowProcess?.pauseReasons).toBeUndefined()
+
+      act(() => {
+        resumedCallbacks.onWorkflowPaused({
+          data: { workflow_run_id: 'wr-1', reasons: pauseReasons },
+        })
+        resumedCallbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
+      })
+      expect(result.current.chatList.at(-1)?.workflowProcess?.pauseReasons).toBeUndefined()
     })
 
     it('should only allow submission after the continuation stream observes the pause', async () => {
@@ -1046,7 +1060,7 @@ describe('useChat', () => {
       ])
     })
 
-    it('should retain the streamed answer and original settlement when history fails', async () => {
+    it('should retain the streamed answer and original settlement and report a failed history refresh', async () => {
       const historyError = new Response(null, { status: 503 })
       const onGetConversationMessages = vi.fn().mockRejectedValue(historyError)
       const onGetSuggestedQuestions = vi.fn()
@@ -1084,7 +1098,8 @@ describe('useChat', () => {
       expect(onGetSuggestedQuestions).not.toHaveBeenCalled()
       expect(onConversationComplete).not.toHaveBeenCalled()
       expect(onSendSettled).toHaveBeenCalledExactlyOnceWith(undefined)
-      expect(toast.error).not.toHaveBeenCalled()
+      // A history refresh that fails outside the request layer still tells the user.
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.unknown')
     })
 
     it('reports a failed history refresh request with its server message', async () => {
@@ -1816,6 +1831,7 @@ describe('useChat', () => {
     it('should call sseGet to resume a node and handle complex tracing', async () => {
       let callbacks: HookCallbacks
       const onNotifyError = vi.fn()
+      const pauseReasons = [{ TYPE: 'external_wait', node_id: 'n-1', wait_id: 'invocation-1' }]
 
       vi.mocked(sseGet).mockImplementation(async (url, params, options) => {
         callbacks = options as HookCallbacks
@@ -1917,8 +1933,10 @@ describe('useChat', () => {
         })
         callbacks.onMessageReplace({ answer: 'replaced resume' })
 
-        callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } })
-        callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } })
+        callbacks.onWorkflowPaused({
+          data: { workflow_run_id: 'wr-1', reasons: [{ TYPE: 'human_input', node_id: 'h-1' }] },
+        })
+        callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1', reasons: pauseReasons } })
 
         callbacks.onError()
 
@@ -1932,10 +1950,22 @@ describe('useChat', () => {
 
       expect(lastResponse!.workflowProcess?.tracing?.length).toBeGreaterThan(0)
       expect(lastResponse!.workflowProcess?.status).toBe('paused')
+      expect(lastResponse!.workflowProcess?.pauseReasons).toEqual(pauseReasons)
       expect(lastResponse!.humanInputFilledFormDataList).toHaveLength(1)
       expect(lastResponse!.humanInputFormDataList).toHaveLength(0)
       expect(lastResponse!.content).toBe('replaced resume')
       expect(sseGet).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        callbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
+      })
+      expect(result.current.chatList.at(-1)?.workflowProcess?.pauseReasons).toBeUndefined()
+
+      act(() => {
+        callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1', reasons: pauseReasons } })
+        callbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
+      })
+      expect(result.current.chatList.at(-1)?.workflowProcess?.pauseReasons).toBeUndefined()
     })
 
     it('should fold workflow agent tool logs into the resumed answer', async () => {
@@ -2590,8 +2620,262 @@ describe('useChat', () => {
   })
 
   describe('handleStop and handleRestart', () => {
+    it('reloads authoritative Agent activity after stopping the live SSE consumer', async () => {
+      const stopChat = vi.fn().mockResolvedValue(undefined)
+      const toolActivity = {
+        id: 'run:call',
+        run_id: 'run',
+        tool_call_id: 'call',
+        tool_name: 'search',
+        status: 'cancelled',
+        call_limit: {
+          tool_identity: 'operation',
+          limit: 3,
+          used: 1,
+          execution_status: 'unconfirmed',
+        },
+      }
+      const onGetConversationMessages = vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: 'answer',
+            answer: '',
+            agent_thoughts: [
+              {
+                id: 'thought',
+                tool: 'search',
+                tool_input: '{}',
+                observation: '',
+                thought: '',
+                message_id: 'answer',
+                conversation_id: 'conversation',
+                position: 1,
+                tool_activity: toolActivity,
+              },
+            ],
+          },
+        ],
+      })
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, undefined, stopChat, undefined, undefined, undefined, {
+          isNewAgent: true,
+        }),
+      )
+      act(() => {
+        result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'test' },
+          { onGetConversationMessages },
+        )
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      const controller = createAbortControllerMock()
+      act(() => {
+        callbacks.onData('', true, { messageId: 'answer', conversationId: 'conversation' })
+        callbacks.onWorkflowStarted({ task_id: 'task' })
+        callbacks.getAbortController(controller)
+      })
+      await act(async () => {
+        await result.current.handleStop()
+      })
+      await act(async () => {
+        await callbacks.onCompleted(true)
+      })
+      expect(stopChat).toHaveBeenCalledWith('task')
+      expect(controller.abort).toHaveBeenCalledOnce()
+      expect(result.current.chatList.at(-1)?.agent_thoughts?.[0]?.tool_activity).toEqual(
+        toolActivity,
+      )
+    })
+
+    it('waits for stopped Agent history to contain terminal tool activity', async () => {
+      vi.useFakeTimers()
+      try {
+        const activity = {
+          id: 'run:call',
+          run_id: 'run',
+          tool_call_id: 'call',
+          tool_name: 'search',
+          status: 'running',
+        }
+        const thought = {
+          id: 'thought',
+          message_id: 'answer',
+          conversation_id: 'conversation',
+          tool: 'search',
+          tool_input: '{}',
+          thought: '',
+          observation: '',
+          tool_activity: activity,
+        }
+        const cancelled = {
+          ...activity,
+          status: 'cancelled',
+          call_limit: {
+            tool_identity: 'operation',
+            limit: 3,
+            used: 1,
+            execution_status: 'unconfirmed',
+          },
+        }
+        const history = vi
+          .fn()
+          .mockResolvedValueOnce({ data: [] })
+          .mockResolvedValueOnce({ data: [{ id: 'answer', agent_thoughts: [thought] }] })
+          .mockResolvedValue({
+            data: [{ id: 'answer', agent_thoughts: [{ ...thought, tool_activity: cancelled }] }],
+          })
+        const complete = vi.fn()
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            undefined,
+            undefined,
+            undefined,
+            vi.fn().mockResolvedValue(undefined),
+            undefined,
+            undefined,
+            undefined,
+            { isNewAgent: true },
+          ),
+        )
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            { onGetConversationMessages: history, onConversationComplete: complete },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        act(() => {
+          callbacks.onData('', true, { messageId: 'answer', conversationId: 'conversation' })
+          callbacks.onThought(thought)
+          callbacks.onWorkflowStarted({ task_id: 'task' })
+        })
+        let stopped: Promise<unknown>
+        await act(async () => {
+          stopped = result.current.handleStop()
+        })
+        expect(history).toHaveBeenCalledTimes(1)
+        expect(complete).not.toHaveBeenCalled()
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000)
+          await stopped!
+          await callbacks.onCompleted(true)
+        })
+        expect(history).toHaveBeenCalledTimes(3)
+        expect(complete).toHaveBeenCalledOnce()
+        expect(result.current.chatList.at(-1)?.agent_thoughts?.[0]?.tool_activity).toEqual(
+          cancelled,
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('does not refresh stopped history after a new send supersedes it', async () => {
+      vi.useFakeTimers()
+      try {
+        const history = vi.fn().mockResolvedValue({ data: [] })
+        const complete = vi.fn()
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            undefined,
+            undefined,
+            undefined,
+            vi.fn().mockResolvedValue(undefined),
+            undefined,
+            undefined,
+            undefined,
+            { isNewAgent: true },
+          ),
+        )
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'old' },
+            { onGetConversationMessages: history, onConversationComplete: complete },
+          )
+        })
+        const oldCallbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        act(() => {
+          oldCallbacks.onData('', true, {
+            messageId: 'old-answer',
+            conversationId: 'old-conversation',
+          })
+          oldCallbacks.onWorkflowStarted({ task_id: 'old-task' })
+        })
+        let stopped: Promise<unknown>
+        await act(async () => {
+          stopped = result.current.handleStop()
+        })
+        act(() => {
+          vi.setSystemTime(Date.now() + 100)
+          result.current.handleSend(streams.sender('chat-messages'), { query: 'new' }, {})
+        })
+        const newCallbacks = vi.mocked(ssePost).mock.calls[1]![2] as HookCallbacks
+        await act(async () => {
+          newCallbacks.onData('New answer', true, {
+            messageId: 'new-answer',
+            conversationId: 'new-conversation',
+          })
+          await vi.advanceTimersByTimeAsync(500)
+          await stopped!
+        })
+        expect(history).toHaveBeenCalledOnce()
+        expect(complete).not.toHaveBeenCalled()
+        expect(result.current.chatList.at(-1)?.content).toBe('New answer')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('bounds stopped history refresh when the backend does not settle', async () => {
+      vi.useFakeTimers()
+      try {
+        const history = vi.fn().mockResolvedValue({ data: [] })
+        const settled = vi.fn()
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            undefined,
+            undefined,
+            undefined,
+            vi.fn().mockResolvedValue(undefined),
+            undefined,
+            undefined,
+            undefined,
+            { isNewAgent: true },
+          ),
+        )
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            { onGetConversationMessages: history, onSendSettled: settled },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        act(() => {
+          callbacks.onData('', true, { messageId: 'answer', conversationId: 'conversation' })
+          callbacks.onWorkflowStarted({ task_id: 'task' })
+        })
+        let stopped: Promise<unknown>
+        await act(async () => {
+          stopped = result.current.handleStop()
+        })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10000)
+          await stopped!
+        })
+        expect(history).toHaveBeenCalledTimes(20)
+        expect(settled).toHaveBeenCalledOnce()
+        expect(result.current.isResponding).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it.each(['rejection', 'throw'] as const)(
-      'should finish stopping locally after a service %s',
+      'should finish stopping locally and report the failed stop after a service %s',
       async (failure) => {
         const error = new Error('Stop request failed')
         const stopChat = vi.fn(() => {
@@ -2614,7 +2898,8 @@ describe('useChat', () => {
 
         expect(result.current.isResponding).toBe(false)
         expect(controller.abort).toHaveBeenCalledOnce()
-        expect(toast.error).not.toHaveBeenCalled()
+        // The response stops locally, and the failed stop request is still reported.
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.unknown')
         unmount()
       },
     )
@@ -2661,12 +2946,12 @@ describe('useChat', () => {
 
     it.each([
       [
-        'the server message',
-        createHttpError(new Response(null, { status: 400 }), {
-          code: 'invalid_param',
+        'the translated reason',
+        createHttpError(new Response(null, { status: 404 }), {
+          code: 'conversation_not_found',
           message: 'Server says why',
         }),
-        'appDebug.operation.stopResponding: Server says why',
+        'appDebug.operation.stopResponding: requestErrors.code.conversation_not_found',
       ],
       [
         'the localized fallback',

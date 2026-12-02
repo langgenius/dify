@@ -19,7 +19,7 @@ import Partner from '@/app/components/plugins/base/badges/partner'
 import Verified from '@/app/components/plugins/base/badges/verified'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { toastActionError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { resolveMarketplaceAssetUrl } from '@/features/marketplace/api'
 import {
   getPluginDetailPath,
@@ -366,7 +366,7 @@ function CloudRecommendPluginCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-start')}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           setOpen(true)
@@ -384,7 +384,7 @@ function CloudRecommendPluginCard({
               }))
             })
             // The dialog stays open without an installable version, so the lookup failure is reported.
-            .catch(toastActionError)
+            .catch(reportRequestError)
         }}
       >
         <RecommendCardFace card={card} />
@@ -439,7 +439,7 @@ function CloudRecommendTemplateCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-start')}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           if (templateDetailRoute) templateDetailRoute.open(template)

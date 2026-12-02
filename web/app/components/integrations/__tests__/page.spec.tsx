@@ -1,8 +1,10 @@
 import type { ComponentProps, ReactElement } from 'react'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import {
   createProviderSummaryFixture,
@@ -49,8 +51,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -72,8 +73,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.permission.fetch.get': api.permission,
       'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.permission.change.post': api.savePermission,
       'workspaces.current.plugin.autoUpgrade.change.post': api.saveAutoUpgrade,
     }),
@@ -496,6 +495,35 @@ it('persists legacy permission changes and immediately hides installations when 
   ).toBeChecked()
 })
 
+it('waits for a pending permission save, so the next change keeps the one before it', async () => {
+  const user = userEvent.setup()
+  const firstSave = createDeferred<Awaited<ReturnType<typeof api.savePermission>>>()
+  api.savePermission.mockReturnValueOnce(firstSave.promise)
+  renderPage({ props: { section: 'trigger' }, rbacEnabled: false })
+  await user.click(await screen.findByRole('button', { name: 'plugin.privilege.permissions' }))
+  const dialog = screen.getByRole('dialog', { name: 'plugin.privilege.permissions' })
+  const radio = (name: string) => within(dialog).getByRole('radio', { name })
+
+  await user.click(radio('plugin.privilege.quickWhoCanInstall: plugin.privilege.noone'))
+  await waitFor(() =>
+    expect(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins')).toBeDisabled(),
+  )
+  // A second change while the first is pending would build on the value before it.
+  await user.click(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins'))
+  expect(api.savePermission).toHaveBeenCalledTimes(1)
+
+  await act(async () => firstSave.resolve({ result: 'success' } as never))
+  await waitFor(() =>
+    expect(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins')).toBeEnabled(),
+  )
+  await user.click(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins'))
+  await waitFor(() =>
+    expect(api.savePermission).toHaveBeenLastCalledWith({
+      body: { install_permission: 'noone', debug_permission: 'admins' },
+    }),
+  )
+})
+
 it('restores the selected legacy permission when saving fails', async () => {
   const user = userEvent.setup()
   api.savePermission.mockRejectedValueOnce(new Error('Unavailable'))
@@ -596,13 +624,6 @@ it.each([
     restrictLocalPackages: false,
     filename: 'tool.difypkg',
   },
-  {
-    reason: 'unsupported file',
-    section: 'builtin' as const,
-    workspacePermissionKeys: permissions,
-    restrictLocalPackages: false,
-    filename: 'notes.txt',
-  },
 ])(
   'ignores a package drop excluded by $reason',
   async ({ section, workspacePermissionKeys, restrictLocalPackages, filename }) => {
@@ -621,3 +642,44 @@ it.each([
     expect(api.upload).not.toHaveBeenCalled()
   },
 )
+
+describe('rejected package drops', () => {
+  const dropOnTools = (files: File[]) =>
+    fireEvent.drop(screen.getByRole('heading', { name: 'navigation.toolsPage.toolPlugin' }), {
+      dataTransfer: { files, types: ['Files'] },
+    })
+
+  beforeEach(() => {
+    render(<AppToaster timeout={0} />)
+  })
+  afterEach(() => toast.dismiss())
+
+  it('reports an unsupported file without installing it', async () => {
+    renderPage({ props: { section: 'builtin' } })
+    await screen.findByRole('button', { name: 'plugin.installAction' })
+
+    dropOnTools([new File(['notes'], 'notes.txt')])
+
+    expect(
+      await screen.findByText('datasetCreation.stepOne.uploader.validation.typeError'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' })).toBeNull()
+    expect(api.upload).not.toHaveBeenCalled()
+  })
+
+  it('reports a multi-package drop without installing either package', async () => {
+    renderPage({ props: { section: 'builtin' } })
+    await screen.findByRole('button', { name: 'plugin.installAction' })
+
+    dropOnTools([
+      new File(['package'], 'first.difypkg', { type: 'application/octet-stream' }),
+      new File(['package'], 'second.difypkg', { type: 'application/octet-stream' }),
+    ])
+
+    expect(
+      await screen.findByText('datasetCreation.stepOne.uploader.validation.count'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' })).toBeNull()
+    expect(api.upload).not.toHaveBeenCalled()
+  })
+})

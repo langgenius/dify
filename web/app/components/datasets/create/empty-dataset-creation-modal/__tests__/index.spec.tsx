@@ -3,6 +3,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createEmptyDataset } from '@/service/datasets'
+import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -118,7 +119,7 @@ it('keeps a failed draft available for retry without navigating or invalidating 
   await waitFor(() =>
     expect(mockNotify).toHaveBeenCalledWith({
       type: 'error',
-      message: 'offline',
+      message: 'datasetCreation.stepOne.modal.failed',
     }),
   )
   expect(field()).toHaveValue('Retry me')
@@ -128,6 +129,25 @@ it('keeps a failed draft available for retry without navigating or invalidating 
   await user.click(confirm())
   await waitFor(() => expect(onHide).toHaveBeenCalledOnce())
   expect(mockCreate).toHaveBeenCalledTimes(2)
+})
+
+it('shows the translated message for a duplicate name instead of the server text', async () => {
+  const user = userEvent.setup()
+  mockCreate.mockRejectedValueOnce(
+    createHttpError(new Response(null, { status: 409 }), {
+      code: 'dataset_name_duplicate',
+      message: 'The dataset name already exists. Please modify your dataset name.',
+    }),
+  )
+  setup()
+  await user.type(field(), 'Taken')
+  await user.click(confirm())
+  await waitFor(() =>
+    expect(mockNotify).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'requestErrors.code.dataset_name_duplicate',
+    }),
+  )
 })
 
 it.each(['datasetCreation.stepOne.modal.cancelButton', 'common.operation.close'])(

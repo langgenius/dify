@@ -21,7 +21,8 @@ import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { createEmptyDataset } from '@/service/datasets'
-import { getErrorMessage } from '@/utils/error-message'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import s from './index.module.css'
 
 type EmptyDatasetCreationContentProps = {
@@ -36,9 +37,10 @@ const EmptyDatasetCreationContent = ({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const { t } = useTranslation(['common', 'datasetCreation'])
   const router = useRouter()
+  const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+    void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
   const submit = async () => {
     if (isSubmitting) return
@@ -64,7 +66,10 @@ const EmptyDatasetCreationContent = ({
       router.push(`/datasets/${dataset.id}/documents`)
     } catch (error) {
       toast.error(
-        getErrorMessage(error) ?? t(($) => $['stepOne.modal.failed'], { ns: 'datasetCreation' }),
+        describeRequestError(
+          error,
+          t(($) => $['stepOne.modal.failed'], { ns: 'datasetCreation' }),
+        ),
       )
     } finally {
       onPendingChange(false)

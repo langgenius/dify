@@ -30,7 +30,8 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DataSourceType } from '@/models/datasets'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import useEditDocumentMetadata from '../metadata/hooks/use-edit-dataset-metadata'
@@ -50,6 +51,7 @@ const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
 const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
+  const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
   const [deleteDialog] = useState(() =>
     createAlertDialogHandle<{
@@ -129,34 +131,39 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   const queryClient = useQueryClient()
   const invalidDocumentList = useCallback(
     () =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.datasets.byDatasetId.documents.get.key({
           input: { params: { dataset_id: datasetId } },
         }),
-      }),
+      ]),
     [queryClient, datasetId],
   )
 
-  const handleUpdate = useCallback(() => {
-    invalidDocumentList()
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
-    })
-    setTimeout(() => {
-      const params = { dataset_id: datasetId }
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
-          input: { params },
-        }),
-      })
-      queryClient.invalidateQueries({
-        queryKey:
+  const handleUpdate = useCallback(
+    (operationName?: string) => {
+      // Syncs run through read endpoints, which the invalidation fallback skips.
+      if (operationName === 'sync') {
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.datasets.byDatasetId.documents.get.key({
+            input: { params: { dataset_id: datasetId } },
+          }),
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
+        ])
+      }
+      setTimeout(() => {
+        const params = { dataset_id: datasetId }
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+            input: { params },
+          }),
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
             { input: { params } },
           ),
-      })
-    }, 5000)
-  }, [queryClient, datasetId, invalidDocumentList])
+        ])
+      }, 5000)
+    },
+    [queryClient, datasetId],
+  )
 
   // Metadata editing hook
   const {
@@ -303,8 +310,10 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
               </AlertDialogDescription>
               {deletion.isError && (
                 <p role="alert" className="text-text-destructive">
-                  {getRequestErrorMessage(deletion.error) ??
-                    t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })}
+                  {describeRequestError(
+                    deletion.error,
+                    t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+                  )}
                 </p>
               )}
             </AlertDialogHeader>

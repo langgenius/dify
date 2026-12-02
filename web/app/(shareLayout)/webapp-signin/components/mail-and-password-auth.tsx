@@ -15,13 +15,13 @@ import {
   resolveWebAppLoginRedirect,
 } from '@/app/(shareLayout)/webapp-signin/login-redirect'
 import { toast } from '@/app/notifications'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { webAppLogin } from '@/service/common'
 import { fetchAccessToken } from '@/service/share'
+import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { encryptPassword } from '@/utils/encryption'
 import { getClientLoginFallback } from '@/utils/login-redirect'
@@ -55,21 +55,20 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
     }
     try {
       setIsLoading(true)
-      const loginData = {
-        email,
-        password: encryptPassword(password),
-        remember_me: true,
-      }
-
       // Failed logins reject: `authentication_failed` gets its own message, other request errors the server's.
-      const res = await webAppLogin(loginData)
+      const res = await webAppClient.login.post({
+        body: {
+          email,
+          password: encryptPassword(password),
+        },
+      })
       setWebAppAccessToken(res.data.access_token)
 
       const { access_token } = await fetchAccessToken({
         appCode: loginRedirect.appCode,
         userId: embeddedUserId || undefined,
       })
-      setWebAppPassport(loginRedirect.address, access_token)
+      setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
       navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
     } catch (error: unknown) {
       const authenticationError = error as { code?: unknown; message?: unknown }
@@ -78,7 +77,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
         typeof authenticationError.message === 'string'
       )
         toast.error(authenticationError.message)
-      else toastRequestError(error)
+      else reportRequestError(error)
     } finally {
       setIsLoading(false)
     }

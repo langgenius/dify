@@ -1,5 +1,6 @@
 'use client'
 
+import type { Ref } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { ToolSettingTarget } from './types'
 import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
@@ -12,7 +13,7 @@ import type {
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
@@ -273,10 +274,12 @@ type AddToolMenuView = 'menu' | 'tool-picker'
 const addToolDefaultView = 'tool-picker' satisfies AddToolMenuView
 
 function AddToolMenu({
+  triggerRef,
   onAddCliTool,
   onAddTools,
   selectedTools,
 }: {
+  triggerRef?: Ref<HTMLButtonElement>
   onAddCliTool: () => void
   onAddTools: (tools: AgentProviderToolDefaultValue[]) => void
   selectedTools: ToolValue[]
@@ -343,6 +346,7 @@ function AddToolMenu({
       <PopoverTrigger
         render={
           <ConfigureSectionAddButton
+            ref={triggerRef}
             ariaLabel={t(($) => $['agentDetail.configure.tools.add'])}
             className="data-popup-open:bg-state-base-hover"
           />
@@ -392,10 +396,10 @@ function AddToolMenu({
 }
 
 export function AgentTools() {
+  const addToolButtonRef = useRef<HTMLButtonElement>(null)
   const { t } = useTranslation(['agentV2'])
   const readOnly = useAgentOrchestrateReadOnly()
   const setProviderToolCredential = useSetAtom(setProviderToolCredentialAtom)
-  const queryClient = useQueryClient()
   const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const { providerById, resolvedProviderTypes } = useAgentToolProviderCatalog()
   const tools = useAtomValue(agentComposerToolsAtom)
@@ -417,6 +421,13 @@ export function AgentTools() {
     handleCliDialogSave,
     handleCliDialogOpenChange,
   } = useCliToolDialogSurface()
+  const handleDeleteProviderTool = useCallback(
+    (toolId: string) => {
+      deleteProviderTool(toolId)
+      addToolButtonRef.current?.focus()
+    },
+    [deleteProviderTool],
+  )
   const handleProviderCredentialChange = useCallback(
     (
       toolId: string,
@@ -428,13 +439,8 @@ export function AgentTools() {
     [setProviderToolCredential],
   )
   const handlePluginInstalled = useCallback(() => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-      }),
-      invalidateInstalledPluginList(PluginCategoryEnum.tool),
-    ])
-  }, [invalidateInstalledPluginList, queryClient])
+    void invalidateInstalledPluginList(PluginCategoryEnum.tool)
+  }, [invalidateInstalledPluginList])
   const visibleTools = useMemo(
     () => (ENABLE_AGENT_CLI_TOOLS ? tools : tools.filter((tool) => tool.kind !== 'cli')),
     [tools],
@@ -545,6 +551,7 @@ export function AgentTools() {
         actions={
           !readOnly ? (
             <AddToolMenu
+              triggerRef={addToolButtonRef}
               onAddCliTool={openCliToolDialog}
               onAddTools={addTools}
               selectedTools={selectedTools}
@@ -564,7 +571,7 @@ export function AgentTools() {
               tool={tool}
               onConfigureAction={setSettingTarget}
               onDeleteCliTool={deleteCliTool}
-              onDeleteProviderTool={deleteProviderTool}
+              onDeleteProviderTool={handleDeleteProviderTool}
               onDeleteProviderToolAction={deleteProviderToolAction}
               onEditCliTool={editCliTool}
               onCredentialChange={handleProviderCredentialChange}

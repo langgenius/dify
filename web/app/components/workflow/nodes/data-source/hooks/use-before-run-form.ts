@@ -9,9 +9,10 @@ import {
   useDataSourceStoreWithSelector,
 } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { selectDatasourceSingleRun } from '@/app/components/rag-pipeline/utils/query-select'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
@@ -87,7 +88,7 @@ const useBeforeRunForm = ({
   const queryClient = useQueryClient()
 
   const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, nodeId) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, nodeId)]),
     [queryClient, nodeId, resource],
   )
 
@@ -108,7 +109,7 @@ const useBeforeRunForm = ({
     try {
       vars = await fetchNodeInspectVars(resource, nodeId)
     } catch (error) {
-      toastRequestError(error)
+      reportRequestError(error)
       return
     }
     const { getNodes } = store.getState()

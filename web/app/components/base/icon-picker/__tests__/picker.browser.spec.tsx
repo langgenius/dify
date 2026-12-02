@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-react'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { emojiCatalogOptions } from '../emoji-data'
 import { IconPickerDialog } from './harness'
+import { uploadImage } from './upload-image'
 
 const emojis = [
   '😀',
@@ -188,7 +189,7 @@ it('locks image editing during submission and restores it after failure', async 
   const blob = await new Promise<Blob>((resolve) =>
     canvas.toBlob((value) => resolve(value!), 'image/png'),
   )
-  await page.getByTestId('image-input').upload(new File([blob], 'icon.png', { type: 'image/png' }))
+  await uploadImage(new File([blob], 'icon.png', { type: 'image/png' }))
   const crop = page.getByRole('group', { name: 'app.iconPicker.crop' })
   await expect.element(crop).toBeVisible()
   const cropElement = crop.element() as HTMLElement

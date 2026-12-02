@@ -77,7 +77,7 @@ const VariableInspectTrigger: FC = () => {
           variant="secondary"
           disabled={nodesReadOnly}
           className={cn(
-            'flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-2xs-semibold-uppercase text-text-tertiary shadow-lg backdrop-blur-xs hover:bg-background-default-hover',
+            'flex h-6 shrink-0 items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-2xs-semibold-uppercase text-text-tertiary shadow-lg backdrop-blur-xs hover:bg-background-default-hover',
             nodesReadOnly &&
               'cursor-not-allowed text-text-disabled hover:bg-transparent hover:text-text-disabled',
           )}
@@ -96,7 +96,7 @@ const VariableInspectTrigger: FC = () => {
             variant="secondary"
             disabled={nodesReadOnly}
             className={cn(
-              'flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-xs-medium text-text-accent shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent',
+              'flex h-6 shrink-0 items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-xs-medium text-text-accent shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent',
               nodesReadOnly &&
                 'cursor-not-allowed text-text-disabled hover:bg-transparent hover:text-text-disabled',
             )}
@@ -112,7 +112,7 @@ const VariableInspectTrigger: FC = () => {
             variant="secondary"
             disabled={nodesReadOnly}
             className={cn(
-              'flex h-6 shrink-0 cursor-pointer items-center rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-1 system-xs-medium text-text-tertiary shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent hover:text-text-accent',
+              'flex h-6 shrink-0 items-center rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-1 system-xs-medium text-text-tertiary shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent hover:text-text-accent',
               nodesReadOnly &&
                 'cursor-not-allowed text-text-disabled hover:bg-transparent hover:text-text-disabled',
             )}
@@ -130,7 +130,7 @@ const VariableInspectTrigger: FC = () => {
           <Button
             size="small"
             variant="secondary"
-            className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-xs-medium text-text-accent shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent"
+            className="flex h-6 shrink-0 items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-xs-medium text-text-accent shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent"
             onClick={() => setShowVariableInspectPanel(true)}
           >
             <RiLoader2Line aria-hidden="true" className="size-4 shrink-0 animate-spin" />
@@ -146,7 +146,7 @@ const VariableInspectTrigger: FC = () => {
                     aria-label={t(($) => $['debug.variableInspect.trigger.stop'], {
                       ns: 'workflowDebug',
                     })}
-                    className="flex h-6 shrink-0 cursor-pointer items-center rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-1 shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent"
+                    className="flex h-6 shrink-0 items-center rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-1 shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent"
                     onClick={handleStop}
                   >
                     <RiStopCircleFill

@@ -9,10 +9,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
+import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
 import { GoldenQuestionDialog } from '../quality/golden-question-dialog'
-import { goldenQuestionQueriesKey } from '../quality/quality-model'
 import { newKnowledgeQualityBadCasesPath, newKnowledgeQualityPath } from '../routes'
 import { useKnowledgeSpacePermission } from '../space/context'
 import { QualityActions } from './results'
@@ -48,6 +49,7 @@ function goldenQuestionEvidenceOptions(
 
 export function RetrievalQualityWorkflow() {
   const { t } = useTranslation(['dataset'])
+  const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const { mutateAsync: createBadCase } = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.post.mutationOptions({
@@ -77,7 +79,7 @@ export function RetrievalQualityWorkflow() {
   const [qualityDecisions, setQualityDecisions] = useState<Record<string, QualityDecision>>({})
   const [qualityPendingKey, setQualityPendingKey] = useState<string>()
   const [goldenPromotion, setGoldenPromotion] = useState<GoldenQuestionPromotion>()
-  const [goldenPromotionError, setGoldenPromotionError] = useState<string>()
+  const [goldenPromotionError, setGoldenPromotionError] = useState<{ error: unknown }>()
 
   const startGoldenPromotion = () => {
     if (!resultKey || !selectedQuery) return
@@ -112,13 +114,14 @@ export function RetrievalQualityWorkflow() {
       } catch (error) {
         // 409: the trace already has an unresolved bad case, so the record is in the wanted state.
         if (getHttpErrorStatus(error) !== 409) throw error
+        // A successful create leaves the list to the invalidation fallback; this one failed.
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
+            input: { params: { control_space_id: knowledgeSpaceId } },
+            type: 'infinite',
+          }),
+        ])
       }
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
-          input: { params: { control_space_id: knowledgeSpaceId } },
-          type: 'infinite',
-        }),
-      })
       setQualityDecisions((current) => ({ ...current, [resultKey]: 'bad-case' }))
       void refetchTraces()
     } catch (error) {
@@ -144,15 +147,10 @@ export function RetrievalQualityWorkflow() {
         },
         params: { control_space_id: knowledgeSpaceId },
       })
-      await queryClient.invalidateQueries({
-        queryKey: goldenQuestionQueriesKey(knowledgeSpaceId),
-      })
       setQualityDecisions((current) => ({ ...current, [promotion.resultKey]: 'golden' }))
       setGoldenPromotion(undefined)
     } catch (error) {
-      setGoldenPromotionError(
-        getRequestErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }),
-      )
+      setGoldenPromotionError({ error })
     } finally {
       setQualityPendingKey(undefined)
     }
@@ -191,7 +189,13 @@ export function RetrievalQualityWorkflow() {
         <GoldenQuestionDialog
           key={goldenPromotion.resultKey}
           evidenceOptions={goldenPromotion.evidenceOptions}
-          error={goldenPromotionError}
+          error={
+            goldenPromotionError &&
+            describeRequestError(
+              goldenPromotionError.error,
+              t(($) => $.unknownError, { ns: 'dataset' }),
+            )
+          }
           initialValue={goldenPromotion.value}
           knowledgeSpaceId={knowledgeSpaceId}
           mode="promote"

@@ -20,7 +20,7 @@ import {
   useSegmentListData,
   useSegmentSelection,
 } from './hooks'
-import { SegmentListContext, useSegmentListContext } from './segment-list-context'
+import { SegmentListContext } from './segment-list-context'
 
 const DEFAULT_LIMIT = 10
 
@@ -108,7 +108,6 @@ const Completed: FC<ICompletedProps> = ({
     currChunkId: modalState.currChunkId,
     isFullDocMode: segmentListDataHook.isFullDocMode,
     onCloseChildSegmentDetail: modalState.onCloseChildSegmentDetail,
-    refreshChunkListDataWithDetailChanged: segmentListDataHook.markOtherStatusListsStale,
     updateSegmentInCache: segmentListDataHook.updateSegmentInCache,
   })
 
@@ -270,8 +269,5 @@ const Completed: FC<ICompletedProps> = ({
     </SegmentListContext.Provider>
   )
 }
-
-export { useSegmentListContext }
-export type { SegmentListContextValue }
 
 export default Completed

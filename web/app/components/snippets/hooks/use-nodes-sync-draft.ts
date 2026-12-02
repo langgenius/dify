@@ -11,11 +11,8 @@ import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useNodesReadOnlyByCanEdit } from '@/app/components/workflow/hooks/use-workflow'
 import { useWorkflowStore } from '@/app/components/workflow/store'
-import { toastRequestError } from '@/app/query-error-toast'
-import { API_PREFIX } from '@/config'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
-// oxlint-disable-next-line no-restricted-imports
-import { postWithKeepalive } from '@/service/fetch'
 import { useSnippetDraftStore } from '../draft-store'
 import { useSnippetRefreshDraft } from './use-snippet-refresh-draft'
 
@@ -118,7 +115,7 @@ export const useNodesSyncDraft = (snippetId: string) => {
         if (error) {
           const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
           if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(onRefresh)
-          if (!isDraftNotSync) toastRequestError(error)
+          if (!isDraftNotSync) reportRequestError(error)
           callback?.onError?.(error)
           return undefined
         }
@@ -141,10 +138,18 @@ export const useNodesSyncDraft = (snippetId: string) => {
     if (!draftPayload) return
 
     const { syncWorkflowDraftHash } = workflowStore.getState()
-    postWithKeepalive(`${API_PREFIX}/snippets/${snippetId}/workflows/draft`, {
-      ...draftPayload,
-      hash: syncWorkflowDraftHash,
-    })
+    void safe(
+      consoleClient.snippets.bySnippetId.workflows.draft.post(
+        {
+          params: { snippet_id: snippetId },
+          body: {
+            ...draftPayload,
+            hash: syncWorkflowDraftHash,
+          },
+        },
+        { context: { keepalive: true } },
+      ),
+    )
   }, [getDraftSyncPayload, getNodesReadOnly, snippetId, workflowStore])
 
   const syncWorkflowDraftWithPayload = useCallback(

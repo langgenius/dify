@@ -10,11 +10,9 @@ import {
   useNodesReadOnlyByCanEdit,
 } from '@/app/components/workflow/hooks/use-workflow'
 import { useWorkflowStore } from '@/app/components/workflow/store'
-import { toastActionError } from '@/app/query-error-toast'
-import { API_PREFIX } from '@/config'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleClient } from '@/service/console'
-import { postWithKeepalive } from '@/service/fetch'
 import { usePipelineRefreshDraft } from './use-pipeline-refresh-draft'
 
 const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
@@ -48,7 +46,6 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
       })
       return {
         pipelineId,
-        url: `/rag/pipelines/${pipelineId}/workflows/draft`,
         params: {
           graph: {
             nodes: producedNodes,
@@ -71,7 +68,16 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     if (getNodesReadOnly()) return
     const postParams = getPostParams()
 
-    if (postParams) postWithKeepalive(`${API_PREFIX}${postParams.url}`, postParams.params)
+    if (postParams)
+      void safe(
+        consoleClient.rag.pipelines.byPipelineId.workflows.draft.post(
+          {
+            params: { pipeline_id: postParams.pipelineId },
+            body: postParams.params,
+          },
+          { context: { keepalive: true } },
+        ),
+      )
   }, [getPostParams, getNodesReadOnly])
 
   const performSync = useCallback(
@@ -95,7 +101,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
           if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft()
           // A conflict reloads the draft; a caller that passes `onError` presents other failures.
-          if (!isDraftNotSync && !callback?.onError) toastActionError(error)
+          if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
           callback?.onError?.(error)
           return
         }

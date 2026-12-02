@@ -15,13 +15,13 @@ import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
 import { IndexingType } from '../../create/step-two'
-import { useSegmentListContext } from './completed'
 import { ActionButtons } from './completed/common/action-buttons'
 import AddAnother from './completed/common/add-another'
 import ChunkContent from './completed/common/chunk-content'
 import Dot from './completed/common/dot'
 import Keywords from './completed/common/keywords'
 import { SegmentIndexTag } from './completed/common/segment-index-tag'
+import { useSegmentListContext } from './completed/segment-list-context'
 
 type NewSegmentModalProps = {
   onCancel: () => void
@@ -176,7 +176,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
           <button
             type="button"
             aria-label={t(($) => $['operation.zoomIn'], { ns: 'common' })}
-            className="me-1 flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
             <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
@@ -184,7 +184,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={handleCancel.bind(null, 'esc')}
           >
             <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />

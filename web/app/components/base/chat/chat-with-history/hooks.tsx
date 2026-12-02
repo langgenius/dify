@@ -14,10 +14,11 @@ import {
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { InputVarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useAppFavicon } from '@/hooks/use-app-favicon'
 import { changeLanguage } from '@/i18n/client'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   AppSourceType,
   delConversation,
@@ -197,25 +198,25 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     userId: isInstalledApp ? userId : appData?.end_user_id,
   })
   const [newConversationId, setNewConversationId] = useState('')
+  const [conversationSession, setConversationSession] = useState(0)
   const chatShouldReloadKey = useMemo(() => {
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const { data: appPinnedConversationData } = useQuery(
-    shareConversationsQueryOptions(
-      {
-        appSourceType,
-        appId,
-        pinned: true,
-        limit: 100,
-      },
-      {
-        enabled: !!appId,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      },
-    ),
+  const pinnedConversationListQueryOptions = shareConversationsQueryOptions(
+    {
+      appSourceType,
+      appId,
+      pinned: true,
+      limit: 100,
+    },
+    {
+      enabled: !!appId,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
   )
+  const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
   const conversationListQueryOptions = shareConversationsQueryOptions(
     {
       appSourceType,
@@ -252,7 +253,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
   )
   const queryClient = useQueryClient()
   const invalidateShareConversations = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: shareQueryKeys.conversations })
+    void invalidateQueryKeys(queryClient, [shareQueryKeys.conversations])
   }, [queryClient])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
@@ -495,6 +496,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     [handleConversationIdInfoChange, setClearChatList],
   )
   const handleNewConversation = useCallback(async () => {
+    setConversationSession((session) => session + 1)
     currentChatInstanceRef.current.handleStop()
     setShowNewConversationItemInList(true)
     const conversationInputs: Record<string, any> = {}
@@ -519,7 +521,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       try {
         await pinConversation(appSourceType, appId, conversationId)
       } catch (error) {
-        toastRequestError(error)
+        reportRequestError(error)
         return
       }
       if (conversationId === pendingNameConversationIdRef.current)
@@ -534,7 +536,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       try {
         await unpinConversation(appSourceType, appId, conversationId)
       } catch (error) {
-        toastRequestError(error)
+        reportRequestError(error)
         return
       }
       toast.success(t(($) => $['api.success'], { ns: 'common' }))
@@ -552,7 +554,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
         toast.success(t(($) => $['api.success'], { ns: 'common' }))
         onSuccess()
       } catch (error) {
-        toastRequestError(error)
+        reportRequestError(error)
         return
       } finally {
         setConversationDeleting(false)
@@ -581,20 +583,26 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       setConversationRenaming(true)
       try {
         await renameConversation(appSourceType, appId, conversationId, newName)
-        updateConversationList(
-          queryClient,
+        // The renamed conversation can be in either list, so patch both.
+        for (const queryKey of [
+          pinnedConversationListQueryOptions.queryKey,
           conversationListQueryOptions.queryKey,
-          (data) =>
-            data && {
-              ...data,
-              data: data.data.map((item) =>
-                item.id === conversationId ? { ...item, name: newName } : item,
-              ),
-            },
-        )
+        ]) {
+          updateConversationList(
+            queryClient,
+            queryKey,
+            (data) =>
+              data && {
+                ...data,
+                data: data.data.map((item) =>
+                  item.id === conversationId ? { ...item, name: newName } : item,
+                ),
+              },
+          )
+        }
         onSuccess()
       } catch (error) {
-        toastRequestError(error)
+        reportRequestError(error)
       } finally {
         setConversationRenaming(false)
       }
@@ -605,6 +613,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       t,
       conversationRenaming,
       queryClient,
+      pinnedConversationListQueryOptions.queryKey,
       conversationListQueryOptions.queryKey,
     ],
   )
@@ -658,7 +667,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
           appId,
         )
       } catch (error) {
-        toastRequestError(error)
+        reportRequestError(error)
         throw error
       }
     },
@@ -698,6 +707,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     handleNewConversationCompleted,
     newConversationId,
     chatShouldReloadKey,
+    conversationSession,
     handleFeedback,
     currentChatInstanceRef,
     sidebarCollapseState,

@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { Dataset } from './index'
+import type { Dataset } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useState } from 'react'
@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER } from '../../constants'
 import { useSelectOrDelete, useTrigger } from '../../hooks'
-import { DELETE_CONTEXT_BLOCK_COMMAND } from './index'
+import { DELETE_CONTEXT_BLOCK_COMMAND } from './commands'
 
 type ContextBlockComponentProps = {
   nodeKey: string
@@ -23,7 +23,9 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
   canNotAddContext,
 }) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CONTEXT_BLOCK_COMMAND)
+  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CONTEXT_BLOCK_COMMAND, {
+    notifyOnRangeDelete: true,
+  })
   const [triggerRef, open, setOpen] = useTrigger<HTMLButtonElement>()
   const { eventEmitter } = useEventEmitterContextContext()
   const [localDatasets, setLocalDatasets] = useState<Dataset[]>(datasets)
@@ -54,7 +56,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
               <button
                 type="button"
                 aria-label={t(($) => $['promptEditor.context.item.title'], { ns: 'common' })}
-                className={`flex h-4.5 w-4.5 cursor-pointer items-center justify-center rounded border-none p-0 text-[11px] font-semibold ${open ? 'bg-[#6938EF] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
+                className={`flex h-4.5 w-4.5 items-center justify-center rounded border-none p-0 text-[11px] font-semibold ${open ? 'bg-[#6938EF] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
                 ref={triggerRef}
                 onClick={(e) => e.preventDefault()}
               >
@@ -93,7 +95,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
                 </div>
                 <button
                   type="button"
-                  className="flex h-8 cursor-pointer items-center border-none bg-transparent p-0 text-start text-primary-600 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-primary-600 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={onAddContext}
                 >
                   <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-gray-100">

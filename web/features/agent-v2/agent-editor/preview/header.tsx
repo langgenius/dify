@@ -44,7 +44,7 @@ function ModeInfoTip({ children, ariaLabel }: { children: ReactNode; ariaLabel: 
         closeDelay={200}
         aria-label={ariaLabel}
         onClick={handleClick}
-        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0"
+        className="inline-flex size-5 shrink-0 items-center justify-center rounded-md border-0 bg-transparent p-0"
       >
         <span
           aria-hidden

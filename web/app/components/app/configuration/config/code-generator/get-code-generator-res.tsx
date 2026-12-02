@@ -15,10 +15,10 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import { toastRequestError } from '@/app/query-error-toast'
+import { languageMap } from '@/app/components/workflow/nodes/_base/components/editor/code-editor/utils'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateRule } from '@/service/debug'
-import { languageMap } from '../../../../workflow/nodes/_base/components/editor/code-editor/index'
 import { useAutoGenModel } from '../auto-gen-model-storage'
 import IdeaOutput from '../automatic/idea-output'
 import InstructionEditor from '../automatic/instruction-editor-in-workflow'
@@ -170,7 +170,7 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
         addVersion(res)
       }
     } catch (error) {
-      toastRequestError(error)
+      reportRequestError(error)
     } finally {
       setLoadingFalse()
     }
