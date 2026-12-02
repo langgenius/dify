@@ -55,7 +55,6 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
   )
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
-      queryKey: [...webAppQuery.account.profile.get.queryKey(), authSession],
       context: { authSession },
       meta: { errorToast: false },
       enabled: Boolean(accountAuthenticated),
