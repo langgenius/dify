@@ -111,8 +111,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
         // legacy of image upload compatible
         image_file_size_limit: appParams?.system_parameters?.image_file_size_limit,
         fileUploadConfig: appParams?.system_parameters,
-        // oxlint-disable-next-line typescript/no-explicit-any
-      } as any)
+      } as VisionSettings)
       const prompt_variables = userInputsFormToPromptVariables(user_input_form)
       setPromptConfig({
         prompt_template: '', // placeholder for future

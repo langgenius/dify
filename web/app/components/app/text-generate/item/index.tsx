@@ -168,9 +168,9 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   useEffect(() => {
     if (controlClearMoreLikeThis) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
+      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Parent clear counter resets nested child generation ID.
       setChildMessageId(null)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
+      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Parent clear counter resets nested child completion output.
       setCompletionRes('')
     }
   }, [controlClearMoreLikeThis])
@@ -178,7 +178,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   // regeneration clear child
   useEffect(() => {
     if (isLoading)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
+      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Clear nested child generation ID when regeneration starts.
       setChildMessageId(null)
   }, [isLoading])
 
@@ -210,7 +210,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     setCurrentTab(tab)
   }
   useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect
+    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Sync the active result tab to the workflow execution default when workflowProcessData changes.
     setCurrentTab(getDefaultGenerationTab(workflowProcessData))
   }, [workflowProcessData])
   const handleSubmitHumanInputForm = useCallback(

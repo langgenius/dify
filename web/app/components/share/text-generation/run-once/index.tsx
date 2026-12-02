@@ -247,7 +247,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                             }}
                             fileConfig={{
                               ...item.config,
-                              fileUploadConfig: (visionConfig as any).fileUploadConfig,
+                              fileUploadConfig: visionConfig.fileUploadConfig,
                             }}
                           />
                         )}
@@ -267,8 +267,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                             }}
                             fileConfig={{
                               ...item.config,
-                              // oxlint-disable-next-line typescript/no-explicit-any
-                              fileUploadConfig: (visionConfig as any).fileUploadConfig,
+                              fileUploadConfig: visionConfig.fileUploadConfig,
                             }}
                           />
                         )}

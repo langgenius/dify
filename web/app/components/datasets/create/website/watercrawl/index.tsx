@@ -183,7 +183,6 @@ const WaterCrawl: FC<Props> = ({
         }
       } catch (e) {
         setCrawlFailure({ error: e })
-        console.log(e)
       } finally {
         setStep(Step.finished)
       }

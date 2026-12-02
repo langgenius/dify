@@ -314,7 +314,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   )
   useEffect(() => {
     if (currentConversationItem && !isTryApp)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
+      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Switching conversations syncs local form state with the selected conversation's latest inputs.
       setCurrentConversationInputs(currentConversationLatestInputs || {})
   }, [currentConversationItem, currentConversationLatestInputs, isTryApp])
   const checkInputsRequired = useCallback(

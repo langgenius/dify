@@ -211,7 +211,6 @@ const FireCrawl: FC<Props> = ({
       } catch (e) {
         if (!isMountedRef.current) return
         setCrawlFailure({ error: e })
-        console.log(e)
       } finally {
         if (isMountedRef.current) setStep(Step.finished)
       }

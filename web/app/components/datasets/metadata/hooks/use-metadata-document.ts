@@ -105,12 +105,11 @@ const useMetadataDocument = ({ datasetId, documentId, docDetail }: Props) => {
         )
       return val
     }
-    const fieldList = Object.keys(fieldMap).map((key) => {
-      const field = fieldMap[key]
+    const fieldList = Object.entries(fieldMap).map(([key, field]) => {
       return {
-        id: field?.label!,
+        id: field.label,
         type: DataType.string,
-        name: field?.label!,
+        name: field.label,
         value: getTargetValue(key),
       }
     })

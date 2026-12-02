@@ -347,7 +347,7 @@ function generateTypeDefinitions(
     // Add UseDifyNodesPath helper type after UseDifyPath
     if (section === 'use-dify') {
       lines.push('// UseDify node paths (without prefix)')
-      /* oxlint-disable no-template-curly-in-string */
+      /* oxlint-disable no-template-curly-in-string -- Emitting a TypeScript template literal type into the generated file. */
       lines.push(
         'type ExtractNodesPath<T> = T extends `/use-dify/nodes/${infer Path}` ? Path : never',
       )
@@ -381,7 +381,7 @@ function generateTypeDefinitions(
   lines.push('// Combined path without language prefix (supports optional #anchor)')
   lines.push('export type DocPathWithoutLang =')
   lines.push('  | DocPathWithoutLangBase')
-  // oxlint-disable-next-line no-template-curly-in-string
+  // oxlint-disable-next-line no-template-curly-in-string -- Emitting a TypeScript template literal type into the generated file.
   lines.push('  | `${DocPathWithoutLangBase}#${string}`')
   lines.push('')
 
@@ -399,7 +399,7 @@ function generateTypeDefinitions(
   lines.push('export type ProductlessDocPath = keyof typeof docPathProductAvailability')
   lines.push('export type ProductlessDocPathWithAnchor =')
   lines.push('  | ProductlessDocPath')
-  // oxlint-disable-next-line no-template-curly-in-string
+  // oxlint-disable-next-line no-template-curly-in-string -- Emitting a TypeScript template literal type into the generated file.
   lines.push('  | `${ProductlessDocPath}#${string}`')
   lines.push('')
   lines.push('export const isProductlessDocPath = (path: string): path is ProductlessDocPath =>')

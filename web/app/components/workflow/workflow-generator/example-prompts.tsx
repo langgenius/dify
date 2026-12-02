@@ -97,7 +97,7 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
       abortRef.current?.abort()
       abortRef.current = null
     }
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps -- Auto-fetch once on open for the active mode; omitting cached and fetchSuggestions avoids re-fetching on cache updates.
   }, [mode])
 
   const aiPrompts = cached ?? []
