@@ -74,9 +74,17 @@ const VariableLabel = ({
       className={badgeClassName}
       onClick={onClick}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
-          onClick(e as unknown as React.MouseEvent<HTMLDivElement>)
+          e.currentTarget.dispatchEvent(
+            new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
+            }),
+          )
         }
       }}
       ref={ref}

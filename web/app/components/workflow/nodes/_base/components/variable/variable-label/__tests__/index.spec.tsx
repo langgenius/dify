@@ -76,5 +76,29 @@ describe('variable-label index', () => {
       expect(await screen.findByText('Invalid variable')).toBeVisible()
       expect(screen.queryByText('This agent does not support files')).not.toBeInTheDocument()
     })
+
+    it('should bubble a click to a parent trigger on keyboard Enter and Space activation', async () => {
+      const user = userEvent.setup()
+      const handleParentClick = vi.fn()
+      const handleLabelClick = vi.fn()
+      render(
+        <div role="presentation" onClick={handleParentClick}>
+          <VariableLabelInText
+            nodeType={BlockEnum.Code}
+            nodeTitle="Source Node"
+            variables={['source-node', 'answer']}
+            onClick={handleLabelClick}
+          />
+        </div>,
+      )
+
+      const badge = screen.getByRole('button')
+      badge.focus()
+      await user.keyboard('{Enter}')
+      await user.keyboard(' ')
+
+      expect(handleLabelClick).toHaveBeenCalledTimes(2)
+      expect(handleParentClick).toHaveBeenCalledTimes(2)
+    })
   })
 })
