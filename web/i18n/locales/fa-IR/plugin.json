@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "نقاط پایانی",
   "detailPanel.endpointsDocLink": "مشاهده سند",
   "detailPanel.endpointsEmpty": "برای افزودن نقطه پایانی روی دکمه \"+\" کلیک کنید",
+  "detailPanel.endpointsLoadMore": "بارگذاری بیشتر",
   "detailPanel.endpointsTip": "این افزونه عملکردهای خاصی را از طریق نقاط پایانی ارائه می دهد و می توانید چندین مجموعه نقطه پایانی را برای فضای کاری فعلی پیکربندی کنید.",
   "detailPanel.modelNum": "{{num}} مدل های گنجانده شده است",
   "detailPanel.operation.back": "بازگشت",

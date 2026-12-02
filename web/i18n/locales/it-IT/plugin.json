@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Endpoint",
   "detailPanel.endpointsDocLink": "Visualizza il documento",
   "detailPanel.endpointsEmpty": "Fare clic sul pulsante '+' per aggiungere un punto finale",
+  "detailPanel.endpointsLoadMore": "Carica altro",
   "detailPanel.endpointsTip": "Questo plug-in fornisce funzionalità specifiche tramite endpoint ed è possibile configurare più set di endpoint per l'area di lavoro corrente.",
   "detailPanel.modelNum": "{{num}} MODELLI INCLUSI",
   "detailPanel.operation.back": "Indietro",

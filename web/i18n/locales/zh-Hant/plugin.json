@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "端點",
   "detailPanel.endpointsDocLink": "查看文件",
   "detailPanel.endpointsEmpty": "按兩下「+」按鈕新增端點",
+  "detailPanel.endpointsLoadMore": "載入更多",
   "detailPanel.endpointsTip": "此外掛通過終端節點提供特定功能，您可以為當前工作區配置多個終端節點集。",
   "detailPanel.modelNum": "{{num}}包含的型號",
   "detailPanel.operation.back": "返回",

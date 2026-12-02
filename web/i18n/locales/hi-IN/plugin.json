@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "एंडपॉइंट्स",
   "detailPanel.endpointsDocLink": "दस्तावेज़ देखें",
   "detailPanel.endpointsEmpty": "एक एंडपॉइंट जोड़ने के लिए '+' बटन पर क्लिक करें",
+  "detailPanel.endpointsLoadMore": "और लोड करें",
   "detailPanel.endpointsTip": "यह प्लगइन एंडपॉइंट्स के माध्यम से विशिष्ट कार्यक्षमताएँ प्रदान करता है, और आप वर्तमान कार्यक्षेत्र के लिए कई एंडपॉइंट सेट कॉन्फ़िगर कर सकते हैं।",
   "detailPanel.modelNum": "{{num}} मॉडल शामिल हैं",
   "detailPanel.operation.back": "वापस",

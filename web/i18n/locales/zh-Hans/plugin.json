@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "API 端点",
   "detailPanel.endpointsDocLink": "查看文档",
   "detailPanel.endpointsEmpty": "点击 '+' 按钮添加 API 端点",
+  "detailPanel.endpointsLoadMore": "加载更多",
   "detailPanel.endpointsTip": "此集成通过 API 端点提供特定功能，您可以为当前工作区配置多个 API 端点集。",
   "detailPanel.modelNum": "包含 {{num}} 个模型",
   "detailPanel.operation.back": "返回",

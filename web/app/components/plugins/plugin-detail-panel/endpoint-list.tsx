@@ -1,9 +1,10 @@
 import type { EndpointProviderDeclarationResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PluginDetail } from '@/app/components/plugins/types'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -23,14 +24,21 @@ type EndpointListContentProps = Readonly<{
   detail: PluginDetail
 }>
 
+const PAGE_SIZE = 100
+
 const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const docLink = useDocLink()
   const pluginUniqueID = detail.plugin_unique_identifier
   const showTopBorder = detail.declaration.tool
-  const { data } = useQuery(
-    consoleQuery.workspaces.current.endpoints.list.plugin.get.queryOptions({
-      input: { query: { plugin_id: detail.plugin_id, page: 1, page_size: 100 } },
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery(
+    consoleQuery.workspaces.current.endpoints.list.plugin.get.infiniteOptions({
+      input: (pageParam) => ({
+        query: { plugin_id: detail.plugin_id, page: Number(pageParam), page_size: PAGE_SIZE },
+      }),
+      getNextPageParam: (lastPage, allPages) =>
+        lastPage.endpoints.length === PAGE_SIZE ? allPages.length + 1 : undefined,
+      initialPageParam: 1,
     }),
   )
   const [isShowEndpointModal, { setTrue: showEndpointModal, setFalse: hideEndpointModal }] =
@@ -49,6 +57,8 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
   )
 
   if (!data) return null
+
+  const endpoints = data.pages.flatMap((page) => page.endpoints)
 
   return (
     <div className={cn('border-divider-subtle px-4 py-2', showTopBorder && 'border-t')}>
@@ -111,16 +121,29 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
           />
         </IconButton>
       </div>
-      {data.endpoints.length === 0 && (
+      {endpoints.length === 0 && (
         <div className="mb-1 flex justify-center rounded-[10px] bg-background-section p-3 system-xs-regular text-text-tertiary">
           {t(($) => $['detailPanel.endpointsEmpty'], { ns: 'plugin' })}
         </div>
       )}
       <div className="flex flex-col gap-2">
-        {data.endpoints.map((item) => (
+        {endpoints.map((item) => (
           <EndpointCard key={item.id} data={item} pluginDetail={detail} />
         ))}
       </div>
+      {hasNextPage && (
+        <div className="mt-1 flex justify-center">
+          <Button
+            size="small"
+            loading={isFetchingNextPage}
+            onClick={() => {
+              void fetchNextPage()
+            }}
+          >
+            {t(($) => $['detailPanel.endpointsLoadMore'], { ns: 'plugin' })}
+          </Button>
+        </div>
+      )}
       {isShowEndpointModal && (
         <EndpointModal
           settings={declaration.settings ?? []}
