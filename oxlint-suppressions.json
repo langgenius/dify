@@ -397,11 +397,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/annotation/batch-add-annotation-modal/csv-downloader.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    }
-  },
   "web/app/components/app/annotation/batch-add-annotation-modal/index.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 1
@@ -2067,11 +2062,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/common/document-status-with-action/status-with-action.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/common/image-previewer/index.tsx": {
     "dify/no-always-open-overlay": {
       "count": 1
@@ -2418,9 +2408,6 @@
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/data-source/website-crawl/base/options/index.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
@@ -2468,9 +2455,6 @@
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/process-documents/form.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 3
     },
@@ -2501,11 +2485,6 @@
   "web/app/components/datasets/documents/detail/batch-modal/__tests__/csv-uploader.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 6
-    }
-  },
-  "web/app/components/datasets/documents/detail/batch-modal/csv-downloader.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/batch-modal/csv-uploader.tsx": {
@@ -4039,37 +4018,13 @@
       "count": 2
     }
   },
-  "web/app/components/rag-pipeline/components/panel/input-field/editor/form/hidden-fields.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    },
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/panel/input-field/editor/form/hooks.ts": {
     "typescript/no-explicit-any": {
       "count": 2
     }
   },
   "web/app/components/rag-pipeline/components/panel/input-field/editor/form/index.tsx": {
-    "eslint-react/static-components": {
-      "count": 6
-    },
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/input-field/editor/form/initial-fields.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    },
-    "typescript/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/input-field/editor/form/show-all-settings.tsx": {
-    "typescript/no-explicit-any": {
       "count": 1
     }
   },
@@ -4093,11 +4048,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/input-field/preview/form.tsx": {
-    "eslint-react/static-components": {
       "count": 2
     }
   },
@@ -4132,9 +4082,6 @@
     }
   },
   "web/app/components/rag-pipeline/components/panel/test-run/preparation/document-processing/options.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -4350,16 +4297,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/share/text-generation/run-batch/csv-download/index.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    }
-  },
-  "web/app/components/share/text-generation/run-batch/res-download/index.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
     }
   },
   "web/app/components/share/text-generation/run-once/__tests__/index.spec.tsx": {
@@ -5316,14 +5253,6 @@
   "web/app/components/workflow/nodes/_base/components/input-support-select-var.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
-    },
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/input-var-type-icon.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
     },
     "typescript/no-explicit-any": {
       "count": 1
