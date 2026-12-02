@@ -107,7 +107,7 @@ export function LogTimeRangePicker<T extends string>({
       ) : (
         <Chip
           className={range ? undefined : 'min-w-37.5'}
-          panelClassName="w-67.5"
+          panelClassName="w-67.5 [&>[role=listbox]]:max-h-none"
           leftIcon={<span className="i-ri-calendar-line size-4 text-text-secondary" aria-hidden />}
           value={value.period}
           items={items.map(({ value: itemValue, label: itemLabel }) => ({

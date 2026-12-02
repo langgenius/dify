@@ -78,38 +78,67 @@ it.each(['running', 'paused', 'scheduled'] as const)(
   },
 )
 
+it('uses the today reset and 30-day period list for CLOUD sandbox', async () => {
+  const screen = await setup({
+    edition: 'CLOUD',
+    plan: 'sandbox',
+    initial: { keyword: 'invoice', status: 'failed' },
+  })
+  await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
+  const list = screen.getByRole('listbox')
+  await expect
+    .element(list.getByRole('option', { name: 'appLog.filter.period.last30days' }))
+    .toBeVisible()
+  await expect
+    .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
+    .not.toBeInTheDocument()
+  expect(list.getByRole('option').elements()).toHaveLength(3)
+
+  await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
+  await expect
+    .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
+    .toBeVisible()
+  await screen
+    .getByRole('button', {
+      name: 'common.operation.clear appLog.filter.period.today',
+      exact: true,
+    })
+    .click()
+  await expect
+    .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today', exact: true }))
+    .toBeVisible()
+  await expect
+    .element(
+      screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.failed' }),
+    )
+    .toBeVisible()
+  await expect
+    .element(screen.getByRole('searchbox', { name: 'common.operation.search' }))
+    .toHaveValue('invoice')
+})
+
 it.each([
-  { edition: 'CLOUD', plan: 'sandbox', restricted: true, cleared: 'today' },
-  { edition: 'COMMUNITY', plan: 'sandbox', restricted: false, cleared: 'allTime' },
-  { edition: 'CLOUD', plan: 'professional', restricted: false, cleared: 'allTime' },
+  { edition: 'COMMUNITY', plan: 'sandbox' },
+  { edition: 'CLOUD', plan: 'professional' },
 ] as const)(
-  'uses the $cleared reset and supported periods for $edition $plan',
-  async ({ edition, plan, restricted, cleared }) => {
+  'uses the allTime reset and full period list for $edition $plan',
+  async ({ edition, plan }) => {
     const screen = await setup({ edition, plan, initial: { keyword: 'invoice', status: 'failed' } })
     await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
     const list = screen.getByRole('listbox')
-    if (restricted) {
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.last30days' }))
-        .toBeVisible()
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
-        .not.toBeInTheDocument()
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
-        .not.toBeInTheDocument()
-      expect(list.getByRole('option').elements()).toHaveLength(3)
-    } else {
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
-        .toBeVisible()
-      await expect
-        .element(list.getByRole('option').last())
-        .toHaveTextContent('appLog.filter.period.custom')
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
-        .toBeInViewport({ ratio: 1 })
-    }
+    await expect
+      .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
+      .toBeVisible()
+    await expect
+      .element(list.getByRole('option').last())
+      .toHaveTextContent('appLog.filter.period.custom')
+    await expect
+      .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
+      .toBeInViewport({ ratio: 1 })
+
     await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
     await expect
       .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
@@ -121,9 +150,7 @@ it.each([
       })
       .click()
     await expect
-      .element(
-        screen.getByRole('combobox', { name: `appLog.filter.period.${cleared}`, exact: true }),
-      )
+      .element(screen.getByRole('combobox', { name: 'appLog.filter.period.allTime', exact: true }))
       .toBeVisible()
     await expect
       .element(
@@ -133,13 +160,12 @@ it.each([
     await expect
       .element(screen.getByRole('searchbox', { name: 'common.operation.search' }))
       .toHaveValue('invoice')
-    if (!restricted) {
-      await screen.getByRole('combobox', { name: 'appLog.filter.period.allTime' }).click()
-      await expect.element(list.getByRole('option').first()).toBeInViewport({ ratio: 1 })
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
-        .toBeInViewport({ ratio: 1 })
-    }
+
+    await screen.getByRole('combobox', { name: 'appLog.filter.period.allTime' }).click()
+    await expect.element(list.getByRole('option').first()).toBeInViewport({ ratio: 1 })
+    await expect
+      .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
+      .toBeInViewport({ ratio: 1 })
   },
 )
 

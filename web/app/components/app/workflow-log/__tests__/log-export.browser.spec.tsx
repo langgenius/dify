@@ -81,7 +81,8 @@ const fake = setupFakeApi(() => {
             latest: { get: () => ({ task }) },
             byTaskId: {
               get: ({ params }) => {
-                expect(params.task_id).toBe(taskId)
+                if (params.task_id !== taskId)
+                  throw new Error(`Unexpected task_id: ${params.task_id}`)
                 if (!task) throw new Error('The export must be created before reading its status')
                 task = { ...task, status: 'ready' }
                 return { task_id: taskId, status: 'ready', estimated_rows: task.estimated_rows }

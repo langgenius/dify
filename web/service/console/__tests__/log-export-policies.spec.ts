@@ -73,9 +73,10 @@ it('waits for a fresh Conversation latest read when the create response is lost'
   vi.spyOn(console, 'error').mockImplementation(() => {})
   request.mockRejectedValue(new TypeError('Connection lost'))
   const create = new MutationObserver(client, conversation.post.mutationOptions())
-  const rejected = expect(create.mutate({ params: appParams, body: {} })).rejects.toThrow(
-    'Connection lost',
-  )
+  const createError = create
+    .mutate({ params: appParams, body: {} })
+    .then(() => null)
+    .catch((error: unknown) => error)
 
   await vi.waitFor(() => expect(readLatest).toHaveBeenCalledTimes(2))
   expect(create.getCurrentResult().isPending).toBe(true)
@@ -94,7 +95,7 @@ it('waits for a fresh Conversation latest read when the create response is lost'
     },
   })
   firstRead.resolve({ task: null })
-  await rejected
+  await expect(createError).resolves.toMatchObject({ message: 'Connection lost' })
 
   expect(latestObserver.getCurrentResult().data?.task?.task_id).toBe(pending.task_id)
   expect(client.getQueryState(otherLatest)?.isInvalidated).toBe(false)
@@ -142,33 +143,40 @@ it('reconciles both Workflow export caches after a failed cancellation', async (
   expect(client.getQueryState(workflowLatest)?.isInvalidated).toBe(true)
 })
 
-it.each(['success', 'lost response'] as const)(
-  'reconciles only the Agent export status after email preference %s',
-  async (outcome) => {
-    const client = createClient()
-    const params = { agent_id: 'agent-1', task_id: 'task-1' }
-    const status = agent.byTaskId.get.queryKey({ input: { params } })
-    const latest = agent.latest.get.queryKey({ input: { params: { agent_id: params.agent_id } } })
-    const otherStatus = agent.byTaskId.get.queryKey({
-      input: { params: { ...params, agent_id: 'agent-2' } },
-    })
-    client.setQueryData(status, pending)
-    client.setQueryData(latest, { task: null })
-    client.setQueryData(otherStatus, pending)
-    const updateEmail = new MutationObserver(client, agent.byTaskId.put.mutationOptions())
-    if (outcome === 'success') {
-      request.mockResolvedValue(Response.json({ email_notification: 'waiting' }))
-      await updateEmail.mutate({ params, body: { enabled: true } })
-    } else {
-      vi.spyOn(console, 'error').mockImplementation(() => {})
-      request.mockRejectedValue(new TypeError('Connection lost'))
-      await expect(updateEmail.mutate({ params, body: { enabled: true } })).rejects.toThrow(
-        'Connection lost',
-      )
-    }
+function setupAgentEmailPolicyTest() {
+  const client = createClient()
+  const params = { agent_id: 'agent-1', task_id: 'task-1' }
+  const status = agent.byTaskId.get.queryKey({ input: { params } })
+  const latest = agent.latest.get.queryKey({ input: { params: { agent_id: params.agent_id } } })
+  const otherStatus = agent.byTaskId.get.queryKey({
+    input: { params: { ...params, agent_id: 'agent-2' } },
+  })
+  client.setQueryData(status, pending)
+  client.setQueryData(latest, { task: null })
+  client.setQueryData(otherStatus, pending)
+  const updateEmail = new MutationObserver(client, agent.byTaskId.put.mutationOptions())
+  return { client, params, status, latest, otherStatus, updateEmail }
+}
 
-    expect(client.getQueryState(status)?.isInvalidated).toBe(true)
-    expect(client.getQueryState(latest)?.isInvalidated).toBe(false)
-    expect(client.getQueryState(otherStatus)?.isInvalidated).toBe(false)
-  },
-)
+it('reconciles only the Agent export status after email preference success', async () => {
+  const { client, params, status, latest, otherStatus, updateEmail } = setupAgentEmailPolicyTest()
+  request.mockResolvedValue(Response.json({ email_notification: 'waiting' }))
+  await updateEmail.mutate({ params, body: { enabled: true } })
+
+  expect(client.getQueryState(status)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(latest)?.isInvalidated).toBe(false)
+  expect(client.getQueryState(otherStatus)?.isInvalidated).toBe(false)
+})
+
+it('reconciles only the Agent export status after a lost email preference response', async () => {
+  const { client, params, status, latest, otherStatus, updateEmail } = setupAgentEmailPolicyTest()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  request.mockRejectedValue(new TypeError('Connection lost'))
+  await expect(updateEmail.mutate({ params, body: { enabled: true } })).rejects.toThrow(
+    'Connection lost',
+  )
+
+  expect(client.getQueryState(status)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(latest)?.isInvalidated).toBe(false)
+  expect(client.getQueryState(otherStatus)?.isInvalidated).toBe(false)
+})
