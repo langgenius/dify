@@ -859,6 +859,27 @@ class TestForwardedMCPIdentity:
         application_services.return_value.app_generation.generate.assert_not_called()
         assert db.session.scalars(select(EndUser)).all() == []
 
+    @pytest.mark.parametrize("token", ["", " \t"])
+    @patch("extensions.ext_application_services.application_services")
+    def test_blank_identity_does_not_use_shared_end_user(self, application_services, client, token):
+        url = "/mcp/server/server-1/mcp"
+        client.post(url, json=_initialize_payload())
+        payload = _tools_call_payload()
+        application_services.return_value.app_generation.generate.return_value = {"answer": "ok"}
+
+        with patch.object(
+            module.EnterpriseService, "verify_mcp_identity_token", return_value="alice@example.com"
+        ) as verify:
+            rejected = client.post(url, json=payload, headers={module.FORWARDED_IDENTITY_HEADER: token})
+            body = rejected.get_json()
+            assert body["id"] == payload["id"]
+            assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
+            verify.assert_not_called()
+            application_services.return_value.app_generation.generate.assert_not_called()
+
+        response = client.post(url, json=payload)
+        assert response.get_json()["result"]["content"][0]["text"] == "ok"
+
     def test_only_tool_calls_verify_identity(self, client, headers):
         with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
             for payload in (_initialize_payload(), _tools_list_payload()):
