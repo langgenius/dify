@@ -9,13 +9,13 @@ from dify_agent.client import Client
 from dify_agent.protocol import CreateExecutionBindingResponse
 from sqlalchemy import select
 
+from clients.agent_backend import factory as agent_backend_factory
 from clients.agent_backend.fake_client import FakeAgentBackendRunClient, FakeAgentBackendScenario
 from configs import dify_config
 from core.app.llm.model_access import ModelRuntimeProfile
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.workflow import Workflow, WorkflowRun
-from services.agent import workspace_service
 from services.dify_builder.agent_binding import native_node_data
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
 from tests.builder_agent_fixtures import add_agent
@@ -63,7 +63,7 @@ def test_builder_runs_workflow_agent_with_ordinary_debugger(
     binding_client.create_execution_binding_sync.return_value = CreateExecutionBindingResponse(
         binding_ref="ordinary-binding", workspace_ref="ordinary-workspace"
     )
-    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(binding_client))
+    monkeypatch.setattr(agent_backend_factory, "create_workspace_client", lambda: nullcontext(binding_client))
     monkeypatch.setattr(dify_config, "AGENT_BACKEND_USE_FAKE", True)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", False)
     monkeypatch.setattr(
@@ -74,7 +74,7 @@ def test_builder_runs_workflow_agent_with_ordinary_debugger(
     def agent_client(**_settings: object) -> FakeAgentBackendRunClient:
         return backend
 
-    monkeypatch.setattr("clients.agent_backend.factory.create_agent_backend_run_client", agent_client)
+    monkeypatch.setattr(agent_backend_factory, "create_agent_backend_run_client", agent_client)
     events = []
     port = WorkflowServiceDifyPort()
     for _ in range(2):
@@ -92,6 +92,7 @@ def test_builder_runs_workflow_agent_with_ordinary_debugger(
         assert result.verification.ordinary_draft_run
         assert result.verification.terminal_outputs == {"out": "hello agent"}
 
+    binding_client.create_execution_binding_sync.assert_called_once()
     assert backend.request is not None
     assert any(e.get("event") == "workflow_finished" for e in events)
     with factory() as sql:
