@@ -457,10 +457,13 @@ type PendingDocumentStatusAction = {
   status: 'pending' | 'succeeded'
 }
 
+type DocumentStatusOwnedField = 'enabled' | 'archived'
+
 type DocumentStatusBaselineEntry = {
   queryKey: QueryKey
   kind: 'list' | 'detail'
   fields: DocumentStatusFields
+  ownedFields: Set<DocumentStatusOwnedField>
 }
 
 type DocumentStatusBaselineMap = Map<string, DocumentStatusBaselineEntry>
@@ -544,36 +547,96 @@ function documentStatusScopes(query: ConsoleQuery, datasetId: string) {
   }
 }
 
-function pickDocumentStatusFields(doc: DocumentStatusFields): DocumentStatusFields {
-  return {
-    enabled: doc.enabled,
-    archived: doc.archived,
-    display_status: doc.display_status,
-    indexing_status: doc.indexing_status,
+function getActionOwnedField(action: string): DocumentStatusOwnedField | undefined {
+  switch (action) {
+    case 'enable':
+    case 'disable':
+      return 'enabled'
+    case 'archive':
+    case 'un_archive':
+      return 'archived'
+    default:
+      return undefined
+  }
+}
+
+function collectEntryOwnedFields(
+  actions: readonly PendingDocumentStatusAction[],
+): Set<DocumentStatusOwnedField> {
+  const owned = new Set<DocumentStatusOwnedField>()
+  for (const item of actions) {
+    const field = getActionOwnedField(item.action)
+    if (field) owned.add(field)
+  }
+  return owned
+}
+
+function recordBaselineFields(
+  entry: DocumentStatusLedgerEntry,
+  queryKey: QueryKey,
+  kind: 'list' | 'detail',
+  doc: DocumentStatusFields,
+  ownedFields: ReadonlySet<DocumentStatusOwnedField>,
+) {
+  const queryHash = hashKey(queryKey)
+  let baseline = entry.baselinesByQueryHash.get(queryHash)
+  if (!baseline) {
+    baseline = {
+      queryKey,
+      kind,
+      fields: {
+        display_status: doc.display_status,
+        indexing_status: doc.indexing_status,
+      },
+      ownedFields: new Set(),
+    }
+    entry.baselinesByQueryHash.set(queryHash, baseline)
+  }
+  for (const field of ownedFields) {
+    if (!baseline.ownedFields.has(field)) {
+      baseline.ownedFields.add(field)
+      baseline.fields[field] = doc[field]
+    }
   }
 }
 
 function foldActionIntoBaselines(baselines: DocumentStatusBaselineMap, action: string) {
+  const ownedField = getActionOwnedField(action)
+  if (!ownedField) return
   for (const entry of baselines.values()) {
+    if (!entry.ownedFields.has(ownedField)) continue
+    const next = resolveNextDocumentStatus(entry.fields, action)
     entry.fields = {
       ...entry.fields,
-      ...resolveNextDocumentStatus(entry.fields, action),
+      [ownedField]: next[ownedField],
+    }
+  }
+}
+
+function pruneDocumentStatusBaselines(entry: DocumentStatusLedgerEntry) {
+  const activeOwnedFields = collectEntryOwnedFields(entry.actions)
+  for (const baseline of entry.baselinesByQueryHash.values()) {
+    for (const field of Array.from(baseline.ownedFields)) {
+      if (!activeOwnedFields.has(field)) {
+        baseline.ownedFields.delete(field)
+        if (field === 'enabled') delete baseline.fields.enabled
+        else delete baseline.fields.archived
+      }
     }
   }
 }
 
 function computeProjectedDocumentStatus(
-  baseline: DocumentStatusFields,
+  baseline: DocumentStatusBaselineEntry,
   actions: readonly PendingDocumentStatusAction[],
-  currentDoc?: DocumentStatusFields,
+  currentDoc: DocumentStatusFields,
 ): Pick<DocumentStatusFields, 'enabled' | 'archived' | 'display_status'> {
-  // Keep action-owned flags from baseline while deriving display_status from current indexing state.
+  // Restore only action-owned flags from baseline while preserving unowned flags and indexing state.
   let current: DocumentStatusFields = {
-    ...baseline,
-    ...(currentDoc !== undefined && {
-      indexing_status: currentDoc.indexing_status,
-      display_status: currentDoc.display_status,
-    }),
+    indexing_status: currentDoc.indexing_status,
+    display_status: currentDoc.display_status,
+    enabled: baseline.ownedFields.has('enabled') ? baseline.fields.enabled : currentDoc.enabled,
+    archived: baseline.ownedFields.has('archived') ? baseline.fields.archived : currentDoc.archived,
   }
   for (const entry of actions) {
     current = {
@@ -701,14 +764,14 @@ function syncDocumentStatusCaches(
         const data = current.data.map((doc) => {
           if (!documentIds.has(doc.id)) return doc
           const config = getDocConfig(doc.id)
-          const baseline = config?.baselines.get(queryHash)?.fields
-          if (!baseline) return doc
+          const baseline = config?.baselines.get(queryHash)
+          if (!config || !baseline) return doc
           if (config.settled)
             recordSettledCandidate(
               doc.id,
               queryHash,
               queryKey,
-              baseline.indexing_status,
+              baseline.fields.indexing_status,
               doc.indexing_status,
             )
           changed = true
@@ -727,14 +790,14 @@ function syncDocumentStatusCaches(
     client.setQueriesData<DocumentDetailResponse>({ queryKey, exact: true }, (current) => {
       if (!current || !documentIds.has(current.id)) return current
       const config = getDocConfig(current.id)
-      const baseline = config?.baselines.get(queryHash)?.fields
-      if (!baseline) return current
+      const baseline = config?.baselines.get(queryHash)
+      if (!config || !baseline) return current
       if (config.settled) {
         recordSettledCandidate(
           current.id,
           queryHash,
           queryKey,
-          baseline.indexing_status,
+          baseline.fields.indexing_status,
           current.indexing_status,
         )
       }
@@ -802,6 +865,7 @@ async function applyDocumentStatusOptimistically(
     throw error
   }
 
+  const ownedFieldsByDoc = new Map<string, Set<DocumentStatusOwnedField>>()
   for (const id of targetIds) {
     const key = ledgerDocKey(datasetId, id)
     let entry = ledger.entries.get(key)
@@ -810,10 +874,10 @@ async function applyDocumentStatusOptimistically(
       ledger.entries.set(key, entry)
     }
     entry.actions.push({ id: mutationId, action, status: 'pending' })
+    ownedFieldsByDoc.set(id, collectEntryOwnedFields(entry.actions))
   }
 
   for (const queryKey of targetListKeys) {
-    const queryHash = hashKey(queryKey)
     const list = client.getQueriesData<DocumentWithSegmentsListResponse>({
       queryKey,
       exact: true,
@@ -822,31 +886,20 @@ async function applyDocumentStatusOptimistically(
     for (const doc of list.data) {
       if (!targetIds.has(doc.id)) continue
       const entry = ledger.entries.get(ledgerDocKey(datasetId, doc.id))
-      if (entry && !entry.baselinesByQueryHash.has(queryHash)) {
-        entry.baselinesByQueryHash.set(queryHash, {
-          queryKey,
-          kind: 'list',
-          fields: pickDocumentStatusFields(doc),
-        })
-      }
+      const ownedFields = ownedFieldsByDoc.get(doc.id)
+      if (entry && ownedFields) recordBaselineFields(entry, queryKey, 'list', doc, ownedFields)
     }
   }
 
   for (const queryKey of targetDetailKeys) {
-    const queryHash = hashKey(queryKey)
     const detail = client.getQueriesData<DocumentDetailResponse>({
       queryKey,
       exact: true,
     })[0]?.[1]
     if (!detail || !targetIds.has(detail.id)) continue
     const entry = ledger.entries.get(ledgerDocKey(datasetId, detail.id))
-    if (entry && !entry.baselinesByQueryHash.has(queryHash)) {
-      entry.baselinesByQueryHash.set(queryHash, {
-        queryKey,
-        kind: 'detail',
-        fields: pickDocumentStatusFields(detail),
-      })
-    }
+    const ownedFields = ownedFieldsByDoc.get(detail.id)
+    if (entry && ownedFields) recordBaselineFields(entry, queryKey, 'detail', detail, ownedFields)
   }
 
   syncDocumentStatusCaches(
@@ -942,6 +995,11 @@ async function settleDocumentStatusMutation(
       listKeys,
       detailKeys,
     )
+
+    for (const docId of syncIds) {
+      const entry = ledger.entries.get(ledgerDocKey(token.datasetId, docId))
+      if (entry) pruneDocumentStatusBaselines(entry)
+    }
   }
 
   for (const docId of notifiedDocIds)
