@@ -3,9 +3,9 @@ import math
 import time
 
 import click
+from celery import shared_task
 from sqlalchemy import select
 
-import app
 from core.helper.marketplace import fetch_global_plugin_manifest
 from extensions.ext_database import db
 from models.account import TenantPluginAutoUpgradeStrategy, TenantPluginAutoUpgradeStrategySetting
@@ -21,7 +21,7 @@ CACHE_REDIS_KEY_PREFIX = check_task.CACHE_REDIS_KEY_PREFIX
 CACHE_REDIS_TTL = check_task.CACHE_REDIS_TTL
 
 
-@app.celery.task(queue="plugin")
+@shared_task(queue="plugin")
 def check_upgradable_plugin_task():
     click.echo(click.style("Start check upgradable plugin.", fg="green"))
     start_at = time.perf_counter()
@@ -71,22 +71,23 @@ def check_upgradable_plugin_task():
     else:
         logger.info("successfully fetched and cached %d plugin manifests", cached_count)
 
+    dispatch_start = time.perf_counter()
     for i in range(0, total_strategies, MAX_CONCURRENT_CHECK_TASKS):
         batch_strategies = strategies[i : i + MAX_CONCURRENT_CHECK_TASKS]
+        batch_target = dispatch_start + (i // MAX_CONCURRENT_CHECK_TASKS) * batch_interval_time
         for strategy in batch_strategies:
-            check_task.process_tenant_plugin_autoupgrade_check_task.delay(
-                strategy.tenant_id,
-                strategy.strategy_setting,
-                strategy.upgrade_time_of_day,
-                strategy.upgrade_mode,
-                strategy.exclude_plugins,
-                strategy.include_plugins,
-                strategy.category,
+            check_task.process_tenant_plugin_autoupgrade_check_task.apply_async(
+                args=(
+                    strategy.tenant_id,
+                    strategy.strategy_setting,
+                    strategy.upgrade_time_of_day,
+                    strategy.upgrade_mode,
+                    strategy.exclude_plugins,
+                    strategy.include_plugins,
+                    strategy.category,
+                ),
+                countdown=max(0.0, batch_target - time.perf_counter()),
             )
-
-        # Only sleep if batch_interval_time > 0.0001 AND current batch is not the last one
-        if batch_interval_time > 0.0001 and i + MAX_CONCURRENT_CHECK_TASKS < total_strategies:
-            time.sleep(batch_interval_time)
 
     end_at = time.perf_counter()
     click.echo(

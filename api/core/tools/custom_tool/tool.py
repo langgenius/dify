@@ -265,7 +265,8 @@ class ApiTool(Tool):
 
         # parse http body data if needed
         if "Content-Type" in headers:
-            if headers["Content-Type"] == "application/json":
+            # Compare the media type alone so a declared charset still gets a JSON body
+            if headers["Content-Type"].partition(";")[0].strip().lower() == "application/json":
                 body = json.dumps(body)
             elif headers["Content-Type"] == "application/x-www-form-urlencoded":
                 body = urlencode(body)
