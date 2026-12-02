@@ -19,6 +19,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
+from .external_agents import ExternalAgentsConfig
 from .hosted_service import HostedServiceConfig
 
 logger = logging.getLogger(__name__)
@@ -230,22 +231,6 @@ class TriggerConfig(BaseSettings):
     WEBHOOK_REQUEST_BODY_MAX_SIZE: PositiveInt = Field(
         description="Maximum allowed size for webhook request bodies in bytes",
         default=10485760,
-    )
-
-
-class AsyncWorkflowConfig(BaseSettings):
-    """
-    Configuration for async workflow
-    """
-
-    ASYNC_WORKFLOW_SCHEDULER_GRANULARITY: int = Field(
-        description="Granularity for async workflow scheduler, "
-        "sometime, few users could block the queue due to some time-consuming tasks, "
-        "to avoid this, workflow can be suspended if needed, to achieve"
-        "this, a time-based checker is required, every granularity seconds, "
-        "the checker will check the workflow queue and suspend the workflow",
-        default=120,
-        ge=1,
     )
 
 
@@ -1911,13 +1896,13 @@ class EvaluationConfig(BaseSettings):
 
 
 class FeatureConfig(
+    ExternalAgentsConfig,
     # place the configs in alphabet order
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
     CodeExecutionSandboxConfig,
     CreatorsPlatformConfig,
     TriggerConfig,
-    AsyncWorkflowConfig,
     PluginConfig,
     MarketplaceConfig,
     DataSetConfig,

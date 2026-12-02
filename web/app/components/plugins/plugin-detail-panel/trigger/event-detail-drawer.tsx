@@ -109,7 +109,7 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
                 </div>
                 <button
                   type="button"
-                  className="mb-2 flex cursor-pointer items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mb-2 flex items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                   onClick={onClose}
                 >
                   <RiArrowLeftLine aria-hidden="true" className="size-4" />

@@ -44,6 +44,7 @@ from services.end_user_connections.selections import ConnectionSelectionService,
 from services.workflow_service import WorkflowService
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.end_user_api_key import ConnectionHarness, TestProviders, make_harness, plugin_provider
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture
@@ -53,7 +54,10 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> ConnectionHarness:
 
 @pytest.fixture(params=[("/api/workflows/run", AppMode.WORKFLOW), ("/api/chat-messages", AppMode.ADVANCED_CHAT)])
 def client(
-    request: pytest.FixtureRequest, harness: ConnectionHarness, monkeypatch: pytest.MonkeyPatch
+    request: pytest.FixtureRequest,
+    harness: ConnectionHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
 ) -> Iterator[tuple[FlaskClient, str]]:
     path, mode = request.param
     with harness.sessions.begin() as session:
@@ -73,6 +77,7 @@ def client(
     monkeypatch.setattr(controller_session.session_factory, "create_session", harness.sessions)
     app = Flask(__name__)
     app.config["TESTING"] = True
+    app.extensions["application_services"] = application_service_graph
     app.register_blueprint(bp)
     with app.test_client() as http:
         yield http, path
@@ -102,7 +107,7 @@ def test_connection_errors_are_served_with_documented_contract(
     status: int,
     code: str,
 ) -> None:
-    def fail(**_kwargs: object) -> None:
+    def fail(_self: AppGenerateService, **_kwargs: object) -> None:
         raise error
 
     monkeypatch.setattr(AppGenerateService, "generate", fail)
@@ -122,7 +127,7 @@ def test_identity_fields_are_not_forwarded_as_request_authority(
 ) -> None:
     captured: dict[str, object] = {}
 
-    def generate(*, args: Mapping[str, object], **_kwargs: object) -> dict[str, str]:
+    def generate(_self: AppGenerateService, *, args: Mapping[str, object], **_kwargs: object) -> dict[str, str]:
         captured.update(args)
         return {"result": "ok"}
 
@@ -386,7 +391,7 @@ def test_blocking_run_does_not_write_app_configuration(
         user = session.get(EndUser, harness.context.end_user_id)
         assert app is not None
         assert user is not None
-        result = AppGenerateService.generate(
+        result = AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
             app_model=app,
             user=user,
             session=session,

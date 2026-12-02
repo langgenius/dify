@@ -15,7 +15,20 @@ import { PricingContent } from '../content'
 vi.unmock('react-i18next')
 
 const fake = setupFakeApi(() => ({
-  console: { features: { get: () => createFeaturesFixture() } },
+  console: {
+    features: { get: () => createFeaturesFixture() },
+    account: {
+      education: {
+        get: () => ({
+          is_student: false,
+          allow_refresh: false,
+          can_redeem_discount: false,
+          expire_at: null,
+          result: false,
+        }),
+      },
+    },
+  },
 }))
 
 async function setup(options: Parameters<typeof createConsoleQueryWrapper>[0] = {}) {

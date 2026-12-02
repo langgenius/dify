@@ -5,7 +5,8 @@ import type {
 import type { InfiniteData } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { addCreatedKeyToLists, invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { addCreatedKeyToLists } from './shared'
 
 export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['datasets'] {
   return {
@@ -71,7 +72,7 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
                 }
               },
             )
-            void context.client.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+            void invalidateQueryKeys(context.client, [consoleQuery.datasets.get.key()])
           },
         },
       },
@@ -232,9 +233,9 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
                   return { ...list, data, total, has_more: list.page * list.limit < total }
                 },
               )
-              void context.client.invalidateQueries({
-                queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({ input }),
-              })
+              void invalidateQueryKeys(context.client, [
+                consoleQuery.datasets.byDatasetId.documents.get.key({ input }),
+              ])
             },
           },
         },
@@ -377,7 +378,7 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
                     ),
                   },
               )
-              void client.invalidateQueries({ queryKey, exact: true })
+              void invalidateQueryKeys(client, [queryKey], { exact: true })
             },
           },
         },

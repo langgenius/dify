@@ -13,7 +13,7 @@ type Props = Readonly<{
 }>
 
 const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
-  const { t } = useTranslation(['workflow'])
+  const { t } = useTranslation(['workflow', 'common'])
   return (
     <div className="absolute inset-0 z-10 rounded-2xl bg-background-overlay-alt">
       <div className="flex h-full flex-col rounded-2xl bg-components-panel-bg">
@@ -21,14 +21,16 @@ const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
           <div className="truncate text-base font-semibold text-text-primary">
             {t(($) => $[`${i18nPrefix}.testRun`], { ns: 'workflow' })} {nodeName}
           </div>
-          <div
-            className="ms-2 shrink-0 cursor-pointer p-1"
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            className="ms-2 shrink-0 p-1 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
             onClick={() => {
               onHide()
             }}
           >
             <RiCloseLine className="size-4 text-text-tertiary" />
-          </div>
+          </button>
         </div>
         {children}
       </div>

@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
+import type { TracingPanelProps } from './tracing-panel'
 import type {
   AgentLogItemWithChildren,
   IterationDurationMap,
@@ -31,6 +33,7 @@ export type SpecialResultPanelProps = {
   agentOrToolLogListMap?: Record<string, AgentLogItemWithChildren[]>
   handleShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
   externalTraceRun?: ExternalTraceRun
+  renderTracingPanel?: (props: TracingPanelProps) => ReactNode
 }
 const SpecialResultPanel = ({
   showRetryDetail,
@@ -52,6 +55,7 @@ const SpecialResultPanel = ({
   agentOrToolLogListMap,
   handleShowAgentOrToolLog,
   externalTraceRun,
+  renderTracingPanel,
 }: SpecialResultPanelProps) => {
   return (
     <div
@@ -69,6 +73,7 @@ const SpecialResultPanel = ({
           onBack={setShowIteratingDetailFalse}
           iterDurationMap={iterationResultDurationMap}
           externalTraceRun={externalTraceRun}
+          renderTracingPanel={renderTracingPanel}
         />
       )}
       {showLoopingDetail && !!loopResultList?.length && setShowLoopingDetailFalse && (
@@ -78,6 +83,7 @@ const SpecialResultPanel = ({
           loopDurationMap={loopResultDurationMap}
           loopVariableMap={loopResultVariableMap}
           externalTraceRun={externalTraceRun}
+          renderTracingPanel={renderTracingPanel}
         />
       )}
       {!!agentOrToolLogItemStack?.length && agentOrToolLogListMap && handleShowAgentOrToolLog && (

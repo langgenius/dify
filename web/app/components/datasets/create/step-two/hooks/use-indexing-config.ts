@@ -8,15 +8,9 @@ import {
   useDefaultModel,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
 } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { RETRIEVE_METHOD } from '@/types/app'
-
-export const IndexingType = {
-  QUALIFIED: 'high_quality',
-  ECONOMICAL: 'economy',
-} as const
-
-export type IndexingType = (typeof IndexingType)[keyof typeof IndexingType]
 
 const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
   search_method: RETRIEVE_METHOD.semantic,

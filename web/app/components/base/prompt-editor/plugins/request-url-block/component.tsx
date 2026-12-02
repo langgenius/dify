@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { RiGlobalLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { useSelectOrDelete } from '../../hooks'
-import { DELETE_REQUEST_URL_BLOCK_COMMAND } from './index'
+import { DELETE_REQUEST_URL_BLOCK_COMMAND } from './commands'
 
 type RequestURLBlockComponentProps = {
   nodeKey: string

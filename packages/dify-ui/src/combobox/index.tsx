@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -139,7 +139,7 @@ const comboboxInputGroupVariants = cva(
 )
 
 type ComboboxInputGroupProps = BaseCombobox.InputGroup.Props &
-  VariantProps<typeof comboboxInputGroupVariants>
+  NonNullableVariantProps<typeof comboboxInputGroupVariants>
 
 function ComboboxInputGroup({ className, size = 'medium', ...props }: ComboboxInputGroupProps) {
   return (
@@ -175,7 +175,7 @@ const comboboxInputVariants = cva(
 )
 
 type ComboboxInputProps = Omit<BaseCombobox.Input.Props, 'size'> &
-  VariantProps<typeof comboboxInputVariants>
+  NonNullableVariantProps<typeof comboboxInputVariants>
 
 function ComboboxInput({
   className,
@@ -215,7 +215,8 @@ const comboboxControlVariants = cva(
   },
 )
 
-type ComboboxClearProps = BaseCombobox.Clear.Props & VariantProps<typeof comboboxControlVariants>
+type ComboboxClearProps = BaseCombobox.Clear.Props &
+  NonNullableVariantProps<typeof comboboxControlVariants>
 
 // Same look as `MenuClear`; change both together.
 function ComboboxClear({
@@ -244,7 +245,7 @@ function ComboboxClear({
 }
 
 type ComboboxInputTriggerProps = BaseCombobox.Trigger.Props &
-  VariantProps<typeof comboboxControlVariants>
+  NonNullableVariantProps<typeof comboboxControlVariants>
 
 function ComboboxInputTrigger({
   className,

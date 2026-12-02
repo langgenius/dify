@@ -82,7 +82,7 @@ export const MemberList: FC<Props> = ({
                 key={account.id}
                 disabled={isSelected}
                 className={cn(
-                  'group flex w-full cursor-pointer appearance-none items-center gap-2 rounded-lg border-none bg-transparent py-1 ps-2 pe-3 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                  'group flex w-full appearance-none items-center gap-2 rounded-lg border-none bg-transparent py-1 ps-2 pe-3 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
                   isSelected && 'cursor-default bg-transparent hover:bg-transparent',
                 )}
                 onClick={() => onSelect(account.id)}

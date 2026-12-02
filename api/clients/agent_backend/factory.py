@@ -6,6 +6,12 @@ from dify_agent.client import Client
 
 from clients.agent_backend.client import AgentBackendRunClient, DifyAgentBackendRunClient
 from clients.agent_backend.fake_client import FakeAgentBackendRunClient, FakeAgentBackendScenario
+from configs import dify_config
+from core.agent.workspace import AgentWorkspaceError
+
+
+class AgentHomeSnapshotUnavailableError(RuntimeError):
+    """The Agent backend is unavailable for Home Snapshot operations."""
 
 
 def create_agent_backend_client(
@@ -24,6 +30,30 @@ def create_agent_backend_client(
         timeout=timeout,
         binding_file_download_timeout=binding_file_download_timeout,
         headers=headers,
+    )
+
+
+def create_home_snapshot_client() -> Client:
+    """Use the configured Agent backend and its dedicated Home Snapshot timeout."""
+    base_url = dify_config.AGENT_BACKEND_BASE_URL
+    if not base_url:
+        raise AgentHomeSnapshotUnavailableError("Dify Agent backend is required for Home Snapshot operations")
+    return create_agent_backend_client(
+        base_url=base_url,
+        api_token=dify_config.AGENT_BACKEND_API_TOKEN,
+        timeout=dify_config.AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS,
+    )
+
+
+def create_workspace_client() -> Client:
+    """Use the configured backend and allow enough time to restore a Home Snapshot."""
+    base_url = dify_config.AGENT_BACKEND_BASE_URL
+    if not base_url:
+        raise AgentWorkspaceError("Dify Agent backend is required for Workspace operations")
+    return create_agent_backend_client(
+        base_url=base_url,
+        api_token=dify_config.AGENT_BACKEND_API_TOKEN,
+        timeout=dify_config.AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS,
     )
 
 

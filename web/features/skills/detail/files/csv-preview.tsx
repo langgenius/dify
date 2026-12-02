@@ -28,14 +28,14 @@ export function SkillCsvPreview({ rows }: { rows: string[][] }) {
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="min-w-full border-separate border-spacing-0 border-s border-t border-divider-subtle text-start">
+        <table className="min-w-full border-separate border-spacing-0 border-s border-t border-divider-subtle">
           <thead className="sticky top-0 z-10 bg-background-section">
             <tr>
               {headers.map((header, index) => (
                 <th
                   key={columnKeys[index]}
                   scope="col"
-                  className="h-7 max-w-72 min-w-32 border-e border-b border-divider-subtle px-2 py-1 text-start system-xs-medium text-text-secondary"
+                  className="h-7 max-w-72 min-w-32 border-e border-b border-divider-subtle px-2 py-1 system-xs-medium text-text-secondary"
                 >
                   <span className="block truncate" title={header || undefined}>
                     {header || `#${index + 1}`}
