@@ -10,8 +10,8 @@ import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { useRouter } from '@/next/navigation'
 import InputCombined from '../edit-metadata-batch/input-combined'
+import { requestManageMetadataOpen } from '../manage-metadata-intent'
 import { DatasetMetadataPicker } from '../metadata-dataset/dataset-metadata-picker'
-import { useSetShowManageMetadata } from '../storage'
 import { DataType } from '../types'
 import Field from './field'
 
@@ -53,10 +53,9 @@ const InfoGroup: FC<Props> = ({
   const router = useRouter()
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const { formatTime: formatTimestamp } = useTimestamp()
-  const setIsShowManageMetadata = useSetShowManageMetadata()
 
   const handleMangeMetadata = () => {
-    setIsShowManageMetadata(true)
+    requestManageMetadataOpen(dataSetId)
     router.push(`/datasets/${dataSetId}/documents`)
   }
 
