@@ -7,6 +7,36 @@ import { reportOAuthRegistrationIfNewUser } from '@/app/components/oauth-registr
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 
+const ANALYTICS_FLUSH_TIMEOUT_MS = 500
+
+function settleBestEffort(fn: () => PromiseLike<unknown> | undefined): Promise<void> {
+  try {
+    return Promise.resolve(fn()).then(
+      () => undefined,
+      () => undefined,
+    )
+  } catch {
+    return Promise.resolve()
+  }
+}
+
+async function flushAnalyticsBestEffort() {
+  let timerId: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      Promise.all([
+        settleBestEffort(() => flushRegistrationSuccess()),
+        settleBestEffort(() => flushEvents()?.promise),
+      ]),
+      new Promise<void>((resolve) => {
+        timerId = globalThis.setTimeout(resolve, ANALYTICS_FLUSH_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    if (timerId !== undefined) globalThis.clearTimeout(timerId)
+  }
+}
+
 export function buildReturnUrl(pathname: string, search: string) {
   try {
     return `${globalThis.location.origin}${pathname}${search}`
@@ -75,8 +105,7 @@ export function useSilentAuthorize({
 
     void authorize({ body: { client_id: clientId } })
       .then(async ({ code }) => {
-        await flushRegistrationSuccess()
-        await flushEvents()?.promise
+        await flushAnalyticsBestEffort()
         globalThis.location.href = buildOAuthCallbackUrl(redirectUri, code, state)
       })
       .catch((error: unknown) => {
