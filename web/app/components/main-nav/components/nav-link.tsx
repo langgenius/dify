@@ -1,15 +1,13 @@
 'use client'
 
-import type { ComponentProps, PointerEvent, ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
 import { useLocale } from '#i18n'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
-import { prefetchStaticRouteQueries } from '../route-prefetch'
-
-const HOVER_PREFETCH_DELAY_MS = 50
+import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
 
 export type MainNavItem = {
   href: string
@@ -39,50 +37,30 @@ const NavLink = ({
 }: MainNavLinkProps & { href: string }) => {
   const queryClient = useQueryClient()
   const locale = useLocale()
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activated = item.active(pathname)
   const isExternal = target === '_blank'
   // New-window links must preserve the Webapp URL without Console's base path.
   const LinkComponent = isExternal ? 'a' : Link
-
-  const clearHoverPrefetch = () => {
-    if (hoverTimerRef.current !== null) {
-      clearTimeout(hoverTimerRef.current)
-      hoverTimerRef.current = null
-    }
-  }
-
-  useEffect(() => clearHoverPrefetch, [])
-
-  const triggerIntentPrefetch = () => {
-    clearHoverPrefetch()
-    if (isExternal) return
-    prefetchStaticRouteQueries(queryClient, href, { currentPathname: pathname, locale })
-  }
-
-  const handlePointerDown = (event: PointerEvent<HTMLAnchorElement>) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
-    triggerIntentPrefetch()
-  }
-
-  const scheduleHoverPrefetch = () => {
-    if (isExternal) return
-    clearHoverPrefetch()
-    hoverTimerRef.current = setTimeout(() => {
-      hoverTimerRef.current = null
-      prefetchStaticRouteQueries(queryClient, href, { currentPathname: pathname, locale })
-    }, HOVER_PREFETCH_DELAY_MS)
-  }
+  const prefetchHandlers = usePrefetchOnIntent({
+    enabled: !isExternal && canPrefetchStaticRoute(href, pathname),
+    prefetchOnPointerDown: true,
+    onPrefetch: (prefetch, { prefetchInfinite }) => {
+      prefetchStaticRouteQueries({
+        queryClient,
+        href,
+        currentPathname: pathname,
+        locale,
+        prefetch,
+        prefetchInfinite,
+      })
+    },
+  })
 
   const linkProps = isExternal
     ? {}
     : {
         scroll: false,
-        onPointerDown: handlePointerDown,
-        onFocus: triggerIntentPrefetch,
-        onMouseEnter: scheduleHoverPrefetch,
-        onMouseLeave: clearHoverPrefetch,
+        ...prefetchHandlers,
       }
 
   return (

@@ -1,7 +1,6 @@
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
-import type { QueryClient } from '@tanstack/react-query'
 import type { AppListUrlQuery } from './query-params'
-import { keepPreviousData, noop } from '@tanstack/react-query'
+import { keepPreviousData } from '@tanstack/react-query'
 import { createLoader } from 'nuqs/server'
 import { consoleQuery } from '@/service/console'
 import { appListQueryParsers } from './query-params'
@@ -82,17 +81,4 @@ export function appsStarredQueryOptions(appListQuery: AppListQuery) {
     },
     placeholderData: keepPreviousData,
   })
-}
-
-export function prefetchAppsRouteQueries(
-  queryClient: QueryClient,
-  searchParams?: URLSearchParams | string,
-) {
-  const appListQuery = buildAppListQueryInput(parseAppsListUrlQuery(searchParams))
-  void queryClient
-    .infiniteQuery({ ...appsListInfiniteOptions(appListQuery), meta: { errorToast: false } })
-    .catch(noop)
-  void queryClient
-    .query({ ...appsStarredQueryOptions(appListQuery), meta: { errorToast: false } })
-    .catch(noop)
 }

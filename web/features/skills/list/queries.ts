@@ -1,5 +1,3 @@
-import type { QueryClient } from '@tanstack/react-query'
-import { noop } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
 import { skillKeywordQueryParser, skillQueryParamNames, skillTagQueryParser } from './query-params'
 
@@ -24,6 +22,14 @@ function parseSearchParam<T>(
   return parser.parse(raw) ?? parser.defaultValue
 }
 
+export function parseSkillsRouteQuery(searchParams?: URLSearchParams | string): SkillsListQuery {
+  const params = toURLSearchParams(searchParams)
+  return {
+    keyword: parseSearchParam(params, skillQueryParamNames.keyword, skillKeywordQueryParser),
+    selectedTags: parseSearchParam(params, skillQueryParamNames.tag, skillTagQueryParser),
+  }
+}
+
 export function skillsListInfiniteOptions({ keyword, selectedTags }: SkillsListQuery) {
   const trimmedKeyword = keyword.trim()
   return consoleQuery.workspaces.current.skills.get.infiniteOptions({
@@ -38,23 +44,4 @@ export function skillsListInfiniteOptions({ keyword, selectedTags }: SkillsListQ
     getNextPageParam: (lastPage) => (lastPage.has_more ? (lastPage.page ?? 1) + 1 : undefined),
     initialPageParam: 1,
   })
-}
-
-export function prefetchSkillsRouteQueries(
-  queryClient: QueryClient,
-  searchParams?: URLSearchParams | string,
-) {
-  const params = toURLSearchParams(searchParams)
-  const keyword = parseSearchParam(params, skillQueryParamNames.keyword, skillKeywordQueryParser)
-  const selectedTags = parseSearchParam(params, skillQueryParamNames.tag, skillTagQueryParser)
-
-  return queryClient
-    .infiniteQuery({
-      ...skillsListInfiniteOptions({
-        keyword,
-        selectedTags,
-      }),
-      meta: { errorToast: false },
-    })
-    .catch(noop)
 }

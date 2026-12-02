@@ -3,8 +3,6 @@ import { ContactsDirectoryPage } from '@/features/contacts/management/directory-
 import { isContactsManagementEnabled } from '@/features/contacts/management/feature-flag'
 import { notFound } from '@/next/navigation'
 
-export const unstable_dynamicStaleTime = 300
-
 export default function ContactsPage() {
   if (!isContactsManagementEnabled()) notFound()
   return (

@@ -1,4 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react'
+import { DEFAULT_HOVER_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import MainNavLink from '../nav-link'
 
@@ -76,15 +77,15 @@ it('debounces hover intent prefetch and cancels when leaving early', () => {
     const link = screen.getByRole('link', { name: 'Skills' })
 
     // Quick sweep across the link should not trigger prefetch.
-    fireEvent.mouseEnter(link)
-    vi.advanceTimersByTime(30)
-    fireEvent.mouseLeave(link)
-    vi.advanceTimersByTime(100)
+    fireEvent.pointerEnter(link)
+    vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS - 10)
+    fireEvent.pointerLeave(link)
+    vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS * 2)
     expect(fetchSkills).not.toHaveBeenCalled()
 
     // Sustained hover triggers prefetch after the intent delay.
-    fireEvent.mouseEnter(link)
-    vi.advanceTimersByTime(50)
+    fireEvent.pointerEnter(link)
+    vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS)
     expect(fetchSkills).toHaveBeenCalledTimes(1)
   } finally {
     vi.useRealTimers()

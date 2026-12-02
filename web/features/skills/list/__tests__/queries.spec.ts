@@ -1,5 +1,5 @@
 import { createConsoleQueryClient } from '@/test/console/query-data'
-import { prefetchSkillsRouteQueries, skillsListInfiniteOptions } from '../queries'
+import { parseSkillsRouteQuery, skillsListInfiniteOptions } from '../queries'
 
 const listSkills = vi.hoisted(() => vi.fn())
 
@@ -25,34 +25,27 @@ describe('skills list queries', () => {
     })
   })
 
-  it('prefetches the unfiltered skills list and populates the shared query key', async () => {
-    const queryClient = createConsoleQueryClient()
-
-    await prefetchSkillsRouteQueries(queryClient)
-
-    expect(listSkills).toHaveBeenCalledExactlyOnceWith({
-      query: {
-        limit: 20,
-        page: 1,
-      },
+  it('parses default, keyword, and semicolon-delimited tag search params', () => {
+    expect(parseSkillsRouteQuery()).toEqual({
+      keyword: '',
+      selectedTags: [],
     })
-    expect(
-      queryClient.getQueryData(
-        skillsListInfiniteOptions({
-          keyword: '',
-          selectedTags: [],
-        }).queryKey,
-      ),
-    ).toEqual({
-      pageParams: [1],
-      pages: [{ data: [], has_more: false, limit: 20, page: 1, total: 0 }],
+    expect(parseSkillsRouteQuery('?keyword=%20refund%20&tag=support;sales')).toEqual({
+      keyword: ' refund ',
+      selectedTags: ['support', 'sales'],
+    })
+    expect(parseSkillsRouteQuery(new URLSearchParams('keyword=%20%20&tag='))).toEqual({
+      keyword: '  ',
+      selectedTags: [],
     })
   })
 
-  it('parses keyword and semicolon-delimited tags from search params', async () => {
+  it('builds infinite options matching parsed query params and populates the shared query key', async () => {
     const queryClient = createConsoleQueryClient()
+    const query = parseSkillsRouteQuery('?keyword=%20refund%20&tag=support;sales')
+    const options = skillsListInfiniteOptions(query)
 
-    await prefetchSkillsRouteQueries(queryClient, '?keyword=%20refund%20&tag=support;sales')
+    await queryClient.infiniteQuery(options)
 
     expect(listSkills).toHaveBeenCalledExactlyOnceWith({
       query: {
@@ -62,20 +55,19 @@ describe('skills list queries', () => {
         tag: ['support', 'sales'],
       },
     })
-    expect(
-      queryClient.getQueryData(
-        skillsListInfiniteOptions({
-          keyword: 'refund',
-          selectedTags: ['support', 'sales'],
-        }).queryKey,
-      ),
-    ).toBeDefined()
+    expect(queryClient.getQueryData(options.queryKey)).toEqual({
+      pageParams: [1],
+      pages: [{ data: [], has_more: false, limit: 20, page: 1, total: 0 }],
+    })
   })
 
-  it('accepts URLSearchParams and omits empty filters', async () => {
+  it('omits empty keyword and tag filters from request inputs', async () => {
     const queryClient = createConsoleQueryClient()
+    const options = skillsListInfiniteOptions(
+      parseSkillsRouteQuery(new URLSearchParams('keyword=%20%20&tag=')),
+    )
 
-    await prefetchSkillsRouteQueries(queryClient, new URLSearchParams('keyword=%20%20&tag='))
+    await queryClient.infiniteQuery(options)
 
     expect(listSkills).toHaveBeenCalledExactlyOnceWith({
       query: {
@@ -83,12 +75,5 @@ describe('skills list queries', () => {
         page: 1,
       },
     })
-  })
-
-  it('swallows prefetch errors without rejecting', async () => {
-    const queryClient = createConsoleQueryClient()
-    listSkills.mockRejectedValueOnce(new Error('network error'))
-
-    await expect(prefetchSkillsRouteQueries(queryClient)).resolves.toBeUndefined()
   })
 })

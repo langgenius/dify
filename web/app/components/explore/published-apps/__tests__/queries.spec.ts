@@ -1,12 +1,7 @@
 import type { InstalledAppListResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
-import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
-import {
-  parsePublishedAppsUrlQuery,
-  prefetchPublishedAppsRouteQueries,
-  publishedAppsInfiniteOptions,
-} from '../queries'
+import { parsePublishedAppsUrlQuery, publishedAppsInfiniteOptions } from '../queries'
 
 describe('published apps route queries', () => {
   describe('parsePublishedAppsUrlQuery', () => {
@@ -95,45 +90,6 @@ describe('published apps route queries', () => {
           'cursor-2',
         ]),
       ).toBeUndefined()
-    })
-  })
-
-  describe('prefetchPublishedAppsRouteQueries', () => {
-    it('prefetches installedApps.get using parsed category and sort_by', () => {
-      const queryClient = new QueryClient()
-      const infiniteSpy = vi
-        .spyOn(queryClient, 'infiniteQuery')
-        .mockResolvedValue(undefined as never)
-
-      prefetchPublishedAppsRouteQueries(
-        queryClient,
-        '?view=starred&category=chat&sort_by=earliest_created',
-      )
-
-      expect(infiniteSpy).toHaveBeenCalledTimes(1)
-      expect(infiniteSpy.mock.calls[0]?.[0].queryKey).toEqual(
-        publishedAppsInfiniteOptions({
-          category: 'chat',
-          sortBy: 'earliest_created',
-        }).queryKey,
-      )
-    })
-
-    it('uses defaults when search params are omitted and swallows rejections', async () => {
-      const queryClient = new QueryClient()
-      const infiniteSpy = vi
-        .spyOn(queryClient, 'infiniteQuery')
-        .mockRejectedValue(new Error('installed apps failed'))
-
-      expect(() => prefetchPublishedAppsRouteQueries(queryClient)).not.toThrow()
-      expect(infiniteSpy.mock.calls[0]?.[0].queryKey).toEqual(
-        publishedAppsInfiniteOptions({
-          category: 'all',
-          sortBy: 'recently_created',
-        }).queryKey,
-      )
-
-      await Promise.resolve()
     })
   })
 })

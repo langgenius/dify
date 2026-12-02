@@ -1,6 +1,5 @@
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
 import {
   APPS_LIST_PAGE_LIMIT,
@@ -9,7 +8,6 @@ import {
   appsStarredQueryOptions,
   buildAppListQueryInput,
   parseAppsListUrlQuery,
-  prefetchAppsRouteQueries,
 } from '../queries'
 
 describe('studio apps route queries', () => {
@@ -144,50 +142,6 @@ describe('studio apps route queries', () => {
           },
         }),
       )
-    })
-  })
-
-  describe('prefetchAppsRouteQueries', () => {
-    it('prefetches apps.get and apps.starred.get in parallel using parsed search params', () => {
-      const queryClient = new QueryClient()
-      const infiniteSpy = vi
-        .spyOn(queryClient, 'infiniteQuery')
-        .mockResolvedValue(undefined as never)
-      const querySpy = vi.spyOn(queryClient, 'query').mockResolvedValue(undefined as never)
-
-      const search = '?category=chat&creatorIDs=creator-1&tagIDs=tag-1&keywords=help'
-      const expectedQuery = buildAppListQueryInput(parseAppsListUrlQuery(search))
-
-      prefetchAppsRouteQueries(queryClient, search)
-
-      expect(infiniteSpy).toHaveBeenCalledTimes(1)
-      expect(querySpy).toHaveBeenCalledTimes(1)
-      expect(infiniteSpy.mock.calls[0]?.[0].queryKey).toEqual(
-        appsListInfiniteOptions(expectedQuery).queryKey,
-      )
-      expect(querySpy.mock.calls[0]?.[0].queryKey).toEqual(
-        appsStarredQueryOptions(expectedQuery).queryKey,
-      )
-    })
-
-    it('uses default query input when search params are omitted and swallows rejections', async () => {
-      const queryClient = new QueryClient()
-      const infiniteSpy = vi
-        .spyOn(queryClient, 'infiniteQuery')
-        .mockRejectedValue(new Error('apps failed'))
-      const querySpy = vi.spyOn(queryClient, 'query').mockRejectedValue(new Error('starred failed'))
-
-      const defaultQuery = buildAppListQueryInput(parseAppsListUrlQuery())
-
-      expect(() => prefetchAppsRouteQueries(queryClient)).not.toThrow()
-      expect(infiniteSpy.mock.calls[0]?.[0].queryKey).toEqual(
-        appsListInfiniteOptions(defaultQuery).queryKey,
-      )
-      expect(querySpy.mock.calls[0]?.[0].queryKey).toEqual(
-        appsStarredQueryOptions(defaultQuery).queryKey,
-      )
-
-      await Promise.resolve()
     })
   })
 })

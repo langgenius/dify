@@ -4,10 +4,7 @@ import {
   appsStarredQueryOptions,
   buildAppListQueryInput,
 } from '@/app/components/apps/queries'
-import {
-  datasetListInfiniteOptions,
-  knowledgeSpacesListInfiniteOptions,
-} from '@/app/components/datasets/list/queries'
+import { datasetListInfiniteOptions } from '@/app/components/datasets/list/queries'
 import { publishedAppsInfiniteOptions } from '@/app/components/explore/published-apps/queries'
 import { difyRosterInfiniteOptions } from '@/features/agent-v2/roster/queries'
 import {
@@ -17,8 +14,7 @@ import {
 } from '@/features/home/queries'
 import { skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { consoleQuery } from '@/service/console'
-import { prefetchStaticRouteQueries } from '../route-prefetch'
+import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
 
 const createQueryClient = () =>
   new QueryClient({
@@ -27,18 +23,36 @@ const createQueryClient = () =>
     },
   })
 
+describe('canPrefetchStaticRoute', () => {
+  it('returns true only for other prefetchable console static routes', () => {
+    expect(canPrefetchStaticRoute('/apps?category=workflow', '/datasets')).toBe(true)
+    expect(canPrefetchStaticRoute('/', '/apps')).toBe(true)
+    expect(canPrefetchStaticRoute('/datasets', '/apps')).toBe(true)
+    expect(canPrefetchStaticRoute('/agents', '/apps')).toBe(true)
+    expect(canPrefetchStaticRoute('/skills', '/apps')).toBe(true)
+    expect(canPrefetchStaticRoute('/published-apps', '/apps')).toBe(true)
+
+    expect(canPrefetchStaticRoute('/apps', '/apps')).toBe(false)
+    expect(canPrefetchStaticRoute('/apps?category=workflow', '/apps')).toBe(false)
+    expect(canPrefetchStaticRoute('/my-apps', '/connections')).toBe(false)
+    expect(canPrefetchStaticRoute('https://example.com/apps', '/')).toBe(false)
+    expect(canPrefetchStaticRoute('//example.com/apps', '/')).toBe(false)
+  })
+})
+
 describe('prefetchStaticRouteQueries', () => {
   it('prefetches studio apps and starred apps with parsed remembered query params', () => {
     const queryClient = createQueryClient()
-    const infiniteSpy = vi.spyOn(queryClient, 'infiniteQuery').mockResolvedValue({
-      pages: [],
-      pageParams: [],
-    })
-    const querySpy = vi.spyOn(queryClient, 'query').mockResolvedValue({ data: [] })
+    const prefetch = vi.fn()
+    const prefetchInfinite = vi.fn()
 
-    prefetchStaticRouteQueries(queryClient, '/apps?category=workflow&tagIDs=t1;t2', {
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/apps?category=workflow&tagIDs=t1;t2',
       currentPathname: '/datasets',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
 
     const expectedInput = buildAppListQueryInput({
@@ -49,12 +63,12 @@ describe('prefetchStaticRouteQueries', () => {
       tagIDs: ['t1', 't2'],
     })
 
-    expect(infiniteSpy).toHaveBeenCalledWith(
+    expect(prefetchInfinite).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: appsListInfiniteOptions(expectedInput).queryKey,
       }),
     )
-    expect(querySpy).toHaveBeenCalledWith(
+    expect(prefetch).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: appsStarredQueryOptions(expectedInput).queryKey,
       }),
@@ -63,55 +77,66 @@ describe('prefetchStaticRouteQueries', () => {
 
   it('prefetches home queries including banners only when system features enable them', () => {
     const queryClient = createQueryClient()
-    const querySpy = vi.spyOn(queryClient, 'query').mockResolvedValue({})
+    const prefetch = vi.fn()
+    const prefetchInfinite = vi.fn()
 
-    prefetchStaticRouteQueries(queryClient, '/', {
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/',
       currentPathname: '/apps',
       locale: 'zh-Hans',
+      prefetch,
+      prefetchInfinite,
     })
 
-    expect(querySpy).toHaveBeenCalledTimes(2)
-    expect(querySpy).toHaveBeenCalledWith(
+    expect(prefetch).toHaveBeenCalledTimes(2)
+    expect(prefetch).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: homeExploreAppsQueryOptions('zh-Hans').queryKey,
       }),
     )
-    expect(querySpy).toHaveBeenCalledWith(
+    expect(prefetch).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: homeRecentAppsQueryOptions().queryKey,
       }),
     )
 
-    querySpy.mockClear()
+    prefetch.mockClear()
     queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, {
       enable_explore_banner: true,
     } as never)
 
-    prefetchStaticRouteQueries(queryClient, '/', {
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/',
       currentPathname: '/apps',
       locale: 'zh-Hans',
+      prefetch,
+      prefetchInfinite,
     })
 
-    expect(querySpy).toHaveBeenCalledTimes(3)
-    expect(querySpy).toHaveBeenCalledWith(
+    expect(prefetch).toHaveBeenCalledTimes(3)
+    expect(prefetch).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: homeExploreBannersQueryOptions('zh-Hans').queryKey,
       }),
     )
   })
 
-  it('prefetches classic datasets by default and agent knowledge spaces when enabled', () => {
+  it('prefetches datasets, agents, skills, and published apps queries', () => {
     const queryClient = createQueryClient()
-    const infiniteSpy = vi.spyOn(queryClient, 'infiniteQuery').mockResolvedValue({
-      pages: [],
-      pageParams: [],
-    })
+    const prefetch = vi.fn()
+    const prefetchInfinite = vi.fn()
 
-    prefetchStaticRouteQueries(queryClient, '/datasets?view=agent&creator_ids=u1', {
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/datasets?creator_ids=u1',
       currentPathname: '/apps',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
-    expect(infiniteSpy).toHaveBeenCalledWith(
+    expect(prefetchInfinite).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: datasetListInfiniteOptions({
           creatorIds: ['u1'],
@@ -122,38 +147,16 @@ describe('prefetchStaticRouteQueries', () => {
       }),
     )
 
-    infiniteSpy.mockClear()
-    queryClient.setQueryData(consoleQuery.features.get.queryOptions().queryKey, {
-      enable_knowledge_fs: true,
-    } as never)
-
-    prefetchStaticRouteQueries(queryClient, '/datasets?view=agent&creator_ids=u1', {
-      currentPathname: '/apps',
-      locale: 'en-US',
-    })
-    expect(infiniteSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: knowledgeSpacesListInfiniteOptions({
-          creatorIds: ['u1'],
-          query: '',
-          tagIds: [],
-        }).queryKey,
-      }),
-    )
-  })
-
-  it('prefetches agents, skills, and published apps queries', () => {
-    const queryClient = createQueryClient()
-    const infiniteSpy = vi.spyOn(queryClient, 'infiniteQuery').mockResolvedValue({
-      pages: [],
-      pageParams: [],
-    })
-
-    prefetchStaticRouteQueries(queryClient, '/agents', {
+    prefetchInfinite.mockClear()
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/agents',
       currentPathname: '/',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
-    expect(infiniteSpy).toHaveBeenCalledWith(
+    expect(prefetchInfinite).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: difyRosterInfiniteOptions({
           keyword: '',
@@ -165,23 +168,31 @@ describe('prefetchStaticRouteQueries', () => {
       }),
     )
 
-    infiniteSpy.mockClear()
-    prefetchStaticRouteQueries(queryClient, '/skills', {
+    prefetchInfinite.mockClear()
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/skills',
       currentPathname: '/',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
-    expect(infiniteSpy).toHaveBeenCalledWith(
+    expect(prefetchInfinite).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: skillsListInfiniteOptions({ keyword: '', selectedTags: [] }).queryKey,
       }),
     )
 
-    infiniteSpy.mockClear()
-    prefetchStaticRouteQueries(queryClient, '/published-apps', {
+    prefetchInfinite.mockClear()
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/published-apps',
       currentPathname: '/',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
-    expect(infiniteSpy).toHaveBeenCalledWith(
+    expect(prefetchInfinite).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: publishedAppsInfiniteOptions({
           category: 'all',
@@ -193,23 +204,35 @@ describe('prefetchStaticRouteQueries', () => {
 
   it('skips prefetching for the current pathname, unknown routes, and external URLs', () => {
     const queryClient = createQueryClient()
-    const infiniteSpy = vi.spyOn(queryClient, 'infiniteQuery')
-    const querySpy = vi.spyOn(queryClient, 'query')
+    const prefetch = vi.fn()
+    const prefetchInfinite = vi.fn()
 
-    prefetchStaticRouteQueries(queryClient, '/apps', {
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/apps',
       currentPathname: '/apps',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
-    prefetchStaticRouteQueries(queryClient, '/my-apps', {
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: '/my-apps',
       currentPathname: '/connections',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
-    prefetchStaticRouteQueries(queryClient, 'https://example.com/apps', {
+    prefetchStaticRouteQueries({
+      queryClient,
+      href: 'https://example.com/apps',
       currentPathname: '/',
       locale: 'en-US',
+      prefetch,
+      prefetchInfinite,
     })
 
-    expect(infiniteSpy).not.toHaveBeenCalled()
-    expect(querySpy).not.toHaveBeenCalled()
+    expect(prefetchInfinite).not.toHaveBeenCalled()
+    expect(prefetch).not.toHaveBeenCalled()
   })
 })

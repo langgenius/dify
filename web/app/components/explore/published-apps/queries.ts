@@ -1,7 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query'
 import type { inferParserType } from 'nuqs/server'
 import type { AppListUrlQuery } from '@/app/components/apps/query-params'
-import { noop } from '@tanstack/react-query'
 import { createLoader, parseAsStringLiteral } from 'nuqs/server'
 import { appListQueryParsers } from '@/app/components/apps/query-params'
 import { consoleQuery } from '@/service/console'
@@ -59,17 +57,4 @@ export function publishedAppsInfiniteOptions({
       return next && next !== cursor && !cursors.includes(next) ? next : undefined
     },
   })
-}
-
-export function prefetchPublishedAppsRouteQueries(
-  queryClient: QueryClient,
-  searchParams?: URLSearchParams | string,
-) {
-  const { category, sort_by: sortBy } = parsePublishedAppsUrlQuery(searchParams)
-  void queryClient
-    .infiniteQuery({
-      ...publishedAppsInfiniteOptions({ category, sortBy }),
-      meta: { errorToast: false },
-    })
-    .catch(noop)
 }
