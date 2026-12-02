@@ -16,7 +16,7 @@ import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skel
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import useInspectVarsCrud from '@/app/components/workflow/hooks/use-inspect-vars-crud'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -29,7 +29,8 @@ import {
 import { HumanInputDraftSyncError, syncHumanInputDraft } from '../shared/sync-draft'
 import { normalizeHumanInputFormInput } from '../shared/types'
 import { getHumanInputPreviewInputs } from './form-content-preview-inputs'
-import { Note, rehypeNotes, rehypeVariable, Variable } from './variable-in-markdown'
+import { Note, Variable } from './variable-in-markdown'
+import { rehypeNotes, rehypeVariable } from './variable-in-markdown-rehype'
 
 const NODE_ID_RE = /#([^#.]+)([.#])/g
 const i18nPrefix = 'nodes.humanInput'

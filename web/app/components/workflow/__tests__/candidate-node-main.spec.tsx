@@ -18,7 +18,7 @@ import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import agentDefault from '../nodes/agent-v2/default'
 import webhookDefault from '../nodes/trigger-webhook/default'
 import { useOperator } from '../operator/hooks'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { createNode } from './fixtures'
 

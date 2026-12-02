@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InputVarType } from '@/app/components/workflow/types'
 import { TransferMethod } from '@/types/app'
-import { Note, rehypeNotes, rehypeVariable, Variable } from '../variable-in-markdown'
+import { Note, Variable } from '../variable-in-markdown'
+import { rehypeNotes, rehypeVariable } from '../variable-in-markdown-rehype'
 
 describe('variable-in-markdown', () => {
   describe('rehypeVariable', () => {

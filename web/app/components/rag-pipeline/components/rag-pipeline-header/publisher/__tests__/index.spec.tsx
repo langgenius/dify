@@ -10,14 +10,12 @@ import codeDefault from '@/app/components/workflow/nodes/code/default'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { DataSourceClassification } from '@/app/components/workflow/nodes/data-source/types'
 import knowledgeDefault from '@/app/components/workflow/nodes/knowledge-base/default'
-import {
-  ChunkStructureEnum,
-  IndexMethodEnum,
-} from '@/app/components/workflow/nodes/knowledge-base/types'
+import { ChunkStructureEnum } from '@/app/components/workflow/nodes/knowledge-base/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'

@@ -1,5 +1,5 @@
 import type { FileEntity } from './types'
-import { createContext, use, useEffect, useState } from 'react'
+import { createContext, use } from 'react'
 import { create, useStore as useZustandStore } from 'zustand'
 
 type Shape = {
@@ -35,22 +35,4 @@ export function useStore<T>(selector: (state: Shape) => T): T {
 
 export const useFileStore = () => {
   return use(FileContext)!
-}
-
-type FileProviderProps = {
-  children: React.ReactNode
-  value?: FileEntity[]
-  onChange?: (files: FileEntity[]) => void
-}
-export const FileContextProvider = ({ children, value, onChange }: FileProviderProps) => {
-  const [store] = useState(() => createFileStore(value, onChange))
-
-  useEffect(() => {
-    store.setState({ isActive: true })
-    return () => {
-      store.setState({ isActive: false })
-    }
-  }, [store])
-
-  return <FileContext.Provider value={store}>{children}</FileContext.Provider>
 }

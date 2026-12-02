@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useNodes } from 'reactflow'
 import FormItem from '../../nodes/_base/components/before-run-form/form-item'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import { BlockEnum } from '../../types'
 
 const UserInput = () => {

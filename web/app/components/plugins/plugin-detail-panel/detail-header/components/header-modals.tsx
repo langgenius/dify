@@ -2,7 +2,7 @@
 
 import type { FC } from 'react'
 import type { PluginDetail } from '../../../types'
-import type { ModalStates, VersionTarget } from '../hooks'
+import type { ModalStates, VersionTarget } from '../hooks/use-detail-header-state'
 import {
   AlertDialog,
   AlertDialogCancelButton,

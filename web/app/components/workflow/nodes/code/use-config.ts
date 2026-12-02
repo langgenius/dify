@@ -11,7 +11,7 @@ import {
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { consoleQuery } from '@/service/console'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { BlockEnum, VarType } from '../../types'
 import useOutputVarList from '../_base/hooks/use-output-var-list'
 import useVarList from '../_base/hooks/use-var-list'

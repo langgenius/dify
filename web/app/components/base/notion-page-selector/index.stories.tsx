@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { NotionPage } from '@/models/common'
 import { useEffect, useMemo, useState } from 'react'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
-import { NotionPageSelector } from '.'
+import NotionPageSelector from './base'
 
 const DATASET_ID = 'dataset-demo'
 const CREDENTIALS: DatasourceCredentialResponse[] = [

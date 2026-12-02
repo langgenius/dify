@@ -7,7 +7,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import HumanInputSharedPanelSections from '../panel-sections'
 import { UserActionButtonType } from '../types'
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: (selector: (state: { nodePanelWidth: number }) => unknown) =>
     selector({ nodePanelWidth: 400 }),
 }))

@@ -21,8 +21,11 @@ import { ChunkingMode, DocumentActionType } from '@/models/datasets'
 import { documentRenameFilter } from '@/service/datasets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import BatchAction from '../detail/completed/common/batch-action'
-import { DocumentTableRow, SortHeader } from './document-list/components'
-import { useDocumentActions, useDocumentSelection, useDocumentSort } from './document-list/hooks'
+import DocumentTableRow from './document-list/components/document-table-row'
+import SortHeader from './document-list/components/sort-header'
+import { useDocumentActions } from './document-list/hooks/use-document-actions'
+import { useDocumentSelection } from './document-list/hooks/use-document-selection'
+import { useDocumentSort } from './document-list/hooks/use-document-sort'
 import { RenameDocumentForm } from './rename-document-form'
 
 type LocalDoc = DocumentWithSegmentsResponse & { percent?: number }

@@ -11,7 +11,7 @@ vi.mock('#i18n', async (importOriginal) => ({
   useLocale: () => 'en_US',
 }))
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,
   }),

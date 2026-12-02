@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { createToolProvider } from '../../../__tests__/factories'
 import List from '../list'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,
   }),

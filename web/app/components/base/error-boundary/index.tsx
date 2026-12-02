@@ -16,7 +16,7 @@ type ErrorBoundaryState = {
   errorCount: number
 }
 
-type ErrorBoundaryProps = {
+export type ErrorBoundaryProps = {
   children: ReactNode
   fallback?: ReactNode | ((error: Error, reset: () => void) => ReactNode)
   onError?: (error: Error, errorInfo: ErrorInfo) => void
@@ -229,19 +229,6 @@ const ErrorBoundary: React.FC<ErrorBoundaryProps> = (props) => (
   <QueryErrorResetBoundary>
     <ErrorBoundaryContent {...props} />
   </QueryErrorResetBoundary>
-) // HOC for wrapping components with error boundary
-export function withErrorBoundary<P extends object>(
-  Component: React.ComponentType<P>,
-  errorBoundaryProps?: Omit<ErrorBoundaryProps, 'children'>,
-): React.ComponentType<P> {
-  const WrappedComponent = (props: P) => (
-    <ErrorBoundary {...errorBoundaryProps}>
-      <Component {...props} />
-    </ErrorBoundary>
-  )
+)
 
-  WrappedComponent.displayName = `withErrorBoundary(${Component.displayName || Component.name || 'Component'})`
-
-  return WrappedComponent
-}
 export default ErrorBoundary

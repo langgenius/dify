@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { ModerationDialogContent } from '@/app/components/base/features/new-feature-panel/moderation/dialog-content'
 import {
