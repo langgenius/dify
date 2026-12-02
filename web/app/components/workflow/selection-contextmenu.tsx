@@ -196,6 +196,8 @@ const alignNodePosition = (
       if (currentNode.positionAbsolute) currentNode.positionAbsolute.y = bottomY
       break
     }
+    default:
+      break
   }
 }
 

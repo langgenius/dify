@@ -585,7 +585,7 @@ const useOneStepRun = <T>({
     }
   }, [resource, id, handleNodeDataUpdate, data, t])
 
-  const runWebhookSingleRun = useCallback(async (): Promise<any | null> => {
+  const runWebhookSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     webhookSingleRunActiveRef.current = true
@@ -678,7 +678,7 @@ const useOneStepRun = <T>({
     return null
   }, [resource, id, data, handleNodeDataUpdate, cancelWebhookSingleRun, t])
 
-  const runPluginSingleRun = useCallback(async (): Promise<any | null> => {
+  const runPluginSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     pluginSingleRunActiveRef.current = true
@@ -709,7 +709,9 @@ const useOneStepRun = <T>({
         toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
         cancelPluginSingleRun()
         markErrorHandled(requestError)
-        throw requestError
+        throw requestError instanceof Error
+          ? requestError
+          : new Error('Request failed', { cause: requestError })
       }
 
       if (!response) {

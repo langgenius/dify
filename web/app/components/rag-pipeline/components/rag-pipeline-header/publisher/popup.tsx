@@ -71,7 +71,7 @@ export function Popup({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
   const publishedAt = useStore((s) => s.publishedAt)
   const draftUpdatedAt = useStore((s) => s.draftUpdatedAt)
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
@@ -237,7 +237,7 @@ export function Popup({
         ) : (
           <div className="flex items-center system-sm-medium text-text-secondary">
             {t(($) => $['common.autoSaved'], { ns: 'workflow' })} ·
-            {Boolean(draftUpdatedAt) && formatTimeFromNow(draftUpdatedAt!)}
+            {Boolean(draftUpdatedAt) && formatTimeFromNow(draftUpdatedAt)}
           </div>
         )}
         <Button

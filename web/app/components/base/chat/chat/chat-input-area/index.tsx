@@ -28,8 +28,6 @@ import { useCheckInputsForms } from '../check-input-forms-hooks'
 import { useTextAreaHeight } from './hooks'
 import Operation from './operation'
 
-type SendAcceptance = void | boolean | Promise<void | boolean>
-
 function isMicrophonePermissionDenied(error: unknown) {
   return error instanceof DOMException && error.name === 'NotAllowedError'
 }
@@ -164,7 +162,7 @@ const ChatInputArea = ({
         return
       }
       if (checkInputsForm(inputs, inputsForm)) {
-        const sendResult = onSend(query, files) as SendAcceptance
+        const sendResult = onSend(query, files)
         if (sendResult instanceof Promise) {
           sendResult
             .then((accepted) => {
@@ -329,7 +327,7 @@ const ChatInputArea = ({
         )}
       >
         <div className="px-2.25 pt-2.25">
-          <FileListInChatInput fileConfig={visionConfig!} disabled={disabled} />
+          <FileListInChatInput fileConfig={visionConfig} disabled={disabled} />
         </div>
         <div className="relative max-h-39.5 overflow-x-hidden overflow-y-auto px-2.25">
           <div ref={wrapperRef} className="flex items-center justify-between">

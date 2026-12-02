@@ -698,7 +698,7 @@ export const useMutationReferenceSettings = ({
   return { mutate, isPending: permission.isPending || autoUpgrade.isPending }
 }
 
-export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
+export const usePluginTaskList = (category?: string) => {
   const initializedRef = useRef(false)
   const queryClient = useQueryClient()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)

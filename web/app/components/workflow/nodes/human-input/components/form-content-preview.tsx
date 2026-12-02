@@ -63,7 +63,8 @@ const FormContentPreview: FC<FormContentPreviewProps> = ({
 
   const renderInputPreview = React.useCallback(
     ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
-      const name = String(node?.properties?.dataName ?? '')
+      const dataName = node?.properties?.dataName
+      const name = typeof dataName === 'string' ? dataName : ''
       const input = formInputs.find((i) => i.output_variable_name === name)
       if (!input) {
         return (

@@ -205,7 +205,11 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
           nextEnvSecrets[environmentVariable.id] =
             environmentVariable.value === HIDDEN_SECRET_VALUE
               ? envSecrets[environmentVariable.id] || HIDDEN_SECRET_VALUE
-              : String(environmentVariable.value)
+              : typeof environmentVariable.value === 'string' ||
+                  typeof environmentVariable.value === 'number' ||
+                  typeof environmentVariable.value === 'boolean'
+                ? String(environmentVariable.value)
+                : JSON.stringify(environmentVariable.value)
           return { ...environmentVariable, value: HIDDEN_SECRET_VALUE }
         })
         setEnvSecrets(nextEnvSecrets)

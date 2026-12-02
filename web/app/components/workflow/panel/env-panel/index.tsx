@@ -407,7 +407,13 @@ const useEnvPanelActions = ({
       const latestEnvSecrets = workflowStore.getState().envSecrets
       setEnvSecrets({
         ...latestEnvSecrets,
-        [env.id]: formatSecret(String(env.value)),
+        [env.id]: formatSecret(
+          typeof env.value === 'string' ||
+            typeof env.value === 'number' ||
+            typeof env.value === 'boolean'
+            ? String(env.value)
+            : (JSON.stringify(env.value) ?? ''),
+        ),
       })
     },
     [setEnvSecrets, workflowStore],

@@ -54,9 +54,9 @@ type Props = Readonly<{
   isBuiltInEnabled: boolean
   onIsBuiltInEnabledChange: (value: boolean) => void
   onClose: () => void
-  onAdd: (payload: BuiltInMetadataItem) => void
-  onRename: (payload: MetadataItemWithValueLength) => void
-  onRemove: (metaDataId: string) => void
+  onAdd: (payload: BuiltInMetadataItem) => Promise<void> | void
+  onRename: (payload: MetadataItemWithValueLength) => Promise<void> | void
+  onRemove: (metaDataId: string) => Promise<void> | void
 }>
 
 type ItemProps = {

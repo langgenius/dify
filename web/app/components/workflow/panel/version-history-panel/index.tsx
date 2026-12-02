@@ -211,6 +211,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
       case VersionHistoryContextMenuOptions.delete:
         setDeleteConfirmOpen(false)
         break
+      default:
+        break
     }
   }, [])
 
@@ -454,8 +456,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <PlanUpgradeModal
           show
           onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
       )}
       {deleteConfirmOpen && (

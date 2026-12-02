@@ -89,7 +89,7 @@ const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryResponse[] = []
 
 export type ChecklistItem = {
   id: string
-  type: BlockEnum | string
+  type: string
   title: string
   toolIcon?: string | Emoji
   unConnected?: boolean
@@ -698,8 +698,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           errorMessages.push(...(duplicateEndOutputMessages.get(node!.id) || []))
         }
 
-        const isStartNodeMeta =
-          nodesExtraData?.[node!.data.type as BlockEnum]?.metaData.isStart ?? false
+        const isStartNodeMeta = nodesExtraData?.[node!.data.type]?.metaData.isStart ?? false
         const isStartPlaceholderNode = node!.data.type === BlockEnum.StartPlaceholder
         const canSkipConnectionCheck = shouldCheckStartNode
           ? isStartNodeMeta || isStartPlaceholderNode
