@@ -236,10 +236,16 @@ export default function ShortcutsPopupPlugin({
       }
     }
 
-    return editor.registerRootListener((root, previousRoot) => {
+    let currentRoot: HTMLElement | null = null
+    const unregister = editor.registerRootListener((root, previousRoot) => {
       previousRoot?.removeEventListener('keydown', handleKeyDown, true)
-      root?.addEventListener('keydown', handleKeyDown, true)
+      currentRoot = root
+      currentRoot?.addEventListener('keydown', handleKeyDown, true)
     })
+    return () => {
+      unregister()
+      currentRoot?.removeEventListener('keydown', handleKeyDown, true)
+    }
   }, [editor, hotkey, open, isEditorFocused, openPortal, closePortal])
 
   useEffect(() => {

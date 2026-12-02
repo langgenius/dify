@@ -40,6 +40,7 @@ from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
+from graphon.variables import SecretVariable
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, TenantAccountJoin
 from models.enums import EndUserType
@@ -142,12 +143,13 @@ def _pause_state(form_id: str, *, node_version: str = "2") -> str:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
     from core.workflow.nodes.human_input.session_binding import default_session_binding
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.model import AppMode
 
     runtime = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
     runtime.graph_execution.pause(
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         HitlRequired(
             session_id=default_session_binding.issue_session_id_for_form(node_version, form_id),
             node_id="approval",
@@ -306,8 +308,9 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
     required = next(event for event in first_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
     revisited = next(event for event in second_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
     assert required.prepared_form.form.resolved_form.legacy_form_content == "Please approve"
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(first[0].reason, HitlRequired)
     assert first[0].reason.session_id == f"hitlv2:{required.prepared_form.form.id}"
     assert required.prepared_form.form_token == revisited.prepared_form.form_token
@@ -1825,7 +1828,7 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
     from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
-    from graphon.entities.pause_reason import HitlRequired, SchedulingPause
+    from graphon.entities.pause_reason import HitlRequired, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.human_input import HumanInputForm as LegacyForm
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
@@ -1864,6 +1867,7 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
         )
     resumption = WorkflowResumptionContext.loads(_pause_state(created.form.id))
     runtime = RuntimeState.from_snapshot(resumption.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime.graph_execution.pause(HitlRequired(session_id=legacy_id, node_id="legacy-node", node_title="Legacy title"))
     scheduling = SchedulingPause(message="Scheduled wait")
     runtime.graph_execution.pause(scheduling)
@@ -1906,7 +1910,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
     from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from machinery.context import RequestContext
     from models.human_input import HumanInputForm as LegacyForm
@@ -1956,6 +1960,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
 
     resumption = WorkflowResumptionContext.loads(_pause_state(created.form.id))
     runtime = RuntimeState.from_snapshot(resumption.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime.graph_execution.pause(HitlRequired(session_id=legacy_id, node_id="legacy-node", node_title="Legacy title"))
     state = resumption.model_copy(update={"serialized_graph_runtime_state": runtime.dumps()}).dumps()
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.save", lambda *_args: None)
@@ -3355,7 +3360,9 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
         assert len(providers[1].messages) == len(recipient_outcomes)
 
 
-@pytest.mark.parametrize("recipient_kind", ["external_contact", "dynamic_email", "onetime_email"])
+@pytest.mark.parametrize(
+    "recipient_kind", ["external_contact", "dynamic_email", "secret_dynamic_email", "onetime_email"]
+)
 def test_public_email_links_use_the_v2_form_page(
     context: Context,
     providers: tuple[Mock, EmailOutbox],
@@ -3390,8 +3397,9 @@ def test_public_email_links_use_the_v2_form_page(
                 ),
             )
         recipient = Contact(contact_id=contact_id)
-    elif recipient_kind == "dynamic_email":
-        pool.add(["upstream", "email"], email)
+    elif recipient_kind in {"dynamic_email", "secret_dynamic_email"}:
+        value = SecretVariable(name="email", value=email) if recipient_kind == "secret_dynamic_email" else email
+        pool.add(["upstream", "email"], value)
         recipient = DynamicEmail(selector=["upstream", "email"])
     else:
         recipient = OnetimeEmail(email=email)

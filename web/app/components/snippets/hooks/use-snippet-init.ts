@@ -153,7 +153,6 @@ export const useSnippetInit = (snippetId: string) => {
   ])
 
   return {
-    ...snippetApiDetail,
     data,
     isLoading:
       snippetApiDetail.isLoading || publishedWorkflowQuery.isLoading || isDraftWorkflowLoading,
