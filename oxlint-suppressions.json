@@ -229,11 +229,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/create-from-dsl-modal/dsl-confirm-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/app/text-generate/item/index.tsx": {
     "dify/require-disable-directive-description": {
       "count": 4

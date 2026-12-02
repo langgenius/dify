@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import DSLConfirmModal from '../dsl-confirm-modal'
+import DSLConfirmModal from '../dsl-version-confirm-dialog'
 
 describe('DSLConfirmModal', () => {
   it.each(['Cancel', 'Confirm'])(
@@ -11,6 +11,7 @@ describe('DSLConfirmModal', () => {
       const onConfirm = vi.fn()
       render(
         <DSLConfirmModal
+          open
           versions={{ importedVersion: '1.0.0', systemVersion: '2.0.0' }}
           onCancel={onCancel}
           onConfirm={onConfirm}
