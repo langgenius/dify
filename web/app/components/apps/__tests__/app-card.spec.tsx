@@ -11,6 +11,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { toast } from '@/app/notifications'
+import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -1020,7 +1021,7 @@ describe('AppCard', () => {
       try {
         fireEvent.focus(starredLink)
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(80)
+          await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
         })
         expect(api.appDetail).toHaveBeenCalledTimes(1)
         expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: starredApp.id })
