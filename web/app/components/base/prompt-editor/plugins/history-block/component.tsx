@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { RoleName } from './index'
+import type { RoleName } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RiMoreFill } from '@remixicon/react'
@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_HISTORY_EVENT_EMITTER } from '../../constants'
 import { useSelectOrDelete, useTrigger } from '../../hooks'
-import { DELETE_HISTORY_BLOCK_COMMAND } from './index'
+import { DELETE_HISTORY_BLOCK_COMMAND } from './commands'
 
 type HistoryBlockComponentProps = {
   nodeKey: string
@@ -22,7 +22,9 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
   onEditRole,
 }) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND)
+  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND, {
+    notifyOnRangeDelete: true,
+  })
   const [triggerRef, open, setOpen] = useTrigger<HTMLButtonElement>()
   const { eventEmitter } = useEventEmitterContextContext()
   const [localRoleName, setLocalRoleName] = useState<RoleName>(roleName)

@@ -15,13 +15,13 @@ import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
 import { IndexingType } from '../../create/step-two'
-import { useSegmentListContext } from './completed'
 import { ActionButtons } from './completed/common/action-buttons'
 import AddAnother from './completed/common/add-another'
 import ChunkContent from './completed/common/chunk-content'
 import Dot from './completed/common/dot'
 import Keywords from './completed/common/keywords'
 import { SegmentIndexTag } from './completed/common/segment-index-tag'
+import { useSegmentListContext } from './completed/segment-list-context'
 
 type NewSegmentModalProps = {
   onCancel: () => void

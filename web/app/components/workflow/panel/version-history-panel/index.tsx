@@ -22,6 +22,7 @@ import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useDeleteWorkflow, useUpdateWorkflow } from '@/service/use-workflow'
 import {
   lastRunQueryKey,
@@ -86,7 +87,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const canImportExportDSL = useHooksStore((s) => s.accessControl.canImportExportDSL)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const { deleteAllInspectVars } = workflowStore.getState()
@@ -328,7 +329,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           showBackupDraft()
         }
         deleteAllInspectVars()
-        invalidAllLastRun()
+        // The generated delete mutation leaves the domain's last-run queries to the invalidation fallback.
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -338,7 +339,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         setDeleteConfirmOpen(false)
       }
     },
-    [deleteWorkflow, t, deleteAllInspectVars, invalidAllLastRun, workflowStore, showBackupDraft],
+    [deleteWorkflow, t, deleteAllInspectVars, workflowStore, showBackupDraft],
   )
 
   const { mutateAsync: updateWorkflow } = useUpdateWorkflow()

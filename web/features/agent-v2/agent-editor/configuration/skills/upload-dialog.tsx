@@ -2,12 +2,10 @@
 
 import type { PostAgentByAgentIdConfigSkillsUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PostAppsByAppIdAgentConfigSkillsUploadResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { ChangeEvent, DragEvent } from 'react'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
@@ -22,16 +20,14 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { formatFileSize } from '@/utils/format'
-
-const skillPackageAccept = '.zip,.skill'
-const skillPackageExtensions = ['.zip', '.skill']
 
 const getSkillNameFromFile = (file: File) =>
   file.name.replace(/\.(?:skill|zip)$/iu, '') || file.name
@@ -55,16 +51,6 @@ const toUploadedSkill = (
   }
 }
 
-function isSupportedSkillPackage(file: File) {
-  const fileName = file.name.toLowerCase()
-
-  return skillPackageExtensions.some((extension) => fileName.endsWith(extension))
-}
-
-function hasDraggedFiles(event: DragEvent<HTMLDivElement>) {
-  return Array.from(event.dataTransfer.types).includes('Files')
-}
-
 function AgentSkillPackageUploader({
   file,
   onChange,
@@ -78,17 +64,8 @@ function AgentSkillPackageUploader({
   const { t: tCommon } = useTranslation(['common'])
   const { data: fileUploadConfig } = useQuery(consoleQuery.files.upload.get.queryOptions())
   const { skillSizeLimit } = getFileSizeLimit(fileUploadConfig)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const dragDepthRef = useRef(0)
-  const [dragging, setDragging] = useState(false)
 
-  const setUploadFiles = (files: File[]) => {
-    const [uploadFile] = files
-    if (files.length !== 1 || !uploadFile || !isSupportedSkillPackage(uploadFile)) {
-      toast.error(t(($) => $['agentDetail.configure.skills.upload.invalidFile']))
-      return
-    }
-
+  const selectFile = (uploadFile: File) => {
     if (uploadFile.size > skillSizeLimit) {
       toast.error(
         t(($) => $['agentDetail.configure.skills.upload.sizeLimit'], {
@@ -101,85 +78,28 @@ function AgentSkillPackageUploader({
     onChange(uploadFile)
   }
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? [])
-    event.target.value = ''
-    setUploadFiles(files)
-  }
-
-  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current += 1
-    setDragging(true)
-  }
-
-  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-  }
-
-  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
-    if (dragDepthRef.current === 0) setDragging(false)
-  }
-
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(event)) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current = 0
-    setDragging(false)
-
-    setUploadFiles(Array.from(event.dataTransfer.files))
-  }
-
   return (
-    <div
+    <FileDrop
+      accept=".zip,.skill"
+      onFileSelect={selectFile}
+      onFilesReject={() =>
+        toast.error(t(($) => $['agentDetail.configure.skills.upload.invalidFile']))
+      }
       role="group"
       aria-label={t(($) => $['agentDetail.configure.skills.upload.title'])}
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      className="group"
     >
-      <input
-        ref={fileInputRef}
-        className="hidden"
-        type="file"
-        accept={skillPackageAccept}
-        onChange={handleFileChange}
-      />
       {!file && (
-        <div
-          className={cn(
-            'relative flex h-16 items-center rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-sm font-normal',
-            dragging && 'border-components-dropzone-border-accent bg-components-dropzone-bg-accent',
-          )}
-        >
+        <div className="flex h-16 items-center rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-sm font-normal group-data-dragging:border-components-dropzone-border-accent group-data-dragging:bg-components-dropzone-bg-accent">
           <div className="flex w-full items-center justify-center space-x-2">
             <span aria-hidden className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
             <div className="text-text-tertiary">
               {t(($) => $['agentDetail.configure.skills.upload.dropzone'])}
-              <button
-                type="button"
-                className="inline border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-                onClick={() => fileInputRef.current?.click()}
-              >
+              <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
                 {t(($) => $['agentDetail.configure.skills.upload.browse'])}
-              </button>
+              </FileDropTrigger>
             </div>
           </div>
-          {dragging && <div className="absolute inset-s-0 top-0 size-full" />}
         </div>
       )}
       {file && (
@@ -244,7 +164,7 @@ function AgentSkillPackageUploader({
           </AlertTitle>
         </Alert>
       )}
-    </div>
+    </FileDrop>
   )
 }
 

@@ -18,6 +18,7 @@ import math
 import time
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import aclosing, closing
+from io import IncrementalNewlineDecoder
 from json import JSONDecodeError
 from types import TracebackType
 from typing import Any, NoReturn, Self, TypeVar, cast
@@ -104,45 +105,31 @@ class _ReconnectableStreamError(Exception):
 
 
 class _SSELineDecoder:
-    """Split SSE text using only the line endings defined by the SSE specification."""
-
-    _buffer: str
+    """Normalize only CR, LF and CRLF; join an unfinished line once, never on each read."""
 
     def __init__(self) -> None:
-        self._buffer = ""
+        self._newlines = IncrementalNewlineDecoder(None, translate=True)
+        self._fragments: list[str] = []
 
     def decode(self, text: str) -> list[str]:
-        data = self._buffer + text
-        self._buffer = ""
-        lines: list[str] = []
-        start = 0
-        index = 0
-
-        while index < len(data):
-            char = data[index]
-            if char == "\n":
-                lines.append(data[start:index])
-                index += 1
-                start = index
-                continue
-            if char == "\r":
-                if index + 1 == len(data):
-                    break
-                lines.append(data[start:index])
-                index += 2 if data[index + 1] == "\n" else 1
-                start = index
-                continue
-            index += 1
-
-        self._buffer = data[start:]
+        lines = self._newlines.decode(text).split("\n")
+        tail = lines.pop()
+        if lines and self._fragments:
+            self._fragments.append(lines[0])
+            lines[0] = self._finish_line()
+        if tail:
+            self._fragments.append(tail)
         return lines
 
     def flush(self) -> list[str]:
-        if not self._buffer:
-            return []
-        line = self._buffer[:-1] if self._buffer.endswith("\r") else self._buffer
-        self._buffer = ""
-        return [line]
+        # A trailing CR can terminate an empty line even when there are no fragments.
+        final_newline = self._newlines.decode("", final=True)
+        return [self._finish_line()] if final_newline or self._fragments else []
+
+    def _finish_line(self) -> str:
+        line = "".join(self._fragments)
+        self._fragments.clear()
+        return line
 
 
 class _SSEDecoder:
@@ -762,9 +749,12 @@ class Client:
     ) -> Generator[RunEvent]:
         """Synchronous variant of ``stream_events`` with the same deadline, stop, and reconnect rules.
 
-        Use ``events.close()`` or ``contextlib.closing`` to release the response when
-        consumption ends early. HTTPX errors during caller-driven cleanup raise
-        ``DifyAgentTimeoutError`` or ``DifyAgentStreamError``.
+        By default, ``until_terminal=True`` closes the response before yielding a
+        terminal event, and a captured terminal event takes precedence over response
+        cleanup errors. If you stop consuming early, close the returned generator
+        with ``events.close()`` or ``contextlib.closing`` to release the active
+        response promptly without reconnecting; HTTPX errors during caller-driven
+        cleanup raise ``DifyAgentTimeoutError`` or ``DifyAgentStreamError``.
         """
         _validate_stream_options(max_reconnects, reconnect_delay_seconds)
         cursor = after or "0-0"
@@ -781,10 +771,13 @@ class Client:
                     for event in connection:
                         if event.id is not None:
                             cursor = event.id
+                        # The budget bounds consecutive failed connections; a delivered event proves the
+                        # stream is resuming from its cursor, so a long run may outlive many disconnects.
                         reconnect_attempts = 0
                         if event.type in _TERMINAL_EVENT_TYPES:
                             terminal_event_seen = True
                             if until_terminal:
+                                # Leave closing(connection) before yielding so the HTTPX response is already closed.
                                 terminal_event = event
                                 break
                         yield event
@@ -937,9 +930,10 @@ class Client:
     ) -> Generator[RunEvent]:
         """Yield events from one sync connection, bounding all I/O by its deadline.
 
-        Stop conditions are checked per chunk and immediately before each decoded
-        or flushed yield. Caller interruptions and already-raised stop or stream
-        errors take precedence over retrying a failed response cleanup.
+        Stop conditions are checked per chunk (for comment/heartbeat chunks that
+        emit no events) and immediately before each decoded or flushed yield.
+        Caller interruptions and already-raised stop or stream errors take
+        precedence over retrying a failed response cleanup.
         """
         client = self._get_sync_http_client()
         timeout = httpx.Timeout(self._stream_timeout)
@@ -968,7 +962,7 @@ class Client:
                     for event in decoder.finish():
                         _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
                         yield event
-                except GeneratorExit:
+                except (GeneratorExit, KeyboardInterrupt):
                     caller_interrupted = True
                     raise
                 except (DifyAgentStreamError, DifyAgentTimeoutError) as exc:

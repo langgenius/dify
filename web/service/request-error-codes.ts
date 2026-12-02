@@ -136,6 +136,7 @@ export const passthroughRequestErrorCodes = [
   'trigger_subscription_provider_error',
   'unauthorized_and_force_logout',
   'unsupported_data_source_api_key_auth_provider',
+  'verification_failed',
   'web_app_access_denied',
   'web_login_unavailable',
   'webapp_resources_changed',

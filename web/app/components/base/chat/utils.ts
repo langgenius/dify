@@ -3,6 +3,7 @@ import type { IChatItem } from './chat/type'
 import type { ChatItem, ChatItemInTree } from './types'
 import type { AppConversationData, ConversationItem } from '@/models/share'
 import type { shareConversationsQueryOptions } from '@/service/share-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { UUID_NIL } from './constants'
 
 async function decodeBase64AndDecompress(base64String: string) {
@@ -293,7 +294,8 @@ function updateConversationList(
   const state = queryClient.getQueryState(queryKey)
   const keepStale = state?.data === undefined || state.isInvalidated
   queryClient.setQueryData(queryKey, updater)
-  if (keepStale) queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' })
+  if (keepStale)
+    void invalidateQueryKeys(queryClient, [queryKey], { exact: true, refetchType: 'none' })
 }
 
 /** Writes a generated conversation into the conversation list cache. */

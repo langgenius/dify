@@ -54,6 +54,8 @@ type Props = Readonly<{
   availableVars: NodeOutPutVar[]
 }>
 
+export type ConditionWrapProps = Props
+
 const ConditionWrap: FC<Props> = ({
   isSubVariable,
   conditionId,
@@ -118,6 +120,7 @@ const ConditionWrap: FC<Props> = ({
                 }
                 isSubVariable={isSubVariable}
                 availableVars={availableVars}
+                renderConditionWrap={renderConditionWrap}
               />
             </div>
           )}
@@ -176,4 +179,10 @@ const ConditionWrap: FC<Props> = ({
   )
 }
 
-export default React.memo(ConditionWrap)
+const MemoConditionWrap = React.memo(ConditionWrap)
+
+function renderConditionWrap(props: ConditionWrapProps) {
+  return <MemoConditionWrap {...props} />
+}
+
+export default MemoConditionWrap

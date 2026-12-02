@@ -1,2 +1,2 @@
-export * from './provider'
+export { HooksStoreContextProvider } from './provider'
 export * from './store'

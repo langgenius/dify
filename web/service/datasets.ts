@@ -23,11 +23,6 @@ type CommonDocReq = {
   documentId: string
 }
 
-export type DocumentDownloadZipRequest = {
-  datasetId: string
-  documentIds: string[]
-}
-
 export type SortType = 'created_at' | 'hit_count' | '-created_at' | '-hit_count'
 
 export const updateDatasetSetting = ({
@@ -73,18 +68,6 @@ export const pauseDocIndexing = ({ datasetId, documentId }: CommonDocReq) => {
 export const resumeDocIndexing = ({ datasetId, documentId }: CommonDocReq) => {
   return consoleClient.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch({
     params: { dataset_id: datasetId, document_id: documentId },
-  })
-}
-
-// Not migrated to the console contract: the endpoint streams a zip file, which the
-// JSON-based console client cannot return as a Blob.
-export const downloadDocumentsZip = ({
-  datasetId,
-  documentIds,
-}: DocumentDownloadZipRequest): Promise<Blob> => {
-  return consoleClient.datasets.byDatasetId.documents.downloadZip.post({
-    params: { dataset_id: datasetId },
-    body: { document_ids: documentIds },
   })
 }
 

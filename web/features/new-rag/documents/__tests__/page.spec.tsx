@@ -696,6 +696,10 @@ type RenderOptions = {
   settle?: boolean
 }
 
+function uploadInput() {
+  return globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!
+}
+
 async function render(ui: ReactElement, options: RenderOptions = {}) {
   const onUrlUpdate = vi.fn<NonNullable<RenderOptions['onUrlUpdate']>>(options.onUrlUpdate)
   // Like the app, refresh a mutation's domain after it succeeds.
@@ -2349,7 +2353,7 @@ describe('DocumentsPage', () => {
       }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'knowledgeSpace.metadata' })).toBeEnabled()
-    const dataTransfer = { dropEffect: 'none' }
+    const dataTransfer = { dropEffect: 'none', types: ['Files'] }
     const dragOver = new Event('dragover', { bubbles: true, cancelable: true })
     Object.defineProperty(dragOver, 'dataTransfer', { value: dataTransfer })
     expect(fireEvent(emptyState!, dragOver)).toBe(false)
@@ -2382,13 +2386,13 @@ describe('DocumentsPage', () => {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
     })
 
-    expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeInTheDocument()
+    expect(documentSurface!).toHaveAttribute('data-dragging')
 
     fireEvent.dragLeave(documentSurface!, {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
     })
 
-    expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+    expect(documentSurface!).not.toHaveAttribute('data-dragging')
 
     fireEvent.dragEnter(documentSurface!, {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
@@ -2402,7 +2406,7 @@ describe('DocumentsPage', () => {
     })
 
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.addDocument' })).toBeInTheDocument()
-    expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+    expect(documentSurface!).not.toHaveAttribute('data-dragging')
     expect(screen.getByText('handbook.md')).toBeInTheDocument()
   })
 
@@ -2420,7 +2424,7 @@ describe('DocumentsPage', () => {
       dataTransfer: { files: [droppedFile], types: ['Files'] },
     })
 
-    expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeInTheDocument()
+    expect(documentSurface!).toHaveAttribute('data-dragging')
 
     fireEvent.drop(documentSurface!, {
       dataTransfer: {
@@ -2430,7 +2434,7 @@ describe('DocumentsPage', () => {
       },
     })
 
-    expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+    expect(documentSurface!).not.toHaveAttribute('data-dragging')
     expect(await screen.findByText('handbook.md')).toBeInTheDocument()
   })
 
@@ -2439,7 +2443,9 @@ describe('DocumentsPage', () => {
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     const addDocument = screen.getByRole('button', {
       name: 'knowledgeSpace.addDocument',
     })
@@ -2463,6 +2469,7 @@ describe('DocumentsPage', () => {
     const dataTransfer = {
       dropEffect: 'copy',
       files: [new File(['one'], 'one.md', { type: 'text/markdown' })],
+      types: ['Files'],
     }
     const dragOver = new Event('dragover', { bubbles: true, cancelable: true })
     Object.defineProperty(dragOver, 'dataTransfer', { value: dataTransfer })
@@ -2498,7 +2505,9 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     expect(screen.getByText('knowledgeSpace.documentPermissionRestricted')).toBeVisible()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' })).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'sso-enterprise.pdf' })).toHaveAttribute(
       'aria-disabled',
@@ -2561,9 +2570,7 @@ describe('DocumentsPage', () => {
     queryClient.setQueryData(otherSpaceDocuments, { pageParams: [], pages: [] })
     const documentReadsBeforeUpload = server.reads.get('documents') ?? 0
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
-    expect(input).toHaveAttribute('hidden')
-    expect(input).toHaveAttribute('tabindex', '-1')
+    const input = uploadInput()
     expect(input).toHaveAttribute(
       'accept',
       '.csv,.doc,.docx,.eml,.epub,.htm,.html,.json,.jsonl,.markdown,.md,.mdx,.msg,.odt,.pdf,.ppt,.pptx,.properties,.rtf,.text,.txt,.vtt,.xls,.xlsx,.xml',
@@ -2596,7 +2603,7 @@ describe('DocumentsPage', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    const multipleInput = screen.getByLabelText('knowledgeCreate.uploadDocuments')
+    const multipleInput = uploadInput()
     await user.upload(multipleInput, [
       new File(['two'], 'two.md', { type: 'text/markdown' }),
       new File(['three'], 'three.txt', { type: 'text/plain' }),
@@ -2623,10 +2630,7 @@ describe('DocumentsPage', () => {
     const user = userEvent.setup()
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
 
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled()
@@ -2653,10 +2657,7 @@ describe('DocumentsPage', () => {
     getUploadQuotaFailure.mockResolvedValue(failureKey)
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
 
     expect(toastMock.error).toHaveBeenCalledWith(`knowledgeErrors.${failureKey}`)
@@ -2675,7 +2676,7 @@ describe('DocumentsPage', () => {
     const user = userEvent.setup()
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       new File(['two'], 'two.md', { type: 'text/markdown' }),
     ])
@@ -2707,10 +2708,7 @@ describe('DocumentsPage', () => {
           }),
       )
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      await user.upload(
-        screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-        new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-      )
+      await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
       expect(getUploadQuotaFailure).toHaveBeenCalledOnce()
       expect(stageUploadMutation).not.toHaveBeenCalled()
       await user.click(
@@ -2749,7 +2747,7 @@ describe('DocumentsPage', () => {
       )
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.pdf', { type: 'application/pdf' }),
       new File(['two'], 'two.pdf', { type: 'application/pdf' }),
     ])
@@ -2783,7 +2781,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), file)
+    await user.upload(uploadInput(), file)
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.preview' }))
 
@@ -2806,7 +2804,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     fireEvent.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [file] },
     })
 
@@ -2819,10 +2817,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -2870,10 +2865,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -2911,10 +2903,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -2927,17 +2916,16 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['draft'], 'draft.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['draft'], 'draft.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
 
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
     expect(discardStagedUploadMutation).toHaveBeenCalledWith('staged-draft.md')
     expect(screen.getByRole('heading', { name: 'knowledgeSpace.documents' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
   })
 
   it('keeps a slow exact 15 MiB staging request alive until it settles', async () => {
@@ -2958,7 +2946,7 @@ describe('DocumentsPage', () => {
     try {
       const maxSizeFile = new File(['boundary'], 'boundary.txt', { type: 'text/plain' })
       Object.defineProperty(maxSizeFile, 'size', { value: 15 * 1024 * 1024 })
-      fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+      fireEvent.change(uploadInput(), {
         target: { files: [maxSizeFile] },
       })
 
@@ -3001,7 +2989,7 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
     const maxSizeFile = new File(['draft'], 'draft.txt', { type: 'text/plain' })
     Object.defineProperty(maxSizeFile, 'size', { value: 15 * 1024 * 1024 })
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [maxSizeFile] },
     })
 
@@ -3037,7 +3025,7 @@ describe('DocumentsPage', () => {
         }),
     )
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [canceledFile, failedFile] },
     })
 
@@ -3065,7 +3053,7 @@ describe('DocumentsPage', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [validFile, unsupportedFile] },
     })
     await waitForDocumentFilesStaged()
@@ -3086,10 +3074,7 @@ describe('DocumentsPage', () => {
     const oneByteFile = new File(['x'], 'one-byte.txt', { type: 'text/plain' })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
-      emptyFile,
-      oneByteFile,
-    ])
+    await user.upload(uploadInput(), [emptyFile, oneByteFile])
 
     expect(screen.getByText(/knowledgeCreate\.selectedFiles:.*"total":2.*"valid":1/)).toBeVisible()
     expect(screen.getByText('knowledgeSpace.documentUploadExclusion.fileEmpty')).toBeVisible()
@@ -3112,7 +3097,7 @@ describe('DocumentsPage', () => {
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [oversizedFile] },
     })
 
@@ -3132,7 +3117,11 @@ describe('DocumentsPage', () => {
       await render(<DocumentsPage knowledgeSpaceId="space-1" />)
       await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
       expect(stageUploadMutation).not.toHaveBeenCalled()
-      expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
+      expect(
+        within(screen.getByRole('form', { name: 'knowledgeSpace.addDocument' })).getByText(
+          /knowledgeSpace\.documentUploadFormats:.*"size":15/,
+        ),
+      ).toBeVisible()
       const title = screen.queryByText('billing.upgrade.uploadMultiplePages.title')
       if (plan === 'sandbox') {
         expect(title).toBeVisible()
@@ -3166,10 +3155,10 @@ describe('DocumentsPage', () => {
 
       fireEvent.dragEnter(surface, { dataTransfer })
       fireEvent.dragEnter(dropZone, { dataTransfer })
-      expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeVisible()
+      expect(surface).toHaveAttribute('data-dragging')
       fireEvent.drop(dropZone, { dataTransfer })
 
-      expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+      expect(surface).not.toHaveAttribute('data-dragging')
       if (selection === 'single-file') {
         await waitForDocumentFilesStaged()
         expect(stageUploadMutation).toHaveBeenCalledTimes(1)
@@ -3187,9 +3176,9 @@ describe('DocumentsPage', () => {
 
       // A fresh gesture must not inherit the nested drag depth from the completed drop.
       fireEvent.dragEnter(surface, { dataTransfer })
-      expect(screen.getByText('knowledgeDocuments.dropFilesHere')).toBeVisible()
+      expect(surface).toHaveAttribute('data-dragging')
       fireEvent.dragLeave(surface, { dataTransfer })
-      expect(screen.queryByText('knowledgeDocuments.dropFilesHere')).not.toBeInTheDocument()
+      expect(surface).not.toHaveAttribute('data-dragging')
     },
   )
 
@@ -3204,7 +3193,7 @@ describe('DocumentsPage', () => {
       )
       const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
       if (entry === 'picker') {
-        const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
+        const input = uploadInput()
         expect(input).not.toHaveAttribute('multiple')
         fireEvent.change(input, { target: { files } })
       } else {
@@ -3231,15 +3220,9 @@ describe('DocumentsPage', () => {
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
     const first = new File(['one'], 'one.md')
     const second = new File(['two'], 'two.md')
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments', { selector: 'input[type="file"]' }),
-      first,
-    )
+    await user.upload(uploadInput(), first)
     await waitForDocumentFilesStaged()
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments', { selector: 'input[type="file"]' }),
-      second,
-    )
+    await user.upload(uploadInput(), second)
     const surface = screen
       .getByRole('heading', { name: 'knowledgeSpace.addDocument' })
       .closest('section')!
@@ -3250,16 +3233,11 @@ describe('DocumentsPage', () => {
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(1))
     await waitFor(() =>
       expect(
-        screen.queryByLabelText('knowledgeCreate.uploadDocuments', {
-          selector: 'input[type="file"]',
-        }),
+        screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
       ).not.toBeInTheDocument(),
     )
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments', { selector: 'input[type="file"]' }),
-      second,
-    )
+    await user.upload(uploadInput(), second)
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
     await waitFor(() => expect(uploadMutation.mutateAsync).toHaveBeenCalledTimes(2))
@@ -3270,7 +3248,7 @@ describe('DocumentsPage', () => {
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadPlanMock.plan = plan
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
+    const input = uploadInput()
     expect(input).toHaveAttribute('multiple')
     await user.upload(input, [new File(['one'], 'one.md'), new File(['two'], 'two.md')])
     await waitForDocumentFilesStaged()
@@ -3293,7 +3271,7 @@ describe('DocumentsPage', () => {
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
       const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
       Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
-      await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), file)
+      await user.upload(uploadInput(), file)
       if (extraBytes) {
         expect(stageUploadMutation).not.toHaveBeenCalled()
         expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toBeDisabled()
@@ -3312,7 +3290,7 @@ describe('DocumentsPage', () => {
     const file = new File(['one'], 'handbook.pdf', { type: 'application/pdf' })
     Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 })
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [file] },
     })
     expect(stageUploadMutation).not.toHaveBeenCalled()
@@ -3328,7 +3306,7 @@ describe('DocumentsPage', () => {
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [emptyFile] },
     })
 
@@ -3361,10 +3339,7 @@ describe('DocumentsPage', () => {
         ),
       )
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      await user.upload(
-        screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-        new File(['one'], 'one.md', { type: 'text/markdown' }),
-      )
+      await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
       await waitForDocumentFilesStaged()
       await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -3396,7 +3371,7 @@ describe('DocumentsPage', () => {
       ),
     )
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       new File(['two'], 'two.md', { type: 'text/markdown' }),
       new File(['three'], 'three.md', { type: 'text/markdown' }),
@@ -3446,7 +3421,7 @@ describe('DocumentsPage', () => {
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    const input = screen.getByLabelText('knowledgeCreate.uploadDocuments')
+    const input = uploadInput()
     await user.upload(input, [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       oversizedFile,
@@ -3457,7 +3432,7 @@ describe('DocumentsPage', () => {
     vi.mocked(queryClient.invalidateQueries).mockClear()
     uploadMutation.mutateAsync.mockRejectedValueOnce(new Error('quota exceeded'))
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(screen.getByLabelText('knowledgeCreate.uploadDocuments'), [
+    await user.upload(uploadInput(), [
       new File(['one'], 'one.md', { type: 'text/markdown' }),
       new File(['two'], 'two.md', { type: 'text/markdown' }),
     ])
@@ -3534,7 +3509,9 @@ describe('DocumentsPage', () => {
       'knowledgeSpace.documentsPermissionDescription',
     )
     expect(screen.queryByText('sso-enterprise.pdf')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'knowledgeDocuments.tasks' }),
     ).not.toBeInTheDocument()
@@ -9113,7 +9090,9 @@ describe('DocumentsPage', () => {
       'knowledgeDocuments.documentsPermissionTitle',
     )
     expect(screen.queryByText('sso-enterprise.pdf')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('knowledgeCreate.uploadDocuments')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('form', { name: 'knowledgeSpace.addDocument' }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'knowledgeDocuments.tasksWithAttention:{"count":1}' }),
     ).not.toBeInTheDocument()
@@ -9244,10 +9223,7 @@ describe('DocumentsPage', () => {
     uploadMutation.mutateAsync.mockImplementation(() => new Promise(() => {}))
     const emptyPage = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
     expect(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' })).toHaveAttribute(
@@ -9280,10 +9256,7 @@ describe('DocumentsPage', () => {
     const addDocument = screen.getByRole('button', { name: 'knowledgeSpace.addDocument' })
     await user.click(addDocument)
 
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 
@@ -9324,10 +9297,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task()] }] }
     await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-      new File(['one'], 'one.md', { type: 'text/markdown' }),
-    )
+    await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
     await waitForDocumentFilesStaged()
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
     const documentsHeading = screen.getByRole('heading', {
@@ -9451,7 +9421,7 @@ describe('DocumentsPage', () => {
     await user.click(screen.getByRole('button', { name: 'knowledgeTasks.interruptTask' }))
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
     fireEvent.click(screen.getByRole('button', { name: 'knowledgeSpace.addDocument' }))
-    fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+    fireEvent.change(uploadInput(), {
       target: { files: [new File(['one'], 'one.md', { type: 'text/markdown' })] },
     })
     await waitForDocumentFilesStaged()
@@ -9704,7 +9674,7 @@ describe('DocumentsPage', () => {
     it('shows the translated error code when staging a file fails', async () => {
       stageUploadMutation.mockRejectedValueOnce(serverError())
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      fireEvent.change(screen.getByLabelText('knowledgeCreate.uploadDocuments'), {
+      fireEvent.change(uploadInput(), {
         target: { files: [new File(['one'], 'one.md', { type: 'text/markdown' })] },
       })
 
@@ -9717,10 +9687,7 @@ describe('DocumentsPage', () => {
       const user = userEvent.setup()
       uploadMutation.mutateAsync.mockRejectedValueOnce(serverError())
       await render(<DocumentsPage knowledgeSpaceId="space-1" />, { searchParams: '?upload=1' })
-      await user.upload(
-        screen.getByLabelText('knowledgeCreate.uploadDocuments'),
-        new File(['one'], 'one.md', { type: 'text/markdown' }),
-      )
+      await user.upload(uploadInput(), new File(['one'], 'one.md', { type: 'text/markdown' }))
       await waitForDocumentFilesStaged()
       await user.click(screen.getByRole('button', { name: 'knowledgeCreate.addAndProcess' }))
 

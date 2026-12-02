@@ -103,9 +103,13 @@ class _SyncStream(httpcore.NetworkStream):
     def start_tls(
         self, ssl_context: ssl.SSLContext, server_hostname: str | None = None, timeout: float | None = None
     ) -> httpcore.NetworkStream:
-        return _SyncStream(
-            self._stream.start_tls(ssl_context, server_hostname, _limit(timeout, httpcore.ConnectTimeout))
-        )
+        try:
+            tls_timeout = _limit(timeout, httpcore.ConnectTimeout)
+        except httpcore.ConnectTimeout:
+            # httpcore expects start_tls() to close the stream when handshake cannot proceed.
+            self._stream.close()
+            raise
+        return _SyncStream(self._stream.start_tls(ssl_context, server_hostname, tls_timeout))
 
     @override
     def close(self) -> None:
@@ -132,7 +136,13 @@ class _AsyncStream(httpcore.AsyncNetworkStream):
     async def start_tls(
         self, ssl_context: ssl.SSLContext, server_hostname: str | None = None, timeout: float | None = None
     ) -> httpcore.AsyncNetworkStream:
-        stream = await self._stream.start_tls(ssl_context, server_hostname, _limit(timeout, httpcore.ConnectTimeout))
+        try:
+            tls_timeout = _limit(timeout, httpcore.ConnectTimeout)
+        except httpcore.ConnectTimeout:
+            # httpcore expects start_tls() to close the stream when handshake cannot proceed.
+            await self._stream.aclose()
+            raise
+        stream = await self._stream.start_tls(ssl_context, server_hostname, tls_timeout)
         return _AsyncStream(stream)
 
     @override

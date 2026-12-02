@@ -126,8 +126,8 @@ from models.agent_config_entities import (
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Conversation, Message, MessageAgentThought
+from repositories.agent.agent_debug_conversations import count_agent_debug_conversation_messages
 from repositories.message_repository import MessageRepository
-from services.agent.roster_service import AgentRosterService
 from services.tracing.adapters import StoredPolicyTraceScopes
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation
 from tests.helpers.unit.services.tracing_ports import RecordingTracingHooks, untraced_scopes
@@ -2089,7 +2089,7 @@ def test_finalization_preserves_chat_records_and_binding_history(
         assert "Failed to cancel Agent App finalization run: run_id=run-1" in caplog.text
     assert hooks.agent_apps == []
     assert hooks.terminals == []
-    assert AgentRosterService(sqlite_session).count_agent_app_debug_conversation_messages(conversation_id="conv-1") == 1
+    assert count_agent_debug_conversation_messages(sqlite_session, conversation_id="conv-1") == 1
     after = [
         sqlite_session.execute(select(model.__table__)).all()
         for model in (Conversation, Message, MessageAgentThought, AgentWorkspaceBinding)

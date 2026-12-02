@@ -154,7 +154,7 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
               <td className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap"></td>
               <th
                 aria-sort={sortOrder === 'asc' ? 'ascending' : 'descending'}
-                className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap"
+                className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap"
               >
                 <button
                   type="button"
@@ -172,25 +172,25 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
                   />
                 </button>
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.status'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
               </th>
               <th
                 className={cn(
-                  'bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap',
+                  'bg-background-section-burn py-1.5 ps-3 whitespace-nowrap',
                   !isWorkflow ? 'rounded-e-lg' : '',
                 )}
               >
                 {t(($) => $['table.header.user'], { ns: 'appLog' })}
               </th>
               {isWorkflow && (
-                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
+                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                   {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
                 </th>
               )}

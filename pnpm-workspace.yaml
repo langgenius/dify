@@ -94,6 +94,7 @@ catalog:
   '@eslint-react/eslint-plugin': 5.30.6
   '@eslint/markdown': 9.0.0
   '@floating-ui/react': 0.27.20
+  '@fontsource-variable/inter': 5.3.0
   '@formatjs/intl-localematcher': 0.10.1
   '@heroicons/react': 2.2.0
   '@hey-api/openapi-ts': 0.99.0

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { useDocumentContext } from '../../context'
 
@@ -91,12 +92,11 @@ export const useChildSegmentData = (
   // Derive child segments from query data
   const childSegments = useMemo(() => childChunkListData?.data || [], [childChunkListData])
   const invalidChildSegmentList = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey:
-        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-          { input: { params: { dataset_id: datasetId, document_id: documentId } } },
-        ),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+        { input: { params: { dataset_id: datasetId, document_id: documentId } } },
+      ),
+    ])
   }, [queryClient, datasetId, documentId])
   // Scroll to bottom when child segments change
   useEffect(() => {
@@ -114,7 +114,7 @@ export const useChildSegmentData = (
   // Optimistic update helper for child segments
   const updateChildSegmentInCache = useCallback(
     (childChunkId: string, updater: (chunk: ChildChunkResponse) => ChildChunkResponse) => {
-      queryClient.setQueryData<ChildChunkListResponse>(currentQueryKey, (old) => {
+      queryClient.setQueryData(currentQueryKey, (old) => {
         if (!old) return old
         return {
           ...old,
