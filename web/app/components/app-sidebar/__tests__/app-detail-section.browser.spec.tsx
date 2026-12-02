@@ -5,6 +5,7 @@ import { getInitialChatLogListQueryOptions } from '@/app/components/app/log/list
 import { getInitialOverviewPeriodQuery } from '@/app/components/app/overview/app-chart-utils'
 import { getOverviewChartQueryOptions } from '@/app/components/app/overview/chart-queries'
 import { APP_PAGE_LIMIT } from '@/config'
+import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { TEST_APP_ID } from '@/test/console/ids'
@@ -470,7 +471,7 @@ describe('AppDetailSection', () => {
         // Active Logs route does not trigger a duplicate prefetch when focused.
         const logsLink = screen.getByRole('link', { name: 'common.appMenus.logs' })
         logsLink.element().focus()
-        await new Promise((resolve) => setTimeout(resolve, 120))
+        await new Promise((resolve) => setTimeout(resolve, DEFAULT_FOCUS_INTENT_DELAY_MS + 30))
         expect(fake.console.apps.byAppId.annotations.count.get).not.toHaveBeenCalled()
       } finally {
         vi.useRealTimers()
