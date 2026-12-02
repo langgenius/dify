@@ -180,7 +180,7 @@ describe('QueryInput', () => {
       ] satisfies DatasetQueryContentResponse[],
     }
     render(<QueryInput {...props} />)
-    expect(screen.getByRole('button', { name: /input\.testing/ }))!.not.toBeDisabled()
+    expect(screen.getByRole('button', { name: /input\.testing/ })).not.toBeDisabled()
   })
 
   it('should show loading state on submit button when loading', () => {
