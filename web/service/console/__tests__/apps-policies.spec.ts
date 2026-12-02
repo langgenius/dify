@@ -96,11 +96,11 @@ describe('skill mutation policies', () => {
     expect(invalidatedKeys()).toEqual([
       consoleQuery.workspaces.current.agents.byAgentId.skills.get.key({ type: 'query', input }),
     ])
-    // The agent composer refreshes through the fallback.
+    // The agent composer and skills list reference counts refresh through the fallback.
     expect(
       consoleQuery.workspaces.current.agents.byAgentId.skills.put.mutationOptions().meta
         ?.alsoInvalidate,
-    ).toEqual(['agent'])
+    ).toEqual(['agent', 'workspaces.current.skills'])
   })
 })
 
