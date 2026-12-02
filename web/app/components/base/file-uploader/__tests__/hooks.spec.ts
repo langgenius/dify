@@ -7,8 +7,8 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { createElement } from 'react'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
-import { uploadPublicRemoteFileInfo } from '@/service/common'
 import { createHttpError } from '@/service/http-error'
+import { webAppClient } from '@/service/webapp'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
@@ -29,7 +29,9 @@ vi.mock('../utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils')>()),
   fileUpload: vi.fn(),
 }))
-vi.mock('@/service/common', () => ({ uploadPublicRemoteFileInfo: vi.fn() }))
+vi.mock('@/service/webapp', () => ({
+  webAppClient: { remoteFiles: { upload: { post: vi.fn() } } },
+}))
 
 const config: FileUpload = {
   enabled: true,
@@ -105,7 +107,7 @@ beforeEach(() => {
   navigation.params = {}
   navigation.pathname = '/chat'
   vi.spyOn(toast, 'error').mockReturnValue('toast-id')
-  vi.mocked(uploadPublicRemoteFileInfo).mockResolvedValue(uploadResponse)
+  vi.mocked(webAppClient.remoteFiles.upload.post).mockResolvedValue(uploadResponse)
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -382,7 +384,7 @@ it('prioritizes the injected remote strategy over trial and public upload fallba
     url: uploadResponse.url,
   })
   expect(uploadLocal).not.toHaveBeenCalled()
-  expect(uploadPublicRemoteFileInfo).not.toHaveBeenCalled()
+  expect(webAppClient.remoteFiles.upload.post).not.toHaveBeenCalled()
   expect(request).not.toHaveBeenCalled()
 })
 
@@ -395,7 +397,9 @@ it('keeps public chat tokens on the normal upload transport', async () => {
   )
   await waitFor(() => expect(fileUpload).toHaveBeenCalledWith(expect.any(Object), true, undefined))
   await act(async () => result.current.handleLoadFileFromLink('https://example.com/report.pdf'))
-  expect(uploadPublicRemoteFileInfo).toHaveBeenCalledWith('https://example.com/report.pdf')
+  expect(webAppClient.remoteFiles.upload.post).toHaveBeenCalledWith({
+    body: { url: 'https://example.com/report.pdf' },
+  })
 })
 
 it.each(['unsupported', 'oversized', 'failed'] as const)(
@@ -508,5 +512,5 @@ it('keeps the original URL and infers the file type when remote metadata is null
     uploadedId: 'uploaded-file',
   })
   expect(new URL(request.mock.calls[0]![0]).pathname).toBe('/console/api/remote-files/upload')
-  expect(uploadPublicRemoteFileInfo).not.toHaveBeenCalled()
+  expect(webAppClient.remoteFiles.upload.post).not.toHaveBeenCalled()
 })

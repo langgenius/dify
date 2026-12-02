@@ -18,7 +18,7 @@ import { validPassword } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { changeWebAppPasswordWithToken } from '@/service/common'
+import { webAppClient } from '@/service/webapp'
 
 const ChangePasswordForm = () => {
   const { t } = useTranslation(['common', 'login', 'accountSettings'])
@@ -71,10 +71,12 @@ const ChangePasswordForm = () => {
   const handleChangePassword = useCallback(async () => {
     if (!valid()) return
     try {
-      await changeWebAppPasswordWithToken({
-        token,
-        new_password: password,
-        password_confirm: confirmPassword,
+      await webAppClient.forgotPassword.resets.post({
+        body: {
+          token,
+          new_password: password,
+          password_confirm: confirmPassword,
+        },
       })
       setShowSuccess(true)
       setLeftTime(AUTO_REDIRECT_TIME)

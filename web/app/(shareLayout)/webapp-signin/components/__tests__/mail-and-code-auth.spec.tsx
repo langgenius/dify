@@ -20,8 +20,12 @@ vi.mock('@/app/components/signin/storage', () => ({
   useSetCountdownLeftTime: () => setCountdownLeftTimeMock,
 }))
 
-vi.mock('@/service/common', () => ({
-  sendWebAppEMailLoginCode: (...args: unknown[]) => sendWebAppEMailLoginCodeMock(...args),
+vi.mock('@/service/webapp', () => ({
+  webAppClient: {
+    emailCodeLogin: {
+      post: (...args: unknown[]) => sendWebAppEMailLoginCodeMock(...args),
+    },
+  },
 }))
 
 describe('MailAndCodeAuth', () => {
@@ -42,7 +46,9 @@ describe('MailAndCodeAuth', () => {
     await waitFor(() => {
       expect(sendWebAppEMailLoginCodeMock).toHaveBeenCalledTimes(1)
     })
-    expect(sendWebAppEMailLoginCodeMock).toHaveBeenCalledWith('user@example.com', 'en-US')
+    expect(sendWebAppEMailLoginCodeMock).toHaveBeenCalledWith({
+      body: { email: 'user@example.com', language: 'en-US' },
+    })
     expect(setCountdownLeftTimeMock).toHaveBeenCalledWith('60000')
     const destination = new URL(pushMock.mock.calls[0]![0], window.location.origin)
     expect(destination.pathname).toBe('/webapp-signin/check-code')
