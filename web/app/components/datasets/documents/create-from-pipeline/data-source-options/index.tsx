@@ -2,7 +2,7 @@ import type { Datasource } from '@/app/components/rag-pipeline/components/panel/
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
 import { useCallback, useEffect } from 'react'
-import { useDatasourceOptions } from '../hooks'
+import { useDatasourceOptions } from '../hooks/use-datasource-options'
 import OptionCard from './option-card'
 
 type DataSourceOptionsProps = {

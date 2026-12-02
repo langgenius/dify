@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { ProcessMode } from '@/models/datasets'
 import { indexMethodIcon, retrievalIcon } from '../../../../create/icons'
 import { IndexingType } from '../../../../create/step-two'
-import { FieldInfo } from '../../metadata'
+import FieldInfo from '../../metadata/components/field-info'
 
 type RuleDetailProps = {
   sourceData?: ProcessRuleResponse

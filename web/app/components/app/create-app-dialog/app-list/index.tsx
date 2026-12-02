@@ -30,7 +30,8 @@ import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import AppCard from '../app-card'
-import Sidebar, { AppCategories, AppCategoryLabel } from './sidebar'
+import { AppCategories } from './constants'
+import Sidebar, { AppCategoryLabel } from './sidebar'
 
 const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
 

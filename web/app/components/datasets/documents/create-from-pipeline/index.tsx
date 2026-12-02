@@ -26,18 +26,20 @@ import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { useDataSourceStore } from './data-source/store'
 import DataSourceProvider from './data-source/store/provider'
+import { useAddDocumentsSteps } from './hooks/use-add-documents-steps'
+import { useDatasourceActions } from './hooks/use-datasource-actions'
 import {
-  useAddDocumentsSteps,
-  useDatasourceActions,
-  useDatasourceUIState,
   useLocalFile,
   useOnlineDocument,
   useOnlineDrive,
   useWebsiteCrawl,
-} from './hooks'
+} from './hooks/use-datasource-store'
+import { useDatasourceUIState } from './hooks/use-datasource-ui-state'
 import LeftHeader from './left-header'
-import { StepOneContent, StepThreeContent, StepTwoContent } from './steps'
 import { StepOnePreview, StepTwoPreview } from './steps/preview-panel'
+import StepOneContent from './steps/step-one-content'
+import StepThreeContent from './steps/step-three-content'
+import StepTwoContent from './steps/step-two-content'
 
 const CreateFormPipeline = () => {
   const { t } = useTranslation(['billing', 'datasetPipeline'])

@@ -4,7 +4,7 @@ import { marketplaceLinks } from '@/features/marketplace/links'
 import FeaturedTools from '../featured-tools'
 import { createPlugin, createToolProvider } from './factories'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,
   }),

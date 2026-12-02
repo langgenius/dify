@@ -11,7 +11,7 @@ import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-cr
 import useConfigVision from '../../hooks/use-config-vision'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import useAvailableVarList from '../_base/hooks/use-available-var-list'
 import useLLMInputManager from './hooks/use-llm-input-manager'
 import useLLMPromptConfig from './hooks/use-llm-prompt-config'

@@ -11,7 +11,7 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { BlockEnum, isTriggerNode } from '@/app/components/workflow/types'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { useAvailableBlocks } from '../hooks/use-available-blocks'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 

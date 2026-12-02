@@ -13,9 +13,9 @@ import BlockSelector from '../../../block-selector'
 import { useAvailableBlocks } from '../../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../../hooks/use-nodes-interactions'
 import { useNodesReadOnly } from '../../../hooks/use-workflow'
-import { useStore, useWorkflowStore } from '../../../store'
+import { useStore, useWorkflowStore } from '../../../store/workflow'
 import { BlockEnum, NodeRunningStatus } from '../../../types'
-import { getNodeCatalogType } from '../../../utils'
+import { getNodeCatalogType } from '../../../utils/node'
 import { ErrorHandleTypeEnum } from './error-handle/types'
 
 type NodeHandleProps = {

@@ -9,13 +9,12 @@ import type {
 import { act, renderHook, waitFor } from '@testing-library/react'
 import ReactFlow, { ReactFlowProvider, useReactFlow } from 'reactflow'
 import { assert } from 'vite-plus/test'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createNode, createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { createTestWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
+import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import CustomNode from '@/app/components/workflow/nodes'
 import { WorkflowContext } from '@/app/components/workflow/store/workflow'
@@ -69,7 +68,7 @@ const api = vi.hoisted(() => ({
     typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post
   >(),
   inspect: vi.fn<typeof import('@/service/workflow').fetchAllInspectVars>(),
-  track: vi.fn<typeof import('@/app/components/base/amplitude').trackEvent>(),
+  track: vi.fn<typeof import('@/app/components/base/amplitude/utils').trackEvent>(),
   playAudio: vi.fn(),
   getAudioPlayer: vi.fn(),
 }))
@@ -105,7 +104,7 @@ vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   fetchAllInspectVars: api.inspect,
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: api.track }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
 vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
   AudioPlayerManager: {
     getInstance: () => ({ getAudioPlayer: api.getAudioPlayer, resetMsgId: vi.fn() }),

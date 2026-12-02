@@ -5,11 +5,6 @@ import type { CommonNodeType } from '@/app/components/workflow/types'
 import type { RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 
-export { IndexingType as IndexMethodEnum } from '@/app/components/datasets/create/step-two'
-export { WeightedScoreEnum } from '@/models/datasets'
-export { RerankingModeEnum as HybridSearchModeEnum } from '@/models/datasets'
-export { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
-
 export const ChunkStructureEnum = {
   general: 'text_model',
   parent_child: 'hierarchical_model',

@@ -13,7 +13,7 @@ import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow
 import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
 import { useWorkflow } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
-import { useWorkflowStore } from '../../store'
+import { useWorkflowStore } from '../../store/workflow'
 import { filterSnippetSystemVars } from '../_base/hooks/snippet-input-field-vars'
 
 export const useVariableAssigner = () => {

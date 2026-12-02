@@ -16,7 +16,7 @@ import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resour
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../../types'
 import { TestConnectionSetup } from '../test-connections'
 import ConversationVariableModal from './conversation-variable-modal'

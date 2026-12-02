@@ -3,15 +3,16 @@ import type { ValueSelector } from '@/app/components/workflow/types'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { DEFAULT_WEIGHTED_SCORE, RerankingModeEnum } from '@/models/datasets'
-import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
 import {
-  ChunkStructureEnum,
-  HybridSearchModeEnum,
-  IndexMethodEnum,
-  RetrievalSearchMethodEnum,
+  DEFAULT_WEIGHTED_SCORE,
+  RerankingModeEnum as HybridSearchModeEnum,
+  IndexingType as IndexMethodEnum,
+  RerankingModeEnum,
   WeightedScoreEnum,
-} from '../types'
+} from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
+import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
+import { ChunkStructureEnum } from '../types'
 import { isHighQualitySearchMethod } from '../utils'
 
 export const useConfig = (id: string) => {
