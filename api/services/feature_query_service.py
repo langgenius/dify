@@ -17,7 +17,7 @@ _VALID_ENTERPRISE_LICENSE_STATUSES = frozenset({LicenseStatus.ACTIVE, LicenseSta
 class FeatureQueryGateway(Protocol):
     """Read dynamic feature resources without exposing their current implementation."""
 
-    def get_workspace_features(self, workspace_id: str, *, include_workflow_depth: bool = False) -> FeatureModel: ...
+    def get_workspace_features(self, workspace_id: str) -> FeatureModel: ...
 
     def get_trial_models(self, workspace_id: str) -> list[str]: ...
 
@@ -39,8 +39,7 @@ class FeatureQueryService:
         self._app_dsl_version = app_dsl_version
 
     def get_features(self, context: RequestContext) -> FeatureModel:
-        """Return the admitted Console workspace's editor features or propagate lookup failures."""
-        return self._features.get_workspace_features(context.active_workspace_id, include_workflow_depth=True)
+        return self.get_workspace_features(context.active_workspace_id)
 
     def get_workspace_features(self, workspace_id: str) -> FeatureModel:
         return self._features.get_workspace_features(workspace_id)

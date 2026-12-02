@@ -17,12 +17,8 @@ class FeatureServiceGateway(FeatureQueryGateway):
     """Read workspace features from FeatureService and deployment features from SystemFeatureService."""
 
     @override
-    def get_workspace_features(self, workspace_id: str, *, include_workflow_depth: bool = False) -> FeatureModel:
-        """Given an admitted workspace, load depth for the editor only; WebApp reads never depend on it."""
-        features = FeatureService.get_features(workspace_id, exclude_vector_space=True)
-        if include_workflow_depth:
-            features.workflow_max_tree_depth = FeatureService.get_workflow_max_tree_depth(workspace_id)
-        return features
+    def get_workspace_features(self, workspace_id: str) -> FeatureModel:
+        return FeatureService.get_features(workspace_id, exclude_vector_space=True)
 
     @override
     def get_trial_models(self, workspace_id: str) -> list[str]:

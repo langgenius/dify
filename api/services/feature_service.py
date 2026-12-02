@@ -61,17 +61,21 @@ class ProviderCatalogBilling:
 
 class FeatureService:
     @staticmethod
-    def get_workflow_max_tree_depth(tenant_id: str) -> int | None:
+    def _validate_workflow_max_tree_depth(limit: int) -> int:
+        if limit < 1:
+            raise BillingUpstreamInvalidResponseError("Expected a positive workflow depth limit")
+        return limit
+
+    @classmethod
+    def get_workflow_max_tree_depth(cls, tenant_id: str) -> int | None:
         """For an admitted workspace, return its positive Cloud depth limit or propagate a billing failure.
 
         Other editions do not consult Billing; their editor keeps its deployment-level limit.
         """
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return None
-        limit = billing.quota_get_workflow_max_tree_depth(tenant_id=tenant_id).limit
-        if limit < 1:
-            raise BillingUpstreamInvalidResponseError("Expected a positive workflow depth limit")
-        return limit
+        billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
+        return cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth)
 
     @staticmethod
     def is_im_centrally_managed() -> bool:
@@ -368,6 +372,7 @@ class FeatureService:
         features.model_load_balancing_enabled = billing_info.model_load_balancing_enabled
         features.knowledge_pipeline.publish_enabled = billing_info.knowledge_pipeline_publish_enabled
         features.next_credit_reset_date = billing_info.next_credit_reset_date
+        features.workflow_max_tree_depth = cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth)
 
     @classmethod
     def _fulfill_vector_space_from_billing_info(

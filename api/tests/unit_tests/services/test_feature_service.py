@@ -21,23 +21,56 @@ def test_local_workflow_depth_never_calls_billing(
     config_overrides: Callable[..., None], edition: DeploymentEdition
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=edition)
-    with patch.object(
-        billing, "quota_get_workflow_max_tree_depth", side_effect=AssertionError("unexpected billing lookup")
+    with patch(
+        "services.feature_service.BillingService.get_info",
+        side_effect=AssertionError("unexpected billing lookup"),
     ):
         assert FeatureService.get_workflow_max_tree_depth("tenant-1") is None
+
+
+@pytest.mark.parametrize(("plan", "depth"), [("sandbox", 30), ("professional", 100), ("team", 150)])
+def test_cloud_workflow_depth_reads_subscription_info(
+    config_overrides: Callable[..., None], plan: str, depth: int
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    with patch(
+        "services.feature_service.BillingService.get_info",
+        return_value=builders.subscription_info(plan, workflow_max_tree_depth=depth),
+    ) as get_info:
+        assert FeatureService.get_workflow_max_tree_depth("tenant-1") == depth
+    get_info.assert_called_once_with("tenant-1", exclude_vector_space=True)
 
 
 def test_cloud_workflow_depth_requires_a_positive_limit(config_overrides: Callable[..., None]) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     with (
-        patch.object(
-            billing,
-            "quota_get_workflow_max_tree_depth",
-            return_value=billing.QuotaGetWorkflowMaxTreeDepthReply(limit=0),
+        patch(
+            "services.feature_service.BillingService.get_info",
+            return_value=builders.subscription_info(workflow_max_tree_depth=0),
         ),
         pytest.raises(BillingUpstreamInvalidResponseError),
     ):
         FeatureService.get_workflow_max_tree_depth("tenant-1")
+
+
+def test_get_features_rejects_non_positive_cloud_workflow_depth(config_overrides: Callable[..., None]) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    with (
+        patch(
+            "services.feature_service.BillingService.get_info",
+            return_value=builders.subscription_info("professional", workflow_max_tree_depth=0),
+        ),
+        patch(
+            "services.feature_service.BillingService.get_quota_info",
+            return_value=billing.QuotaGetInfoReply(
+                trigger_event=billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0),
+                api_rate_limit=billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0),
+                app_runs=None,
+            ),
+        ),
+        pytest.raises(BillingUpstreamInvalidResponseError),
+    ):
+        FeatureService.get_features("tenant-1", exclude_vector_space=True)
 
 
 def test_education_feature_is_disabled_by_default() -> None:
@@ -593,6 +626,7 @@ def test_get_features_exclude_vector_space_sets_vector_space_to_none(config_over
         model_load_balancing_enabled=True,
         knowledge_pipeline_publish_enabled=True,
         next_credit_reset_date=1775001600,
+        workflow_max_tree_depth=150,
     )
 
     config_overrides(
@@ -626,6 +660,7 @@ def test_get_features_exclude_vector_space_sets_vector_space_to_none(config_over
     assert features.model_load_balancing_enabled is True
     assert features.knowledge_pipeline.publish_enabled is True
     assert features.next_credit_reset_date == 1775001600
+    assert features.workflow_max_tree_depth == 150
     get_info.assert_called_once_with(tenant_id, exclude_vector_space=True)
 
 

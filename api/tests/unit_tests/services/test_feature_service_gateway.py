@@ -27,13 +27,9 @@ def test_workspace_features_exclude_independently_queried_vector_space(mocker: M
     features = FeatureModel(vector_space=None)
     get_features = mocker.patch.object(FeatureService, "get_features", return_value=features)
 
-    get_depth = mocker.patch.object(FeatureService, "get_workflow_max_tree_depth", return_value=67)
-
-    result = FeatureServiceGateway().get_workspace_features("workspace_123", include_workflow_depth=True)
+    result = FeatureServiceGateway().get_workspace_features("workspace_123")
 
     assert result is features
-    assert result.workflow_max_tree_depth == 67
-    get_depth.assert_called_once_with("workspace_123")
     get_features.assert_called_once_with("workspace_123", exclude_vector_space=True)
 
 

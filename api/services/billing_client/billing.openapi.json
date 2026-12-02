@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "0b2229b37ceb236eb80fcb494b17a25ddd75e69d",
+  "x-dify-saas-commit": "403d9ad8a37d9b627f9a885ae70757803bca89a7",
   "paths": {
     "/v1/subscription/info": {
       "get": {
@@ -486,36 +486,6 @@
         }
       }
     },
-    "/v1/quota/workflow-max-tree-depth": {
-      "get": {
-        "tags": [
-          "BillingQuota"
-        ],
-        "description": "GetWorkflowMaxTreeDepth returns the effective tenant limit without touching the quota ledger.",
-        "operationId": "BillingQuota_GetWorkflowMaxTreeDepth",
-        "parameters": [
-          {
-            "name": "tenant_id",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QuotaGetWorkflowMaxTreeDepthReply"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/quota/reserve": {
       "post": {
         "tags": [
@@ -847,9 +817,7 @@
           "QUOTA_RESET_IN_PROGRESS",
           "APP_RUNS_RPM_NOT_CONFIGURED",
           "APP_RUNS_RPM_UNAVAILABLE",
-          "APP_RUNS_RPM_READ_ONLY",
-          "WORKFLOW_DEPTH_UNAVAILABLE",
-          "WORKFLOW_DEPTH_READ_ONLY"
+          "APP_RUNS_RPM_READ_ONLY"
         ],
         "type": "string",
         "description": "Reasons returned by the BillingQuota service: values of the proto enums dify.saas.api.billing.CommonErrorReason and dify.saas.api.billing.BillingQuotaErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
@@ -1121,7 +1089,8 @@
           "can_replace_logo",
           "model_load_balancing_enabled",
           "knowledge_pipeline_publish_enabled",
-          "next_credit_reset_date"
+          "next_credit_reset_date",
+          "workflow_max_tree_depth"
         ],
         "type": "object",
         "properties": {
@@ -1174,6 +1143,10 @@
           "next_credit_reset_date": {
             "type": "string",
             "format": "int64"
+          },
+          "workflow_max_tree_depth": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "description": "Get subscription info reply"
@@ -1423,20 +1396,6 @@
               }
             ],
             "nullable": true
-          }
-        }
-      },
-      "QuotaGetWorkflowMaxTreeDepthReply": {
-        "required": [
-          "limit"
-        ],
-        "type": "object",
-        "properties": {
-          "limit": {
-            "minimum": 1.0,
-            "type": "integer",
-            "description": "Maximum number of nodes per workflow branch, including the entry node.",
-            "format": "int32"
           }
         }
       },

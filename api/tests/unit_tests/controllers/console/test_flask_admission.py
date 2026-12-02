@@ -56,9 +56,6 @@ def cloud_console(
         "quota_get_quota_info",
         lambda **_: billing.QuotaGetInfoReply(trigger_event=quota, api_rate_limit=quota, app_runs=None),
     )
-    monkeypatch.setattr(
-        billing, "quota_get_workflow_max_tree_depth", lambda **_: billing.QuotaGetWorkflowMaxTreeDepthReply(limit=30)
-    )
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
         SECRET_KEY="console-admission-test-key-with-32-bytes",

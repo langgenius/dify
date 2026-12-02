@@ -98,6 +98,7 @@ from services.workflow_service import (
     _rebuild_single_file,
     _setup_variable_pool,
 )
+from tests.helpers import billing_builders as builders
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -190,9 +191,9 @@ def test_cloud_publication_uses_the_apps_tenant_depth(
     with (
         patch.object(
             billing,
-            "quota_get_workflow_max_tree_depth",
-            return_value=billing.QuotaGetWorkflowMaxTreeDepthReply(limit=limit),
-        ) as read_depth,
+            "subscription_get_subscription_info",
+            return_value=builders.subscription_info(workflow_max_tree_depth=limit),
+        ) as read_subscription,
         patch.object(workflow_service_module.FeatureService, "get_workspace_plan", return_value=CloudPlan.SANDBOX),
         workflow_service_module.app_published_workflow_was_updated.muted(),
     ):
@@ -203,7 +204,7 @@ def test_cloud_publication_uses_the_apps_tenant_depth(
             with pytest.raises(ValueError, match=f"{limit} nodes per workflow branch"):
                 service.publish_workflow(session=sqlite_session, app_model=app, account=account)
             assert list(sqlite_session.scalars(select(Workflow))) == [draft]
-    read_depth.assert_called_once_with(tenant_id=app.tenant_id)
+    read_subscription.assert_called_once_with(tenant_id=app.tenant_id, exclude_vector_space=True)
 
 
 def test_restore_locks_both_the_source_and_destination_draft(
