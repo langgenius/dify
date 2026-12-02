@@ -14,7 +14,6 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import {
   createCatalogModelFixture,
@@ -785,90 +784,47 @@ it('keeps desktop details open while interacting outside and switching to anothe
 })
 
 describe('Intent prefetching', () => {
-  it('prefetches chat conversation detail on sustained hover or focus, ignores fast sweeps, and reuses the cache when opening the drawer', async () => {
-    const { queryClient } = renderConversationList({ searchParams: '' })
-    const row = screen.getByText('hello world').closest('tr')!
-    const expectedKey = consoleQuery.apps.byAppId.chatConversations.byConversationId.get.queryKey({
-      input: { params: { app_id: 'app-1', conversation_id: 'conversation-1' } },
-    })
-
-    vi.useFakeTimers()
-    try {
-      // Fast pointer sweep across a row must trigger 0 prefetch requests.
-      fireEvent.pointerEnter(row)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(100)
+  it.each(['chat', 'completion'] as const)(
+    'does not prefetch %s conversation detail on hover or focus so unread logs stay unread until opened',
+    async (mode) => {
+      const isChatMode = mode === 'chat'
+      renderConversationList({
+        appDetail: createAppDetailFixture({ id: 'app-1', mode }),
+        logs: isChatMode ? createLogs() : createCompletionLogs(),
+        searchParams: '',
       })
-      fireEvent.pointerLeave(row)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(200)
-      })
-      expect(api.chatDetail).not.toHaveBeenCalled()
+      const row = screen.getByRole('row', { name: isChatMode ? /hello world/ : /Question/ })
+      const triggerButton = within(row).getByRole('button')
 
-      // Sustained hover triggers 1 prefetch request and populates the exact destination key.
-      fireEvent.pointerEnter(row)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(150)
-      })
-      expect(api.chatDetail).toHaveBeenCalledTimes(1)
-      expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: 'conversation-1' })
+      vi.useFakeTimers()
+      try {
+        fireEvent.pointerEnter(row)
+        fireEvent.focus(triggerButton)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200)
+        })
 
-      // Repeat hovers within staleTime trigger 0 extra network requests.
-      fireEvent.pointerLeave(row)
-      fireEvent.pointerEnter(row)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(150)
-      })
-      expect(api.chatDetail).toHaveBeenCalledTimes(1)
-    } finally {
-      vi.useRealTimers()
-    }
+        expect(api.chatDetail).not.toHaveBeenCalled()
+        expect(api.completionDetail).not.toHaveBeenCalled()
+        expect(api.messages).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
 
-    // Opening the drawer reuses the prefetched cache entry without refetching chat detail.
-    const user = userEvent.setup()
-    await user.click(screen.getByText('hello world'))
-    expect(
-      await screen.findByRole('dialog', { name: 'appLog.detail.conversationId' }),
-    ).toBeVisible()
-    expect(await screen.findByText('Assistant reply message-1')).toBeVisible()
-    expect(api.chatDetail).toHaveBeenCalledTimes(1)
-  })
-
-  it('prefetches completion conversation detail on keyboard focus in completion mode', async () => {
-    const { queryClient } = renderConversationList({
-      appDetail: createAppDetailFixture({ id: 'app-1', mode: 'completion' }),
-      logs: createCompletionLogs(),
-      searchParams: '',
-    })
-    const triggerButton = screen
-      .getByText('Question')
-      .closest('tr')!
-      .querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')!
-    const expectedKey =
-      consoleQuery.apps.byAppId.completionConversations.byConversationId.get.queryKey({
-        input: { params: { app_id: 'app-1', conversation_id: 'conversation-1' } },
-      })
-
-    vi.useFakeTimers()
-    try {
-      fireEvent.focus(triggerButton)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(80)
-      })
-
-      expect(api.completionDetail).toHaveBeenCalledTimes(1)
-      expect(api.chatDetail).not.toHaveBeenCalled()
-      expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: 'conversation-1' })
-
-      // Repeat focus within staleTime triggers 0 extra network requests.
-      fireEvent.blur(triggerButton)
-      fireEvent.focus(triggerButton)
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(80)
-      })
-      expect(api.completionDetail).toHaveBeenCalledTimes(1)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
+      const user = userEvent.setup()
+      await user.click(triggerButton)
+      if (isChatMode) {
+        expect(
+          await screen.findByRole('dialog', { name: 'appLog.detail.conversationId' }),
+        ).toBeVisible()
+        expect(await screen.findByText('Assistant reply message-1')).toBeVisible()
+        expect(api.chatDetail).toHaveBeenCalledTimes(1)
+        expect(api.messages).toHaveBeenCalledTimes(1)
+      } else {
+        expect(await screen.findByRole('dialog', { name: 'appLog.detail.time' })).toBeVisible()
+        expect(await screen.findByText('Generated output')).toBeVisible()
+        expect(api.completionDetail).toHaveBeenCalledTimes(1)
+      }
+    },
+  )
 })
