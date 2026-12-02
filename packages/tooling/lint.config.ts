@@ -1225,14 +1225,40 @@ export const lintConfig = {
             withinDescribe: 'it',
           },
         ],
+        'vitest/expect-expect': [
+          'error',
+          {
+            assertFunctionNames: ['expect*', 'assert*'],
+            additionalTestBlockFunctions: ['describeVisual'],
+          },
+        ],
+        'vitest/hoisted-apis-on-top': 'error',
+        'vitest/no-conditional-expect': 'error',
+        'vitest/no-duplicate-hooks': 'error',
+        'vitest/no-focused-tests': 'error',
         'vitest/no-identical-title': 'error',
         'vitest/no-import-node-test': 'error',
+        'vitest/no-standalone-expect': [
+          'error',
+          {
+            additionalTestBlockFunctions: ['describeVisual'],
+          },
+        ],
         'vitest/prefer-hooks-in-order': 'error',
         'vitest/prefer-lowercase-title': 'off',
+        'vitest/require-awaited-expect-poll': 'error',
+        'vitest/require-local-test-context-for-concurrent-snapshots': 'error',
+        'vitest/valid-describe-callback': 'error',
+        'vitest/valid-expect': [
+          'error',
+          {
+            maxArgs: 2,
+          },
+        ],
+        'vitest/valid-expect-in-promise': 'error',
         'antfu/no-top-level-await': 'off',
         'no-unused-expressions': 'off',
         'typescript/explicit-function-return-type': 'off',
-        'vitest/no-focused-tests': 'error',
       },
     },
     {
@@ -1577,6 +1603,23 @@ export const lintConfig = {
       },
     },
     {
+      files: [
+        'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
+      rules: {
+        'no-restricted-properties': [
+          ...defaultRestrictedProperties,
+          {
+            property: 'toHaveClass',
+            message:
+              'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui/docs/testing.md).',
+          },
+        ],
+      },
+    },
+    {
       files: ['cli/bin/**'],
       rules: {
         'antfu/no-top-level-await': 'off',
@@ -1842,12 +1885,22 @@ export const lintConfig = {
         'typescript/no-import-type-side-effects': 'off',
         'typescript/dot-notation': 'off',
         'vitest/consistent-test-it': 'off',
+        'vitest/expect-expect': 'off',
+        'vitest/hoisted-apis-on-top': 'off',
+        'vitest/no-conditional-expect': 'off',
+        'vitest/no-duplicate-hooks': 'off',
+        'vitest/no-focused-tests': 'off',
         'vitest/no-identical-title': 'off',
         'vitest/no-import-node-test': 'off',
+        'vitest/no-standalone-expect': 'off',
         'vitest/prefer-hooks-in-order': 'off',
         'vitest/prefer-lowercase-title': 'off',
+        'vitest/require-awaited-expect-poll': 'off',
+        'vitest/require-local-test-context-for-concurrent-snapshots': 'off',
+        'vitest/valid-describe-callback': 'off',
+        'vitest/valid-expect': 'off',
+        'vitest/valid-expect-in-promise': 'off',
         'typescript/explicit-function-return-type': 'off',
-        'vitest/no-focused-tests': 'off',
         'for-direction': 'error',
         'no-constant-binary-expression': 'error',
         'no-constant-condition': 'error',
