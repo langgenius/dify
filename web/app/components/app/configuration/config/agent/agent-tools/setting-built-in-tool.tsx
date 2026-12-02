@@ -305,7 +305,12 @@ function SettingBuiltInToolContent({
               </button>
             )}
             <div className="flex items-center gap-1">
-              <Icon size="tiny" className="size-6" src={collection.icon} />
+              <Icon
+                size="tiny"
+                src={collection.icon}
+                darkSrc={collection.icon_dark}
+                category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
+              />
               <OrgInfo
                 packageNameClassName="w-auto"
                 orgName={collection.author}

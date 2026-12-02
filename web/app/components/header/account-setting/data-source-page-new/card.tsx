@@ -16,6 +16,7 @@ import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
+import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { ApiKeyModal, usePluginAuthAction } from '@/app/components/plugins/plugin-auth'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
@@ -118,15 +119,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
     <div className="rounded-xl bg-background-section-burn">
       <div className="flex flex-wrap items-center gap-3 overflow-hidden px-3 pt-3 pb-2">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-[0.5px] border-divider-regular bg-text-primary-on-surface p-1 shadow-xs backdrop-blur-sm">
-          <img
-            src={icon}
-            alt={providerLabel}
-            width={20}
-            height={20}
-            loading="lazy"
-            decoding="async"
-            className="h-5 w-5 object-contain"
-          />
+          <PluginIdentityArtwork size={20} src={icon} className="size-5" category="datasource" />
         </div>
         <div className="flex min-w-0 grow basis-40 flex-wrap items-center gap-2">
           <h2 className="min-w-0 truncate system-md-medium text-text-primary">{providerLabel}</h2>

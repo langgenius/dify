@@ -290,7 +290,11 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
               <div className="flex h-full flex-col p-4">
                 <div className="shrink-0">
                   <div className="mb-3 flex">
-                    <Icon src={collection.icon} />
+                    <Icon
+                      src={collection.icon}
+                      darkSrc={collection.icon_dark}
+                      category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
+                    />
                     <div className="ms-3 w-0 grow">
                       <div className="flex h-5 items-center">
                         <Title title={collection.label[language]!} />

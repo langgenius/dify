@@ -6,13 +6,14 @@ import * as React from 'react'
 import { useTranslation } from '#i18n'
 import { useGetLanguage } from '@/context/i18n'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
-import { useResolvedTheme } from '@/features/theme/hooks'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { renderI18nObject } from '@/i18n/metadata'
 import { formatNumber } from '@/utils/format'
 import Partner from '../base/badges/partner'
 import Verified from '../base/badges/verified'
 import Icon from '../card/base/card-icon'
 import { useCategories } from '../hooks'
+import { getDarkIconUrl } from '../marketplace/plugin-identity-icon/asset-url'
 import { getPluginCardIconUrl } from '../utils'
 import CornerMark from './base/corner-mark'
 import Description from './base/description'
@@ -45,26 +46,52 @@ type CardIconProps = {
   icon: CardPayload['icon']
   installFailed?: boolean
   installed?: boolean
+  darkIcon?: CardPayload['icon_dark']
   marketplace?: boolean
-  plugin: Pick<Plugin, 'from' | 'name' | 'org' | 'type'>
+  plugin: Pick<Plugin, 'category' | 'from' | 'name' | 'org' | 'type'>
 }
 
-const WorkspaceCardIcon = ({ icon, installFailed, installed, plugin }: CardIconProps) => {
+const WorkspaceCardIcon = ({ icon, darkIcon, installFailed, installed, plugin }: CardIconProps) => {
   const currentWorkspaceId = useAtomValue(currentWorkspaceIdAtom)
   const iconSrc = getPluginCardIconUrl(plugin, icon, currentWorkspaceId)
 
-  return <Icon src={iconSrc} installed={installed} installFailed={installFailed} />
+  return (
+    <Icon
+      src={iconSrc}
+      darkSrc={getPluginCardIconUrl(plugin, darkIcon, currentWorkspaceId)}
+      category={plugin.type === 'bundle' ? 'bundle' : plugin.category}
+      installed={installed}
+      installFailed={installFailed}
+    />
+  )
 }
 
-const CardIcon = ({ icon, installFailed, installed, marketplace, plugin }: CardIconProps) => {
+const CardIcon = ({
+  icon,
+  darkIcon,
+  installFailed,
+  installed,
+  marketplace,
+  plugin,
+}: CardIconProps) => {
   if (marketplace || plugin.from === 'marketplace') {
     const iconSrc = getPluginCardIconUrl({ ...plugin, from: 'marketplace' }, icon, '')
-    return <Icon src={iconSrc} installed={installed} installFailed={installFailed} />
+    const iconUrl = getMarketplacePluginIconUrl(`${plugin.org}/${plugin.name}`, plugin.type)
+    return (
+      <Icon
+        src={iconSrc}
+        installed={installed}
+        installFailed={installFailed}
+        category={plugin.type === 'bundle' ? 'bundle' : plugin.category}
+        darkSrc={typeof darkIcon === 'string' ? getDarkIconUrl(iconUrl, darkIcon) : darkIcon}
+      />
+    )
   }
 
   return (
     <WorkspaceCardIcon
       icon={icon}
+      darkIcon={darkIcon}
       installFailed={installFailed}
       installed={installed}
       plugin={plugin}
@@ -92,9 +119,7 @@ const Card = ({
   const { categoriesMap } = useCategories(true)
   const { category, type, name, org, label, brief, icon, icon_dark, verified, from } = payload
   const badges = payload.badges ?? []
-  const theme = useResolvedTheme()
-  const activeIcon = theme === 'dark' && icon_dark ? icon_dark : icon
-  const pluginIdentity = { from, name, org, type }
+  const pluginIdentity = { category, from, name, org, type }
   const getLocalizedText = (obj: Record<string, string> | undefined) =>
     obj ? renderI18nObject(obj, locale) : ''
   const isPartner = badges.includes('partner')
@@ -119,7 +144,8 @@ const Card = ({
           {!hideCornerMark && <CornerMark text={cornerMarkText} />}
           <div className="flex items-center gap-3 px-4 pt-4 pb-2">
             <CardIcon
-              icon={activeIcon}
+              icon={icon}
+              darkIcon={icon_dark}
               installed={installed}
               installFailed={installFailed}
               marketplace
@@ -185,7 +211,8 @@ const Card = ({
         {/* Header */}
         <div className="flex">
           <CardIcon
-            icon={activeIcon}
+            icon={icon}
+            darkIcon={icon_dark}
             installed={installed}
             installFailed={installFailed}
             plugin={pluginIdentity}

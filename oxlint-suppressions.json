@@ -3317,9 +3317,6 @@
     }
   },
   "web/app/components/plugins/install-plugin/install-from-marketplace/steps/install.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }

@@ -7,7 +7,7 @@ import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/compo
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
 import { hasErrorHandleNode } from '@/app/components/workflow/utils'
 import BlockIcon from '../../../../block-icon'
-import { useToolIcon } from '../../../../hooks/use-tool-icon'
+import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { BlockEnum } from '../../../../types'
 import Container from './container'
 import Line from './line'
@@ -18,7 +18,7 @@ type NextStepProps = {
 const NextStep = ({ selectedNode }: NextStepProps) => {
   const { t } = useTranslation(['workflow'])
   const data = selectedNode.data
-  const toolIcon = useToolIcon(data)
+  const toolIcons = useToolIconSources(data)
   const branches = useMemo(() => {
     return data._targetBranches || []
   }, [data])
@@ -113,7 +113,7 @@ const NextStep = ({ selectedNode }: NextStepProps) => {
   return (
     <div className="flex py-1">
       <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-divider-regular bg-background-default shadow-xs">
-        <BlockIcon type={selectedNode!.data.type} toolIcon={toolIcon} />
+        <BlockIcon type={selectedNode!.data.type} {...toolIcons} />
       </div>
       <Line list={list.length ? list.map((item) => item.nextNodes.length + 1) : [1]} />
       <div className="grow space-y-2">
