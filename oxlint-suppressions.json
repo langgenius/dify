@@ -73,11 +73,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/annotation/header-opts/__tests__/index.spec.tsx": {
-    "typescript/no-deprecated": {
-      "count": 2
-    }
-  },
   "web/app/components/app/annotation/index.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 1
@@ -493,11 +488,6 @@
   "web/app/components/base/form/types.ts": {
     "typescript/no-explicit-any": {
       "count": 15
-    }
-  },
-  "web/app/components/base/icon-picker/__tests__/image-crop.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
     }
   },
   "web/app/components/base/icon-picker/emoji-data.ts": {
@@ -2507,11 +2497,6 @@
   "web/types/workflow.ts": {
     "typescript/no-explicit-any": {
       "count": 13
-    }
-  },
-  "web/utils/clipboard.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
     }
   },
   "web/utils/completion-params.ts": {
