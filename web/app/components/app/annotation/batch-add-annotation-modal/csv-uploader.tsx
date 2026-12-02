@@ -2,11 +2,11 @@
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine } from '@remixicon/react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
+import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 
 export type Props = Readonly<{
   file: File | undefined
@@ -15,95 +15,41 @@ export type Props = Readonly<{
 
 const CSVUploader: FC<Props> = ({ file, updateFile }) => {
   const { t } = useTranslation(['appAnnotation', 'common', 'datasetCreation'])
-  const [dragging, setDragging] = useState(false)
-  const dropRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<HTMLDivElement>(null)
-  const fileUploader = useRef<HTMLInputElement>(null)
-
-  const handleDragEnter = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target !== dragRef.current) setDragging(true)
-  }
-  const handleDragOver = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }
-  const handleDragLeave = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target === dragRef.current) setDragging(false)
-  }
-  const handleDrop = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragging(false)
-    if (!e.dataTransfer) return
-    const files = Array.from(e.dataTransfer.files)
-    if (files.length > 1) {
-      toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
-      return
-    }
-    updateFile(files[0])
-  }
-  const selectHandle = () => {
-    if (fileUploader.current) fileUploader.current.click()
-  }
-  const removeFile = () => {
-    if (fileUploader.current) fileUploader.current.value = ''
-    updateFile()
-  }
-  const fileChangeHandle = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const currentFile = e.target.files?.[0]
-    updateFile(currentFile)
-  }
-
-  useEffect(() => {
-    dropRef.current?.addEventListener('dragenter', handleDragEnter)
-    dropRef.current?.addEventListener('dragover', handleDragOver)
-    dropRef.current?.addEventListener('dragleave', handleDragLeave)
-    dropRef.current?.addEventListener('drop', handleDrop)
-    return () => {
-      dropRef.current?.removeEventListener('dragenter', handleDragEnter)
-      dropRef.current?.removeEventListener('dragover', handleDragOver)
-      dropRef.current?.removeEventListener('dragleave', handleDragLeave)
-      dropRef.current?.removeEventListener('drop', handleDrop)
-    }
-  }, [])
+  const errorId = useId()
+  const [error, setError] = useState<string | null>(null)
+  const describedBy = error ? errorId : undefined
 
   return (
-    <div className="mt-6">
-      <input
-        ref={fileUploader}
-        style={{ display: 'none' }}
-        type="file"
-        id="fileUploader"
+    <>
+      <FileDrop
         accept=".csv"
-        onChange={fileChangeHandle}
-      />
-      <div ref={dropRef}>
+        className="group/file-drop mt-6"
+        onFileSelect={(selected) => {
+          setError(null)
+          updateFile(selected)
+        }}
+        onFilesReject={(rejections) => {
+          setError(
+            rejections.some(({ reason }) => reason === 'count')
+              ? t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' })
+              : t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }),
+          )
+        }}
+      >
         {!file && (
-          <div
-            className={cn(
-              'flex h-20 items-center rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg system-sm-regular',
-              dragging &&
-                'border border-components-dropzone-border-accent bg-components-dropzone-bg-accent',
-            )}
-          >
+          <div className="flex h-20 items-center rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg system-sm-regular group-data-dragging/file-drop:border group-data-dragging/file-drop:border-components-dropzone-border-accent group-data-dragging/file-drop:bg-components-dropzone-bg-accent">
             <div className="flex w-full items-center justify-center space-x-2">
               <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
               <div className="text-text-tertiary">
                 {t(($) => $['batchModal.csvUploadTitle'], { ns: 'appAnnotation' })}
-                <button
-                  type="button"
-                  className="inline border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-                  onClick={selectHandle}
+                <FileDropTrigger
+                  aria-describedby={describedBy}
+                  className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                 >
                   {t(($) => $['batchModal.browse'], { ns: 'appAnnotation' })}
-                </button>
+                </FileDropTrigger>
               </div>
             </div>
-            {dragging && <div ref={dragRef} className="absolute inset-s-0 top-0 size-full" />}
           </div>
         )}
         {file && (
@@ -120,24 +66,33 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
               </span>
               <span className="shrink-0 text-text-tertiary">.csv</span>
             </div>
-            <div className="hidden items-center group-hover:flex">
-              <Button variant="secondary" onClick={selectHandle}>
-                {t(($) => $['stepOne.uploader.change'], { ns: 'datasetCreation' })}
-              </Button>
-              <div className="mx-2 h-4 w-px bg-divider-regular" />
-              <button
-                type="button"
-                className="border-none bg-transparent p-2 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-                aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                onClick={removeFile}
+            <div className="flex items-center not-group-hover:not-group-focus-within:sr-only">
+              <FileDropTrigger
+                aria-describedby={describedBy}
+                render={<Button variant="secondary" />}
               >
-                <RiDeleteBinLine className="size-4 text-text-tertiary" aria-hidden="true" />
-              </button>
+                {t(($) => $['stepOne.uploader.change'], { ns: 'datasetCreation' })}
+              </FileDropTrigger>
+              <div className="mx-2 h-4 w-px bg-divider-regular" />
+              <IconButton
+                aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                onClick={() => updateFile()}
+              >
+                <span
+                  aria-hidden="true"
+                  className="i-ri-delete-bin-line size-4 text-text-tertiary"
+                />
+              </IconButton>
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </FileDrop>
+      {error && (
+        <p id={errorId} role="alert" className="mt-2 system-xs-regular text-text-destructive">
+          {error}
+        </p>
+      )}
+    </>
   )
 }
 

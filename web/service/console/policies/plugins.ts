@@ -1,7 +1,8 @@
+import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleQuery, WorkspaceCurrentPolicies } from './types'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { pluginTaskListInput, upsertStartedPluginTask } from '../plugin-task-cache'
-import { invalidateQueryKeys } from './shared'
 
 // MCP edits and deletes report a refused write in the body as `result: 'error'`.
 const isSuccessResult = (data: unknown) =>
@@ -189,10 +190,69 @@ export function workspacePluginPolicies(
           queryOptions: { meta: { errorToast: false } },
         },
       },
+      permission: {
+        change: {
+          post: {
+            mutationOptions: {
+              // Writes the accepted permission once saved; fallback invalidation refetches afterwards.
+              onSuccess: async (_data, { body }, _result, { client }) => {
+                const queryKey =
+                  consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey()
+                if (client.isFetching({ queryKey, exact: true }))
+                  await client.cancelQueries({ queryKey, exact: true })
+                client.setQueryData(queryKey, (previous) => {
+                  const next = { ...previous, ...body }
+                  if (next.install_permission === undefined || next.debug_permission === undefined)
+                    return previous
+                  return {
+                    install_permission: next.install_permission,
+                    debug_permission: next.debug_permission,
+                  }
+                })
+              },
+            },
+          },
+        },
+      },
       autoUpgrade: {
         fetch: {
           get: {
             queryOptions: { staleTime: 60 * 1000 },
+          },
+        },
+        change: {
+          post: {
+            mutationOptions: {
+              onSuccess: async (_data, { body }, _result, { client }) => {
+                const queryKey =
+                  consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryKey({
+                    input: { query: { category: body.category } },
+                  })
+                if (client.isFetching({ queryKey, exact: true }))
+                  await client.cancelQueries({ queryKey, exact: true })
+                client.setQueryData(queryKey, (previous) => {
+                  const merged = { ...previous?.auto_upgrade, ...body.auto_upgrade }
+                  if (
+                    merged.strategy_setting === undefined ||
+                    merged.upgrade_mode === undefined ||
+                    merged.upgrade_time_of_day === undefined ||
+                    merged.exclude_plugins === undefined ||
+                    merged.include_plugins === undefined
+                  )
+                    return previous
+                  return {
+                    category: body.category,
+                    auto_upgrade: {
+                      strategy_setting: merged.strategy_setting,
+                      upgrade_mode: merged.upgrade_mode,
+                      upgrade_time_of_day: merged.upgrade_time_of_day,
+                      exclude_plugins: merged.exclude_plugins,
+                      include_plugins: merged.include_plugins,
+                    },
+                  }
+                })
+              },
+            },
           },
         },
         exclude: {
@@ -211,64 +271,50 @@ export function workspacePluginPolicies(
           },
         },
       },
+      upload: {
+        github: {
+          post: {
+            // Stages a GitHub plugin before installation begins; no workspace plugin cache changes yet.
+            mutationOptions: { meta: { invalidate: false } },
+          },
+        },
+      },
+      tasks: {
+        byTaskId: {
+          delete: {
+            byIdentifier: {
+              post: {
+                mutationOptions: {
+                  onSuccess: (_data, _variables, _result, { client }) =>
+                    invalidateQueryKeys(client, [pluginTaskListKey(consoleQuery)], { exact: true }),
+                },
+              },
+            },
+          },
+        },
+      },
       install: {
         marketplace: {
           post: {
             mutationOptions: {
-              onSuccess: async (response, _variables, _result, context) => {
-                if (response.task)
-                  if (
-                    context.client.isFetching({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                  )
-                    await context.client.cancelQueries({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                upsertStartedPluginTask(consoleQuery, context.client, response)
-              },
+              onSuccess: (response, _variables, _result, context) =>
+                recordStartedPluginTask(consoleQuery, context.client, response),
             },
           },
         },
         pkg: {
           post: {
             mutationOptions: {
-              onSuccess: async (response, _variables, _result, context) => {
-                if (response.task)
-                  if (
-                    context.client.isFetching({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                  )
-                    await context.client.cancelQueries({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                upsertStartedPluginTask(consoleQuery, context.client, response)
-              },
+              onSuccess: (response, _variables, _result, context) =>
+                recordStartedPluginTask(consoleQuery, context.client, response),
             },
           },
         },
         github: {
           post: {
             mutationOptions: {
-              onSuccess: async (response, _variables, _result, context) => {
-                if (response.task)
-                  if (
-                    context.client.isFetching({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                  )
-                    await context.client.cancelQueries({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                upsertStartedPluginTask(consoleQuery, context.client, response)
-              },
+              onSuccess: (response, _variables, _result, context) =>
+                recordStartedPluginTask(consoleQuery, context.client, response),
             },
           },
         },
@@ -277,20 +323,8 @@ export function workspacePluginPolicies(
         marketplace: {
           post: {
             mutationOptions: {
-              onSuccess: async (response, _variables, _result, context) => {
-                if (response.task)
-                  if (
-                    context.client.isFetching({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                  )
-                    await context.client.cancelQueries({
-                      queryKey: pluginTaskListKey(consoleQuery),
-                      exact: true,
-                    })
-                upsertStartedPluginTask(consoleQuery, context.client, response)
-              },
+              onSuccess: (response, _variables, _result, context) =>
+                recordStartedPluginTask(consoleQuery, context.client, response),
             },
           },
         },
@@ -387,4 +421,17 @@ function invalidateBuiltinOAuthClientQueries(
 // The task list a started install or upgrade is written into.
 function pluginTaskListKey(query: ConsoleQuery) {
   return query.workspaces.current.plugin.tasks.get.queryKey({ input: pluginTaskListInput })
+}
+
+async function recordStartedPluginTask(
+  query: ConsoleQuery,
+  client: QueryClient,
+  response: PluginInstallTaskStartResponse,
+) {
+  if (response.task) {
+    const queryKey = pluginTaskListKey(query)
+    if (client.isFetching({ queryKey, exact: true }))
+      await client.cancelQueries({ queryKey, exact: true })
+  }
+  upsertStartedPluginTask(query, client, response)
 }

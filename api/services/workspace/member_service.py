@@ -49,6 +49,8 @@ class WorkspaceMemberQuery(Protocol):
         self, workspace_id: str, *, role: TenantAccountRole | None = None
     ) -> Sequence[WorkspaceMemberRecord]: ...
 
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage: ...
+
 
 class WorkspaceMemberRoleResolver(Protocol):
     def resolve_many(
@@ -85,9 +87,21 @@ class WorkspaceMemberQueryService:
     def list_current(
         self, context: RequestContext, *, language: str | None = None
     ) -> tuple[WorkspaceMemberSummary, ...]:
-        workspace_id = context.active_workspace_id
+        """Read the full roster for existing callers and attach each member's roles."""
+        return self._with_roles(context, self._members.list_for_workspace(context.active_workspace_id), language)
 
-        records = tuple(self._members.list_for_workspace(workspace_id))
+    def list_current_page(
+        self, context: RequestContext, *, page: int, limit: int, keyword: str, language: str | None
+    ) -> tuple[tuple[WorkspaceMemberSummary, ...], int, int]:
+        """For a positive page and limit, resolve only matching page members' roles and return the full match count."""
+        result = self._members.member_page(context.active_workspace_id, page=page, limit=limit, keyword=keyword)
+        return self._with_roles(context, result.members, language), result.total, result.pending_total
+
+    def _with_roles(
+        self, context: RequestContext, records: Sequence[WorkspaceMemberRecord], language: str | None
+    ) -> tuple[WorkspaceMemberSummary, ...]:
+        """Attach localized roles for the supplied workspace records after the repository session closes."""
+        workspace_id = context.active_workspace_id
         role_subjects = tuple(
             WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
         )
@@ -586,8 +600,10 @@ class WorkspaceInvitationService:
         """Issue one invitation; the caller holds the workspace lock and has admitted the email.
 
         Postconditions on success: exactly one indexed link is live for the email in this
-        workspace and its mail is enqueued. When the new link cannot be issued or its mail cannot
-        be enqueued, the new link is gone, earlier links stay valid, and the error propagates.
+        workspace and its mail is enqueued with the existing recipient's locale preference when
+        available, otherwise the request's locale hint or English. When the new link cannot be
+        issued or its mail cannot be enqueued, the new link is gone, earlier links stay valid,
+        and the error propagates.
         """
         workspace_id = context.active_workspace_id
         inviter_id = context.account_id
@@ -601,6 +617,7 @@ class WorkspaceInvitationService:
         normalized_email = email.lower()
         join_role = TenantAccountRole.NORMAL if self._members.rbac_enabled else TenantAccountRole(role)
         account = self._accounts.get_account_by_email_with_case_fallback(email)
+        recipient_language = account.interface_language if account is not None else None
         rbac_enabled = self._members.rbac_enabled
         requires_setup = False
         already_member = False
@@ -648,7 +665,7 @@ class WorkspaceInvitationService:
         token = self._invitations.create(InvitationToken(account.id, account.email, workspace_id, role, requires_setup))
         try:
             self._invitations.send(
-                language=account.interface_language or "en-US",
+                language=recipient_language or language or "en-US",
                 email=account.email,
                 token=token,
                 inviter_name=inviter.name,
@@ -704,6 +721,7 @@ class WorkspaceOwnerTransferService:
         return owner
 
     def send_code(self, context: RequestContext, *, ip_address: str, language: str | None) -> str:
+        """Send the current owner a challenge using the requested locale or their saved preference."""
         if self._challenges.is_ip_limited(ip_address):
             raise OwnerTransferSendIPLimitedError()
         owner = self._owner(context)
@@ -711,7 +729,7 @@ class WorkspaceOwnerTransferService:
         if workspace is None:
             raise WorkspaceNotFoundError()
         return self._challenges.send_confirmation(
-            owner, workspace.name, "zh-Hans" if language == "zh-Hans" else "en-US"
+            owner, workspace.name, language or owner.interface_language or "en-US"
         )
 
     def verify_code(self, context: RequestContext, *, token: str, code: str) -> tuple[str, str]:

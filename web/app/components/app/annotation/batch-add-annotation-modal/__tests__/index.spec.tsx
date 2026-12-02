@@ -132,8 +132,8 @@ describe('BatchModal', () => {
 
     renderComponent()
 
-    expect(screen.getByTestId('annotation-full'))!.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' }))!.toBeDisabled()
+    expect(screen.getByTestId('annotation-full')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' })).toBeDisabled()
   })
 
   it('should reset uploader state when modal closes and allow manual cancellation', async () => {

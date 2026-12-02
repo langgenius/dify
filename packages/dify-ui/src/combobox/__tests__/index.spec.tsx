@@ -345,7 +345,7 @@ describe('Combobox wrappers', () => {
     })
 
     it('should render source objects while exposing primitive selected values', async () => {
-      const onValueChange = vi.fn()
+      const onValueChange = vi.fn<(value: string | null) => void>()
       const screen = await render(
         <Combobox<string, false, ResourceOption>
           defaultOpen

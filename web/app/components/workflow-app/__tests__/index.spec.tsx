@@ -120,9 +120,13 @@ vi.mock('@/service/workflow', async (importOriginal) => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.workflowRuns.byRunId.get': (input) => mockFetchRunDetail(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': () => fetchFeatures(),
       'files.upload.get': () => createFileUploadConfigFixture(),
@@ -131,10 +135,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/service/log', () => ({
-  fetchRunDetail: (...args: unknown[]) => mockFetchRunDetail(...args),
-}))
 
 vi.mock('@/app/components/workflow-app/components/workflow-main', () => ({
   // Full editor interactions have their own suites; this probe observes the real initialized store.
@@ -204,6 +204,17 @@ describe('WorkflowApp', () => {
       expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent(String(enabled))
     },
   )
+
+  it('opens the editor without collaboration when an older API omits the capability', async () => {
+    const features = createFeaturesFixture()
+    Reflect.deleteProperty(features, 'workflow_collaboration_enabled')
+    fetchFeatures.mockResolvedValueOnce(features)
+
+    render(<WorkflowApp />, { collaboration: null })
+    expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent('false')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 
   it.each([false, true])(
     'keeps the initial editor mode when workspace capability changes from %s',
@@ -361,7 +372,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
       expect(workflowStore.getState().inputs).toEqual({
         foo: 'bar',
         count: 2,
@@ -411,7 +424,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
     })
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
@@ -435,7 +450,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith({ kind: 'app', appId: 'app-1' }, 'run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
     })
 
     expect(workflowStore.getState().inputs).toEqual({})

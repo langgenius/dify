@@ -256,7 +256,7 @@ describe('EdgeContextmenu', () => {
         clientY: 120,
       })
 
-      expect(await screen.findByRole('menu'))!.toBeInTheDocument()
+      expect(await screen.findByRole('menu')).toBeInTheDocument()
 
       const item = screen.getByRole('menuitem', { name: /common\.operation\.delete/i })
       act(() => item.focus())
@@ -296,7 +296,7 @@ describe('EdgeContextmenu', () => {
       clientY: 100,
     })
 
-    expect(await screen.findByRole('menu'))!.toBeInTheDocument()
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
 
     const item = screen.getByRole('menuitem', { name: /common\.operation\.delete/i })
     act(() => item.focus())
@@ -326,7 +326,7 @@ describe('EdgeContextmenu', () => {
       clientX: 80,
       clientY: 60,
     })
-    expect(await screen.findByRole('menu'))!.toBeInTheDocument()
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
 
     fireEvent.contextMenu(edgeTwoButton, {
       clientX: 360,
@@ -348,7 +348,7 @@ describe('EdgeContextmenu', () => {
       clientX: 160,
       clientY: 100,
     })
-    expect(await screen.findByRole('menu'))!.toBeInTheDocument()
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
 
     act(() => {
       const { edges, setEdges } = flowStore.getState()

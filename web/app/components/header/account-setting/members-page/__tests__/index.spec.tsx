@@ -8,6 +8,7 @@ import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { MembersPage } from '../index'
 
 const {
@@ -138,7 +139,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   contactsEnabled.mockReturnValue(false)
   accounts = structuredClone(defaultAccounts)
-  membersRequest.mockImplementation(async () => ({ accounts }))
+  membersRequest.mockImplementation(async ({ query: { page, limit } }) => ({
+    accounts: accounts.slice((page - 1) * limit, page * limit),
+    total: accounts.length,
+    pending_total: accounts.filter((account) => account.status === 'pending').length,
+  }))
   removeMember.mockImplementation(async ({ params }: { params: { member_id: string } }) => {
     accounts = accounts.filter((account) => account.id !== params.member_id)
     return { result: 'success', tenant_id: 'tenant-1' }
@@ -211,6 +216,74 @@ describe('MembersPage removal', () => {
 })
 
 describe('MembersPage', () => {
+  it('loads the next page while keeping the workspace total', async () => {
+    const user = userEvent.setup()
+    accounts.push(
+      ...Array.from({ length: 49 }, (_, i) => ({
+        ...defaultAccounts[1]!,
+        id: `extra-${i}`,
+        name: `Member ${i}`,
+        email: `extra${i}@example.com`,
+      })),
+    )
+    await renderMembersPage()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(screen.queryByText('Member 48')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    expect(await screen.findByText('Member 48')).toBeInTheDocument()
+    expect(screen.queryByText('Admin User')).not.toBeInTheDocument()
+    expect(screen.getByText('51')).toBeInTheDocument()
+    expect(membersRequest).toHaveBeenCalledWith({
+      query: expect.objectContaining({ page: 2, limit: 50 }),
+    })
+  })
+
+  it('keeps page 1 members visible with aria-busy while page 2 request is pending', async () => {
+    const user = userEvent.setup()
+    accounts.push(
+      ...Array.from({ length: 49 }, (_, i) => ({
+        ...defaultAccounts[1]!,
+        id: `extra-${i}`,
+        name: `Member ${i}`,
+        email: `extra${i}@example.com`,
+      })),
+    )
+    const page2Deferred = createDeferred<{
+      accounts: AccountWithRoleResponse[]
+      total: number
+      pending_total: number
+    }>()
+    await renderMembersPage()
+    expect(screen.getByText('owner@example.com')).toBeInTheDocument()
+
+    membersRequest.mockReturnValueOnce(page2Deferred.promise)
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+    await waitFor(() =>
+      expect(membersRequest).toHaveBeenCalledWith({
+        query: expect.objectContaining({ page: 2, limit: 50 }),
+      }),
+    )
+
+    // Transition keeps page 1 rows rendered in DOM while page 2 is still pending.
+    expect(screen.getByText('owner@example.com')).toBeInTheDocument()
+    const tbody = screen.getByRole('table').querySelector('tbody')
+    expect(tbody).toHaveAttribute('aria-busy', 'true')
+    expect(tbody).toHaveClass('opacity-60')
+
+    await act(async () => {
+      page2Deferred.resolve({
+        accounts: accounts.slice(50),
+        total: accounts.length,
+        pending_total: 0,
+      })
+    })
+
+    expect(await screen.findByText('Member 48')).toBeInTheDocument()
+    expect(screen.queryByText('owner@example.com')).not.toBeInTheDocument()
+    expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
+  })
+
   it('shows account roles and the created time fallback in separate table cells', async () => {
     accounts[1] = { ...accounts[1]!, last_active_at: null, created_at: 1700000000 }
     await renderMembersPage()

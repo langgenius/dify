@@ -7,6 +7,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { basePath } from '@/utils/var'
 import { useWorkflowStore } from '../store'
 
@@ -158,11 +159,11 @@ export function ToolPanel({
       featuredPlugins={featuredPlugins}
       featuredLoading={isFeaturedLoading}
       showFeatured={enableMarketplace && !inRAGPipeline}
-      onFeaturedInstallSuccess={() =>
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-        })
-      }
+      onFeaturedInstallSuccess={async () => {
+        await invalidateQueryKeys(queryClient, [
+          consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
+        ])
+      }}
     />
   )
 }

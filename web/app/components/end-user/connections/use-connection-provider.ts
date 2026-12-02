@@ -1,5 +1,3 @@
-import type { ConsumerConnectionProvidersResponse } from '@dify/contracts/api/web/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { webAppClient, webAppQuery } from '@/service/webapp'
@@ -13,9 +11,7 @@ export function useConnectionProvider(providerId: string, authSession: number) {
       queryKey: [...webAppQuery.me.connections.key(), 'provider-metadata', providerId, authSession],
       initialData: () =>
         queryClient
-          .getQueryData<InfiniteData<ConsumerConnectionProvidersResponse>>(
-            connectionProvidersQueryOptions(authSession).queryKey,
-          )
+          .getQueryData(connectionProvidersQueryOptions(authSession).queryKey)
           ?.pages.flatMap((page) => page.data)
           .find((provider) => provider.provider === providerId),
       queryFn: async ({ signal }) => {

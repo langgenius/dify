@@ -86,6 +86,8 @@ def iter_dify_graph_engine_events(
     Graphon emits raw variable stream chunks and requires callers to opt
     into the legacy response-ordered stream behavior that Dify exposes to its
     workflow runners and tests.
+    Engine frame observations must remain enabled for the filter to resolve
+    answer variables; full variable observations are consumed before yielding host events.
 
     ``response_stream_filter``, when supplied, must be the same instance a
     caller intends to persist on pause (see ``WorkflowRunAgg``) so
@@ -195,6 +197,19 @@ class WorkflowEntry:
         self.graph_engine.add_layer(execution_context_layer)
         # Add execution limits layer
         self.graph_engine.add_layer(limits_layer)
+        # External waits release the Engine. Their run budget must survive a new
+        # Engine instance on resume, including time spent away from workers.
+        graph_nodes = graph_config.get("nodes", [])
+        if isinstance(graph_nodes, list) and any(
+            isinstance(node, Mapping)
+            and isinstance(node.get("data"), Mapping)
+            and node["data"].get("agent_node_kind") == "external_a2a"
+            for node in graph_nodes
+        ):
+            from adapters.external_agents.workflow_budget import ExternalWorkflowBudgetLayer
+            from extensions.ext_application_services import application_services
+
+            self.graph_engine.add_layer(ExternalWorkflowBudgetLayer(application_services().external_agents.repository))
 
         # Add observability layer when OTel is enabled
         if dify_config.ENABLE_OTEL or is_instrument_flag_enabled():

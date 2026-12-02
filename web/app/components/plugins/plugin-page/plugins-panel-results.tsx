@@ -38,6 +38,7 @@ type PluginsPanelResultsProps = {
   isLastPage: boolean
   keywords: string
   loadNextPage: () => void
+  onDeletePlugin?: (plugin: PluginDetail, item: HTMLDivElement | null) => void
   onSelectBuiltinTool: (id: string) => void
   scrollAreaLabel?: string
   showCategoryEmptyState: boolean
@@ -67,6 +68,7 @@ const PluginsPanelResults = ({
   isLastPage,
   keywords,
   loadNextPage,
+  onDeletePlugin,
   onSelectBuiltinTool,
   scrollAreaLabel,
   showCategoryEmptyState,
@@ -124,9 +126,10 @@ const PluginsPanelResults = ({
       </div>
       <div
         ref={containerRef}
+        tabIndex={-1}
         aria-label={scrollAreaLabel}
         className={cn(
-          'flex min-h-0 grow flex-col self-stretch overflow-y-auto overscroll-contain bg-components-panel-bg',
+          'flex min-h-0 grow flex-col self-stretch overflow-y-auto overscroll-contain bg-components-panel-bg outline-hidden focus-visible:outline-2 focus-visible:outline-state-accent-solid',
           hasEmbeddedMarketplace && 'pt-1',
           contentFrameClassName,
         )}
@@ -144,6 +147,7 @@ const PluginsPanelResults = ({
             canDeletePlugin={canDeletePlugin}
             canUpdatePlugin={canUpdatePlugin}
             firstPluginTarget={firstPluginTarget}
+            onDeletePlugin={onDeletePlugin}
           >
             {filteredBuiltinTools.map((collection, index) => (
               <button

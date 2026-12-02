@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import override
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, case, func, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -48,6 +48,7 @@ from services.workspace.contracts import (
     WorkspaceActivation,
     WorkspaceCreation,
     WorkspaceCustomConfig,
+    WorkspaceMemberPage,
     WorkspaceMemberRecord,
     WorkspaceMemberRemoval,
     WorkspaceMemberWrite,
@@ -79,6 +80,25 @@ class WorkspaceRepository(
         with self._session_factory() as session:
             rows = session.execute(select(Tenant.id, Tenant.name).where(Tenant.id.in_(workspace_ids)))
             return dict(rows.tuples().all())
+
+    @override
+    def member_workspace_ids(self, account_id: str) -> list[str]:
+        """The workspaces where the membership check admits the account: it is active, it has a role there and the
+        workspace is not archived. Oldest first, the order the workspace list uses; the id breaks a tie."""
+        with self._session_factory() as session:
+            return list(
+                session.scalars(
+                    select(Tenant.id)
+                    .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
+                    .join(Account, Account.id == TenantAccountJoin.account_id)
+                    .where(
+                        TenantAccountJoin.account_id == account_id,
+                        Account.status == AccountStatus.ACTIVE,
+                        Tenant.status != TenantStatus.ARCHIVE,
+                    )
+                    .order_by(Tenant.created_at.asc(), Tenant.id.asc())
+                )
+            )
 
     def get_account_role(self, *, account_id: str, tenant_id: str) -> str | None:
         """Read the current membership role without loading or mutating an Account."""
@@ -478,6 +498,24 @@ class WorkspaceRepository(
         self, workspace_id: str, *, role: TenantAccountRole | None = None, account_ids: Sequence[str] | None = None
     ) -> tuple[WorkspaceMemberRecord, ...]:
         """Read membership snapshots without retaining a Session during role resolution."""
+        return self._read_members(workspace_id, role=role, account_ids=account_ids).members
+
+    @override
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage:
+        """Read a one-based page and the matching workspace-wide count before resolving roles."""
+        return self._read_members(workspace_id, offset=(page - 1) * limit, limit=limit, keyword=keyword)
+
+    def _read_members(
+        self,
+        workspace_id: str,
+        *,
+        role: TenantAccountRole | None = None,
+        account_ids: Sequence[str] | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+        keyword: str = "",
+    ) -> WorkspaceMemberPage:
+        """Fetch scoped records. Apply literal substring search and deterministic ordering for pages."""
         stmt = (
             select(
                 Account.id,
@@ -498,11 +536,29 @@ class WorkspaceRepository(
             stmt = stmt.where(TenantAccountJoin.role == role)
         if account_ids is not None:
             if not account_ids:
-                return ()
+                return WorkspaceMemberPage((), 0)
             stmt = stmt.where(Account.id.in_(account_ids))
 
+        if keyword:
+            stmt = stmt.where(
+                or_(
+                    Account.name.icontains(keyword, autoescape=True),
+                    Account.email.icontains(keyword, autoescape=True),
+                )
+            )
+
         with self._session_factory() as session:
-            return tuple(
+            total = None
+            pending_total = 0
+            if limit is not None:
+                matches = stmt.subquery()
+                total, pending_total = session.execute(
+                    select(func.count(), func.count(case((matches.c.status == AccountStatus.PENDING, 1)))).select_from(
+                        matches
+                    )
+                ).one()
+                stmt = stmt.order_by(Account.name, Account.id).offset(offset).limit(limit)
+            members = tuple(
                 WorkspaceMemberRecord(
                     id=account_id,
                     name=name,
@@ -525,6 +581,9 @@ class WorkspaceRepository(
                     status,
                     member_role,
                 ) in session.execute(stmt).all()
+            )
+            return WorkspaceMemberPage(
+                members=members, total=len(members) if total is None else total, pending_total=pending_total
             )
 
     def nonmember_emails(self, workspace_id: str, account_ids: Sequence[str]) -> dict[str, str]:

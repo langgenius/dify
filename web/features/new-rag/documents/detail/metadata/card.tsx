@@ -13,6 +13,7 @@ import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { knowledgeFsMetadataFieldsQueryOptions } from '@/service/knowledge-fs/metadata'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeDocumentsPath } from '../../../routes'
 import {
@@ -128,20 +129,12 @@ function DocumentMetadataCardContent() {
     [editing, entries, resolvedDrafts],
   )
 
-  const invalidateMetadataQueries = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey:
-          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.byDocumentId.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
-      }),
+  const invalidateMetadataQueries = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.byDocumentId.get.key(),
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
     ])
-  }
 
   const createFieldMutation = useMutation({
     meta: { errorToast: false },
@@ -169,9 +162,9 @@ function DocumentMetadataCardContent() {
     onError: (error) => {
       // A failed creation may still have reached the server. Refresh the catalog so a retry
       // reports the existing field instead of skipping creation for a field that may not exist.
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
-      })
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
+      ])
       toast.error(
         getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
       )

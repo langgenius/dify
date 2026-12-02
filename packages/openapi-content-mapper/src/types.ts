@@ -23,7 +23,7 @@ type Decode<T extends string> = T extends `${infer A}~1${infer B}`
 type Pointer<T, P extends string> = P extends `${infer H}/${infer R}`
   ? Pointer<Value<T, Decode<H>>, R>
   : Value<T, Decode<P>>
-export type Resolve<S, Root, D extends unknown[] = []> = D['length'] extends 24
+type Resolve<S, Root, D extends unknown[] = []> = D['length'] extends 24
   ? unknown
   : S extends { readonly $ref: `#/${infer P}` }
     ? Resolve<Pointer<Root, P>, Root, Next<D>>
@@ -129,7 +129,7 @@ export type InferSchema<
               (S extends { readonly allOf: infer A } ? AllOf<A, Root, D, Json> : unknown))
           | (S extends { readonly nullable: true } ? null : never)
 
-export type Method = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'options' | 'trace'
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'options' | 'trace'
 export type OpenApiDocument = { readonly openapi: string; readonly paths: object }
 type Paths<S> = Value<S, 'paths'>
 type PathItem<S, P extends keyof Paths<S>> = Resolve<Paths<S>[P], S>

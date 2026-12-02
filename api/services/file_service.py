@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import datetime
 from tempfile import NamedTemporaryFile
 from typing import Protocol
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from constants import DOCUMENT_EXTENSIONS
@@ -118,6 +118,74 @@ class FileService:
         default_file_size_limit: int | None = None,
     ) -> UploadFileRecord:
         """Store a blob and publish its tenant-owned metadata."""
+        file = self._prepare_upload(
+            actor=actor,
+            tenant_id=tenant_id,
+            filename=filename,
+            content=content,
+            mimetype=mimetype,
+            allowed_extensions=allowed_extensions,
+            source_url=source_url,
+            default_file_size_limit=default_file_size_limit,
+        )
+        return self._store_upload(file=file, content=content)
+
+    def upload_reserved_file(
+        self,
+        *,
+        actor: FileUploadActor,
+        tenant_id: str,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        reserved_file_id: str,
+    ) -> UploadFileRecord:
+        """Store an upload under a prior reservation, or reuse matching metadata.
+
+        The caller must own a durable cleanup intent and supply immutable
+        contents. The reservation owner handles compensation after a failure.
+        """
+        file = self._prepare_upload(
+            actor=actor,
+            tenant_id=tenant_id,
+            filename=filename,
+            content=content,
+            mimetype=mimetype,
+            allowed_extensions=None,
+            source_url="",
+            default_file_size_limit=None,
+        )
+        file = replace(
+            file,
+            id=str(UUID(reserved_file_id)),
+            key=self.reserved_upload_key(tenant_id=tenant_id, file_id=reserved_file_id, filename=filename),
+        )
+        existing = self._files.get_file(tenant_id=tenant_id, file_id=file.id)
+        if existing is not None:
+            if (existing.created_by, existing.created_by_role, existing.key, existing.hash, existing.mime_type) != (
+                file.created_by,
+                file.created_by_role,
+                file.key,
+                file.hash,
+                file.mime_type,
+            ):
+                raise ValueError("The reserved upload does not match its owned content.")
+            return existing
+        return self._store_upload(file=file, content=content, compensate_storage_failure=False)
+
+    def _prepare_upload(
+        self,
+        *,
+        actor: FileUploadActor,
+        tenant_id: str,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        allowed_extensions: frozenset[str] | None,
+        source_url: str,
+        default_file_size_limit: int | None,
+    ) -> UploadFileRecord:
+        """Validate upload identity and file policy before any storage operation."""
         self._validate_identity(actor=actor, tenant_id=tenant_id)
         filename, extension = self._upload_policy.prepare_upload(
             filename=filename,
@@ -125,7 +193,7 @@ class FileService:
             allowed_extensions=allowed_extensions,
             default_file_size_limit=default_file_size_limit,
         )
-        file = self._new_file(
+        return self._new_file(
             actor=actor,
             tenant_id=tenant_id,
             filename=filename,
@@ -134,7 +202,14 @@ class FileService:
             mimetype=mimetype,
             source_url=source_url,
         )
-        return self._store_upload(file=file, content=content)
+
+    @staticmethod
+    def reserved_upload_key(*, tenant_id: str, file_id: str, filename: str) -> str:
+        """Return the deterministic key for an admitted tenant and reserved UUID."""
+        if any(char in filename for char in ("/", "\\", "\x00", "\r", "\n")):
+            raise ValueError("Filename contains invalid characters")
+        extension = os.path.splitext(filename)[1].lstrip(".").lower()
+        return f"upload_files/{tenant_id}/{UUID(file_id)}.{extension}"
 
     def upload_text(self, *, actor: FileUploadActor, tenant_id: str, text: str, text_name: str) -> UploadFileRecord:
         """Store generated text through the shared upload protocol.
@@ -188,14 +263,17 @@ class FileService:
             source_url=source_url,
         )
 
-    def _store_upload(self, *, file: UploadFileRecord, content: bytes) -> UploadFileRecord:
+    def _store_upload(
+        self, *, file: UploadFileRecord, content: bytes, compensate_storage_failure: bool = True
+    ) -> UploadFileRecord:
         try:
             self._storage.save(file.key, content)
         except Exception:
             # A remote PUT may have completed before its client surfaced an
             # error. Best-effort deletion is safe because the metadata row has
             # not been published yet.
-            self._compensate_blob(file)
+            if compensate_storage_failure:
+                self._compensate_blob(file)
             raise
         try:
             self._files.save_created_upload_file(file=file)

@@ -165,7 +165,7 @@ describe('mutation invalidation fallback', () => {
       mutationKey: renameApp(),
       onSuccess: () => {
         tick()
-        client.setQueryData<unknown>(appsListKey() as QueryKey, 'patched row')
+        client.setQueryData(appsListKey() as QueryKey, 'patched row')
       },
     })
     await settle()
@@ -606,6 +606,12 @@ describe('mutation invalidation fallback', () => {
           input: { params: { pipeline_id: 'pipeline-1' } },
         }),
       )
+      const documents = await mountQuery(
+        client,
+        consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+          input: { params: { dataset_id: 'dataset-1' } },
+        }),
+      )
 
       await new MutationObserver(
         client,
@@ -620,6 +626,7 @@ describe('mutation invalidation fallback', () => {
 
       // A preview only computes chunks; refetching the pipeline would reset the edited form.
       expect(published).toHaveBeenCalledTimes(calls)
+      expect(documents).toHaveBeenCalledTimes(calls)
     },
   )
 

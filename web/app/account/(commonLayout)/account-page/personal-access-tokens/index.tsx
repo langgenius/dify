@@ -139,22 +139,12 @@ export default function PersonalAccessTokens() {
                   <caption className="sr-only">{t(($) => $['personalAccessToken.title'])}</caption>
                   <thead className="sticky top-0 z-10 h-9 bg-components-panel-bg system-xs-medium text-text-tertiary">
                     <tr>
-                      <th className="w-3/16 px-3 font-medium">
-                        {t(($) => $['resourceAccessToken.name'])}
-                      </th>
-                      <th className="w-1/4 px-3 font-medium">
-                        {t(($) => $['personalAccessToken.access'])}
-                      </th>
-                      <th className="w-1/5 px-3 font-medium">
-                        {t(($) => $['personalAccessToken.status'])}
-                      </th>
-                      <th className="px-3 font-medium">
-                        {t(($) => $['personalAccessToken.expires'])}
-                      </th>
-                      <th className="px-3 font-medium">
-                        {t(($) => $['personalAccessToken.lastUsed'])}
-                      </th>
-                      <th className="w-24 px-3 text-end font-medium">
+                      <th className="w-3/16 px-3">{t(($) => $['resourceAccessToken.name'])}</th>
+                      <th className="w-1/4 px-3">{t(($) => $['personalAccessToken.access'])}</th>
+                      <th className="w-1/5 px-3">{t(($) => $['personalAccessToken.status'])}</th>
+                      <th className="px-3">{t(($) => $['personalAccessToken.expires'])}</th>
+                      <th className="px-3">{t(($) => $['personalAccessToken.lastUsed'])}</th>
+                      <th className="w-24 px-3 text-end">
                         {t(($) => $['resourceAccessToken.actions'])}
                       </th>
                     </tr>
