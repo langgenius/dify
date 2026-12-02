@@ -10,6 +10,7 @@ import { resolveClassName } from '../internal/resolve-class-name'
 const iconClassNames = {
   question: 'i-ri-question-line',
   information: 'i-ri-information-line',
+  'information-2': 'i-ri-information-2-line',
   warning: 'i-ri-error-warning-line',
 } as const
 

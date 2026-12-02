@@ -25,6 +25,14 @@ const createCredits = (
 })
 let credits: ModelProviderCreditsResponse | undefined
 const getCredits = vi.hoisted(() => vi.fn())
+const downgradePreview = vi.hoisted(() => ({ enabled: true, showExhaustedPaidCredits: false }))
+vi.mock('@/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/config')>()),
+  IS_DEV: true,
+}))
+vi.mock('@/features/subscription-downgrade/preview-config', () => ({
+  subscriptionDowngradePreview: downgradePreview,
+}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -138,6 +146,7 @@ describe('QuotaPanel', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    downgradePreview.showExhaustedPaidCredits = false
     credits = createCredits()
     getCredits.mockReset().mockImplementation(() => new Promise(() => {}))
     mockTrialModels = ['langgenius/openai/openai']
@@ -173,6 +182,19 @@ describe('QuotaPanel', () => {
     expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '30')
     expect(screen.queryByText(/modelProvider\.ranOutDate/)).not.toBeInTheDocument()
     expect(screen.getByText(/modelProvider\.resetDate/)).toBeInTheDocument()
+  })
+
+  it('shows the paid reset date and a full meter when the downgrade preview is enabled', () => {
+    downgradePreview.showExhaustedPaidCredits = true
+    renderWithConsoleQuery(<QuotaPanel providers={mockProviders} />, {
+      systemFeatures: { deployment_edition: 'CLOUD' },
+      trialModels: mockTrialModels,
+    })
+
+    expect(screen.getByText(/modelProvider\.resetDate/)).toBeInTheDocument()
+    expect(screen.getByText('0')).toBeInTheDocument()
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '2500')
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuemax', '2500')
   })
 
   it('keeps cached quota visible during refetch and displays the updated response', async () => {
