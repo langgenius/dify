@@ -15,7 +15,13 @@ from services.errors.billing import (
     UpstreamErrorBody,
 )
 
-type AccountErrorReason = Literal["", "CODEC", "VALIDATOR", "UNKNOWN", "INVALID_SECRET_KEY"]
+type AccountErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
+    "",
+    "CODEC",
+    "VALIDATOR",
+    "UNKNOWN",
+    "INVALID_SECRET_KEY",
+]
 
 
 class AddDeleteFeedbackReply(BillingModel):
@@ -151,7 +157,7 @@ class PutAppNetworkAccessGroupRequest(BillingModel):
     access_points: list[str] = Field(alias="accessPoints")
 
 
-type SaasNetworkAccessPolicyErrorReason = Literal[
+type SaasNetworkAccessPolicyErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
     "",
     "CODEC",
     "VALIDATOR",
@@ -174,7 +180,13 @@ type SaasNetworkAccessPolicyErrorReason = Literal[
 ]
 
 
-type SaasNotificationErrorReason = Literal["", "CODEC", "VALIDATOR", "UNKNOWN", "INVALID_SECRET_KEY"]
+type SaasNotificationErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
+    "",
+    "CODEC",
+    "VALIDATOR",
+    "UNKNOWN",
+    "INVALID_SECRET_KEY",
+]
 
 
 class TenantUtmReply(BillingModel):
@@ -201,7 +213,13 @@ class UpdateNetworkAccessGroupRequest(BillingModel):
     actor_account_id: str = Field(alias="actorAccountId")
 
 
-type UtmErrorReason = Literal["", "CODEC", "VALIDATOR", "UNKNOWN", "INVALID_SECRET_KEY"]
+type UtmErrorReason = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str
+    "",
+    "CODEC",
+    "VALIDATOR",
+    "UNKNOWN",
+    "INVALID_SECRET_KEY",
+]
 
 
 def _is_account_error_reason(value: str) -> TypeIs[AccountErrorReason]:

@@ -392,10 +392,17 @@ def check_error_body(schema: JsonObject) -> None:
 
 
 def render_schema(name: str, schema: JsonObject) -> list[str]:
+    """Render a supported OpenAPI schema; reason aliases must narrow raw strings, not enum instances."""
     if name == ERROR_SCHEMA:
         check_error_body(schema)
         return []
     if "enum" in schema:
+        if name.endswith(ERROR_REASON_SUFFIX) and schema.get("type") == "string":
+            return [
+                f"type {name} = Literal[  # guard-ignore: no-new-multi-string-literal -- TypeIs on raw str",
+                *(f"    {json.dumps(value)}," for value in schema["enum"]),
+                "]",
+            ]
         return [f"type {name} = {python_type(schema, name)}"]
     return render_model(name, schema)
 
