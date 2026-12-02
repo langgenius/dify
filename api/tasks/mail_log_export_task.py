@@ -17,7 +17,7 @@ def send_log_export_ready_email_task(
     *, tenant_id: str, app_id: str, task_id: str, export_kind: str, requested_by: str, expires_at: str
 ) -> None:
     """Send to the saved requester only after claiming delivery for the ready export."""
-    console_url = dify_config.CONSOLE_WEB_URL or dify_config.CONSOLE_API_URL
+    console_url = dify_config.CONSOLE_WEB_URL
     if not mail.is_inited() or not console_url:
         return
 

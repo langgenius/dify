@@ -101,8 +101,8 @@ def log_export_file_response(download: LogExportDownload, *, filename: str) -> R
 
 
 def _log_export_email_is_available() -> bool:
-    """Check for configured mail and a public Console URL to put in the email."""
-    return is_mail_enabled() and bool(dify_config.CONSOLE_API_URL or dify_config.CONSOLE_WEB_URL)
+    """Check for configured mail and a public Console web URL to put in the email."""
+    return is_mail_enabled() and bool(dify_config.CONSOLE_WEB_URL)
 
 
 def log_export_status_email_preference[FiltersT](
