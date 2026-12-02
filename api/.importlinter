@@ -2262,6 +2262,40 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:workflow-composer-service-boundary]
+name = Workflow Composer validation and candidate assembly use injected capabilities
+type = forbidden
+source_modules =
+    services.agent.workflow_composer
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models.agent
+    models.workflow
+    repositories
+    services.agent.composer_service
+    services.agent.composer_tools
+    services.agent.workflow_composer_gateway
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-composer-controller-boundary]
+name = Workflow Composer routes use application services for persistence
+type = forbidden
+source_modules =
+    controllers.console.agent.composer
+forbidden_modules =
+    models.agent
+    repositories
+    services.agent.composer_service
+    services.agent.workflow_composer_gateway
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:workflow-composer-repository-boundary]
 name = Workflow Composer persistence does not depend on Composer service implementations
 type = forbidden
@@ -2271,5 +2305,6 @@ forbidden_modules =
     controllers
     services.agent.composer_service
     services.agent.roster_service
+    services.agent.workflow_composer
     services.agent.workflow_composer_gateway
 allow_indirect_imports = True

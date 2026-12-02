@@ -1,5 +1,4 @@
 import json
-import logging
 from dataclasses import asdict
 from typing import Any
 
@@ -20,10 +19,6 @@ from models.agent import (
     AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
-)
-from models.agent_config_entities import DeclaredOutputConfig
-from models.agent_config_entities import (
-    effective_declared_outputs as _effective_declared_outputs,
 )
 from models.agent_soul_state import agent_soul_has_model, backfill_cli_tool_ids
 from models.workflow import Workflow
@@ -60,7 +55,6 @@ from services.agent.errors import (
     InvalidComposerConfigError,
 )
 from services.agent.knowledge_datasets import (
-    get_tenant_knowledge_dataset_rows,
     list_missing_tenant_knowledge_dataset_ids,
 )
 from services.agent.knowledge_spaces import sync_agent_app_knowledge_bindings, validate_agent_knowledge_spaces
@@ -73,7 +67,6 @@ from services.agent.workflow_composer_store import render_workflow_composer_stat
 from services.app_service import AppService, CreateAppParams
 from services.entities.agent_entities import (
     AgentSoulConfig,
-    ComposerCandidatesResponse,
     ComposerSavePayload,
     ComposerSaveStrategy,
     ComposerVariant,
@@ -91,8 +84,6 @@ _PUBLISH_SAVE_STRATEGIES = frozenset(
         ComposerSaveStrategy.SAVE_TO_ROSTER,
     }
 )
-
-logger = logging.getLogger(__name__)
 
 
 def _validate_composer_payload_for_strategy(payload: ComposerSavePayload) -> None:
@@ -423,140 +414,6 @@ class AgentComposerService:
                 "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: "
                 + ", ".join(missing_ids)
             )
-
-    @classmethod
-    def prepare_workflow_candidates(
-        cls, *, session: Session, tenant_id: str, app_id: str, node_id: str, user_id: str
-    ) -> ComposerCandidatesResponse:
-        """Prepare all SQL-backed slash-menu candidates before workspace tool discovery."""
-        from services.agent.composer_candidates import previous_node_output_candidates, soul_candidates
-
-        try:
-            workflow = cls._get_draft_workflow(session=session, tenant_id=tenant_id, app_id=app_id)
-        except ValueError:
-            workflow = None
-
-        node_job: WorkflowNodeJobConfig | None = None
-        agent_soul: AgentSoulConfig | None = None
-        if workflow is not None:
-            binding = cls._get_workflow_binding(
-                session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id
-            )
-            if binding is not None:
-                node_job = cls._parse_node_job(binding)
-                agent_soul = cls._load_binding_soul(session=session, tenant_id=tenant_id, binding=binding)
-
-        truncated = False
-        previous_outputs: list[dict[str, Any]] = []
-        if workflow is not None:
-            previous_outputs, outputs_truncated = previous_node_output_candidates(
-                graph=workflow.graph_dict,
-                node_id=node_id,
-                declared_outputs_loader=lambda nid: cls._binding_declared_outputs(
-                    session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=nid
-                ),
-                draft_variables_loader=lambda nid: cls._draft_node_variables(
-                    session=session, app_id=app_id, node_id=nid, user_id=user_id
-                ),
-                system_variables_loader=lambda: cls._draft_system_variables(
-                    session=session, app_id=app_id, user_id=user_id
-                ),
-            )
-            truncated = truncated or outputs_truncated
-
-        soul_lists, soul_truncated = soul_candidates(
-            agent_soul=agent_soul,
-            dataset_lookup=lambda ids: get_tenant_knowledge_dataset_rows(
-                session=session, tenant_id=tenant_id, dataset_ids=ids
-            ),
-            workspace_tools_loader=list,
-        )
-        truncated = truncated or soul_truncated
-
-        return ComposerCandidatesResponse(
-            variant=ComposerVariant.WORKFLOW,
-            allowed_node_job_candidates={
-                "previous_node_outputs": previous_outputs,
-                "declare_output_types": ["string", "number", "object", "array", "boolean", "file"],
-                "human_contacts": [
-                    contact.model_dump(exclude_none=True) for contact in (node_job.human_contacts if node_job else [])
-                ],
-            },
-            allowed_soul_candidates=soul_lists,
-            truncated=truncated,
-        )
-
-    @staticmethod
-    def attach_workflow_candidate_tools(
-        response: ComposerCandidatesResponse, tools: list[dict[str, object]]
-    ) -> ComposerCandidatesResponse:
-        """Append the provider candidates after applying the shared per-list cap."""
-        from services.agent.composer_candidates import MAX_CANDIDATES_PER_LIST
-
-        response.allowed_soul_candidates["dify_tools"] = tools[:MAX_CANDIDATES_PER_LIST]
-        response.truncated = response.truncated or len(tools) > MAX_CANDIDATES_PER_LIST
-        return response
-
-    # ── candidates IO helpers (ENG-615) ──────────────────────────────────────
-
-    @staticmethod
-    def _parse_node_job(binding: WorkflowAgentNodeBinding) -> WorkflowNodeJobConfig | None:
-        try:
-            return WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
-        except Exception:
-            logger.warning("candidates: malformed node_job_config for binding %s", binding.id, exc_info=True)
-            return None
-
-    @classmethod
-    def _load_binding_soul(
-        cls, *, session: Session, tenant_id: str, binding: WorkflowAgentNodeBinding
-    ) -> AgentSoulConfig | None:
-        agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-        version = cls._get_version_if_present(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=agent.id if agent else None,
-            version_id=binding.current_snapshot_id,
-        )
-        return cls._parse_soul_snapshot(version)
-
-    @staticmethod
-    def _parse_soul_snapshot(version: AgentConfigSnapshot | None) -> AgentSoulConfig | None:
-        if version is None:
-            return None
-        try:
-            return AgentSoulConfig.model_validate(version.config_snapshot_dict)
-        except Exception:
-            logger.warning("candidates: malformed soul snapshot %s", version.id, exc_info=True)
-            return None
-
-    @classmethod
-    def _binding_declared_outputs(
-        cls, *, session: Session, tenant_id: str, workflow_id: str, node_id: str
-    ) -> list[DeclaredOutputConfig] | None:
-        binding = cls._get_workflow_binding(
-            session=session, tenant_id=tenant_id, workflow_id=workflow_id, node_id=node_id
-        )
-        if binding is None:
-            return None
-        node_job = cls._parse_node_job(binding)
-        if node_job is None:
-            return None
-        return list(_effective_declared_outputs(node_job.declared_outputs, node_job.output_routes))
-
-    @staticmethod
-    def _draft_node_variables(*, session: Any, app_id: str, node_id: str, user_id: str) -> list[tuple[str, str | None]]:
-        from services.workflow_draft_variable_service import WorkflowDraftVariableService
-
-        variables = WorkflowDraftVariableService(session=session).list_node_variables(app_id, node_id, user_id)
-        return [(variable.name, variable.value_type.value) for variable in variables.variables]
-
-    @staticmethod
-    def _draft_system_variables(*, session: Any, app_id: str, user_id: str) -> list[tuple[str, str | None]]:
-        from services.workflow_draft_variable_service import WorkflowDraftVariableService
-
-        variables = WorkflowDraftVariableService(session=session).list_system_variables(app_id, user_id)
-        return [(variable.name, variable.value_type.value) for variable in variables.variables]
 
     @classmethod
     def _save_node_job_only(
