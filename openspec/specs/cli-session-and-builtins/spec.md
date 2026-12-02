@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how the `difyctl` CLI client runtime selects its server and workspace, signs in with the browser device flow, stores and removes local sessions and tokens, caches the server catalog and recovers when it changes, and runs its built-in configuration and maintenance commands. This specification covers only the client runtime contract: not release installers or distribution infrastructure, not CLI-internal architecture, and not the server-side implementation of Dify services. Domain permission semantics of any business operation are out of scope; operations in examples are synthetic. Discovery of operations is owned by [CLI Command Discovery](../cli-command-discovery/spec.md); the catalog protocol is owned by [OpenAPI Operation Catalog](../openapi-operation-catalog/spec.md).
+Define how the `difyctl` CLI client runtime selects its server and workspace, signs in with the browser device flow, stores and removes local sessions and tokens, caches the server catalog and recovers when it changes, and runs its built-in configuration and maintenance commands. This specification covers only the client runtime contract: not release installers or distribution infrastructure, not CLI-internal architecture, and not the server-side implementation of Dify services. Domain permission semantics of any business operation are out of scope; operations in examples are synthetic. Discovery of operations is owned by [CLI Command Discovery](../cli-command-discovery/spec.md); the catalog protocol is owned by OpenAPI Operation Catalog.
 
 ## Requirements
 
