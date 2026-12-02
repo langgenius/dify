@@ -251,7 +251,7 @@ describe('DateTimePicker', () => {
 })
 
 it('rejects a daylight-saving gap and lets the user repair it before committing', async () => {
-  const changed = vi.fn()
+  const changed = vi.fn<(value: Date | null) => void>()
   const screen = await render(
     <DateTimePicker
       timeZone="America/New_York"
@@ -279,7 +279,7 @@ it('rejects a daylight-saving gap and lets the user repair it before committing'
     .getByRole('option', { name: '3', exact: true })
     .click()
   await screen.getByRole('button', { name: 'OK', exact: true }).click()
-  expect(changed.mock.calls[0]?.[0].toISOString()).toBe('2025-03-09T07:30:00.000Z')
+  expect(changed.mock.calls[0]?.[0]?.toISOString()).toBe('2025-03-09T07:30:00.000Z')
 })
 
 it.each([

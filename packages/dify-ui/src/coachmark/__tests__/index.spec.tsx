@@ -227,14 +227,18 @@ it('waits for declared highlight parts and ignores elements that appear later in
   document.body.append(part)
   const coachmark = screen.getByRole('dialog', { name: 'Start here' })
   await expect.element(coachmark).toBeVisible()
+  const readRect = (element: Element) => {
+    const { top, right, bottom, left, width, height, x, y } = element.getBoundingClientRect()
+    return { top, right, bottom, left, width, height, x, y }
+  }
   const spotlight = screen.getByTestId('spotlight').element()
-  const spotlightRect = spotlight.getBoundingClientRect().toJSON()
+  const spotlightRect = readRect(spotlight)
   expect(spotlightRect.bottom).toBe(244)
   const popupTop = coachmark.element().getBoundingClientRect().top
 
   document.body.append(latePart)
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-  expect(spotlight.getBoundingClientRect().toJSON()).toEqual(spotlightRect)
+  expect(readRect(spotlight)).toEqual(spotlightRect)
   expect(coachmark.element().getBoundingClientRect().top).toBeCloseTo(popupTop, 0)
 })
 
