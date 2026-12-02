@@ -34,9 +34,9 @@ const Filter: FC<IFilterProps> = ({ queryParams, setQueryParams }: IFilterProps)
       <Chip
         value={queryParams.status || 'all'}
         onSelect={(item) => {
-          setQueryParams({ ...queryParams, status: item.value as QueryParam['status'] })
+          setQueryParams({ ...queryParams, status: item.value })
           trackEvent('workflow_log_filter_status_selected', {
-            workflow_log_filter_status: item.value as string,
+            workflow_log_filter_status: item.value,
           })
         }}
         onClear={() => setQueryParams({ ...queryParams, status: 'all' })}
@@ -76,7 +76,7 @@ const Filter: FC<IFilterProps> = ({ queryParams, setQueryParams }: IFilterProps)
       <SearchInput
         className="w-50"
         value={queryParams.keyword ?? ''}
-        placeholder={t(($) => $['operation.search'], { ns: 'common' })!}
+        placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(value) => {
           setQueryParams({ ...queryParams, keyword: value })
         }}

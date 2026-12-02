@@ -144,7 +144,7 @@ export default function InviteSettingsPage() {
       }
       if (res.result === 'success') {
         // Tokens are now stored in cookies by the backend
-        if (requiresAccountSetup) await setLocaleOnClient(language!)
+        if (requiresAccountSetup) await setLocaleOnClient(language)
         queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
         await queryClient.resetQueries({ queryKey: consoleQuery.account.profile.get.key() })
         replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)

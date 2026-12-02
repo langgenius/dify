@@ -405,7 +405,7 @@ function BasicSourceEditDialogContent({
       await onEdit({
         expectedVersion: initialSource.version,
         name,
-        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours as number),
+        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
       onOpenChange(false)
@@ -731,7 +731,7 @@ function WebsiteSourceEditDialogContent({
               ...(normalizedUrl ? { uri: normalizedUrl.toString() } : {}),
             }
           : {}),
-        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours as number),
+        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
       onOpenChange(false)

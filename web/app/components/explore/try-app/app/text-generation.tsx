@@ -117,7 +117,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
       setPromptConfig({
         prompt_template: '', // placeholder for future
         prompt_variables,
-      } as PromptConfig)
+      })
       setMoreLikeThisConfig(more_like_this)
       setTextToSpeechConfig(text_to_speech)
     })()

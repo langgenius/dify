@@ -40,8 +40,8 @@ function TriggerIcon({
     trigger.trigger_type === 'trigger-plugin' && trigger.provider_name
       ? triggerPlugins.find(
           (candidate) =>
-            canFindTool(candidate.id, trigger.provider_name!) ||
-            candidate.id.includes(trigger.provider_name!) ||
+            canFindTool(candidate.id, trigger.provider_name) ||
+            candidate.id.includes(trigger.provider_name) ||
             candidate.name === trigger.provider_name,
         )
       : undefined

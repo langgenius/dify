@@ -221,7 +221,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                         {item.type === 'checkbox' && (
                           <BoolInput
                             name={item.name || item.key}
-                            value={!!inputs[item.key] as boolean}
+                            value={!!inputs[item.key]}
                             required={item.required}
                             onChange={(value) => {
                               handleInputsChange({ ...inputsRef.current, [item.key]: value })

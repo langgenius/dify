@@ -71,7 +71,7 @@ const getPluginText = (
   locale: string,
 ) => {
   if (typeof value === 'string') return value
-  return renderI18nObject((value ?? {}) as Record<string, string>, locale)
+  return renderI18nObject(value ?? {}, locale)
 }
 
 const toTemplateSuggestion = (template: MarketplaceTemplate): MarketplaceSuggestion => ({

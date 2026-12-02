@@ -239,7 +239,7 @@ function addPathToGroup(groups: Record<string, Set<string>>, pathWithoutLang: st
 
   if (!groups[section]) groups[section] = new Set()
 
-  groups[section]!.add(pathWithoutLang)
+  groups[section].add(pathWithoutLang)
 }
 
 function getProductPathInfo(
@@ -285,7 +285,7 @@ function groupPathsBySection(paths: Set<string>): {
 
       if (!productAvailability[normalizedPath]) productAvailability[normalizedPath] = new Set()
 
-      productAvailability[normalizedPath]!.add(productPathInfo.product)
+      productAvailability[normalizedPath].add(productPathInfo.product)
     }
   }
 

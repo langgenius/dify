@@ -133,8 +133,8 @@ const useMetadataDocument = ({ datasetId, documentId, docDetail }: Props) => {
     startToEdit,
     handleSave,
     handleCancel,
-    originInfo: originInfo!,
-    technicalParameters: technicalParameters!,
+    originInfo,
+    technicalParameters,
   }
 }
 export default useMetadataDocument

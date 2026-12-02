@@ -1,6 +1,5 @@
 'use client'
 
-import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form-state'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -65,7 +64,7 @@ export function AgentModelField({ currentModel, onSelect }: AgentModelFieldProps
           isAdvancedMode
           modelId={currentModel?.model ?? ''}
           provider={currentModel?.provider ?? ''}
-          completionParams={(currentModel?.model_settings ?? {}) as FormValue}
+          completionParams={currentModel?.model_settings ?? {}}
           hideDebugWithMultipleModel
           modelList={modelListQuery.data ?? []}
           readonly={modelStatusUnavailable}

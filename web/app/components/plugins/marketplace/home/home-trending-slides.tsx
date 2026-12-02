@@ -380,7 +380,7 @@ function CloudRecommendPluginCard({
                 latest_package_identifier: info.latest_package_identifier,
                 latest_version: info.latest_version,
                 version: info.latest_version,
-                category: (info.category as Plugin['category']) ?? current.category,
+                category: info.category ?? current.category,
               }))
             })
             // The dialog stays open without an installable version, so the lookup failure is reported.
