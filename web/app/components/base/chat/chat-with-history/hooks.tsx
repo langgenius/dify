@@ -1,9 +1,9 @@
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ExtraContent } from '../chat/type'
 import type { Callback, ChatConfig, ChatItem, OnFeedback } from '../types'
-import type { AppData } from '@/models/share'
+import type { AppData, ConversationItem } from '@/models/share'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +18,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useAppFavicon } from '@/hooks/use-app-favicon'
 import { changeLanguage } from '@/i18n/client'
+import { beginOptimisticSequence, isLatestOptimisticSequence } from '@/service/optimistic-sequence'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   AppSourceType,
@@ -521,33 +522,138 @@ export const useChatWithHistory = (
   const handleUpdateConversationList = useCallback(() => {
     invalidateShareConversations()
   }, [invalidateShareConversations])
-  const handlePinConversation = useCallback(
-    async (conversationId: string) => {
-      try {
-        await pinConversation(appSourceType, appId, conversationId)
-      } catch (error) {
-        reportRequestError(error)
-        return
-      }
+  const conversationScopeKey = (conversationId: string) =>
+    `chat-conversation:${appSourceType}:${appId ?? ''}:${conversationId}`
+  const cancelConversationListFetches = async () => {
+    const pinnedKey = pinnedConversationListQueryOptions.queryKey
+    const unpinnedKey = conversationListQueryOptions.queryKey
+    if (
+      queryClient.isFetching({ queryKey: pinnedKey, exact: true }) ||
+      queryClient.isFetching({ queryKey: unpinnedKey, exact: true })
+    ) {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: pinnedKey, exact: true }),
+        queryClient.cancelQueries({ queryKey: unpinnedKey, exact: true }),
+      ])
+    }
+  }
+  const moveConversationOptimistically = async (conversationId: string, pin: boolean) => {
+    await cancelConversationListFetches()
+    const sequence = beginOptimisticSequence(queryClient, conversationScopeKey(conversationId))
+    const pinnedKey = pinnedConversationListQueryOptions.queryKey
+    const unpinnedKey = conversationListQueryOptions.queryKey
+    const sourceKey = pin ? unpinnedKey : pinnedKey
+    const targetKey = pin ? pinnedKey : unpinnedKey
+    const sourceData = queryClient.getQueryData(sourceKey)
+    const sourceIndex = sourceData?.data.findIndex((item) => item.id === conversationId) ?? -1
+    const item: ConversationItem | undefined =
+      sourceIndex !== -1 ? sourceData?.data[sourceIndex] : undefined
+    if (item) {
+      updateConversationList(
+        queryClient,
+        sourceKey,
+        (data) =>
+          data && {
+            ...data,
+            data: data.data.filter((entry) => entry.id !== conversationId),
+          },
+      )
+      updateConversationList(queryClient, targetKey, (data) => {
+        if (!data) return { data: [item], has_more: false, limit: 100 }
+        if (data.data.some((entry) => entry.id === conversationId)) return data
+        return {
+          ...data,
+          data: pin ? [...data.data, item] : [item, ...data.data],
+        }
+      })
+    }
+    return { sequence, item, sourceIndex, sourceKey, targetKey }
+  }
+  const restoreConversationMove = async (
+    conversationId: string,
+    snapshot: Awaited<ReturnType<typeof moveConversationOptimistically>> | undefined,
+  ) => {
+    if (
+      !snapshot?.item ||
+      !isLatestOptimisticSequence(
+        queryClient,
+        conversationScopeKey(conversationId),
+        snapshot.sequence,
+      )
+    )
+      return
+    await cancelConversationListFetches()
+    const { item, sourceIndex, sourceKey, targetKey } = snapshot
+    updateConversationList(
+      queryClient,
+      targetKey,
+      (data) =>
+        data && {
+          ...data,
+          data: data.data.filter((entry) => entry.id !== conversationId),
+        },
+    )
+    updateConversationList(queryClient, sourceKey, (data) => {
+      if (!data) return { data: [item], has_more: false, limit: 100 }
+      if (data.data.some((entry) => entry.id === conversationId)) return data
+      const next = data.data.slice()
+      next.splice(Math.min(Math.max(sourceIndex, 0), next.length), 0, item)
+      return { ...data, data: next }
+    })
+  }
+  const { mutateAsync: pinConversationAsync } = useMutation({
+    mutationKey: [...shareQueryKeys.conversations, 'pin'],
+    meta: { errorToast: false },
+    mutationFn: (conversationId: string) => pinConversation(appSourceType, appId, conversationId),
+    onMutate: (conversationId) => moveConversationOptimistically(conversationId, true),
+    onError: async (error, conversationId, context) => {
+      await restoreConversationMove(conversationId, context)
+      reportRequestError(error)
+    },
+    onSuccess: (_data, conversationId, context) => {
       if (conversationId === pendingNameConversationIdRef.current)
         pendingNameConversationIdRef.current = ''
       toast.success(t(($) => $['api.success'], { ns: 'common' }))
-      handleUpdateConversationList()
+      if (
+        !context ||
+        isLatestOptimisticSequence(
+          queryClient,
+          conversationScopeKey(conversationId),
+          context.sequence,
+        )
+      )
+        handleUpdateConversationList()
     },
-    [appSourceType, appId, t, handleUpdateConversationList],
+  })
+  const { mutateAsync: unpinConversationAsync } = useMutation({
+    mutationKey: [...shareQueryKeys.conversations, 'unpin'],
+    meta: { errorToast: false },
+    mutationFn: (conversationId: string) => unpinConversation(appSourceType, appId, conversationId),
+    onMutate: (conversationId) => moveConversationOptimistically(conversationId, false),
+    onError: async (error, conversationId, context) => {
+      await restoreConversationMove(conversationId, context)
+      reportRequestError(error)
+    },
+    onSuccess: (_data, conversationId, context) => {
+      toast.success(t(($) => $['api.success'], { ns: 'common' }))
+      if (
+        !context ||
+        isLatestOptimisticSequence(
+          queryClient,
+          conversationScopeKey(conversationId),
+          context.sequence,
+        )
+      )
+        handleUpdateConversationList()
+    },
+  })
+  const handlePinConversation = useCallback(
+    (conversationId: string) => pinConversationAsync(conversationId).catch(noop),
+    [pinConversationAsync],
   )
   const handleUnpinConversation = useCallback(
-    async (conversationId: string) => {
-      try {
-        await unpinConversation(appSourceType, appId, conversationId)
-      } catch (error) {
-        reportRequestError(error)
-        return
-      }
-      toast.success(t(($) => $['api.success'], { ns: 'common' }))
-      handleUpdateConversationList()
-    },
-    [appSourceType, appId, t, handleUpdateConversationList],
+    (conversationId: string) => unpinConversationAsync(conversationId).catch(noop),
+    [unpinConversationAsync],
   )
   const [conversationDeleting, setConversationDeleting] = useState(false)
   const handleDeleteConversation = useCallback(
@@ -577,22 +683,63 @@ export const useChatWithHistory = (
       conversationDeleting,
     ],
   )
+  const renameMutationKey = useMemo(() => [...shareQueryKeys.conversations, 'rename'], [])
   const [conversationRenaming, setConversationRenaming] = useState(false)
-  const handleRenameConversation = useCallback(
-    async (conversationId: string, newName: string, { onSuccess }: Callback) => {
-      if (conversationRenaming) return
-      if (!newName.trim()) {
-        toast.error(t(($) => $['chat.conversationNameCanNotEmpty'], { ns: 'common' }))
-        return
+  const { mutateAsync: renameConversationAsync } = useMutation({
+    mutationKey: renameMutationKey,
+    meta: { errorToast: false },
+    mutationFn: ({
+      conversationId,
+      newName,
+    }: {
+      conversationId: string
+      newName: string
+      onSuccess: () => void
+    }) => renameConversation(appSourceType, appId, conversationId, newName),
+    onMutate: async ({ conversationId, newName }) => {
+      await cancelConversationListFetches()
+      const sequence = beginOptimisticSequence(queryClient, conversationScopeKey(conversationId))
+      const listKeys = [
+        pinnedConversationListQueryOptions.queryKey,
+        conversationListQueryOptions.queryKey,
+      ] as const
+      const previousNames = listKeys.map((queryKey) => ({
+        queryKey,
+        previousName: queryClient
+          .getQueryData(queryKey)
+          ?.data.find((item) => item.id === conversationId)?.name,
+      }))
+      // The renamed conversation can be in either list, so patch both optimistically.
+      for (const queryKey of listKeys) {
+        updateConversationList(
+          queryClient,
+          queryKey,
+          (data) =>
+            data && {
+              ...data,
+              data: data.data.map((item) =>
+                item.id === conversationId ? { ...item, name: newName } : item,
+              ),
+            },
+        )
       }
-      setConversationRenaming(true)
-      try {
-        await renameConversation(appSourceType, appId, conversationId, newName)
-        // The renamed conversation can be in either list, so patch both.
-        for (const queryKey of [
-          pinnedConversationListQueryOptions.queryKey,
-          conversationListQueryOptions.queryKey,
-        ]) {
+      return { sequence, previousNames }
+    },
+    onSuccess: (_data, variables) => {
+      variables.onSuccess()
+    },
+    onError: async (error, { conversationId }, context) => {
+      if (
+        context &&
+        isLatestOptimisticSequence(
+          queryClient,
+          conversationScopeKey(conversationId),
+          context.sequence,
+        )
+      ) {
+        await cancelConversationListFetches()
+        for (const { queryKey, previousName } of context.previousNames) {
+          if (previousName === undefined) continue
           updateConversationList(
             queryClient,
             queryKey,
@@ -600,27 +747,31 @@ export const useChatWithHistory = (
               data && {
                 ...data,
                 data: data.data.map((item) =>
-                  item.id === conversationId ? { ...item, name: newName } : item,
+                  item.id === conversationId ? { ...item, name: previousName } : item,
                 ),
               },
           )
         }
-        onSuccess()
-      } catch (error) {
-        reportRequestError(error)
+      }
+      reportRequestError(error)
+    },
+  })
+  const handleRenameConversation = useCallback(
+    async (conversationId: string, newName: string, { onSuccess }: Callback) => {
+      if (conversationRenaming || queryClient.isMutating({ mutationKey: renameMutationKey }) > 0)
+        return
+      if (!newName.trim()) {
+        toast.error(t(($) => $['chat.conversationNameCanNotEmpty'], { ns: 'common' }))
+        return
+      }
+      setConversationRenaming(true)
+      try {
+        await renameConversationAsync({ conversationId, newName, onSuccess }).catch(noop)
       } finally {
         setConversationRenaming(false)
       }
     },
-    [
-      appSourceType,
-      appId,
-      t,
-      conversationRenaming,
-      queryClient,
-      pinnedConversationListQueryOptions.queryKey,
-      conversationListQueryOptions.queryKey,
-    ],
+    [conversationRenaming, queryClient, renameConversationAsync, renameMutationKey, t],
   )
   const handleNewConversationCompleted = useCallback(
     (newConversationId: string) => {

@@ -1,11 +1,15 @@
 import type {
   DatasetListResponse,
+  DocumentDetailResponse,
   DocumentWithSegmentsListResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
+import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
+import type { DocumentStatusFields } from '../document-status'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { beginOptimisticSequence, isLatestOptimisticSequence } from '@/service/optimistic-sequence'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { resolveNextDocumentStatus } from '../document-status'
 import { addCreatedKeyToLists } from './shared'
 
 export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['datasets'] {
@@ -256,6 +260,33 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
           },
           pipelineExecutionLog: { get: { queryOptions: { staleTime: 0 } } },
         },
+        status: {
+          byAction: {
+            batch: {
+              patch: {
+                mutationOptions: {
+                  onMutate: async ({ params, query }, context) =>
+                    applyDocumentStatusOptimistically(
+                      consoleQuery,
+                      context.client,
+                      params.dataset_id,
+                      query?.document_id ?? [],
+                      params.action,
+                    ),
+                  onError: async (_error, { params }, onMutateResult, context) => {
+                    if (!(onMutateResult instanceof DocumentStatusSnapshot)) return
+                    await restoreDocumentStatusSnapshot(
+                      consoleQuery,
+                      context.client,
+                      params.dataset_id,
+                      onMutateResult,
+                    )
+                  },
+                },
+              },
+            },
+          },
+        },
         metadata: {
           post: {
             mutationOptions: {
@@ -405,5 +436,178 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
         },
       },
     },
+  }
+}
+
+class DocumentStatusSnapshot {
+  readonly sequences: Map<string, number>
+  readonly listSnapshots: Array<{
+    queryKey: QueryKey
+    previousByDocumentId: Map<string, DocumentStatusFields>
+  }>
+  readonly detailSnapshots: Array<{
+    queryKey: QueryKey
+    documentId: string
+    previous: DocumentStatusFields
+  }>
+
+  constructor(
+    sequences: Map<string, number>,
+    listSnapshots: Array<{
+      queryKey: QueryKey
+      previousByDocumentId: Map<string, DocumentStatusFields>
+    }>,
+    detailSnapshots: Array<{
+      queryKey: QueryKey
+      documentId: string
+      previous: DocumentStatusFields
+    }>,
+  ) {
+    this.sequences = sequences
+    this.listSnapshots = listSnapshots
+    this.detailSnapshots = detailSnapshots
+  }
+}
+
+function documentStatusScopes(query: ConsoleQuery, datasetId: string) {
+  const input = { params: { dataset_id: datasetId } }
+  return {
+    listsScope: {
+      queryKey: query.datasets.byDatasetId.documents.get.key({ type: 'query', input }),
+    },
+    detailsScope: {
+      queryKey: query.datasets.byDatasetId.documents.byDocumentId.get.key({
+        type: 'query',
+        input,
+      }),
+    },
+  }
+}
+
+function pickDocumentStatusFields(doc: DocumentStatusFields): DocumentStatusFields {
+  return {
+    enabled: doc.enabled,
+    archived: doc.archived,
+    display_status: doc.display_status,
+    indexing_status: doc.indexing_status,
+  }
+}
+
+async function applyDocumentStatusOptimistically(
+  query: ConsoleQuery,
+  client: QueryClient,
+  datasetId: string,
+  documentIds: string[],
+  action: string,
+): Promise<DocumentStatusSnapshot | undefined> {
+  if (documentIds.length === 0) return undefined
+
+  const { listsScope, detailsScope } = documentStatusScopes(query, datasetId)
+  if (client.isFetching(listsScope) || client.isFetching(detailsScope)) {
+    await Promise.all([client.cancelQueries(listsScope), client.cancelQueries(detailsScope)])
+  }
+
+  const targetIds = new Set(documentIds)
+  const sequences = new Map<string, number>()
+  for (const id of targetIds)
+    sequences.set(id, beginOptimisticSequence(client, `doc-status:${datasetId}:${id}`))
+
+  const listSnapshots: DocumentStatusSnapshot['listSnapshots'] = []
+  for (const [queryKey, list] of client.getQueriesData<DocumentWithSegmentsListResponse>(
+    listsScope,
+  )) {
+    if (!list) continue
+    const previousByDocumentId = new Map<string, DocumentStatusFields>()
+    for (const doc of list.data) {
+      if (targetIds.has(doc.id)) previousByDocumentId.set(doc.id, pickDocumentStatusFields(doc))
+    }
+    if (previousByDocumentId.size === 0) continue
+    listSnapshots.push({ queryKey, previousByDocumentId })
+    client.setQueriesData<DocumentWithSegmentsListResponse>(
+      { queryKey, exact: true },
+      (current) =>
+        current && {
+          ...current,
+          data: current.data.map((doc) =>
+            targetIds.has(doc.id) ? { ...doc, ...resolveNextDocumentStatus(doc, action) } : doc,
+          ),
+        },
+    )
+  }
+
+  const detailSnapshots: DocumentStatusSnapshot['detailSnapshots'] = []
+  for (const [queryKey, detail] of client.getQueriesData<DocumentDetailResponse>(detailsScope)) {
+    if (!detail || !targetIds.has(detail.id)) continue
+    detailSnapshots.push({
+      queryKey,
+      documentId: detail.id,
+      previous: pickDocumentStatusFields(detail),
+    })
+    client.setQueriesData<DocumentDetailResponse>({ queryKey, exact: true }, (current) =>
+      current && current.id === detail.id
+        ? { ...current, ...resolveNextDocumentStatus(current, action) }
+        : current,
+    )
+  }
+
+  return new DocumentStatusSnapshot(sequences, listSnapshots, detailSnapshots)
+}
+
+async function restoreDocumentStatusSnapshot(
+  query: ConsoleQuery,
+  client: QueryClient,
+  datasetId: string,
+  snapshot: DocumentStatusSnapshot,
+) {
+  const activeIds = new Set<string>()
+  for (const [id, sequence] of snapshot.sequences) {
+    if (isLatestOptimisticSequence(client, `doc-status:${datasetId}:${id}`, sequence))
+      activeIds.add(id)
+  }
+  if (activeIds.size === 0) return
+
+  const { listsScope, detailsScope } = documentStatusScopes(query, datasetId)
+  if (client.isFetching(listsScope) || client.isFetching(detailsScope)) {
+    await Promise.all([client.cancelQueries(listsScope), client.cancelQueries(detailsScope)])
+  }
+
+  for (const { queryKey, previousByDocumentId } of snapshot.listSnapshots) {
+    const restoreIds = new Map<string, DocumentStatusFields>()
+    for (const [id, fields] of previousByDocumentId) {
+      if (activeIds.has(id)) restoreIds.set(id, fields)
+    }
+    if (restoreIds.size === 0) continue
+    client.setQueriesData<DocumentWithSegmentsListResponse>(
+      { queryKey, exact: true },
+      (current) =>
+        current && {
+          ...current,
+          data: current.data.map((doc) => {
+            const previous = restoreIds.get(doc.id)
+            return previous
+              ? {
+                  ...doc,
+                  enabled: previous.enabled,
+                  archived: previous.archived,
+                  display_status: previous.display_status,
+                }
+              : doc
+          }),
+        },
+    )
+  }
+
+  for (const { queryKey, documentId, previous } of snapshot.detailSnapshots) {
+    if (!activeIds.has(documentId)) continue
+    client.setQueriesData<DocumentDetailResponse>({ queryKey, exact: true }, (current) =>
+      current && current.id === documentId
+        ? {
+            ...current,
+            enabled: previous.enabled,
+            archived: previous.archived,
+            display_status: previous.display_status,
+          }
+        : current,
+    )
   }
 }

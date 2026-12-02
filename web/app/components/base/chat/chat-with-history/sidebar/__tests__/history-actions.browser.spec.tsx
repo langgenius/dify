@@ -1,5 +1,6 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { createDeferred } from '@/test/deferred'
+import { apiError } from '@/test/fake-api'
 import { setupSidebarBrowser } from './sidebar-browser-fixture'
 
 const {
@@ -228,4 +229,75 @@ it('discards a cancelled rename before opening another conversation', async () =
   await expect.element(input).toHaveValue('Second conversation')
   await expect.element(input).toHaveFocus()
   expect(renameRoute()).not.toHaveBeenCalled()
+})
+
+it('optimistically moves pinned and unpinned conversations in sidebar DOM and rolls back on server error', async () => {
+  const pendingPin = createDeferred<unknown>()
+  pinRoute().mockReturnValueOnce(pendingPin.promise)
+  await renderSidebar({}, noBranding, true)
+
+  await operate('First conversation', 'pin')
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument()
+  await expect
+    .poll(() => conversationHistory().element().textContent)
+    .toMatch(/pinnedTitle.*Pinned conversation.*First conversation.*unpinnedTitle.*Second/)
+  await expect.poll(pinRoute).toHaveBeenCalledOnce()
+
+  pendingPin.reject(apiError({ status: 500, message: 'Pin failed' }))
+  await expect
+    .poll(() => conversationHistory().element().textContent)
+    .toMatch(/pinnedTitle.*Pinned conversation.*unpinnedTitle.*First conversation.*Second/)
+
+  const pendingUnpin = createDeferred<unknown>()
+  unpinRoute().mockReturnValueOnce(pendingUnpin.promise)
+  await operate('Pinned conversation', 'unpin')
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument()
+  await expect.element(page.getByText('share.chat.pinnedTitle')).not.toBeInTheDocument()
+  await expect
+    .poll(() => conversationHistory().element().textContent)
+    .toMatch(/Pinned conversation.*First conversation.*Second conversation/)
+  await expect.poll(unpinRoute).toHaveBeenCalledOnce()
+
+  pendingUnpin.reject(apiError({ status: 500, message: 'Unpin failed' }))
+  await expect
+    .poll(() => conversationHistory().element().textContent)
+    .toMatch(/pinnedTitle.*Pinned conversation.*unpinnedTitle.*First conversation.*Second/)
+})
+
+it('optimistically updates both sidebar and header on rename before settlement and rolls back on error', async () => {
+  const pendingRename = createDeferred<unknown>()
+  renameRoute().mockReturnValueOnce(pendingRename.promise)
+  await renderSidebar({ currentConversationId: '2' }, noBranding, true)
+
+  await operate('Second conversation', 'rename')
+  const input = page.getByRole('textbox', { name: 'common.chat.conversationName' })
+  await input.fill('Optimistic rename')
+  await userEvent.keyboard('{Enter}')
+
+  const hiddenSidebar = page.getByRole('complementary', {
+    name: 'Conversation history',
+    includeHidden: true,
+  })
+  const hiddenHeader = page.getByRole('region', {
+    name: 'Current conversation',
+    includeHidden: true,
+  })
+  await expect.poll(() => hiddenSidebar.element().textContent).toContain('Optimistic rename')
+  await expect.poll(() => hiddenHeader.element().textContent).toContain('Optimistic rename')
+  await expect
+    .element(page.getByRole('button', { name: 'common.operation.save' }))
+    .toHaveAttribute('aria-disabled', 'true')
+  await expect.poll(renameRoute).toHaveBeenCalledOnce()
+
+  pendingRename.reject(apiError({ status: 500, message: 'Rename failed' }))
+
+  await expect.poll(() => hiddenSidebar.element().textContent).not.toContain('Optimistic rename')
+  await expect.poll(() => hiddenHeader.element().textContent).toContain('Second conversation')
+  await page.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect
+    .element(conversationHistory().getByRole('button', { name: 'Second conversation' }))
+    .toBeVisible()
+  await expect
+    .element(currentConversation().getByRole('button', { name: 'Second conversation' }))
+    .toBeVisible()
 })

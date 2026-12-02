@@ -26,6 +26,8 @@ import { List } from '../list'
 const api = vi.hoisted(() => ({
   apps: vi.fn<typeof consoleClient.apps.get>(),
   delete: vi.fn<typeof consoleClient.apps.byAppId.delete>(),
+  star: vi.fn<typeof consoleClient.apps.byAppId.star.post>(),
+  unstar: vi.fn<typeof consoleClient.apps.byAppId.star.delete>(),
   starred: vi.fn<typeof consoleClient.apps.starred.get>(),
   online: vi.fn<typeof consoleClient.apps.workflows.onlineUsers.post>(),
   learn: vi.fn<typeof consoleClient.explore.apps.learnDify.get>(),
@@ -48,6 +50,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       'features.get': async () => createFeaturesFixture(),
       'apps.get': api.apps,
       'apps.byAppId.delete': api.delete,
+      'apps.byAppId.star.post': api.star,
+      'apps.byAppId.star.delete': api.unstar,
       'apps.starred.get': api.starred,
       'apps.workflows.onlineUsers.post': api.online,
       'explore.apps.learnDify.get': api.learn,
@@ -179,6 +183,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/')
   api.apps.mockReset().mockResolvedValue(page())
   api.delete.mockReset().mockResolvedValue(undefined)
+  api.star.mockReset().mockResolvedValue({ result: 'success' })
+  api.unstar.mockReset().mockResolvedValue({ result: 'success' })
   api.starred.mockReset().mockResolvedValue(page([]))
   api.online.mockReset().mockResolvedValue({ data: [] })
   api.learn.mockReset().mockResolvedValue({ recommended_apps: [learnApp] })
@@ -737,4 +743,86 @@ it('requires the exact app name and supports autofill before deleting from the c
   await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(api.delete).toHaveBeenCalledExactlyOnceWith({ params: { app_id: 'app-1' } })
+})
+
+it('optimistically promotes a starred app across sections on first frame and rolls back on failure', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const first = app({ id: 'app-1', name: 'Chat app', is_starred: false })
+    const second = app({ id: 'app-2', name: 'Workflow app', mode: 'workflow', is_starred: false })
+    api.apps.mockResolvedValue(page([first, second]))
+    api.starred.mockResolvedValue(page([]))
+    const pendingStar = createDeferred<{ result: 'success' }>()
+    api.star.mockReturnValueOnce(pendingStar.promise)
+
+    const { user } = await setup()
+    expect(screen.queryByRole('list', { name: 'app.studio.starred' })).not.toBeInTheDocument()
+
+    const allAppsList = screen.getByRole('list', { name: 'app.studio.allApps' })
+    const starButton = within(allAppsList).getByRole('button', {
+      name: 'app.studio.starApp: Chat app',
+    })
+    expect(starButton).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(starButton)
+
+    await waitFor(() => {
+      expect(starButton).toHaveAttribute('aria-pressed', 'true')
+      const starredList = screen.getByRole('list', { name: 'app.studio.starred' })
+      expect(within(starredList).getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+      expect(
+        within(starredList).getByRole('button', { name: 'app.studio.starApp: Chat app' }),
+      ).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    await act(async () => {
+      pendingStar.reject(new Error('Star failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Star failed'))
+    expect(screen.queryByRole('list', { name: 'app.studio.starred' })).not.toBeInTheDocument()
+    expect(starButton).toHaveAttribute('aria-pressed', 'false')
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('optimistically removes an unstarred app from starred list and still reports toast & rolls back on error after unmount', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const starredApp = app({ id: 'app-1', name: 'Chat app', is_starred: true })
+    const otherApp = app({ id: 'app-2', name: 'Workflow app', mode: 'workflow', is_starred: false })
+    api.apps.mockResolvedValue(page([starredApp, otherApp]))
+    api.starred.mockResolvedValue(page([starredApp]))
+    const pendingUnstar = createDeferred<{ result: 'success' }>()
+    api.unstar.mockReturnValueOnce(pendingUnstar.promise)
+
+    const { user } = await setup()
+    const starredList = screen.getByRole('list', { name: 'app.studio.starred' })
+    const allAppsList = screen.getByRole('list', { name: 'app.studio.allApps' })
+    const starredCardButton = within(starredList).getByRole('button', {
+      name: 'app.studio.starApp: Chat app',
+    })
+    const allAppsCardButton = within(allAppsList).getByRole('button', {
+      name: 'app.studio.starApp: Chat app',
+    })
+
+    await user.click(starredCardButton)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: 'app.studio.starred' })).not.toBeInTheDocument()
+      expect(allAppsCardButton).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    await act(async () => {
+      pendingUnstar.reject(new Error('Unstar failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Unstar failed'))
+    const restoredStarredList = screen.getByRole('list', { name: 'app.studio.starred' })
+    expect(within(restoredStarredList).getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+    expect(allAppsCardButton).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    errorToast.mockRestore()
+  }
 })

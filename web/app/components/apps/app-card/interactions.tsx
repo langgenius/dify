@@ -241,14 +241,24 @@ export function AppCardInteractions({
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
   const { push } = useRouter()
+  const handleStarError = useCallback(
+    (error: unknown) => {
+      toast.error(
+        error instanceof Error ? error.message : t(($) => $['studio.starFailed'], { ns: 'app' }),
+      )
+    },
+    [t],
+  )
   const { mutate: starApp, isPending: isStarring } = useMutation(
     consoleQuery.apps.byAppId.star.post.mutationOptions({
       meta: { errorToast: false },
+      onError: handleStarError,
     }),
   )
   const { mutate: unstarApp, isPending: isUnstarring } = useMutation(
     consoleQuery.apps.byAppId.star.delete.mutationOptions({
       meta: { errorToast: false },
+      onError: handleStarError,
     }),
   )
 
@@ -261,6 +271,7 @@ export function AppCardInteractions({
   const { exportWorkflowAppDsl, isExporting: isWorkflowAppDslExporting } = useExportWorkflowAppDsl()
   const isExporting = isAppDslExporting || isWorkflowAppDslExporting
   const isTogglingStar = isStarring || isUnstarring
+  const isStarred = isStarring ? true : isUnstarring ? false : Boolean(app.is_starred)
   const resourceMaintainer = app.maintainer ?? undefined
   const maintainerPermissionOptions = useMemo(
     () => ({
@@ -293,25 +304,9 @@ export function AppCardInteractions({
       if (isTogglingStar) return
 
       const mutateStar = pressed ? starApp : unstarApp
-      try {
-        mutateStar(
-          { params: { app_id: app.id } },
-          {
-            onError: (error) =>
-              toast.error(
-                error instanceof Error
-                  ? error.message
-                  : t(($) => $['studio.starFailed'], { ns: 'app' }),
-              ),
-          },
-        )
-      } catch (error) {
-        toast.error(
-          error instanceof Error ? error.message : t(($) => $['studio.starFailed'], { ns: 'app' }),
-        )
-      }
+      mutateStar({ params: { app_id: app.id } })
     },
-    [app.id, isTogglingStar, starApp, t, unstarApp],
+    [app.id, isTogglingStar, starApp, unstarApp],
   )
 
   const shouldShowEditOption = appACLCapabilities.canEdit
@@ -379,7 +374,7 @@ export function AppCardInteractions({
             <TooltipTrigger
               render={
                 <Toggle
-                  pressed={app.is_starred}
+                  pressed={isStarred}
                   disabled={isTogglingStar}
                   onPressedChange={handleToggleStar}
                   render={

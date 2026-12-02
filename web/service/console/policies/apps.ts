@@ -1,6 +1,11 @@
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AppPagination,
+  AppPartial,
+  GetAppsStarredData,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
-import type { QueryClient } from '@tanstack/react-query'
+import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { isDefinedError } from '@orpc/client'
@@ -10,6 +15,7 @@ import {
   markAppDeletionSucceeded,
 } from '@/service/app-deletion'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { beginOptimisticSequence, isLatestOptimisticSequence } from '@/service/optimistic-sequence'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   syncAppWorkflowVersionCaches,
@@ -586,27 +592,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
           },
         },
       },
-      // The app card's star toggle shows `is_starred` from these lists and stays disabled
-      // until they reload, so it never re-enables showing the old value.
+      // Optimistically update `is_starred` and the starred list on toggle, roll back on error,
+      // and keep the mutation pending until visible app lists reload after the latest toggle.
       star: {
-        delete: {
-          mutationOptions: {
-            onSuccess: (_data, _variables, _onMutateResult, context) =>
-              invalidateQueryKeys(context.client, [
-                consoleQuery.apps.get.key(),
-                consoleQuery.apps.starred.get.key(),
-              ]),
-          },
-        },
-        post: {
-          mutationOptions: {
-            onSuccess: (_data, _variables, _onMutateResult, context) =>
-              invalidateQueryKeys(context.client, [
-                consoleQuery.apps.get.key(),
-                consoleQuery.apps.starred.get.key(),
-              ]),
-          },
-        },
+        delete: starMutationPolicy(consoleQuery, false),
+        post: starMutationPolicy(consoleQuery, true),
       },
       // Trigger and MCP toggles keep their pending value until the refreshed state lands.
       triggerEnable: {
@@ -873,4 +863,290 @@ async function updateAgentsOfApp(
 
 function annotationListKey(query: ConsoleQuery, appId: string) {
   return query.apps.byAppId.annotations.key({ input: { params: { app_id: appId } } })
+}
+
+class AppStarSnapshot {
+  readonly sequence: number
+  readonly appsQueries: Array<{ queryKey: QueryKey; previousIsStarred: boolean | undefined }>
+  readonly appsInfiniteQueries: Array<{
+    queryKey: QueryKey
+    previousIsStarred: boolean | undefined
+  }>
+  readonly starredQueries: Array<{
+    queryKey: QueryKey
+    existed: boolean
+    item?: AppPartial
+    index: number
+  }>
+
+  constructor(
+    sequence: number,
+    appsQueries: Array<{ queryKey: QueryKey; previousIsStarred: boolean | undefined }>,
+    appsInfiniteQueries: Array<{ queryKey: QueryKey; previousIsStarred: boolean | undefined }>,
+    starredQueries: Array<{
+      queryKey: QueryKey
+      existed: boolean
+      item?: AppPartial
+      index: number
+    }>,
+  ) {
+    this.sequence = sequence
+    this.appsQueries = appsQueries
+    this.appsInfiniteQueries = appsInfiniteQueries
+    this.starredQueries = starredQueries
+  }
+}
+
+function starQueryScopes(query: ConsoleQuery) {
+  return {
+    appsQueriesScope: { queryKey: query.apps.get.key({ type: 'query' }) },
+    appsInfiniteScope: { queryKey: query.apps.get.key({ type: 'infinite' }) },
+    starredScope: { queryKey: query.apps.starred.get.key({ type: 'query' }) },
+  }
+}
+
+function appMatchesStarredQuery(queryKey: QueryKey, app: AppPartial): boolean {
+  const options = queryKey[1] as { input?: { query?: GetAppsStarredData['query'] } } | undefined
+  const query = options?.input?.query
+  if (!query) return true
+  if (query.mode && query.mode !== 'all' && app.mode !== query.mode) return false
+  const keyword = query.name?.trim().toLowerCase()
+  if (keyword && !app.name.toLowerCase().includes(keyword)) return false
+  if (query.creator_ids?.length && app.created_by && !query.creator_ids.includes(app.created_by))
+    return false
+  if (query.tag_ids?.length && !app.tags?.some((tag) => query.tag_ids!.includes(tag.id)))
+    return false
+  return true
+}
+
+function updateAppStarFlagInPage(
+  page: AppPagination,
+  appId: string,
+  isStarred: boolean | undefined,
+): AppPagination {
+  if (!page.data.some((item) => item.id === appId)) return page
+  return {
+    ...page,
+    data: page.data.map((item) => (item.id === appId ? { ...item, is_starred: isStarred } : item)),
+  }
+}
+
+function findAppInListCaches(
+  appId: string,
+  appsQueries: Array<[QueryKey, AppPagination | undefined]>,
+  appsInfiniteQueries: Array<[QueryKey, InfiniteData<AppPagination, unknown> | undefined]>,
+  starredQueries: Array<[QueryKey, AppPagination | undefined]>,
+): AppPartial | undefined {
+  for (const [, list] of appsInfiniteQueries) {
+    for (const page of list?.pages ?? []) {
+      const match = page.data.find((item) => item.id === appId)
+      if (match) return match
+    }
+  }
+  for (const [, list] of appsQueries) {
+    const match = list?.data.find((item) => item.id === appId)
+    if (match) return match
+  }
+  for (const [, list] of starredQueries) {
+    const match = list?.data.find((item) => item.id === appId)
+    if (match) return match
+  }
+  return undefined
+}
+
+async function applyAppStarOptimistically(
+  query: ConsoleQuery,
+  client: QueryClient,
+  appId: string,
+  nextStarred: boolean,
+): Promise<AppStarSnapshot> {
+  const { appsQueriesScope, appsInfiniteScope, starredScope } = starQueryScopes(query)
+  if (
+    client.isFetching(appsQueriesScope) ||
+    client.isFetching(appsInfiniteScope) ||
+    client.isFetching(starredScope)
+  ) {
+    await Promise.all([
+      client.cancelQueries(appsQueriesScope),
+      client.cancelQueries(appsInfiniteScope),
+      client.cancelQueries(starredScope),
+    ])
+  }
+
+  const sequence = beginOptimisticSequence(client, `app-star:${appId}`)
+  const appsQueries = client.getQueriesData<AppPagination>(appsQueriesScope)
+  const appsInfiniteQueries =
+    client.getQueriesData<InfiniteData<AppPagination, unknown>>(appsInfiniteScope)
+  const starredQueries = client.getQueriesData<AppPagination>(starredScope)
+  const targetApp = findAppInListCaches(appId, appsQueries, appsInfiniteQueries, starredQueries)
+
+  const snapshot = new AppStarSnapshot(sequence, [], [], [])
+
+  for (const [queryKey, list] of appsQueries) {
+    const match = list?.data.find((item) => item.id === appId)
+    if (!match) continue
+    snapshot.appsQueries.push({ queryKey, previousIsStarred: match.is_starred })
+    client.setQueriesData<AppPagination>(
+      { queryKey, exact: true },
+      (current) => current && updateAppStarFlagInPage(current, appId, nextStarred),
+    )
+  }
+
+  for (const [queryKey, list] of appsInfiniteQueries) {
+    const match = list?.pages.flatMap((page) => page.data).find((item) => item.id === appId)
+    if (!match) continue
+    snapshot.appsInfiniteQueries.push({ queryKey, previousIsStarred: match.is_starred })
+    client.setQueriesData<InfiniteData<AppPagination, unknown>>(
+      { queryKey, exact: true },
+      (current) =>
+        current && {
+          ...current,
+          pages: current.pages.map((page) => updateAppStarFlagInPage(page, appId, nextStarred)),
+        },
+    )
+  }
+
+  for (const [queryKey, list] of starredQueries) {
+    if (!list) continue
+    const index = list.data.findIndex((item) => item.id === appId)
+    const existed = index !== -1
+    if (!existed && (!nextStarred || !targetApp || !appMatchesStarredQuery(queryKey, targetApp)))
+      continue
+    snapshot.starredQueries.push({
+      queryKey,
+      existed,
+      item: existed ? list.data[index] : undefined,
+      index,
+    })
+    client.setQueriesData<AppPagination>({ queryKey, exact: true }, (current) => {
+      if (!current) return current
+      if (!nextStarred) {
+        if (!current.data.some((item) => item.id === appId)) return current
+        const total = Math.max(0, current.total - 1)
+        return {
+          ...current,
+          data: current.data.filter((item) => item.id !== appId),
+          total,
+          has_more: current.page * current.limit < total,
+        }
+      }
+      if (current.data.some((item) => item.id === appId))
+        return updateAppStarFlagInPage(current, appId, true)
+      if (!targetApp) return current
+      const total = current.total + 1
+      return {
+        ...current,
+        data: [{ ...targetApp, is_starred: true }, ...current.data],
+        total,
+        has_more: current.page * current.limit < total,
+      }
+    })
+  }
+
+  return snapshot
+}
+
+async function restoreAppStarSnapshot(
+  query: ConsoleQuery,
+  client: QueryClient,
+  appId: string,
+  snapshot: AppStarSnapshot,
+) {
+  if (!isLatestOptimisticSequence(client, `app-star:${appId}`, snapshot.sequence)) return
+
+  const { appsQueriesScope, appsInfiniteScope, starredScope } = starQueryScopes(query)
+  if (
+    client.isFetching(appsQueriesScope) ||
+    client.isFetching(appsInfiniteScope) ||
+    client.isFetching(starredScope)
+  ) {
+    await Promise.all([
+      client.cancelQueries(appsQueriesScope),
+      client.cancelQueries(appsInfiniteScope),
+      client.cancelQueries(starredScope),
+    ])
+  }
+
+  for (const { queryKey, previousIsStarred } of snapshot.appsQueries) {
+    client.setQueriesData<AppPagination>(
+      { queryKey, exact: true },
+      (current) => current && updateAppStarFlagInPage(current, appId, previousIsStarred),
+    )
+  }
+
+  for (const { queryKey, previousIsStarred } of snapshot.appsInfiniteQueries) {
+    client.setQueriesData<InfiniteData<AppPagination, unknown>>(
+      { queryKey, exact: true },
+      (current) =>
+        current && {
+          ...current,
+          pages: current.pages.map((page) =>
+            updateAppStarFlagInPage(page, appId, previousIsStarred),
+          ),
+        },
+    )
+  }
+
+  for (const entry of snapshot.starredQueries) {
+    client.setQueriesData<AppPagination>({ queryKey: entry.queryKey, exact: true }, (current) => {
+      if (!current) return current
+      if (entry.existed && entry.item) {
+        if (current.data.some((item) => item.id === appId)) {
+          return {
+            ...current,
+            data: current.data.map((item) => (item.id === appId ? entry.item! : item)),
+          }
+        }
+        const nextData = current.data.slice()
+        nextData.splice(Math.min(entry.index, nextData.length), 0, entry.item)
+        const total = current.total + 1
+        return {
+          ...current,
+          data: nextData,
+          total,
+          has_more: current.page * current.limit < total,
+        }
+      }
+      if (!current.data.some((item) => item.id === appId)) return current
+      const total = Math.max(0, current.total - 1)
+      return {
+        ...current,
+        data: current.data.filter((item) => item.id !== appId),
+        total,
+        has_more: current.page * current.limit < total,
+      }
+    })
+  }
+}
+
+type AppStarPolicy = NonNullable<
+  NonNullable<NonNullable<NonNullable<ConsolePolicies['apps']>['byAppId']>['star']>['post']
+>
+
+function starMutationPolicy(consoleQuery: ConsoleQuery, starred: boolean): AppStarPolicy {
+  return {
+    mutationOptions: {
+      onMutate: ({ params }, context) =>
+        applyAppStarOptimistically(consoleQuery, context.client, params.app_id, starred),
+      onError: (_error, { params }, onMutateResult, context) => {
+        if (!(onMutateResult instanceof AppStarSnapshot)) return
+        return restoreAppStarSnapshot(consoleQuery, context.client, params.app_id, onMutateResult)
+      },
+      onSuccess: (_data, { params }, onMutateResult, context) => {
+        if (
+          onMutateResult instanceof AppStarSnapshot &&
+          !isLatestOptimisticSequence(
+            context.client,
+            `app-star:${params.app_id}`,
+            onMutateResult.sequence,
+          )
+        )
+          return
+        return invalidateQueryKeys(context.client, [
+          consoleQuery.apps.get.key(),
+          consoleQuery.apps.starred.get.key(),
+        ])
+      },
+    },
+  }
 }

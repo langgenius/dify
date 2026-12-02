@@ -7,12 +7,13 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { isDocumentDisplayStatus } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
+import { resolveNextDocumentStatus } from '@/service/console/document-status'
 import { asyncRunSafe } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
 import { useIndexStatus } from './hooks'
@@ -54,11 +55,13 @@ const StatusItem = ({
 
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const DOC_INDEX_STATUS_MAP = useIndexStatus()
-  const localStatus = status.toLowerCase() as keyof typeof DOC_INDEX_STATUS_MAP
-  const statusItem = DOC_INDEX_STATUS_MAP[localStatus]
-  const { enabled = false, archived = false, id = '' } = detail || {}
+  const { id = '' } = detail || {}
   const documents = consoleQuery.datasets.byDatasetId.documents
-  const { mutateAsync: changeDocumentStatus } = useMutation(
+  const {
+    mutateAsync: changeDocumentStatus,
+    isPending: isChangingStatus,
+    variables: statusVariables,
+  } = useMutation(
     documents.status.byAction.batch.patch.mutationOptions({
       meta: { errorToast: false },
     }),
@@ -66,34 +69,57 @@ const StatusItem = ({
   const { mutateAsync: deleteDocuments } = useMutation(
     documents.delete.mutationOptions({ meta: { errorToast: false } }),
   )
+  const pendingStatusChangeRef = React.useRef(false)
+  const pendingStatusAction = isChangingStatus ? statusVariables?.params.action : undefined
+  const optimisticFields = pendingStatusAction
+    ? resolveNextDocumentStatus(
+        {
+          enabled: detail?.enabled,
+          archived: detail?.archived,
+          display_status: status,
+        },
+        pendingStatusAction,
+      )
+    : undefined
+  const enabled = optimisticFields?.enabled ?? detail?.enabled ?? false
+  const archived = optimisticFields?.archived ?? detail?.archived ?? false
+  const effectiveStatus = isDocumentDisplayStatus(optimisticFields?.display_status)
+    ? optimisticFields.display_status
+    : status
+  const localStatus = effectiveStatus.toLowerCase() as keyof typeof DOC_INDEX_STATUS_MAP
+  const statusItem = DOC_INDEX_STATUS_MAP[localStatus]
   const onOperate = async (operationName: OperationName) => {
     if (!canEdit) return
+    const isStatusMutation = operationName === 'enable' || operationName === 'disable'
+    if (isStatusMutation && (pendingStatusChangeRef.current || isChangingStatus)) return
+    if (isStatusMutation) pendingStatusChangeRef.current = true
 
-    const [e] = await asyncRunSafe(
-      operationName === 'enable' || operationName === 'disable'
-        ? changeDocumentStatus({
-            params: { dataset_id: datasetId, action: operationName },
-            query: { document_id: [id] },
-          })
-        : deleteDocuments({ params: { dataset_id: datasetId }, query: { document_id: [id] } }),
-    )
-    if (!e) {
-      onUpdate?.(operationName)
-    } else {
-      toast.error(
-        getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+    try {
+      const [e] = await asyncRunSafe(
+        isStatusMutation
+          ? changeDocumentStatus({
+              params: { dataset_id: datasetId, action: operationName },
+              query: { document_id: [id] },
+            })
+          : deleteDocuments({ params: { dataset_id: datasetId }, query: { document_id: [id] } }),
       )
+      if (!e) {
+        onUpdate?.(operationName)
+      } else {
+        toast.error(
+          getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
+      }
+    } finally {
+      if (isStatusMutation) pendingStatusChangeRef.current = false
     }
   }
-  const { run: handleSwitch } = useDebounceFn(
-    (operationName: OperationName) => {
-      if (!canEdit) return
-      if (operationName === 'enable' && enabled) return
-      if (operationName === 'disable' && !enabled) return
-      onOperate(operationName)
-    },
-    { wait: 500 },
-  )
+  const handleSwitch = (operationName: 'enable' | 'disable') => {
+    if (!canEdit || pendingStatusChangeRef.current || isChangingStatus || archived) return
+    if (operationName === 'enable' && enabled) return
+    if (operationName === 'disable' && !enabled) return
+    void onOperate(operationName)
+  }
   const embedding = useMemo(() => {
     return ['queuing', 'indexing', 'paused'].includes(localStatus)
   }, [localStatus])

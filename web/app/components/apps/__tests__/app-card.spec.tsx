@@ -356,6 +356,51 @@ describe('AppCard', () => {
     })
   })
 
+  it('optimistically sets aria-pressed on star before resolution and rolls back with toast on error', async () => {
+    const user = userEvent.setup()
+    const pendingStar = createDeferred<{ result: 'success' }>()
+    api.star.mockReturnValueOnce(pendingStar.promise)
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(starToggle)
+
+    await waitFor(() => expect(starToggle).toHaveAttribute('aria-pressed', 'true'))
+    expect(api.star).toHaveBeenCalledExactlyOnceWith({ params: { app_id: mockApp.id } })
+
+    await act(async () => {
+      pendingStar.reject(new Error('Star failed'))
+    })
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Star failed'))
+    expect(starToggle).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('optimistically clears aria-pressed on unstar before resolution and rolls back with toast on error', async () => {
+    const user = userEvent.setup()
+    const pendingUnstar = createDeferred<{ result: 'success' }>()
+    api.unstar.mockReturnValueOnce(pendingUnstar.promise)
+    const starredApp = createMockApp({ is_starred: true })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={starredApp} />)
+
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(starToggle)
+
+    await waitFor(() => expect(starToggle).toHaveAttribute('aria-pressed', 'false'))
+    expect(api.unstar).toHaveBeenCalledExactlyOnceWith({ params: { app_id: starredApp.id } })
+
+    await act(async () => {
+      pendingUnstar.reject(new Error('Unstar failed'))
+    })
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Unstar failed'))
+    expect(starToggle).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('should expose the same operations from the card context menu', async () => {
     const user = userEvent.setup()
     render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)

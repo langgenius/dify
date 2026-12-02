@@ -22,17 +22,35 @@ const setup = async () => {
   const invalidateQueries = vi.spyOn(client, 'invalidateQueries')
   const resetQueries = vi.spyOn(client, 'resetQueries')
   const context: MutationFunctionContext = { client, meta: undefined }
-  const success = (options: { onSuccess?: unknown }, data: unknown, variables: unknown) =>
-    (options.onSuccess as MutationCallback)(data, variables, undefined, context)
-  const settled = (options: { onSettled?: unknown }, data: unknown, variables: unknown) =>
-    (options.onSettled as MutationCallback)(data, null, variables, undefined, context)
+  const mutate = (options: { onMutate?: unknown }, variables: unknown) =>
+    (options.onMutate as MutationCallback)(variables, context)
+  const fail = (
+    options: { onError?: unknown },
+    error: unknown,
+    variables: unknown,
+    snapshot: unknown,
+  ) => (options.onError as MutationCallback)(error, variables, snapshot, context)
+  const success = (
+    options: { onSuccess?: unknown },
+    data: unknown,
+    variables: unknown,
+    snapshot?: unknown,
+  ) => (options.onSuccess as MutationCallback)(data, variables, snapshot, context)
+  const settled = (
+    options: { onSettled?: unknown },
+    data: unknown,
+    variables: unknown,
+    snapshot?: unknown,
+  ) => (options.onSettled as MutationCallback)(data, null, variables, snapshot, context)
   const invalidatedKeys = () =>
     invalidateQueries.mock.calls.map(([filters]) => filters?.queryKey as QueryKey)
   return {
     client,
     consoleQuery,
+    fail,
     invalidateQueries,
     invalidatedKeys,
+    mutate,
     resetQueries,
     settled,
     success,
@@ -651,5 +669,159 @@ describe('policy writes and reads started before them', () => {
     await pendingRead
 
     expect(client.getQueryData(queryKey)).toEqual(testCase.written)
+  })
+})
+
+describe('app star optimistic policies', () => {
+  const createPage = (items: Array<{ id: string; name: string; is_starred: boolean }>) => ({
+    data: items,
+    page: 1,
+    limit: 30,
+    total: items.length,
+    has_more: false,
+  })
+
+  it('optimistically updates app lists and starred list on star and invalidates latest success', async () => {
+    const { client, consoleQuery, invalidatedKeys, mutate, success } = await setup()
+    const targetApp = { id: 'app-1', name: 'App One', is_starred: false }
+    const otherApp = { id: 'app-2', name: 'App Two', is_starred: false }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const infiniteKey = consoleQuery.apps.get.infiniteKey({
+      input: () => ({}),
+      initialPageParam: 1,
+    })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+
+    client.setQueryData(appsKey, createPage([targetApp, otherApp]) as never)
+    client.setQueryData(infiniteKey, {
+      pages: [createPage([targetApp, otherApp])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(starredKey, createPage([]) as never)
+
+    const cancelQueries = vi.spyOn(client, 'cancelQueries')
+    const staleRead = createDeferred<unknown>()
+    const pendingRead = client
+      .query({ queryKey: appsKey, queryFn: () => staleRead.promise, staleTime: 0 })
+      .catch(() => undefined)
+
+    const options = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
+    const snapshot = await mutate(options, variables)
+    staleRead.resolve(createPage([targetApp, otherApp]))
+    await pendingRead
+
+    expect(cancelQueries).toHaveBeenCalled()
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: false },
+      ],
+    })
+    expect(client.getQueryData(infiniteKey)).toMatchObject({
+      pages: [
+        {
+          data: [
+            { id: 'app-1', is_starred: true },
+            { id: 'app-2', is_starred: false },
+          ],
+        },
+      ],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-1', is_starred: true }],
+      total: 1,
+    })
+
+    await success(options, { result: 'success' }, variables, snapshot)
+    expect(invalidatedKeys()).toEqual([
+      consoleQuery.apps.get.key(),
+      consoleQuery.apps.starred.get.key(),
+    ])
+  })
+
+  it('restores starred position and unstar flags cleanly on unstar failure', async () => {
+    const { client, consoleQuery, fail, mutate } = await setup()
+    const first = { id: 'app-1', name: 'App One', is_starred: true }
+    const second = { id: 'app-2', name: 'App Two', is_starred: true }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const infiniteKey = consoleQuery.apps.get.infiniteKey({
+      input: () => ({}),
+      initialPageParam: 1,
+    })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+
+    client.setQueryData(appsKey, createPage([first, second]) as never)
+    client.setQueryData(infiniteKey, {
+      pages: [createPage([first, second])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(starredKey, createPage([first, second]) as never)
+
+    const options = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
+    const snapshot = await mutate(options, variables)
+
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-2', is_starred: true }],
+      total: 1,
+    })
+
+    await fail(options, new Error('Network error'), variables, snapshot)
+
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+    })
+    expect(client.getQueryData(infiniteKey)).toMatchObject({
+      pages: [
+        {
+          data: [
+            { id: 'app-1', is_starred: true },
+            { id: 'app-2', is_starred: true },
+          ],
+        },
+      ],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+      total: 2,
+    })
+  })
+
+  it('prevents a superseded star failure or success from overwriting a newer unstar', async () => {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate, success } = await setup()
+    const app = { id: 'app-1', name: 'App One', is_starred: false }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+    client.setQueryData(appsKey, createPage([app]) as never)
+    client.setQueryData(starredKey, createPage([]) as never)
+
+    const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
+
+    const starSnapshot = await mutate(starOptions, variables)
+    const unstarSnapshot = await mutate(unstarOptions, variables)
+
+    // Superseded star failure/success must not revert or invalidate newer unstar state
+    await fail(starOptions, new Error('Late failure'), variables, starSnapshot)
+    await success(starOptions, { result: 'success' }, variables, starSnapshot)
+    expect(invalidatedKeys()).toEqual([])
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [{ id: 'app-1', is_starred: false }],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({ data: [], total: 0 })
+
+    await success(unstarOptions, { result: 'success' }, variables, unstarSnapshot)
+    expect(invalidatedKeys()).toEqual([
+      consoleQuery.apps.get.key(),
+      consoleQuery.apps.starred.get.key(),
+    ])
   })
 })

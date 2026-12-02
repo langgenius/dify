@@ -66,31 +66,78 @@ it.each([
 )
 
 it.each([
-  { enabled: false, action: 'enable' },
-  { enabled: true, action: 'disable' },
-])('debounces $action and reports the successful operation', async ({ enabled, action }) => {
-  const user = userEvent.setup()
-  const onUpdate = vi.fn()
-  show({ detail: { ...detail, enabled }, onUpdate })
-  const toggle = screen.getByRole('switch', { name: 'datasetDocuments.list.status.available' })
-  await user.click(toggle)
-  await user.click(toggle)
-  expect(changeStatus).not.toHaveBeenCalled()
-  await waitFor(() =>
+  {
+    initialStatus: 'disabled' as const,
+    enabled: false,
+    action: 'enable',
+    expectedLabel: 'datasetDocuments.list.status.available',
+  },
+  {
+    initialStatus: 'available' as const,
+    enabled: true,
+    action: 'disable',
+    expectedLabel: 'datasetDocuments.list.status.disabled',
+  },
+])(
+  'optimistically updates $action on click, deduplicates rapid clicks while pending, and notifies on settle',
+  async ({ initialStatus, enabled, action, expectedLabel }) => {
+    const user = userEvent.setup()
+    let resolveRequest!: (value: { result: 'success' }) => void
+    changeStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve
+        }),
+    )
+    const onUpdate = vi.fn()
+    show({
+      status: initialStatus,
+      detail: { ...detail, enabled },
+      onUpdate,
+    })
+    const toggle = screen.getByRole('switch')
+    await user.click(toggle)
+    // Immediate optimistic flip & API call while the network request is still in-flight
     expect(changeStatus).toHaveBeenCalledExactlyOnceWith({
       params: { dataset_id: 'dataset-1', action },
       query: { document_id: ['doc-1'] },
-    }),
-  )
-  expect(onUpdate).toHaveBeenCalledExactlyOnceWith(action)
-})
+    })
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute('aria-checked', String(!enabled))
+      expect(screen.getByText(expectedLabel)).toBeInTheDocument()
+    })
+    expect(onUpdate).not.toHaveBeenCalled()
 
-it('reports failed status changes without notifying the owner of success', async () => {
+    await user.click(toggle)
+    expect(changeStatus).toHaveBeenCalledTimes(1)
+
+    resolveRequest({ result: 'success' })
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith(action))
+  },
+)
+
+it('rolls back optimistic switch state and reports failed status changes', async () => {
   const user = userEvent.setup()
-  changeStatus.mockRejectedValueOnce(new Error('Unavailable'))
+  let rejectRequest!: (error: Error) => void
+  changeStatus.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectRequest = reject
+      }),
+  )
   const onUpdate = vi.fn()
-  show({ detail: { ...detail, enabled: false }, onUpdate })
-  await user.click(screen.getByRole('switch'))
+  show({ status: 'disabled', detail: { ...detail, enabled: false }, onUpdate })
+  const toggle = screen.getByRole('switch')
+
+  await user.click(toggle)
+  await waitFor(() => {
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+  })
+
+  rejectRequest(new Error('Unavailable'))
   await waitFor(() => expect(toastError).toHaveBeenCalledWith('Unavailable'))
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  expect(screen.getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
   expect(onUpdate).not.toHaveBeenCalled()
 })
