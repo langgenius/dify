@@ -17,6 +17,11 @@ from services.knowledge_fs.feature_service import get_knowledge_fs_features
 logger = logging.getLogger(__name__)
 
 
+def _feature_quota(info: billing.QuotaFeatureInfo) -> feature_entities.Quota:
+    """Copy a validated Billing quota without reinterpreting usage, limits, or reset dates."""
+    return feature_entities.Quota(usage=info.usage, limit=info.limit, reset_date=info.reset_date)
+
+
 @dataclass(frozen=True)
 class ProviderCatalogBilling:
     """Lazy Billing reads for one workspace catalog. An outage disables only billing-backed routes.
@@ -290,8 +295,8 @@ class FeatureService:
         features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
 
     @classmethod
-    def _lift_plan_quotas(cls, features: feature_entities.FeatureModel):
-        """Subscription quotas only exist on Cloud; other editions report them as unlimited."""
+    def _lift_plan_quotas(cls, features: feature_entities.FeatureModel) -> None:
+        """Set plan quotas on a non-Cloud workspace to unlimited without reading Billing."""
         features.members = feature_entities.LimitationModel(size=0, limit=0)
         features.apps = feature_entities.LimitationModel(size=0, limit=0)
         features.annotation_quota_limit = feature_entities.LimitationModel(size=0, limit=0)
@@ -300,6 +305,7 @@ class FeatureService:
             features.vector_space = feature_entities.LimitationModel(size=0, limit=-1)
         features.trigger_event = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
         features.api_rate_limit = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
+        features.app_runs = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
 
     @classmethod
     def _fulfill_params_from_workspace_info(cls, features: feature_entities.FeatureModel, tenant_id: str) -> None:
@@ -316,6 +322,11 @@ class FeatureService:
         tenant_id: str,
         exclude_vector_space: bool = False,
     ) -> None:
+        """Populate a Cloud workspace's features from its subscription and quota snapshots.
+
+        App Runs is read-only here: Billing owns the quota and Gateway charges invocations.
+        A successful reply without App Runs leaves that quota unknown; Billing failures propagate.
+        """
         if exclude_vector_space:
             billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
         else:
@@ -324,20 +335,16 @@ class FeatureService:
         features.billing.subscription.plan = CloudPlan(billing_info.subscription.plan)
         features.billing.subscription.interval = billing_info.subscription.interval
         features.education.activated = billing_info.subscription.education
-        features_usage_info = BillingService.get_quota_info(tenant_id)
+        quota_info = BillingService.get_quota_info(tenant_id)
 
         if features.billing.subscription.plan != CloudPlan.SANDBOX:
             features.webapp_copyright_enabled = True
         else:
             features.is_allow_transfer_workspace = False
 
-        features.trigger_event.usage = features_usage_info.trigger_event.usage
-        features.trigger_event.limit = features_usage_info.trigger_event.limit
-        features.trigger_event.reset_date = features_usage_info.trigger_event.reset_date
-
-        features.api_rate_limit.usage = features_usage_info.api_rate_limit.usage
-        features.api_rate_limit.limit = features_usage_info.api_rate_limit.limit
-        features.api_rate_limit.reset_date = features_usage_info.api_rate_limit.reset_date
+        features.trigger_event = _feature_quota(quota_info.trigger_event)
+        features.api_rate_limit = _feature_quota(quota_info.api_rate_limit)
+        features.app_runs = _feature_quota(quota_info.app_runs) if quota_info.app_runs is not None else None
 
         features.members.size = billing_info.members.size
         features.members.limit = billing_info.members.limit
