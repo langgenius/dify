@@ -93,14 +93,15 @@ export function LogExportProgressContent<
     else statusText = t(($) => $['export.progressPreparing'], { ns: 'appLog' })
   }
 
+  const showCancel = !statusError && task?.status === 'pending'
+
   let alertText: string | undefined
   if (statusError) alertText = t(($) => $['export.statusFailed'], { ns: 'appLog' })
   else if (failed) alertText = t(($) => $['export.failed'], { ns: 'appLog' })
-  else if (cancellation.failed) alertText = t(($) => $['export.cancelFailed'], { ns: 'appLog' })
+  else if (showCancel && cancellation.failed)
+    alertText = t(($) => $['export.cancelFailed'], { ns: 'appLog' })
   else if (active && emailNotification?.updateFailed)
     alertText = t(($) => $['export.emailUpdateFailed'], { ns: 'appLog' })
-
-  const showCancel = !statusError && task?.status === 'pending'
 
   return (
     <>

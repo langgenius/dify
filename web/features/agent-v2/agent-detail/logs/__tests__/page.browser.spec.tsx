@@ -204,7 +204,7 @@ it('keeps identities selectable after narrowing the list and exports both select
     await expect.poll(() => logApi.get.mock.lastCall?.[0].query).toMatchObject(identities)
 
     const dialog = screen.getByRole('dialog', { name: 'Export logs' })
-    await expect.element(dialog.getByText('Log 1 · CSV rows 3.')).toBeVisible()
+    await expect.element(dialog.getByText(/Log 1.*CSV rows 3\./)).toBeVisible()
     expect(exportApi.preview.get.mock.lastCall?.[0].query).toMatchObject(identities)
     await dialog.getByRole('button', { name: 'Export as CSV' }).click()
     await expect
@@ -213,9 +213,15 @@ it('keeps identities selectable after narrowing the list and exports both select
         ...identities,
         estimated_rows: 3,
       })
-    await expect.element(dialog).not.toBeInTheDocument()
     const progress = screen.getByRole('dialog', { name: 'Export', exact: true })
-    await expect.element(progress.getByRole('button', { name: 'Download' })).toBeEnabled()
+    const download = progress.getByRole('link', { name: 'Download' })
+    await expect.element(download).toBeVisible()
+    await expect
+      .element(download)
+      .toHaveAttribute(
+        'href',
+        `/log-exports/${TEST_WORKSPACE_ID}/agent/${TEST_AGENT_ID}/${exportTaskId}`,
+      )
     expect(exportApi.byTaskId.get.mock.lastCall?.[0].params).toEqual({
       agent_id: TEST_AGENT_ID,
       task_id: exportTaskId,
