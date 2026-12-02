@@ -211,11 +211,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/log/filter.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/app/text-generate/item/index.tsx": {
     "dify/require-disable-directive-description": {
       "count": 4
@@ -227,11 +222,6 @@
   "web/app/components/app/text-generate/item/result-tab.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/app/workflow-log/filter.tsx": {
-    "react/only-export-components": {
-      "count": 1
     }
   },
   "web/app/components/base/agent-log-modal/index.tsx": {
