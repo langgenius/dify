@@ -258,13 +258,16 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                       <Separator decorative orientation="vertical" className="mx-2 h-3.5" />
                     </>
                   )}
-                  <div className="flex items-center">
+                  <div
+                    role="presentation"
+                    className="flex items-center"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <Switch
                       size="md"
                       aria-label={t(($) => $['batchAction.enable'], { ns: 'dataset' })}
                       disabled={!canEdit || archived || detail?.status !== 'completed'}
                       checked={enabled}
-                      onClick={(e) => e.stopPropagation()}
                       onCheckedChange={async (val) => {
                         await onChangeSwitch?.(val, id)
                       }}
