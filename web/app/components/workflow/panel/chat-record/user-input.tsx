@@ -19,7 +19,7 @@ const UserInput = ({ variables = [], initialExpanded = true }: UserInputProps) =
 
   return (
     <div
-      className={`rounded-xl border ${!expanded ? 'border-components-panel-border-subtle bg-components-panel-on-panel-item-bg shadow-none' : 'border-transparent bg-white shadow-xs'} `}
+      className={`rounded-xl border ${!expanded ? 'border-components-panel-border-subtle bg-components-panel-on-panel-item-bg shadow-none' : 'border-transparent bg-components-panel-bg shadow-xs'} `}
     >
       <button
         type="button"
