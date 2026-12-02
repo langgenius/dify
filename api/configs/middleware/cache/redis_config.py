@@ -1,6 +1,8 @@
 from pydantic import Field, NonNegativeInt, PositiveFloat, PositiveInt, field_validator
 from pydantic_settings import BaseSettings
 
+DEFAULT_REDIS_MAX_CONNECTIONS = 2**31
+
 
 class RedisConfig(BaseSettings):
     """
@@ -118,7 +120,7 @@ class RedisConfig(BaseSettings):
     )
 
     REDIS_MAX_CONNECTIONS: PositiveInt | None = Field(
-        description="Maximum connections in the Redis connection pool (unset for library default)",
+        description="Maximum connections in the Redis connection pool (unset for the Dify default)",
         default=None,
     )
 
@@ -157,6 +159,11 @@ class RedisConfig(BaseSettings):
     REDIS_KEEPALIVE_IDLE: PositiveInt = Field(default=30, description="redis keepalive idle timeout")
     REDIS_KEEPALIVE_INTERVAL: PositiveInt = Field(default=10, description="redis keepalive interval")
     REDIS_KEEPALIVE_COUNT: PositiveInt = Field(default=10, description="redis keepalive count")
+
+    @property
+    def redis_max_connections(self) -> int:
+        """Return the configured limit, keeping the existing pool capacity when unset."""
+        return self.REDIS_MAX_CONNECTIONS or DEFAULT_REDIS_MAX_CONNECTIONS
 
     @field_validator("REDIS_MAX_CONNECTIONS", mode="before")
     @classmethod

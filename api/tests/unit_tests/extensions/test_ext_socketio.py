@@ -38,15 +38,13 @@ def test_build_redis_options_includes_tls_options_for_rediss(config_overrides: C
     assert options["ssl_keyfile"] == "/key.pem"
 
 
-def test_build_redis_options_omits_socket_timeout(config_overrides: Callable[..., None]) -> None:
-    # socket_timeout must not be passed to RedisManager because the pub/sub
-    # listen loop blocks indefinitely between messages; a read timeout there
-    # triggers an infinite reconnect storm (issue #39423).
+def test_build_redis_options_disables_socket_timeout(config_overrides: Callable[..., None]) -> None:
+    """Keep the cross-process listener waiting across idle periods without a read timeout."""
     config_overrides(REDIS_SOCKET_TIMEOUT=5.0)
 
     options = ext_socketio._build_redis_options("redis://redis.example.com:6380/3")
 
-    assert "socket_timeout" not in options
+    assert options["socket_timeout"] is None
     assert "socket_connect_timeout" in options
 
 
