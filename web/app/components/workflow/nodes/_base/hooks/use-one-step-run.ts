@@ -17,7 +17,7 @@ import { produce } from 'immer'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
@@ -45,7 +45,7 @@ import QuestionClassifyDefault from '@/app/components/workflow/nodes/question-cl
 import TemplateTransformDefault from '@/app/components/workflow/nodes/template-transform/default'
 import ToolDefault from '@/app/components/workflow/nodes/tool/default'
 import VariableAssigner from '@/app/components/workflow/nodes/variable-assigner/default'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   InputVarType,
@@ -53,7 +53,7 @@ import {
   VarType,
   WorkflowRunningStatus,
 } from '@/app/components/workflow/types'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'

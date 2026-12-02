@@ -21,9 +21,9 @@ import {
   isSystemVar,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
-import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInEditor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-editor'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
 import { hasRegisteredNodeType } from '../../utils'
 import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block/commands'
 import { HITL_INPUT_NODE_TYPE } from './commands'

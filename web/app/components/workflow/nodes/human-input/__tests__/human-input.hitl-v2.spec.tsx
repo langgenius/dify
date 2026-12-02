@@ -29,7 +29,7 @@ const mockStoreState = {
 // Mock workflow store used by NodeSourceHandle
 // useStore accepts a selector and applies it to the state, so tests break
 // if the component starts selecting fields that aren't provided here.
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: vi.fn((selector?: (s: typeof mockStoreState) => unknown) =>
     selector ? selector(mockStoreState) : mockStoreState,
   ),

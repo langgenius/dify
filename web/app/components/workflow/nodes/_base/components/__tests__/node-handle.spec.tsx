@@ -1,5 +1,5 @@
 import type { NodeProps } from 'reactflow'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import type { CommonNodeType, Edge } from '@/app/components/workflow/types'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

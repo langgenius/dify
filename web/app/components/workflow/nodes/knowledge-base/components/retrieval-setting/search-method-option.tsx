@@ -14,8 +14,11 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import WeightedScoreComponent from '@/app/components/app/configuration/dataset-config/params-config/weighted-score'
 import Badge from '@/app/components/base/badge'
-import { DEFAULT_WEIGHTED_SCORE } from '@/models/datasets'
-import { HybridSearchModeEnum, RetrievalSearchMethodEnum } from '../../types'
+import {
+  DEFAULT_WEIGHTED_SCORE,
+  RerankingModeEnum as HybridSearchModeEnum,
+} from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import RerankingModelSelector from './reranking-model-selector'
 import { TopKAndScoreThreshold } from './top-k-and-score-threshold'
 

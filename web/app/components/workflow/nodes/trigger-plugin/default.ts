@@ -4,7 +4,7 @@ import type { NodeDefault, Var } from '../../types'
 import type { Field } from '../llm/types'
 import type { PluginTriggerNodeType } from './types'
 import { BlockEnum, VarType } from '../../types'
-import { genNodeMetaData } from '../../utils'
+import { genNodeMetaData } from '../../utils/gen-node-meta-data'
 import { VarKindType } from '../_base/types'
 import { Type } from '../llm/types'
 

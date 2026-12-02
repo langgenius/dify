@@ -1,7 +1,7 @@
 import type { NodeDefault } from '../../types'
 import type { KnowledgeBaseNodeType } from './types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { getKnowledgeBaseValidationIssue, getKnowledgeBaseValidationMessage } from './utils'
 
 const metaData = genNodeMetaData({

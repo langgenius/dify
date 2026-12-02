@@ -31,7 +31,7 @@ import {
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { localizeKnowledgeRetrievalV2Error } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/error-message'
 import StatusContainer from '@/app/components/workflow/run/status-container'
-import { hasRetryNode } from '@/app/components/workflow/utils'
+import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { useDocLink } from '@/context/i18n'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import BlockIcon from '../block-icon'

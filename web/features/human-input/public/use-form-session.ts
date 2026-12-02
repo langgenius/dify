@@ -1,6 +1,6 @@
 'use client'
 import type { HumanInputV2FormTransport } from './types'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { isTerminalFormError, normalizeHumanInputV2Error } from './errors'
 import { humanInputV2SessionReducer, initialHumanInputV2SessionState } from './session-reducer'

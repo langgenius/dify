@@ -1,5 +1,5 @@
 import type { HumanInputFormDefinition } from '@/features/human-input/form/types'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 
 type HumanInputV2AccessResponse = {
   challengeToken: string

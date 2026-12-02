@@ -33,10 +33,10 @@ import { normalizeSpecialVariableSelector } from '@/app/components/workflow/node
 import { useBasicTypeaheadTriggerMatch } from '../../hooks'
 import { $splitNodeContainingQuery } from '../../utils'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../agent-output-block/commands'
-import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block'
-import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block'
-import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block'
+import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block/commands'
+import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block/commands'
+import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block/commands'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block/commands'
 import { useOptions } from './hooks'
 
 type ComponentPickerProps = {

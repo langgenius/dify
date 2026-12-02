@@ -20,7 +20,8 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import Badge from '@/app/components/base/badge'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import { AuthCategory, PluginAuth } from '@/app/components/plugins/plugin-auth'
+import PluginAuth from '@/app/components/plugins/plugin-auth/plugin-auth'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
 import { BUILTIN_TOOLS_ARRAY } from '@/app/components/plugins/readme-panel/constants'
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
@@ -45,8 +46,10 @@ import {
   timeOfDayToDayjs,
 } from '../../reference-setting-modal/auto-update-setting/utils'
 import { PluginCategoryEnum } from '../../types'
-import { HeaderModals, PluginSourceBadge } from './components'
-import { useDetailHeaderState, usePluginOperations } from './hooks'
+import HeaderModals from './components/header-modals'
+import PluginSourceBadge from './components/plugin-source-badge'
+import { useDetailHeaderState } from './hooks/use-detail-header-state'
+import { usePluginOperations } from './hooks/use-plugin-operations'
 
 type Props = Readonly<{
   canDeletePlugin?: boolean

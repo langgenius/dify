@@ -1,5 +1,5 @@
 import type { CSSProperties, FC, KeyboardEvent, ReactNode } from 'react'
-import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
+import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
 import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -20,11 +20,9 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import {
-  AuthCategory,
-  AuthorizedInDataSourceNode,
-  PluginAuthInDataSourceNode,
-} from '@/app/components/plugins/plugin-auth'
+import AuthorizedInDataSourceNode from '@/app/components/plugins/plugin-auth/authorized-in-data-source-node'
+import PluginAuthInDataSourceNode from '@/app/components/plugins/plugin-auth/plugin-auth-in-datasource-node'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -40,22 +38,21 @@ import {
   editorAppIdAtom,
   editorResourceAtom,
 } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { getNodeCatalogType, hasRetryNode } from '@/app/components/workflow/utils/node'
 import {
   canRunBySingle,
-  getNodeCatalogType,
   hasErrorHandleNode,
-  hasRetryNode,
   isSupportCustomRunForm,
-} from '@/app/components/workflow/utils'
+} from '@/app/components/workflow/utils/workflow'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'

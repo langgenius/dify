@@ -22,7 +22,7 @@ import {
   IconPickerIcon,
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 type PublishAsKnowledgePipelineModalProps = {
   confirmDisabled?: boolean

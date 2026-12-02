@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { VarType } from '../../types'
 import useVarList from '../_base/hooks/use-var-list'
 
