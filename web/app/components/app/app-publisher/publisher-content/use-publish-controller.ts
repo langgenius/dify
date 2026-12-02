@@ -8,7 +8,7 @@ import type {
 import type { CollaborationUpdate } from '@/app/components/workflow/collaboration/types/collaboration'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { use, useEffect, useRef, useState } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
 import { WorkflowContext } from '@/app/components/workflow/store/workflow'

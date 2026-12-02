@@ -29,28 +29,8 @@
       "count": 2
     }
   },
-  "web/.storybook/__mocks__/context-block.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
-  "web/.storybook/__mocks__/history-block.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
-  "web/.storybook/__mocks__/query-block.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/.storybook/preview.tsx": {
     "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/__mocks__/zustand.ts": {
-    "no-barrel-files/no-barrel-files": {
       "count": 1
     }
   },
@@ -118,11 +98,6 @@
       "count": 1
     }
   },
-  "web/app/(auth)/signin/check-code/__tests__/page.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signin/components/__tests__/sso-auth.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 1
@@ -131,9 +106,6 @@
   "web/app/(auth)/signin/invite-settings/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/(auth)/signup/check-code/page.tsx": {
@@ -380,9 +352,6 @@
     "eslint-react/set-state-in-effect": {
       "count": 1
     },
-    "react/only-export-components": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     },
@@ -390,11 +359,6 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/annotation/edit-annotation-modal/edit-item/index.tsx": {
-    "react/only-export-components": {
       "count": 1
     }
   },
@@ -776,11 +740,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/create-app-dialog/app-list/sidebar.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/app/create-from-dsl-modal/dsl-confirm-modal.tsx": {
     "dify/no-always-open-overlay": {
       "count": 1
@@ -990,11 +949,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/amplitude/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
   "web/app/components/base/analytics-consent/__tests__/cookieyes-consent-bridge.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -1035,9 +989,6 @@
   "web/app/components/base/carousel/index.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
     }
   },
   "web/app/components/base/chat/__tests__/utils.spec.ts": {
@@ -1177,9 +1128,6 @@
   "web/app/components/base/chat/chat/chat-input-area/__tests__/index.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/base/chat/chat/check-input-forms-hooks.ts": {
@@ -1269,11 +1217,6 @@
       "count": 3
     }
   },
-  "web/app/components/base/chat/types.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
   "web/app/components/base/chat/utils.ts": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -1289,21 +1232,6 @@
   },
   "web/app/components/base/copy-icon/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/error-boundary/index.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/features/context.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/features/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
       "count": 1
     }
   },
@@ -1416,21 +1344,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/file-uploader/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 5
-    }
-  },
-  "web/app/components/base/file-uploader/pdf-highlighter-adapter.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
-  "web/app/components/base/file-uploader/store.tsx": {
-    "react/only-export-components": {
-      "count": 4
-    }
-  },
   "web/app/components/base/file-uploader/utils.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -1447,11 +1360,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 6
-    }
-  },
-  "web/app/components/base/form/components/base/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
     }
   },
   "web/app/components/base/form/components/field/__tests__/field-integration.browser.spec.tsx": {
@@ -1485,11 +1393,6 @@
   "web/app/components/base/form/hooks/__tests__/use-check-validated.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/base/form/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
     }
   },
   "web/app/components/base/form/hooks/use-check-validated.ts": {
@@ -1585,11 +1488,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/markdown-blocks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 9
-    }
-  },
   "web/app/components/base/markdown-blocks/link.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -1633,19 +1531,9 @@
       "count": 1
     }
   },
-  "web/app/components/base/node-status/index.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/base/notion-page-selector/base.tsx": {
     "typescript/no-floating-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/base/notion-page-selector/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
     }
   },
   "web/app/components/base/notion-page-selector/page-selector/page-row.tsx": {
@@ -1684,14 +1572,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/context-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/current-block/component.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -1702,14 +1582,6 @@
   },
   "web/app/components/base/prompt-editor/plugins/current-block/current-block-replacement-block.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/current-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
       "count": 1
     }
   },
@@ -1726,35 +1598,9 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/error-message-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/history-block/history-block-replacement-block.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/history-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/__tests__/hitl-input-block-replacement-block.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 5
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/__tests__/variable-block.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 6
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/component-ui.tsx": {
@@ -1762,26 +1608,8 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/hitl-input-block-replacement-block.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/pre-populate.tsx": {
     "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/variable-block.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1793,37 +1621,13 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/last-run-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/last-run-block/last-run-block-replacement-block.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/query-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/query-block/query-block-replacement-block.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/request-url-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
       "count": 1
     }
   },
@@ -1837,35 +1641,12 @@
       "count": 1
     },
     "typescript/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/update-block.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/variable-block/index.tsx": {
-    "react/only-export-components": {
-      "count": 2
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/component.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    },
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/utils.ts": {
@@ -1885,11 +1666,6 @@
   },
   "web/app/components/base/search-input/__tests__/index.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/text-generation/types.ts": {
-    "no-barrel-files/no-barrel-files": {
       "count": 1
     }
   },
@@ -1936,11 +1712,6 @@
   "web/app/components/billing/billing-page/__tests__/index.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/billing/plan/assets/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
     }
   },
   "web/app/components/billing/plan/index.tsx": {
@@ -2020,11 +1791,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/common/image-uploader/store.tsx": {
-    "react/only-export-components": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/common/retrieval-method-config/__tests__/retrieval-configs.browser.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
@@ -2046,9 +1812,6 @@
     }
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2088,19 +1851,9 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/create/step-one/components/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
-    }
-  },
   "web/app/components/datasets/create/step-one/components/preview-panel.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 2
-    }
-  },
-  "web/app/components/datasets/create/step-one/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
     }
   },
   "web/app/components/datasets/create/step-one/upgrade-card.tsx": {
@@ -2108,34 +1861,9 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/create/step-two/components/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 5
-    }
-  },
   "web/app/components/datasets/create/step-two/components/inputs.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/create/step-two/components/parent-child-options.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/datasets/create/step-two/components/preview-panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/create/step-two/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 6
-    }
-  },
-  "web/app/components/datasets/create/step-two/hooks/use-document-creation.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 5
     }
   },
   "web/app/components/datasets/create/step-two/hooks/use-indexing-config.ts": {
@@ -2247,16 +1975,6 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/documents/components/document-list/components/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
-  "web/app/components/datasets/documents/components/document-list/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 4
-    }
-  },
   "web/app/components/datasets/documents/components/list.tsx": {
     "typescript/no-misused-promises": {
       "count": 7
@@ -2336,18 +2054,8 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/documents/create-from-pipeline/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 5
-    }
-  },
   "web/app/components/datasets/documents/create-from-pipeline/hooks/use-datasource-actions.ts": {
     "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/datasets/documents/create-from-pipeline/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 2
     }
   },
@@ -2377,11 +2085,6 @@
   "web/app/components/datasets/documents/create-from-pipeline/processing/embedding-process/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/create-from-pipeline/steps/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
     }
   },
   "web/app/components/datasets/documents/detail/__tests__/index.spec.tsx": {
@@ -2463,11 +2166,6 @@
       "count": 5
     }
   },
-  "web/app/components/datasets/documents/detail/completed/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 5
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/hooks/use-segment-list-data.ts": {
     "react-hooks/exhaustive-deps": {
       "count": 2
@@ -2505,27 +2203,12 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/embedding/components/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 4
-    }
-  },
-  "web/app/components/datasets/documents/detail/embedding/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
     },
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/datasets/documents/detail/metadata/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
@@ -2825,9 +2508,6 @@
   "web/app/components/explore/try-app/preview/basic-app-preview.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 7
     }
   },
   "web/app/components/goto-anything/__tests__/index.spec.tsx": {
@@ -2893,11 +2573,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/data-source-page-new/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
     }
   },
   "web/app/components/header/account-setting/data-source-page-new/hooks/use-marketplace-all-plugins.ts": {
@@ -2996,11 +2671,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 6
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth.ts": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -3015,11 +2685,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 6
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/Form.spec.tsx": {
@@ -3161,9 +2826,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 6
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/provider-card-actions.tsx": {
@@ -3179,11 +2841,6 @@
   "web/app/components/header/account-setting/model-provider-page/system-model-selector/__tests__/clear-confirmation.browser.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 12
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/utils.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
     }
   },
   "web/app/components/header/account-setting/permissions-page/index.tsx": {
@@ -3446,11 +3103,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/home/home-trending-slides.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/marketplace/home/home-trending.tsx": {
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
@@ -3557,21 +3209,8 @@
       "count": 4
     }
   },
-  "web/app/components/plugins/plugin-auth/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 11
-    },
-    "react/only-export-components": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/plugin-auth/plugin-auth-in-agent.tsx": {
     "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-auth/types.ts": {
-    "no-barrel-files/no-barrel-files": {
       "count": 2
     }
   },
@@ -3617,15 +3256,7 @@
   },
   "web/app/components/plugins/plugin-detail-panel/app-selector/app-inputs-form.tsx": {
     "typescript/no-explicit-any": {
-      "count": 8
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/detail-header.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
+      "count": 6
     }
   },
   "web/app/components/plugins/plugin-detail-panel/detail-header/__tests__/index.spec.tsx": {
@@ -3634,16 +3265,6 @@
     },
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/detail-header/components/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/detail-header/hooks/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 3
     }
   },
   "web/app/components/plugins/plugin-detail-panel/detail-header/index.tsx": {
@@ -3742,9 +3363,6 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3868,9 +3486,6 @@
     }
   },
   "web/app/components/rag-pipeline/components/__tests__/rag-pipeline-main.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 11
     }
@@ -3888,11 +3503,6 @@
   "web/app/components/rag-pipeline/components/export-confirm-modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/input-field/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/rag-pipeline/components/panel/input-field/editor/form/hooks.ts": {
@@ -4004,11 +3614,6 @@
       "count": 2
     }
   },
-  "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4070,11 +3675,6 @@
       "count": 2
     }
   },
-  "web/app/components/rag-pipeline/hooks/use-pipeline-refresh-draft.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/hooks/use-pipeline-run.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -4096,11 +3696,6 @@
   "web/app/components/rag-pipeline/store/index.ts": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/rag-pipeline/utils/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
     }
   },
   "web/app/components/rag-pipeline/utils/nodes.ts": {
@@ -4522,11 +4117,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/__tests__/features.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/__tests__/fixtures.ts": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 3
@@ -4567,11 +4157,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/block-selector/constants.tsx": {
-    "react/only-export-components": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/block-selector/featured-tools.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -4610,9 +4195,6 @@
   "web/app/components/workflow/block-selector/snippets/use-insert-snippet.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/block-selector/tabs.tsx": {
@@ -4631,11 +4213,6 @@
     },
     "typescript/no-unnecessary-type-assertion": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/block-selector/tool/tool-list-flat-view/__tests__/list.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/app/components/workflow/block-selector/trigger-plugin/__tests__/trigger-plugin.spec.tsx": {
@@ -4752,19 +4329,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/header/test-run-menu-helpers.tsx": {
-    "react/only-export-components": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/header/test-run-menu.tsx": {
-    "react/only-export-components": {
-      "count": 1
     }
   },
   "web/app/components/workflow/header/undo-redo.tsx": {
@@ -4775,11 +4339,6 @@
   "web/app/components/workflow/hooks-store/__tests__/provider.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks-store/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
     }
   },
   "web/app/components/workflow/hooks-store/provider.tsx": {
@@ -4853,9 +4412,6 @@
   "web/app/components/workflow/hooks/use-edges-interactions.ts": {
     "typescript/no-floating-promises": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks/use-fetch-workflow-inspect-vars.ts": {
@@ -4890,9 +4446,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "web/app/components/workflow/hooks/use-nodes-sync-draft.ts": {
@@ -4920,28 +4473,13 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/use-workflow-run-event/use-workflow-started.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-workflow-search.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
     }
   },
-  "web/app/components/workflow/hooks/use-workflow-update.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-workflow-variables.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/use-workflow.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -4971,11 +4509,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/node-contextmenu.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/__tests__/lazy-panel.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 1
@@ -4987,11 +4520,6 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/__tests__/form-input-item.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/node-handle.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -5011,10 +4539,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 11
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 9
     }
   },
   "web/app/components/workflow/nodes/_base/components/before-run-form/form.tsx": {
@@ -5061,11 +4586,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/entry-node-container.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/error-handle/__tests__/index.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 2
@@ -5081,11 +4601,6 @@
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/file-type-item.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -5123,19 +4638,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/layout/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 6
-    },
-    "react/only-export-components": {
-      "count": 6
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/mcp-tool-availability.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/memory-config.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
@@ -5144,11 +4646,6 @@
   "web/app/components/workflow/nodes/_base/components/next-step/add.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/next-step/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "web/app/components/workflow/nodes/_base/components/node-control.tsx": {
@@ -5242,11 +4739,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/variable-label/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 5
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/__tests__/index.spec.tsx": {
@@ -5478,11 +4970,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/nodes/http/components/timeout/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 9
-    }
-  },
   "web/app/components/workflow/nodes/http/hooks/use-key-value-list.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -5512,11 +4999,6 @@
   "web/app/components/workflow/nodes/human-input-v2/migration/provider.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/__tests__/human-input.hitl-v2.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/human-input/__tests__/human-input.spec.tsx": {
@@ -5573,11 +5055,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input/components/variable-in-markdown.tsx": {
-    "react/only-export-components": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/human-input/hooks/use-single-run-form-params.ts": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
@@ -5613,11 +5090,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/if-else/default.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/iteration/__tests__/integration.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
@@ -5631,14 +5103,6 @@
   "web/app/components/workflow/nodes/iteration/use-config.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/iteration/use-interactions.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/iteration/use-single-run-form-params.ts": {
@@ -5647,16 +5111,6 @@
     },
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-base/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-base/types.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 8
     }
   },
   "web/app/components/workflow/nodes/knowledge-base/use-single-run-form-params.ts": {
@@ -5763,9 +5217,6 @@
   "web/app/components/workflow/nodes/llm/components/config-prompt.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor.tsx": {
@@ -5778,19 +5229,9 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/json-schema-generator/assets/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/json-schema-generator/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/context.tsx": {
-    "react/only-export-components": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/hooks.ts": {
@@ -5844,11 +5285,6 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/nodes/loop/default.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/loop/panel.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 1
@@ -5862,11 +5298,6 @@
   "web/app/components/workflow/nodes/loop/use-config.ts": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/loop/use-interactions.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/parameter-extractor/components/extract-parameter/import-from-tool.tsx": {
@@ -5915,11 +5346,6 @@
     "typescript/no-explicit-any": {
       "count": 6
     },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/start-placeholder/__tests__/panel.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
       "count": 3
     }
@@ -6041,15 +5467,7 @@
   },
   "web/app/components/workflow/nodes/trigger-plugin/default.ts": {
     "typescript/no-explicit-any": {
-      "count": 10
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/trigger-plugin/node.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 9
     }
   },
   "web/app/components/workflow/nodes/trigger-plugin/panel.tsx": {
@@ -6131,11 +5549,6 @@
   },
   "web/app/components/workflow/nodes/variable-assigner/use-config.ts": {
     "typescript/no-floating-promises": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/note-node/note-editor/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
       "count": 3
     }
   },
@@ -6238,9 +5651,6 @@
     }
   },
   "web/app/components/workflow/panel/chat-variable-panel/components/object-value-item.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 5
     }
@@ -6324,7 +5734,7 @@
       "count": 1
     },
     "typescript/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/hooks.ts": {
@@ -6333,9 +5743,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 4
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 22
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/user-input.tsx": {
@@ -6451,11 +5858,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/run/iteration-log/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/run/loop-log/__tests__/loop-log-trigger.spec.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -6466,11 +5868,6 @@
   },
   "web/app/components/workflow/run/loop-log/__tests__/loop-result-panel.spec.tsx": {
     "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/run/loop-log/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
       "count": 2
     }
   },
@@ -6500,11 +5897,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/run/retry-log/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
     }
   },
   "web/app/components/workflow/run/special-result-panel.tsx": {
@@ -6571,11 +5963,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/store/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/store/workflow/debug/inspect-vars-slice.ts": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -6589,11 +5976,6 @@
   "web/app/components/workflow/types.ts": {
     "typescript/no-explicit-any": {
       "count": 6
-    }
-  },
-  "web/app/components/workflow/utils/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 10
     }
   },
   "web/app/components/workflow/utils/plugin-install-check.ts": {
@@ -6638,14 +6020,8 @@
     }
   },
   "web/app/components/workflow/variable-inspect/listening.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 2
-    },
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/variable-inspect/panel.tsx": {
@@ -6654,12 +6030,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    },
-    "typescript/no-explicit-any": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/workflow/variable-inspect/right.tsx": {
@@ -6667,23 +6037,14 @@
       "count": 2
     },
     "typescript/no-explicit-any": {
-      "count": 3
+      "count": 2
     },
     "typescript/no-floating-promises": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/workflow/variable-inspect/trigger.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6759,14 +6120,6 @@
       "count": 2
     }
   },
-  "web/context/web-app-context.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-composer/__tests__/knowledge-validation.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 1
@@ -6823,11 +6176,6 @@
       "count": 3
     }
   },
-  "web/features/agent-v2/agent-editor/configuration/advanced/content-moderation.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-editor/configuration/knowledge/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 14
@@ -6882,11 +6230,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-editor/preview/chat-features-panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/features/agent-v2/agent-editor/preview/working-directory-panel.tsx": {
@@ -7384,11 +6727,6 @@
   "web/hooks/use-query-params.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 3
-    }
-  },
-  "web/i18n/index.ts": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 1
     }
   },
   "web/instrumentation-client.ts": {

@@ -1,4 +1,4 @@
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import {
   Menu,

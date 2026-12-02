@@ -16,7 +16,7 @@ import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 
@@ -136,7 +136,7 @@ const ConversationVariableModal = ({ conversationID, onHide }: Props) => {
                 {!!updatedAt && (
                   <div className="shrink-0 system-xs-regular text-text-tertiary">
                     {t(($) => $['chatVariable.updatedAt'], { ns: 'workflow' })}
-                    {formatTime(updatedAt!, t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string)}
+                    {formatTime(updatedAt, t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string)}
                   </div>
                 )}
               </div>

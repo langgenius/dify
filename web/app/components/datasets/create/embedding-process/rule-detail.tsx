@@ -2,7 +2,7 @@ import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/t
 import type { FC } from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FieldInfo } from '@/app/components/datasets/documents/detail/metadata'
+import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
 import { ProcessMode } from '@/models/datasets'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { indexMethodIcon, retrievalIcon } from '../icons'

@@ -32,10 +32,8 @@ import Badge from '@/app/components/base/badge'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import {
-  useAuth,
-  useCredentialData,
-} from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks'
+import { useAuth } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth'
+import { useCredentialData } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-data'
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
@@ -44,8 +42,8 @@ import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { isAbortError } from '@/utils/is-abort-error'
 import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import { CredentialSelector } from '../model-auth'
-import { useModelFormSchemas } from '../model-auth/hooks'
+import CredentialSelector from '../model-auth/credential-selector'
+import { useModelFormSchemas } from '../model-auth/hooks/use-model-form-schemas'
 
 type ModelModalProps = {
   provider: ModelProvider

@@ -14,7 +14,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import * as React from 'react'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import {
   isFileFormInput,
   isFileListFormInput,

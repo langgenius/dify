@@ -13,7 +13,7 @@ import BlockIcon from '@/app/components/workflow/block-icon'
 import { getNextExecutionTime } from '@/app/components/workflow/nodes/trigger-schedule/utils/execution-time-calculator'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useGetToolIconSources } from '../hooks/use-tool-icon'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 const resolveListeningDescription = (
   message: string | undefined,
@@ -142,7 +142,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
 
   const iconsToRender = displayNodes.map((node) => {
     const blockType = (node.data as { type?: BlockEnum })?.type || BlockEnum.TriggerWebhook
-    const sources = getToolIconSources(node.data as any)
+    const sources = getToolIconSources(node.data)
     return {
       key: node.id,
       type: blockType,
@@ -156,7 +156,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
       type: listeningTriggerIsAll ? BlockEnum.TriggerWebhook : triggerType,
       sources:
         !listeningTriggerIsAll && triggerNode
-          ? getToolIconSources(triggerNode.data as any)
+          ? getToolIconSources(triggerNode.data)
           : { toolIcon: undefined },
     })
   }

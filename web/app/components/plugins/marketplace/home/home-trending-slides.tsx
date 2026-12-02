@@ -14,7 +14,7 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useTranslation } from '#i18n'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import Verified from '@/app/components/plugins/base/badges/verified'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
@@ -393,7 +393,7 @@ function CloudRecommendPluginCard({
                 latest_package_identifier: info.latest_package_identifier,
                 latest_version: info.latest_version,
                 version: info.latest_version,
-                category: (info.category as Plugin['category']) ?? current.category,
+                category: info.category ?? current.category,
               }))
             })
             // The dialog stays open without an installable version, so the lookup failure is reported.

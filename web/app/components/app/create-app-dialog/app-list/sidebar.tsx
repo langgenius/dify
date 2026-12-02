@@ -3,12 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { RiStickyNoteAddLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
-
-export const AppCategories = {
-  RECOMMENDED: 'Recommended',
-} as const
-
-export type AppCategories = (typeof AppCategories)[keyof typeof AppCategories]
+import { AppCategories } from './constants'
 
 type SidebarProps = {
   current: string

@@ -15,7 +15,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { VarInInspectType } from '@/types/workflow'
 import GetCodeGeneratorResModal from '../../app/configuration/config/code-generator/get-code-generator-res'
@@ -26,7 +26,7 @@ import { useToolIconSources } from '../hooks/use-tool-icon'
 import useNodeCrud from '../nodes/_base/hooks/use-node-crud'
 import useNodeInfo from '../nodes/_base/hooks/use-node-info'
 import { CodeLanguage } from '../nodes/code/types'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import Empty from './empty'
 import styles from './panel.module.css'
@@ -125,7 +125,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
         type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
         instanceId: `${nodeId}-chat-workflow-llm-prompt-editor`,
         payload: res.modified,
-      } as any)
+      })
       handleHidePromptGenerator()
     },
     [setInputs, blockType, nodeId, node?.data, handleHidePromptGenerator],
@@ -157,7 +157,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                 ] as VarInInspectType[]
               ).includes(currentNodeVar.nodeType as VarInInspectType) && (
                 <VariableIconWithColor
-                  variableCategory={currentNodeVar.nodeType as VarInInspectType}
+                  variableCategory={currentNodeVar.nodeType}
                   className="size-4"
                 />
               )}

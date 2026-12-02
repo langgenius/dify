@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { VariableLabelInEditor, VariableLabelInSelect, VariableLabelInText } from '../index'
+import VariableLabelInEditor from '../variable-label-in-editor'
+import VariableLabelInSelect from '../variable-label-in-select'
+import VariableLabelInText from '../variable-label-in-text'
 
 describe('variable-label index', () => {
   describe('Rendering', () => {

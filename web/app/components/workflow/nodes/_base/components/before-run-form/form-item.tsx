@@ -20,11 +20,11 @@ import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { Resolution, TransferMethod } from '@/types/app'
 import { BlockEnum, InputVarType, SupportUploadFileTypes } from '../../../../types'
 import { CodeLanguage } from '../../../code/types'
@@ -363,7 +363,7 @@ const FormItem: FC<Props> = ({
                 value={item}
                 title={<span>JSON</span>}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
@@ -395,7 +395,7 @@ const FormItem: FC<Props> = ({
                 }
                 onChange={handleArrayItemChange(index)}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}

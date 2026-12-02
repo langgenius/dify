@@ -47,6 +47,7 @@ import {
 import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { fetchDatasets } from '@/service/datasets'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
@@ -57,7 +58,6 @@ import { hasValidInlineAgentBinding, isAgentV2NodeData } from '../nodes/agent-v2
 import AgentDefault from '../nodes/agent/default'
 import { getContactRecipientQueryOptions } from '../nodes/human-input-v2/contact-queries'
 import { isHumanInputV2NodeData } from '../nodes/human-input-v2/types'
-import { IndexMethodEnum } from '../nodes/knowledge-base/types'
 import {
   getLLMModelIssue,
   isLLMModelProviderInstalled,
@@ -66,18 +66,16 @@ import {
 } from '../nodes/llm/utils'
 import { resolveToolAuthorization } from '../nodes/tool/authorization'
 import { getToolAuthorizationTab } from '../nodes/tool/authorization-config'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { BlockEnum, isTriggerNode } from '../types'
-import {
-  getDataSourceCheckParams,
-  getNodeCatalogType,
-  getToolCheckParams,
-  getValidTreeNodes,
-} from '../utils'
+import { getDataSourceCheckParams } from '../utils/data-source'
+import { getNodeCatalogType } from '../utils/node'
 import { extractPluginId } from '../utils/plugin'
 import { isNodePluginMissing } from '../utils/plugin-install-check'
+import { getToolCheckParams } from '../utils/tool'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
+import { getValidTreeNodes } from '../utils/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,

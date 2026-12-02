@@ -50,24 +50,26 @@ import { useNodeIterationInteractions } from '../nodes/iteration/use-interaction
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { useNodeLoopInteractions } from '../nodes/loop/use-interactions'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, ControlMode, isTriggerNode } from '../types'
 import {
-  generateNewNode,
-  genNewNodeTitleFromOld,
-  getNestedNodePosition,
-  getNodeCatalogType,
-  getNodeCustomTypeByNodeDataType,
-  getNodesConnectedSourceOrTargetHandleIdsMap,
-  getNodesWithSameDefaultDataType,
-  getTopLeftNodePosition,
   isClipboardEdgeStructurallyValid,
   isClipboardNodeStructurallyValid,
   isClipboardValueCompatibleWithDefault,
   readWorkflowClipboard,
   sanitizeClipboardValueByDefault,
   writeWorkflowClipboard,
-} from '../utils'
+} from '../utils/clipboard'
+import {
+  generateNewNode,
+  genNewNodeTitleFromOld,
+  getNestedNodePosition,
+  getNodeCatalogType,
+  getNodeCustomTypeByNodeDataType,
+  getNodesWithSameDefaultDataType,
+  getTopLeftNodePosition,
+} from '../utils/node'
+import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../utils/workflow'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
 import { useAutoGenerateWebhookUrl } from './use-auto-generate-webhook-url'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
@@ -190,10 +192,7 @@ export const useNodesInteractions = () => {
   const { handleNodeIterationChildDrag, handleNodeIterationChildrenCopy } =
     useNodeIterationInteractions()
   const { handleNodeLoopChildDrag, handleNodeLoopChildrenCopy } = useNodeLoopInteractions()
-  const dragNodeStartPosition = useRef({ x: 0, y: 0 } as {
-    x: number
-    y: number
-  })
+  const dragNodeStartPosition = useRef({ x: 0, y: 0 })
   const { nodesMap: nodesMetaDataMap } = useNodesMetaData()
 
   const { saveStateToHistory, undo, redo } = useWorkflowHistory()
@@ -1107,7 +1106,7 @@ export const useNodesInteractions = () => {
           )
         }
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -1269,7 +1268,7 @@ export const useNodesInteractions = () => {
             [...nodes, newNode],
           )
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -2413,7 +2412,7 @@ export const useNodesInteractions = () => {
       }
     })
 
-    const outgoers = getOutgoers(selectedNode as Node, nodes as Node[], edges)
+    const outgoers = getOutgoers(selectedNode, nodes as Node[], edges)
     for (let currIdx = 0; currIdx < outgoers.length; currIdx++) {
       const node = outgoers[currIdx]
       const outgoersForNode = getOutgoers(node!, nodes as Node[], edges)

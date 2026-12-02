@@ -201,10 +201,10 @@ export default function ShortcutsPopupPlugin({
       if (rect && !(rect.top === 0 && rect.left === 0 && rect.width === 0 && rect.height === 0)) {
         const virtualEl = {
           getBoundingClientRect() {
-            return rect!
+            return rect
           },
         }
-        refs.setReference(virtualEl as Element)
+        refs.setReference(virtualEl)
       }
     }
 

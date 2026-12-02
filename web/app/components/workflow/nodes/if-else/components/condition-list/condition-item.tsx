@@ -33,7 +33,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { getVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import BoolValue from '@/app/components/workflow/panel/chat-variable-panel/components/bool-value'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { VarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import useMatchSchemaType from '../../../_base/components/variable/use-match-schema-type'

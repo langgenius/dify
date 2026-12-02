@@ -10,7 +10,8 @@ import { TransferMethod } from '@/types/app'
 import FileFromLinkOrLocal from '../file-from-link-or-local'
 import FileInput from '../file-input'
 import { useFile } from '../hooks'
-import { FileContextProvider, useStore } from '../store'
+import { FileContextProvider } from '../provider'
+import { useStore } from '../store'
 import FileItem from './file-item'
 
 type Option = {

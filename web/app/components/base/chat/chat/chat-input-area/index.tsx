@@ -13,13 +13,10 @@ import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import { FileDrop } from '@/app/components/base/file-drop'
-import { FileListInChatInput } from '@/app/components/base/file-uploader'
+import { FileListInChatInput } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
-import {
-  FileContextProvider,
-  useStore as useFilesStore,
-  useFileStore,
-} from '@/app/components/base/file-uploader/store'
+import { FileContextProvider } from '@/app/components/base/file-uploader/provider'
+import { useStore as useFilesStore, useFileStore } from '@/app/components/base/file-uploader/store'
 import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
