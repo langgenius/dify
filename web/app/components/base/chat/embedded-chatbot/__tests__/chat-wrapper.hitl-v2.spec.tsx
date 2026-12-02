@@ -201,4 +201,85 @@ describe('EmbeddedChatbot human-input submission', () => {
       expect(submitInstalledHumanInput).not.toHaveBeenCalled()
     },
   )
+
+  it('synchronizes chat state and resumes when refreshed history adds a paused answer', async () => {
+    const cachedList: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+          },
+        ],
+      },
+    ]
+    const refreshedList: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+            children: pausedConversation('2'),
+          },
+        ],
+      },
+    ]
+    const baseContext = createEmbeddedChatbotContextFixture({
+      appId: 'app-1',
+      appData: {
+        app_id: 'app-1',
+        mode: 'chat',
+        custom_config: null,
+        site: { title: 'Embedded App', input_placeholder: 'Ask the assistant' },
+      },
+      appMeta: { tool_icons: {} },
+      appParams: createChatConfigFixture(),
+      currentConversationId: 'conversation-1',
+      appSourceType: AppSourceType.webApp,
+      appPrevChatList: cachedList,
+    })
+    const view = renderWithConsoleQuery(
+      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
+      <EmbeddedChatbotContext.Provider value={baseContext}>
+        <ChatWrapper />
+      </EmbeddedChatbotContext.Provider>,
+    )
+    expect(screen.getByText('Earlier answer')).toBeVisible()
+    expect(workflowEvents).not.toHaveBeenCalled()
+
+    view.rerender(
+      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
+      <EmbeddedChatbotContext.Provider
+        value={{
+          ...baseContext,
+          appPrevChatList: refreshedList,
+        }}
+      >
+        <ChatWrapper />
+      </EmbeddedChatbotContext.Provider>,
+    )
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('Earlier answer')).toBeVisible()
+    expect(await screen.findByText('Please review')).toBeVisible()
+    await submitVisibleForm(user)
+    await confirmWorkflowReady()
+    await waitFor(() =>
+      expect(submitHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
 })
