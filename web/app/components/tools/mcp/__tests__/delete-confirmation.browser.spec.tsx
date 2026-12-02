@@ -205,22 +205,34 @@ it('restores focus to the card menu on keyboard cancel without hover and to the 
   await expect.element(page.elementLocator(listContainer)).toHaveFocus()
 })
 
-it('moves focus to an adjacent card after deleting from the detail panel', async () => {
+it('keeps the detail panel mounted while confirming, returns focus to its menu on cancel, and focuses an adjacent card after deletion', async () => {
   await renderMCPList([weatherProvider, calendarProvider], { showCreateCard: false })
 
   await page.getByRole('button', { name: /Weather MCP/ }).click()
   const drawer = page.getByRole('dialog')
   await expect.element(drawer).toBeVisible()
-  await drawer.getByRole('button', { name: 'common.operation.more' }).click()
+  const drawerMoreButton = drawer.getByRole('button', { name: 'common.operation.more' })
+
+  await drawerMoreButton.click()
   const removeItem = page.getByRole('menuitem', { name: 'tools.mcp.operation.remove' })
   await expect.element(removeItem).toBeVisible()
   await removeItem.click()
 
   const confirmDialog = page.getByRole('alertdialog', { name: 'tools.mcp.delete' })
   await expect.element(confirmDialog).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(confirmDialog).not.toBeInTheDocument()
+  await expect.element(drawer).toBeVisible()
+  await expect.element(drawerMoreButton).toHaveFocus()
+
+  await drawerMoreButton.click()
+  await expect.element(removeItem).toBeVisible()
+  await removeItem.click()
+  await expect.element(confirmDialog).toBeVisible()
   await confirmDialog.getByRole('button', { name: 'common.operation.confirm' }).click()
 
   await expect.element(confirmDialog).not.toBeInTheDocument()
+  await expect.element(drawer).not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: /Weather MCP/ })).not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: /Calendar MCP/ })).toHaveFocus()
 })

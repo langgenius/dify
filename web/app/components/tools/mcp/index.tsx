@@ -49,7 +49,6 @@ type DeleteMCPDialogPayload = {
   id: string
   name: string
   adjacentFocusTargets: HTMLElement[]
-  fallbackFocus: { current: HTMLElement | null }
 }
 const EMPTY_MCP_TOOLS: ToolWithProvider[] = []
 
@@ -94,14 +93,14 @@ const MCPList = ({
 
   const listRef = useRef<HTMLDivElement>(null)
   const cardItemsRef = useRef(new Map<string, HTMLDivElement>())
+  const deleteFallbackFocusRef = useRef<HTMLElement | null>(null)
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteMCPDialogPayload>())
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const [currentProviderID, setCurrentProviderID] = useState<string>()
   const [editingProviderID, setEditingProviderID] = useState<string>()
 
   const currentProvider = list.find((provider) => provider.id === currentProviderID)
   const editingProvider = list.find((provider) => provider.id === editingProviderID)
-  const detailProvider = editingProvider || isDeleteDialogOpen ? undefined : currentProvider
+  const detailProvider = editingProvider ? undefined : currentProvider
   const { mutateAsync: updateMCP } = useMutation(
     consoleQuery.workspaces.current.toolProvider.mcp.put.mutationOptions(),
   )
@@ -175,7 +174,6 @@ const MCPList = ({
         cardItemsRef.current.get(providerID),
         (sibling) => sibling.querySelector<HTMLElement>(':scope > button, :scope > div > button'),
       ),
-      fallbackFocus: { current: null },
     })
   }
 
@@ -189,7 +187,7 @@ const MCPList = ({
           if ((res as MutationResult).result !== 'success') return
 
           setCurrentProviderID((current) => (current === payload.id ? undefined : current))
-          payload.fallbackFocus.current = listRef.current
+          deleteFallbackFocusRef.current = listRef.current
           deleteDialog.close()
         },
       },
@@ -256,15 +254,16 @@ const MCPList = ({
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, eventDetails) => {
+          if (open) {
+            deleteFallbackFocusRef.current = null
+            return
+          }
           if (
-            !open &&
             eventDetails.reason !== 'imperative-action' &&
             (isDeleting || queryClient.isMutating(deleteMutationFilter) > 0)
           ) {
             eventDetails.cancel()
-            return
           }
-          setIsDeleteDialogOpen(open)
         }}
         onOpenChangeComplete={(open) => {
           if (!open) resetDeleteMCP()
@@ -273,10 +272,10 @@ const MCPList = ({
         {({ payload }) => (
           <AlertDialogContent
             finalFocus={() => {
-              const fallback = payload?.fallbackFocus.current
+              const fallback = deleteFallbackFocusRef.current
               if (!fallback) return true
               const target =
-                payload.adjacentFocusTargets.find((element) => element.isConnected) ??
+                payload?.adjacentFocusTargets.find((element) => element.isConnected) ??
                 fallback.querySelector<HTMLElement>(':scope > div > button') ??
                 fallback
               target.focus({ preventScroll: true })
