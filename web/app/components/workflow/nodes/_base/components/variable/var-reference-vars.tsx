@@ -622,7 +622,7 @@ const VarReferenceVars: FC<Props> = ({
           ))}
         </div>
       ) : (
-        <div className="mt-2 ps-3 text-xs leading-4.5 font-medium text-gray-500 uppercase">
+        <div className="mt-2 ps-3 text-xs leading-4.5 font-medium text-text-tertiary uppercase">
           {t(($) => $['common.noVar'], { ns: 'workflow' })}
         </div>
       )}

@@ -15,7 +15,7 @@ from core.app.llm.model_access import ModelRuntimeProfile
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.workflow import Workflow, WorkflowRun
-from services.agent.workspace_service import AgentWorkspaceService
+from services.agent import workspace_service
 from services.dify_builder.agent_binding import native_node_data
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
 from tests.builder_agent_fixtures import add_agent
@@ -63,7 +63,7 @@ def test_builder_runs_workflow_agent_with_ordinary_debugger(
     binding_client.create_execution_binding_sync.return_value = CreateExecutionBindingResponse(
         binding_ref="ordinary-binding", workspace_ref="ordinary-workspace"
     )
-    monkeypatch.setattr(AgentWorkspaceService, "_client", staticmethod(lambda: nullcontext(binding_client)))
+    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(binding_client))
     monkeypatch.setattr(dify_config, "AGENT_BACKEND_USE_FAKE", True)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", False)
     monkeypatch.setattr(
