@@ -9,8 +9,9 @@ from core.workflow.nodes.agent.message_transformer import AgentMessageTransforme
 from core.workflow.workflow_entry import iter_dify_graph_engine_events
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
-from graphon.engine_events import GraphRunSucceededEvent, NodeRunStreamChunkEvent, NodeRunSucceededEvent
+from graphon.engine_events import EngineEvent, GraphRunSucceededEvent, NodeRunStreamChunkEvent, NodeRunSucceededEvent
 from graphon.enums import BuiltinNodeTypes
+from graphon.node_events import NodeEventPayload
 from tests.helpers.workflow.mock_nodes import MockAgentNode
 from tests.helpers.workflow.table_runner import TableTestRunner
 
@@ -168,7 +169,7 @@ def _unused_session_factory() -> Session:
     raise AssertionError("variable messages must not open a database session")
 
 
-def _run_with_real_transformer(self: MockAgentNode) -> Generator:
+def _run_with_real_transformer(self: MockAgentNode) -> Generator[NodeEventPayload]:
     transformer = AgentMessageTransformer(_unused_session_factory)
     yield from transformer.transform(
         messages=_plugin_message_stream(),
@@ -186,7 +187,7 @@ def _run_with_real_transformer(self: MockAgentNode) -> Generator:
 def _run_workflow(
     monkeypatch: pytest.MonkeyPatch,
     graph_config: dict[str, Any],
-) -> list:
+) -> list[EngineEvent]:
     monkeypatch.setattr(MockAgentNode, "_run", _run_with_real_transformer)
     graph, graph_runtime_state = TableTestRunner().workflow_runner.create_graph_from_fixture(
         fixture_data={"workflow": {"graph": graph_config}},
@@ -201,7 +202,7 @@ def _run_workflow(
     return list(iter_dify_graph_engine_events(engine))
 
 
-def _streamed_reply(events: list, answer_node_id: str) -> str:
+def _streamed_reply(events: list[EngineEvent], answer_node_id: str) -> str:
     """Concatenate the answer's text segments and the variable chunks the response stream substitutes."""
     return "".join(
         event.chunk
@@ -211,7 +212,7 @@ def _streamed_reply(events: list, answer_node_id: str) -> str:
     )
 
 
-def _agent_variable_stream(events: list) -> list[NodeRunStreamChunkEvent]:
+def _agent_variable_stream(events: list[EngineEvent]) -> list[NodeRunStreamChunkEvent]:
     return [
         event
         for event in events
