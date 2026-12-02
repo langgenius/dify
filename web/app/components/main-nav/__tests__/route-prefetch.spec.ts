@@ -18,7 +18,7 @@ import {
 import { skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { prefetchStaticRouteQueries, shouldPrefetchFullStaticRoute } from '../route-prefetch'
+import { prefetchStaticRouteQueries } from '../route-prefetch'
 
 const createQueryClient = () =>
   new QueryClient({
@@ -26,32 +26,6 @@ const createQueryClient = () =>
       queries: { retry: false, staleTime: Infinity },
     },
   })
-
-describe('shouldPrefetchFullStaticRoute', () => {
-  it.each([
-    '/apps',
-    '/apps?category=workflow',
-    '/datasets',
-    '/agents',
-    '/skills',
-    '/published-apps',
-    '/snippets',
-    '/marketplace',
-    '/contacts',
-  ])('enables full route prefetch for sync-shell static route %s', (href) => {
-    expect(shouldPrefetchFullStaticRoute(href)).toBe(true)
-  })
-
-  it.each([
-    '/',
-    '/integrations/provider',
-    '/app/app-1/overview',
-    'https://example.com/apps',
-    '//example.com/apps',
-  ])('skips full route prefetch for %s', (href) => {
-    expect(shouldPrefetchFullStaticRoute(href)).toBe(false)
-  })
-})
 
 describe('prefetchStaticRouteQueries', () => {
   it('prefetches studio apps and starred apps with parsed remembered query params', () => {

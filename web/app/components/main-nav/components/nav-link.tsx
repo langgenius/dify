@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react'
 import { useLocale } from '#i18n'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
 import Link from '@/next/link'
-import { prefetchStaticRouteQueries, shouldPrefetchFullStaticRoute } from '../route-prefetch'
+import { prefetchStaticRouteQueries } from '../route-prefetch'
 
 const HOVER_PREFETCH_DELAY_MS = 50
 
@@ -79,7 +79,6 @@ const NavLink = ({
     ? {}
     : {
         scroll: false,
-        ...(shouldPrefetchFullStaticRoute(href) ? { prefetch: true } : {}),
         onPointerDown: handlePointerDown,
         onFocus: triggerIntentPrefetch,
         onMouseEnter: scheduleHoverPrefetch,
