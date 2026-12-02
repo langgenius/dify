@@ -41,19 +41,18 @@ const ToolItem = ({ disabled, collection, tool, isBuiltIn }: Props) => {
           {tool.description[language]}
         </span>
       </button>
-      {showDetail && (
-        <SettingBuiltInTool
-          showBackButton
-          collection={collection}
-          toolName={tool.name}
-          readonly
-          showReadOnlySettingDetails
-          onHide={() => {
-            setShowDetail(false)
-          }}
-          isBuiltIn={isBuiltIn}
-        />
-      )}
+      <SettingBuiltInTool
+        open={showDetail}
+        showBackButton
+        collection={collection}
+        toolName={tool.name}
+        readonly
+        showReadOnlySettingDetails
+        onHide={() => {
+          setShowDetail(false)
+        }}
+        isBuiltIn={isBuiltIn}
+      />
     </>
   )
 }

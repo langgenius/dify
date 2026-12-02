@@ -158,8 +158,14 @@ export function HomeContent() {
 
   const { handleImportDSL, handleImportDSLConfirm, versions, isFetching } = useImportDSL()
   const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
+  const [hasOpenedDSLConfirm, setHasOpenedDSLConfirm] = useState(false)
+  if (showDSLConfirmModal && !hasOpenedDSLConfirm) setHasOpenedDSLConfirm(true)
 
   const [currentTryApp, setCurrentTryApp] = useState<RecommendedAppResponse | undefined>(undefined)
+  const [retainedTryApp, setRetainedTryApp] = useState<RecommendedAppResponse | undefined>(
+    undefined,
+  )
+  if (currentTryApp && currentTryApp !== retainedTryApp) setRetainedTryApp(currentTryApp)
   const currentCreateAppModeRef = useRef<string | null>(null)
   const currentCreateAppTrackingRef = useRef<Pick<
     TrackCreateAppParams,
@@ -543,8 +549,9 @@ export function HomeContent() {
           )}
         </DialogContent>
       </Dialog>
-      {showDSLConfirmModal && (
+      {hasOpenedDSLConfirm && (
         <DSLConfirmModal
+          open={showDSLConfirmModal}
           versions={versions}
           onCancel={handleCancelDSLConfirm}
           onConfirm={onConfirmDSL}
@@ -552,14 +559,15 @@ export function HomeContent() {
         />
       )}
 
-      {currentTryApp && (
+      {retainedTryApp && (
         <TryApp
-          appId={currentTryApp.app_id}
-          canTrial={currentTryApp.can_trial}
-          categories={currentTryApp.categories}
-          templateName={currentTryApp.app?.name}
-          templateMode={currentTryApp.app?.mode}
-          canCreate={canCreateTemplate(currentTryApp.app?.mode)}
+          open={Boolean(currentTryApp)}
+          appId={retainedTryApp.app_id}
+          canTrial={retainedTryApp.can_trial}
+          categories={retainedTryApp.categories}
+          templateName={retainedTryApp.app?.name}
+          templateMode={retainedTryApp.app?.mode}
+          canCreate={canCreateTemplate(retainedTryApp.app?.mode)}
           createButtonStepByStepTourTarget={
             canCreateApp && isCurrentTryAppFromLearnDifyRef.current && !isShowCreateModal
               ? STEP_BY_STEP_TOUR_TARGETS.homeTryAppCreate

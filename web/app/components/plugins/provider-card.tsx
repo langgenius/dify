@@ -117,14 +117,13 @@ const ProviderCardComponent: FC<Props> = ({ className, marketplace, payload }) =
           <span className="i-ri-arrow-right-up-line size-4" />
         </a>
       </div>
-      {isShowInstallFromMarketplace && (
-        <InstallFromMarketplace
-          manifest={payload}
-          uniqueIdentifier={payload.latest_package_identifier}
-          onClose={hideInstallFromMarketplace}
-          onSuccess={hideInstallFromMarketplace}
-        />
-      )}
+      <InstallFromMarketplace
+        open={isShowInstallFromMarketplace}
+        manifest={payload}
+        uniqueIdentifier={payload.latest_package_identifier}
+        onClose={hideInstallFromMarketplace}
+        onSuccess={hideInstallFromMarketplace}
+      />
     </article>
   )
 }

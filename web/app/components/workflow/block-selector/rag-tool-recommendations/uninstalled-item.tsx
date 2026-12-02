@@ -51,12 +51,13 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
             {t(($) => $.installAction, { ns: 'plugin' })}
           </Button>
         )}
-        {isShowInstallModal && canInstallPlugin && (
+        {canInstallPlugin && (
           <PluginInstallPermissionProvider
             canInstallPlugin={canInstallPlugin}
             currentDifyVersion={currentDifyVersion}
           >
             <InstallFromMarketplace
+              open={isShowInstallModal}
               uniqueIdentifier={payload.latest_package_identifier}
               manifest={payload}
               onSuccess={hideInstallModal}

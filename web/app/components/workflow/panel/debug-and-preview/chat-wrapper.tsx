@@ -299,12 +299,11 @@ const ChatWrapper = ({
           hideAvatar
         />
       </div>
-      {showConversationVariableModal && (
-        <ConversationVariableModal
-          conversationID={conversationId}
-          onHide={onConversationModalHide}
-        />
-      )}
+      <ConversationVariableModal
+        open={showConversationVariableModal}
+        conversationID={conversationId}
+        onHide={onConversationModalHide}
+      />
     </div>
   )
 }

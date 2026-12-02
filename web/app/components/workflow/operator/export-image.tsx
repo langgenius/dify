@@ -223,9 +223,12 @@ const ExportImage = memo(() => {
         </MenuContent>
       </Menu>
 
-      {previewUrl && (
-        <ImagePreview url={previewUrl} title={previewTitle} onCancel={() => setPreviewUrl('')} />
-      )}
+      <ImagePreview
+        open={Boolean(previewUrl)}
+        url={previewUrl}
+        title={previewTitle}
+        onCancel={() => setPreviewUrl('')}
+      />
     </>
   )
 })

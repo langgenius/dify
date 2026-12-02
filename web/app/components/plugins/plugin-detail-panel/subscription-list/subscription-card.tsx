@@ -98,9 +98,12 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
         />
       )}
 
-      {isShowEditModal && (
-        <EditModal onClose={hideEditModal} subscription={data} pluginDetail={pluginDetail} />
-      )}
+      <EditModal
+        open={isShowEditModal}
+        onClose={hideEditModal}
+        subscription={data}
+        pluginDetail={pluginDetail}
+      />
     </>
   )
 }

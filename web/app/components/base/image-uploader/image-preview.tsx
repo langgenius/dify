@@ -11,6 +11,7 @@ import { toast } from '@/app/notifications'
 import { downloadBlob } from '@/utils/download'
 
 type ImagePreviewProps = {
+  open?: boolean
   url: string
   title: string
   onCancel: () => void
@@ -353,17 +354,29 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
   )
 }
 
-function ImagePreview(props: ImagePreviewProps) {
+function ImagePreview({ open = true, url, title, onCancel, onPrev, onNext }: ImagePreviewProps) {
+  const [retained, setRetained] = useState({ url, title })
+  if (open && url && (url !== retained.url || title !== retained.title)) setRetained({ url, title })
+
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onCancel()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetained({ url: '', title: '' })
       }}
       disablePointerDismissal
     >
       <DialogPortal>
-        <ImagePreviewContent {...props} />
+        <ImagePreviewContent
+          url={url || retained.url}
+          title={url ? title : retained.title}
+          onCancel={onCancel}
+          onPrev={onPrev}
+          onNext={onNext}
+        />
       </DialogPortal>
     </Dialog>
   )
