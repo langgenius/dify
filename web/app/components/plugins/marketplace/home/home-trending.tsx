@@ -329,6 +329,7 @@ function HomeTrending({
           )}
           data-home-trending-carousel-root
         >
+          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Swipe gesture viewport delegates keyboard navigation to inner slide links and carousel region controls. */}
           <div
             className={cn(
               'h-full overflow-hidden rounded-2xl',

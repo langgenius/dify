@@ -59,11 +59,13 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
         {url && kind === 'audio' && (
           <audio controls title={file.name} autoPlay={false} preload="metadata">
             <source type="audio/mpeg" src={url} className="max-h-full max-w-full" />
+            <track kind="captions" />
           </audio>
         )}
         {url && kind === 'video' && (
           <video controls title={file.name} autoPlay={false} preload="metadata">
             <source type="video/mp4" src={url} className="max-h-full max-w-full" />
+            <track kind="captions" />
           </video>
         )}
         {url && kind === 'pdf' && <PdfPreview url={url} popupRef={popupRef} />}

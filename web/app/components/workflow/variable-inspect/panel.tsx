@@ -229,7 +229,13 @@ const Panel: FC = () => {
           handleOpenMenu={() => setShowLeftPanel(true)}
         />
       </div>
-      {showLeftPanel && <div className={styles.backdrop} onClick={() => setShowLeftPanel(false)} />}
+      {showLeftPanel && (
+        <div
+          aria-hidden="true"
+          className={styles.backdrop}
+          onClick={() => setShowLeftPanel(false)}
+        />
+      )}
     </div>
   )
 }

@@ -92,6 +92,7 @@ const Base: FC<Props> = ({
       >
         <div className="flex h-7 items-center justify-between ps-3 pe-2 pt-1">
           <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
+          {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates header action button clicks from parent editor focus/collapse handlers. */}
           <div
             className="flex items-center"
             onClick={(e) => {

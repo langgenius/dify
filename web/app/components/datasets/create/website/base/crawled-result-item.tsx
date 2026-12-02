@@ -23,6 +23,7 @@ const CrawledResultItem: FC<Props> = ({
   onPreview,
 }) => {
   const { t } = useTranslation(['datasetCreation'])
+  const controlId = React.useId()
   return (
     <div
       className={cn(
@@ -31,22 +32,21 @@ const CrawledResultItem: FC<Props> = ({
       )}
     >
       <div className="relative flex">
-        <label className="flex min-w-0 grow cursor-pointer">
-          <div className="flex h-5 items-center">
-            <Checkbox
-              className="me-2 shrink-0"
-              checked={isChecked}
-              onCheckedChange={(checked) => onCheckChange(checked)}
-            />
-          </div>
-          <div className="flex min-w-0 grow flex-col">
-            <div className="truncate text-sm font-medium text-text-secondary" title={payload.title}>
-              {payload.title}
-            </div>
-            <div className="mt-0.5 truncate text-xs text-text-tertiary" title={payload.source_url}>
-              {payload.source_url}
-            </div>
-          </div>
+        <div className="flex h-5 items-center">
+          <Checkbox
+            id={controlId}
+            className="me-2 shrink-0"
+            checked={isChecked}
+            onCheckedChange={(checked) => onCheckChange(checked)}
+          />
+        </div>
+        <label htmlFor={controlId} className="flex min-w-0 grow cursor-pointer flex-col">
+          <span className="truncate text-sm font-medium text-text-secondary" title={payload.title}>
+            {payload.title}
+          </span>
+          <span className="mt-0.5 truncate text-xs text-text-tertiary" title={payload.source_url}>
+            {payload.source_url}
+          </span>
         </label>
         <Button
           onClick={onPreview}
