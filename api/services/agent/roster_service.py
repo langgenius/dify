@@ -41,6 +41,7 @@ from repositories.agent.agent_runtime_app import (
     resolve_agent_runtime_app,
 )
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.composer_validator import ComposerConfigValidator
@@ -51,6 +52,7 @@ from services.agent.errors import (
     AgentVersionNotFoundError,
 )
 from services.agent.knowledge_spaces import validate_agent_knowledge_spaces
+from services.app_quota_service import AppQuotaService
 from services.entities.agent_entities import RosterAgentCreatePayload, RosterAgentUpdatePayload
 from services.file_reference_parser import added_trusted_upload_file_ids
 from services.rbac_agent_access_service import initialize_agent_rbac_access
@@ -205,18 +207,22 @@ class AgentRosterService:
         payload: RosterAgentCreatePayload,
         source: AgentSource = AgentSource.ROSTER,
     ) -> Agent:
+        quota_limit = AppQuotaService.get_quota_limit(tenant_id)
         try:
             agent = self._create_roster_agent_in_transaction(
                 tenant_id=tenant_id,
                 account_id=account_id,
                 payload=payload,
                 source=source,
+                quota_limit=quota_limit,
+                quota_limit_resolved=True,
             )
             self._session.commit()
         except IntegrityError as exc:
             self._session.rollback()
             raise AgentNameConflictError() from exc
 
+        AppQuotaService.invalidate_billing_cache(tenant_id)
         initialize_agent_rbac_access(tenant_id=tenant_id, agent_id=agent.id, creator_account_id=account_id)
         return agent
 
@@ -227,10 +233,19 @@ class AgentRosterService:
         account_id: str,
         payload: RosterAgentCreatePayload,
         source: AgentSource,
+        quota_limit: int | None = None,
+        quota_limit_resolved: bool = False,
     ) -> Agent:
+        resolved_quota_limit = quota_limit if quota_limit_resolved else AppQuotaService.get_quota_limit(tenant_id)
         ComposerConfigValidator.validate_agent_soul(payload.agent_soul)
         validate_agent_knowledge_spaces(
             session=self._session, tenant_id=tenant_id, account_id=account_id, agent_soul=payload.agent_soul
+        )
+        admit_app_quota_growth(
+            self._session,
+            tenant_id=tenant_id,
+            quota_limit=resolved_quota_limit,
+            added_slots=1,
         )
 
         agent = Agent(

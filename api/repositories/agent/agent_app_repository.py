@@ -83,6 +83,7 @@ from repositories.app.console_repository import (
     find_console_app,
 )
 from repositories.app.response import app_record
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from repositories.tag_repository import TagRepository
@@ -178,6 +179,7 @@ class AgentAppRepository:
         settings: AppCreationSettings,
         *,
         default_model: tuple[str, str] | None,
+        quota_limit: int | None = None,
     ) -> AppRecord:
         """Commit an Agent App and its backing Agent, snapshot, and Build conversation together.
 
@@ -190,6 +192,12 @@ class AgentAppRepository:
         tenant_id = context.active_workspace_id
         initial_soul = build_initial_agent_soul(tenant_id, default_model)
         with self._session_factory.begin() as session:
+            admit_app_quota_growth(
+                session,
+                tenant_id=tenant_id,
+                quota_limit=quota_limit,
+                added_slots=1,
+            )
             account = console_app_actor(session, context)
             app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session)
             try:
@@ -211,7 +219,13 @@ class AgentAppRepository:
             return app_record(app, session=session, projection="detail-with-site")
 
     def copy_agent_app(
-        self, context: RequestContext, agent_id: str, overrides: AgentAppCopy, settings: AppCreationSettings
+        self,
+        context: RequestContext,
+        agent_id: str,
+        overrides: AgentAppCopy,
+        settings: AppCreationSettings,
+        *,
+        quota_limit: int | None = None,
     ) -> AgentAppCopied:
         """Commit the new private App, copied Soul, feature config and skill bindings together."""
         tenant_id = context.active_workspace_id
@@ -232,6 +246,13 @@ class AgentAppRepository:
             )
             if source is None:
                 raise AgentComposerSnapshotMissingError
+
+            admit_app_quota_growth(
+                session,
+                tenant_id=tenant_id,
+                quota_limit=quota_limit,
+                added_slots=1,
+            )
 
             params = CreateAppParams(
                 name=overrides.name or self._copy_name(session, tenant_id=tenant_id, base_name=source_app.name),

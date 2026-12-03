@@ -1650,13 +1650,34 @@ class TestConsoleAppApiCases:
 
     @staticmethod
     def test_create_quota_is_part_of_admission_and_precedes_application_call(
-        app: Flask, boundary: AppBoundary, monkeypatch: pytest.MonkeyPatch
+        app: Flask, boundary: AppBoundary, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from models.account import Tenant
+        from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
         from services.entities.feature_entities import FeatureModel, LimitationModel
 
         account = Account(name="Editor", email="editor@example.com")
         account.role = TenantAccountRole.EDITOR
         account.id = CONTEXT.account_id
+        tenant = Tenant(name="Workspace")
+        tenant.id = CONTEXT.active_workspace_id
+        sqlite_session.add_all(
+            [
+                tenant,
+                Agent(
+                    tenant_id=CONTEXT.active_workspace_id,
+                    name="Quota Consuming Agent",
+                    description="",
+                    agent_kind=AgentKind.DIFY_AGENT,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    status=AgentStatus.ACTIVE,
+                    created_by=CONTEXT.account_id,
+                    updated_by=CONTEXT.account_id,
+                ),
+            ]
+        )
+        sqlite_session.commit()
         identity = AccountWithTenant(account=account, tenant_id=CONTEXT.active_workspace_id)
         apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION="CLOUD", RBAC_ENABLED=False)
         monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
@@ -1664,7 +1685,7 @@ class TestConsoleAppApiCases:
         monkeypatch.setattr(flask_admission, "enforce_rbac_checks", lambda **_kwargs: None)
         monkeypatch.setattr(
             "controllers.console.wraps.FeatureService.get_features",
-            lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=1, limit=1)),
+            lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=0, limit=1)),
         )
         admission = inspect.unwrap(
             controller.AppListApi.post, stop=lambda f: inspect.getclosurevars(f).nonlocals.get("resource") == "apps"

@@ -455,26 +455,38 @@ class TestRosterPackageRoutesCases:
         app: Flask,
         imports: Imports,
         app_query_services: ControllerTestServices,
+        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
         is_yaml: bool,
     ) -> None:
+        from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+
         config_overrides(DEPLOYMENT_EDITION="CLOUD")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
         monkeypatch.setattr(transfers, "import_dsl", AppTransferGateway.import_dsl.__get__(transfers))
-        features = FeatureModel(apps=LimitationModel(size=1, limit=1))
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                Agent(
+                    tenant_id=imports.context.active_workspace_id,
+                    name="Existing Roster Agent",
+                    description="",
+                    agent_kind=AgentKind.DIFY_AGENT,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    status=AgentStatus.ACTIVE,
+                    created_by=imports.context.account_id,
+                    updated_by=imports.context.account_id,
+                )
+            )
+        features = FeatureModel(apps=LimitationModel(size=0, limit=1))
         monkeypatch.setattr("services.app_dsl_service.FeatureService.get_features", lambda *_a, **_k: features)
         _mock_download(monkeypatch, b"app: {mode: workflow}" if is_yaml else _roster_archive().getvalue())
-        if is_yaml:
-            with pytest.raises(Forbidden, match="number of apps"):
-                _post(app, imports, json={"mode": "yaml-url", "yaml_url": "https://example.com/download"})
-            assert imports.agent_calls == []
-            assert imports.dsl_calls == []
-        else:
-            data, status = _post(app, imports, json={"mode": "yaml-url", "yaml_url": "https://example.com/download"})
-            assert status == 200
-            assert data["app_mode"] == "agent"
+        with pytest.raises(Forbidden, match="number of apps"):
+            _post(app, imports, json={"mode": "yaml-url", "yaml_url": "https://example.com/download"})
+        assert imports.agent_calls == []
+        assert imports.dsl_calls == []
 
     @staticmethod
     def test_url_rejects_content_that_is_neither_yaml_nor_package(
@@ -790,10 +802,13 @@ class TestRosterPackageRoutesCases:
         app: Flask,
         imports: Imports,
         app_query_services: ControllerTestServices,
+        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
         quota: bool,
     ) -> None:
+        from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+
         config_overrides(RBAC_ENABLED=not quota, DEPLOYMENT_EDITION="CLOUD" if quota else "COMMUNITY")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
@@ -801,7 +816,22 @@ class TestRosterPackageRoutesCases:
         monkeypatch.setattr(
             "services.app.console_gateway.rbac_service.RBACService.CheckAccess.check", lambda *_a, **_k: False
         )
-        features = FeatureModel(apps=LimitationModel(size=1, limit=1))
+        if quota:
+            with sqlite_session_factory.begin() as session:
+                session.add(
+                    Agent(
+                        tenant_id=imports.context.active_workspace_id,
+                        name="Existing Roster Agent",
+                        description="",
+                        agent_kind=AgentKind.DIFY_AGENT,
+                        scope=AgentScope.ROSTER,
+                        source=AgentSource.ROSTER,
+                        status=AgentStatus.ACTIVE,
+                        created_by=imports.context.account_id,
+                        updated_by=imports.context.account_id,
+                    )
+                )
+        features = FeatureModel(apps=LimitationModel(size=0, limit=1))
         monkeypatch.setattr("services.app_dsl_service.FeatureService.get_features", lambda *_a, **_k: features)
         with AppPackageService().export(
             dsl="kind: app\napp: {mode: workflow}\n", name="Workflow", workflow_tools=[]
@@ -864,10 +894,26 @@ class TestAppImportQuotaCases:
         monkeypatch.setattr(redis_client, "delete", unexpected_side_effect)
         monkeypatch.setattr(AppDslService, "_create_or_update_app", unexpected_side_effect)
         if failure == "quota_exhausted":
+            from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+
+            sqlite_session.add(
+                Agent(
+                    tenant_id=tenant.id,
+                    name="Quota Consuming Roster Agent",
+                    description="",
+                    agent_kind=AgentKind.DIFY_AGENT,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    status=AgentStatus.ACTIVE,
+                    created_by=account.id,
+                    updated_by=account.id,
+                )
+            )
+            sqlite_session.commit()
             monkeypatch.setattr(
                 FeatureService,
                 "get_features",
-                lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=5, limit=5)),
+                lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=0, limit=1)),
             )
         else:
 

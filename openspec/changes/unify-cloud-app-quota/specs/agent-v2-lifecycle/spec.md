@@ -1,0 +1,16 @@
+## ADDED Requirements
+
+### Requirement: Share Cloud Apps capacity with Roster Agents
+
+A Cloud workspace SHALL count each ordinary App and each non-archived Roster Agent once, including quota-disabled resources. A backing App, Universal App, or workflow-local Agent SHALL NOT consume another slot. Creating, copying, importing, or saving a new Roster Agent SHALL require one available slot regardless of the presence of a backing App.
+
+#### Scenario: Reject growth but allow reuse at the limit
+
+- **GIVEN** a workspace at its finite Apps limit
+- **WHEN** an authorized editor requests another Roster Agent
+- **THEN** the operation is rejected without creating the Agent, while referencing an existing Agent consumes no additional slot
+
+#### Scenario: Quota is independent of lifecycle
+
+- **WHEN** an unbacked Roster Agent is disabled by quota and then archived
+- **THEN** disablement does not release its slot, and archival releases exactly one slot

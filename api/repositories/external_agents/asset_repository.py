@@ -29,7 +29,9 @@ from models.external_agent import (
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import App, Tag, TagBinding, UploadFile
 from models.workflow import Workflow
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.tag_repository import TagRepository
+from services.errors.base import NoPermissionError
 from services.external_agents.contracts import (
     AssetPage,
     ConnectionRevision,
@@ -524,6 +526,8 @@ class ExternalAssetRepository:
         metadata: dict[str, Any],
         operation_key: str,
         fingerprint: str,
+        quota_limit: int | None = None,
+        quota_error: Exception | None = None,
     ) -> OperationResult:
         try:
             with self._sessions.begin() as session:
@@ -531,9 +535,21 @@ class ExternalAssetRepository:
                 existing = self._existing_operation(session, context, "create", operation_key, fingerprint)
                 if existing:
                     return existing
+                if quota_error is not None:
+                    raise quota_error
                 proof = self._proof(session, context.active_workspace_id, context.account_id, evidence_id, lock=True)
                 if proof.agent_id is not None:
                     raise ExternalAgentInvalidInputError("Existing-asset evidence cannot create another asset.")
+                if quota_limit is not None and quota_limit > 0:
+                    try:
+                        admit_app_quota_growth(
+                            session,
+                            tenant_id=context.active_workspace_id,
+                            quota_limit=quota_limit,
+                            added_slots=1,
+                        )
+                    except NoPermissionError as error:
+                        raise ExternalAgentForbiddenError(str(error)) from error
                 agent_id = str(uuidv7())
                 revision = self._revision(proof, agent_id, context.account_id)
                 name = metadata.get("name", proof.agent_card["name"])

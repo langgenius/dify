@@ -4,6 +4,7 @@ from http import HTTPStatus
 from uuid import UUID
 
 from flask_restx import Resource
+from werkzeug.exceptions import Forbidden
 
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
@@ -53,6 +54,7 @@ from services.entities.agent_entities import (
     WorkflowAgentComposerQuery,
     WorkflowComposerCopyFromRosterPayload,
 )
+from services.errors.base import NoPermissionError
 
 register_schema_models(
     console_ns, ComposerSavePayload, WorkflowAgentComposerQuery, WorkflowComposerCopyFromRosterPayload
@@ -95,6 +97,8 @@ def _workflow_composer_errors() -> Generator[None]:
         raise InvalidComposerConfigError(*exc.args) from exc
     except WorkflowComposerSourceSnapshotChangedError as exc:
         raise AgentVersionConflictError from exc
+    except NoPermissionError as exc:
+        raise Forbidden(str(exc)) from exc
 
 
 def _workflow_composer_response(
@@ -487,6 +491,8 @@ def _composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
+    except NoPermissionError as exc:
+        raise Forbidden(str(exc)) from exc
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")

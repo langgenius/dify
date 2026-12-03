@@ -46,9 +46,11 @@ from models.model import App, AppMode, AppModelConfig, IconType, Site, load_anno
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.app_quota_service import AppQuotaService
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -234,6 +236,8 @@ class AppService:
         account: Account,
         *,
         session: Session,
+        quota_limit: int | None = None,
+        quota_limit_resolved: bool = False,
     ) -> App:
         """
         Create app
@@ -243,6 +247,12 @@ class AppService:
         """
         app_mode = AppMode.value_of(params.mode)
         app_template = default_app_templates[app_mode]
+        added_slots = 0 if app_template["app"].get("is_universal", False) else 1
+        resolved_quota_limit = (
+            quota_limit
+            if quota_limit_resolved
+            else (AppQuotaService.get_quota_limit(tenant_id) if added_slots > 0 else None)
+        )
         initial_agent_soul = self.prepare_agent_soul(tenant_id, session=session) if app_mode == AppMode.AGENT else None
 
         # get model config
@@ -310,6 +320,13 @@ class AppService:
                 default_model_dict = default_model_config["model"]
 
             default_model_config["model"] = json.dumps(default_model_dict)
+
+        admit_app_quota_growth(
+            session,
+            tenant_id=tenant_id,
+            quota_limit=resolved_quota_limit,
+            added_slots=added_slots,
+        )
 
         app = App(**app_template["app"])
         app.name = params.name

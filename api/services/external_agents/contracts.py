@@ -397,6 +397,8 @@ class ExternalAssetStore(Protocol):
         metadata: dict[str, Any],
         operation_key: str,
         fingerprint: str,
+        quota_limit: int | None = None,
+        quota_error: Exception | None = None,
     ) -> OperationResult: ...
 
     def update_connection(

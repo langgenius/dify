@@ -39,7 +39,6 @@ from core.workflow.llm_environment_variable import (
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
-from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.ext_redis import redis_client
 from factories import variable_factory
@@ -58,6 +57,7 @@ from models.agent import AgentScope, WorkflowAgentBindingType, WorkflowAgentNode
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_app_dsl
@@ -69,6 +69,7 @@ from services.agent.session_policy import (
     merge_workflow_agent_session_policy,
 )
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.app_quota_service import AppQuotaService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
@@ -232,27 +233,22 @@ class AppDslService:
         )
         return graph
 
-    @staticmethod
-    def _check_app_quota(account: Account) -> None:
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
-            return
+    def _check_app_quota(self, account: Account) -> int | None:
+        if not FeatureService.has_app_subscription_limits():
+            return None
         tenant_id = account.current_tenant_id
         if tenant_id is None:
             raise ValueError("Current tenant is not set")
-        AppDslService.check_app_quota(tenant_id=tenant_id, new_apps=1)
+        return AppDslService.check_app_quota(tenant_id=tenant_id, new_apps=1, session=self._session)
 
     @staticmethod
-    def check_app_quota(*, tenant_id: str, new_apps: int) -> None:
+    def check_app_quota(*, tenant_id: str, new_apps: int, session: Session | None = None) -> int | None:
         """Reject an import on Cloud when creating ``new_apps`` more Apps would exceed the plan's limit."""
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
-            return
-        try:
-            apps = FeatureService.get_features(tenant_id, exclude_vector_space=True).apps
-        except Exception as error:
-            # A failed lookup is a server failure, not an invalid DSL or exhausted quota.
-            raise AppQuotaCheckError("Unable to check the app quota.") from error
-        if 0 < apps.limit < apps.size + new_apps:
-            raise NoPermissionError("The number of apps has reached the limit of your subscription.")
+        return AppQuotaService.check_preflight_quota(
+            tenant_id=tenant_id,
+            added_slots=new_apps,
+            session=session,
+        )
 
     def import_app(
         self,
@@ -372,8 +368,9 @@ class AppDslService:
                     error=missing_app_section_error(original_top_level_keys),
                 )
 
+            quota_limit: int | None = None
             if not app_id:
-                self._check_app_quota(account)
+                quota_limit = self._check_app_quota(account)
 
             allow_premium_site_settings = True
             if status != ImportStatus.PENDING and data.get("site") is not None:
@@ -486,6 +483,8 @@ class AppDslService:
                 allow_premium_site_settings=allow_premium_site_settings,
                 preserve_agent_bindings=preserve_agent_bindings,
                 draft_hash=draft_hash,
+                quota_limit=quota_limit,
+                quota_limit_resolved=True,
             )
 
             draft_var_srv = WorkflowDraftVariableService(session=self._session)
@@ -551,9 +550,10 @@ class AppDslService:
                     status=ImportStatus.FAILED,
                     error="Import information expired or does not exist",
                 )
+            quota_limit: int | None = None
             if not pending_data.app_id:
                 # Workspace usage may have changed since the pending import was staged.
-                self._check_app_quota(account)
+                quota_limit = self._check_app_quota(account)
             data = yaml.safe_load(pending_data.yaml_content)
             self._warnings = list(pending_data.warnings)
 
@@ -591,6 +591,8 @@ class AppDslService:
                 allow_premium_site_settings=allow_premium_site_settings,
                 draft_hash=pending_data.draft_hash,
                 preserve_agent_bindings=pending_data.preserve_agent_bindings,
+                quota_limit=quota_limit,
+                quota_limit_resolved=True,
             )
 
             # Delete import info from Redis
@@ -747,6 +749,8 @@ class AppDslService:
         allow_premium_site_settings: bool = True,
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
+        quota_limit: int | None = None,
+        quota_limit_resolved: bool = False,
     ) -> App:
         """Create a new app or update an existing one."""
         app_data = data.get("app", {})
@@ -823,6 +827,15 @@ class AppDslService:
             app.updated_at = naive_utc_now()
         else:
             # Create new app
+            resolved_quota_limit = (
+                quota_limit if quota_limit_resolved else AppQuotaService.get_quota_limit(target_tenant_id)
+            )
+            admit_app_quota_growth(
+                self._session,
+                tenant_id=target_tenant_id,
+                quota_limit=resolved_quota_limit,
+                added_slots=1,
+            )
             app = App()
             app.id = import_app_id or str(uuid4())
             app.tenant_id = target_tenant_id
