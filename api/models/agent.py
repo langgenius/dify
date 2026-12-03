@@ -12,7 +12,7 @@ from libs.uuid_utils import uuidv7
 
 from .agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from .base import DefaultFieldsDCMixin, TypeBase
-from .types import AdjustedJSON, EnumText, JSONModelColumn, LongText, StringUUID
+from .types import AdjustedJSON, EnumText, JSONModelColumn, LongText, MicrosecondDateTime, StringUUID
 
 
 class AgentKind(StrEnum):
@@ -251,6 +251,7 @@ class Agent(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True):
     status: Mapped[AgentStatus] = mapped_column(
         EnumText(AgentStatus, length=32), nullable=False, default=AgentStatus.ACTIVE
     )
+    last_run_at: Mapped[datetime | None] = mapped_column(MicrosecondDateTime, nullable=True, init=False)
     roster_unique_name: Mapped[str | None] = mapped_column(
         String(255),
         sa.Computed("CASE WHEN scope = 'roster' AND status = 'active' THEN name ELSE NULL END"),

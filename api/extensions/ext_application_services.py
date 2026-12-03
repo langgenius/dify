@@ -24,6 +24,7 @@ from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition, WebAppAccessMode
+from extensions.app_run_start import RUN_START_RECORDER
 from extensions.application_services.account import AccountServices, build_account_services
 from extensions.application_services.agent import (
     AgentAppServices,
@@ -642,6 +643,7 @@ def build_application_services(
     )
     apps = build_app_services(
         database_client=database_client,
+        redis=redis,
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
         repository=console_apps,
@@ -1181,6 +1183,8 @@ def init_app(app: Flask) -> None:
         redis=redis_client,
     )
     app.extensions[_EXTENSION_KEY] = services
+    if dify_config.ENABLE_APP_RUN_RECENCY:
+        app.extensions[RUN_START_RECORDER] = services.apps.run_recency.record
     app_moderation: AppModerationPort = AppModeration()
     app.extensions["app_moderation"] = app_moderation
     bind_tracing(app, scopes=StoredPolicyTraceScopes(services.tracing.scopes), hooks=services.tracing.hooks)

@@ -1488,6 +1488,34 @@ forbidden_modules =
 # so only direct imports are checked here.
 allow_indirect_imports = True
 
+[importlinter:contract:app-run-recency-service-boundary]
+name = App run recency uses plain records and injected ports
+type = forbidden
+source_modules =
+    services.app.run_recency
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+
+[importlinter:contract:app-quota-ranking-controller-boundary]
+name = Workspace quota ranking reaches persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.app.quota_ranking
+forbidden_modules =
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:workflow-comment-service-boundary]
 name = Workflow comment application service is framework and persistence neutral
 type = forbidden

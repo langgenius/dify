@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, Protocol, final, runtime_checkable
 
 from configs import dify_config
+from context.app_run_start import app_start_observer
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom
@@ -31,7 +32,12 @@ from graphon.engine.container_handler.protocol import ContainerHandler
 from graphon.engine.frame import ExecutionFrame, FrameRegistry
 from graphon.engine.ready_queue import ResumeTask
 from graphon.engine_events.base import NodeEvent
-from graphon.engine_events.node import NodeRunFailedEvent, NodeRunPauseRequestedEvent
+from graphon.engine_events.node import (
+    NodeRunFailedEvent,
+    NodeRunPauseRequestedEvent,
+    NodeRunRetryEvent,
+    NodeRunStartedEvent,
+)
 from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File
@@ -381,14 +387,33 @@ class WorkflowToolContainerHandler:
             node_factory=node_factory,
             root_node_id=root_node_id,
         )
-        if self._event_listener_factory is not None:
-            parent_execution_id = parent_frame.state.graph_execution.get_or_create_node_execution(
-                frame_id=run_state.frame_id,
-                node_id=run_state.node_id,
-            ).execution_id
-            listener = self._event_listener_factory(source, parent_node.workflow_id, parent_execution_id)
+        # Capture the active recorder here while execution_context_factory is active;
+        # should_emit invokes save_child_event later on Graphon's EngineDispatcher thread.
+        record_start = app_start_observer(run_context.tenant_id, source.app_id) if runtime_data is None else None
+        if self._event_listener_factory is not None or record_start is not None:
+            listener: Callable[[NodeEvent], None] | None = None
+            if self._event_listener_factory is not None:
+                parent_execution_id = parent_frame.state.graph_execution.get_or_create_node_execution(
+                    frame_id=run_state.frame_id,
+                    node_id=run_state.node_id,
+                ).execution_id
+                listener = self._event_listener_factory(source, parent_node.workflow_id, parent_execution_id)
+
+            awaiting_start = record_start is not None
 
             def save_child_event(event: NodeEvent) -> None:
+                nonlocal awaiting_start
+                if (
+                    awaiting_start
+                    and record_start is not None
+                    and event.node_id == root_node_id
+                    and isinstance(event, NodeRunStartedEvent)
+                    and not isinstance(event, NodeRunRetryEvent)
+                ):
+                    awaiting_start = False
+                    record_start(event.start_at)
+                if listener is None:
+                    return
                 # Delivery runs after Graphon normalizes results and suppresses retry starts.
                 event_to_save = event.model_copy(deep=True)
                 child_event_data = event_to_save.node_run_result.process_data[_HIDDEN_CHILD_EVENT_KEY]

@@ -206,6 +206,9 @@ class AppGenerateEntity(BaseModel):
     # extra parameters, like: auto_generate_conversation_name
     extras: dict[str, Any] = Field(default_factory=dict)
 
+    # Only the admitted execution tree can set this durable provenance bit for resume.
+    record_run_start: bool = False
+
     # Process-local: a resumed execution creates its scope again.
     trace_scope: TraceScope | None = Field(default=None, exclude=True, repr=False)
 

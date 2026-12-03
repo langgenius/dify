@@ -1317,9 +1317,9 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         return pause_reasons
 
     @override
-    def bind_workflow_task(self, *, tenant_id: str, app_id: str, workflow_run_id: str, task_id: str) -> None:
+    def bind_workflow_task(self, *, tenant_id: str, app_id: str, workflow_run_id: str, task_id: str) -> bool:
         with self._session_maker() as session, session.begin():
-            session.execute(
+            result = session.execute(
                 update(WorkflowRun)
                 .where(
                     WorkflowRun.id == workflow_run_id,
@@ -1330,6 +1330,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 )
                 .values(task_id=task_id)
             )
+            return cast(CursorResult, result).rowcount == 1
 
     def list_legacy_workflow_pauses(
         self,

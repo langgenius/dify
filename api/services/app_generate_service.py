@@ -21,6 +21,7 @@ from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
 from enums import DeploymentEdition, QuotaType
+from extensions.app_run_start import observe_production_starts
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
@@ -140,6 +141,7 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
         root_node_id: str | None = None,
+        record_run_start: bool = True,
     ):
         """
         App Content Generate
@@ -154,21 +156,29 @@ class AppGenerateService:
         :return:
         """
         used_at = naive_utc_now()
-        result = self._run_with_guardrails(
-            app_model=app_model,
-            streaming=streaming,
-            action=lambda rate_limit, request_id: self._dispatch_generate(
+        production = record_run_start and invoke_from in {
+            InvokeFrom.SERVICE_API,
+            InvokeFrom.OPENAPI,
+            InvokeFrom.WEB_APP,
+            InvokeFrom.EXPLORE,
+            InvokeFrom.TRIGGER,
+        }
+        with observe_production_starts(production):
+            result = self._run_with_guardrails(
                 app_model=app_model,
-                user=user,
-                args=args,
-                invoke_from=invoke_from,
                 streaming=streaming,
-                root_node_id=root_node_id,
-                session=session,
-                rate_limit=rate_limit,
-                request_id=request_id,
-            ),
-        )
+                action=lambda rate_limit, request_id: self._dispatch_generate(
+                    app_model=app_model,
+                    user=user,
+                    args=args,
+                    invoke_from=invoke_from,
+                    streaming=streaming,
+                    root_node_id=root_node_id,
+                    session=session,
+                    rate_limit=rate_limit,
+                    request_id=request_id,
+                ),
+            )
         if (
             invoke_from == InvokeFrom.WEB_APP
             and isinstance(user, EndUser)
