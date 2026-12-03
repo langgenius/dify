@@ -2,133 +2,221 @@
 
 ## Purpose
 
-Define how a workspace stores, validates, selects, and enforces policies on model-provider and tool-provider credentials, and how the Enterprise edition extends those rules. All editions validate, encrypt, and select credentials identically; Enterprise deployments add RBAC authorization when enabled and check credentials against the Enterprise plugin manager's credential policy at use and workflow-publish time. Provider names and identifiers in examples are synthetic.
+Define how workspace and user credentials are configured, selected, shared, and used across Dify plugin categories, and how Enterprise deployments extend these rules with RBAC and credential policy enforcement. All editions validate, protect, and select credentials identically; Enterprise deployments add RBAC permission checks when enabled and enforce deployment credential policies on model and workspace tool credentials when used and when publishing workflows. Provider names and identifiers in examples are synthetic.
 
 ## Requirements
 
-### Requirement: Store named, validated provider credentials
+### Requirement: Configure credentials according to plugin category
 
-A workspace SHALL store named credentials per model provider, custom model, and built-in tool provider, up to 100 credentials per built-in tool provider. Model and API-key tool credentials SHALL pass provider validation before being saved; all credentials SHALL be stored encrypted and returned to readers with secret fields obfuscated. Credential names SHALL be unique within a provider, and an omitted name SHALL be auto-generated.
+Model plugins SHALL support named provider, custom-model, and load-balancing credentials. Tool and datasource plugins SHALL support named API-key and OAuth credentials (up to 100 per tool provider), plus optional custom OAuth clients. Trigger plugins SHALL bind credentials to subscriptions (up to 10 per provider). Endpoint plugins SHALL use per-endpoint settings, and agent-strategy plugins SHALL store no credentials.
+
+#### Scenario: Tool provider rejects credentials beyond the per-provider limit
+
+- **GIVEN** a tool provider already has 100 stored workspace credentials
+- **WHEN** a member adds another credential for that provider
+- **THEN** the request is rejected and nothing is stored
+
+#### Scenario: Trigger provider rejects subscriptions beyond the per-provider limit
+
+- **GIVEN** a trigger provider already has 10 subscriptions in the workspace
+- **WHEN** a member creates another subscription for that provider
+- **THEN** the request is rejected and no subscription is created
+
+#### Scenario: Agent-strategy plugins rely on workspace model and tool credentials
+
+- **WHEN** an agent-strategy plugin runs in an app or workflow
+- **THEN** it uses the workspace's selected model and tool credentials rather than separate strategy credentials
+
+### Requirement: Validate, name, and protect credentials on configuration
+
+Model credentials, API-key tool and datasource credentials, and trigger subscriptions SHALL pass provider validation before being saved, whereas OAuth credentials SHALL be established through provider authorization. Credential names SHALL be unique per provider and auto-generated when omitted. Secret fields SHALL be protected at rest and masked when read back.
 
 #### Scenario: Duplicate credential name is rejected
 
 - **GIVEN** provider `acme` already has a credential named `prod`
 - **WHEN** a member creates another `acme` credential named `prod`
-- **THEN** the request is rejected with "Credential with name 'prod' already exists." and nothing is stored
+- **THEN** the request is rejected and nothing is stored
 
-#### Scenario: Invalid credential is not stored
+#### Scenario: Invalid credential is not saved
 
-- **WHEN** a member saves a model-provider credential that fails provider validation
+- **WHEN** a member saves a model or API-key credential that fails provider validation
 - **THEN** the request fails and nothing is stored
 
-### Requirement: Keep one active credential per provider and model
+#### Scenario: Omitted credential name is generated
 
-The first credential saved for a model provider SHALL become its active credential and switch the provider to custom type. A member SHALL be able to switch the active credential to any stored credential of the same provider or custom model. Deleting a credential SHALL also delete any load-balancing entries that reference it; deleting the active credential SHALL clear the active pointer, and deleting the last credential SHALL remove the provider's custom configuration.
+- **WHEN** a member saves a credential without specifying a name
+- **THEN** the system assigns a unique name for that provider
 
-#### Scenario: Deleting the last credential reverts to system provider
+### Requirement: Gate credential configuration and selection by role or RBAC
 
-- **GIVEN** provider `acme` has a single custom credential
-- **WHEN** a member deletes it
-- **THEN** the provider record is deleted and the preferred provider type reverts to system
+When RBAC is disabled, reading, configuring, and selecting model, tool, and endpoint credentials or trigger OAuth clients SHALL require the owner or admin role, while configuring datasource credentials and trigger subscriptions SHALL also allow editors. When RBAC is enabled, role gates SHALL be replaced by Enterprise RBAC permission checks for creating, managing, or using credentials and preferences.
 
-#### Scenario: Deleting a credential used by load balancing
+#### Scenario: Editor can configure datasource credentials when RBAC is disabled
 
-- **GIVEN** a credential referenced by two load-balancing entries
-- **WHEN** a member deletes it
-- **THEN** both load-balancing entries are deleted with it
+- **GIVEN** RBAC is disabled and a user holds the workspace editor role
+- **WHEN** the editor creates or updates a datasource credential
+- **THEN** the workspace role check allows the request, whereas creating a model or tool credential fails
 
-### Requirement: Gate credential management by role or RBAC
+#### Scenario: Normal member is blocked when RBAC is disabled
 
-When `RBAC_ENABLED` is off, reading, creating, updating, deleting, and activating credentials, switching the preferred provider type, and authorizing tool OAuth SHALL require the owner or admin role. When `RBAC_ENABLED` is on, that gate SHALL be bypassed and routes SHALL require Enterprise RBAC permission: `credential_create` to create, `credential_manage` to read, update, delete, or authorize OAuth, and `credential_use` to activate or switch the preferred provider.
+- **GIVEN** RBAC is disabled
+- **WHEN** a normal member attempts to delete a model or tool credential
+- **THEN** the request fails as forbidden and the credential remains stored
 
-#### Scenario: Member blocked without RBAC
+#### Scenario: EE - RBAC grants a member credential access
 
-- **GIVEN** `RBAC_ENABLED` is off
-- **WHEN** a member without the owner or admin role deletes a model-provider credential
-- **THEN** the request fails with 403 and the credential remains stored
-
-#### Scenario: EE - RBAC grants a member
-
-- **GIVEN** `RBAC_ENABLED` is on and RBAC grants a non-admin member `credential_create`
+- **GIVEN** an Enterprise deployment with RBAC enabled where a non-admin member is granted credential creation permission
 - **WHEN** the member creates a tool-provider credential
 - **THEN** the workspace role gate does not block the request
 
-### Requirement: Do not check the Enterprise credential policy on save
+#### Scenario: EE - RBAC denial blocks credential changes
 
-Creating, updating, deleting, and activating a credential SHALL NOT consult the Enterprise credential policy in any edition. A credential disallowed by policy SHALL remain storable and SHALL be rejected only when used.
+- **GIVEN** an Enterprise deployment with RBAC enabled where a member lacks credential management permission
+- **WHEN** the member attempts to update or delete a credential
+- **THEN** the request fails as forbidden and the credential is unchanged
 
-#### Scenario: EE - Disallowed credential is saved
+### Requirement: Scope credential visibility across workspace members
+
+Tool and datasource credentials SHALL support creator-only or workspace-wide visibility, defaulting to creator-only for OAuth and workspace-wide for API keys. Members SHALL see only workspace-wide credentials and their own, except when an existing workflow or agent node references another member's private tool credential as read-only. Model credentials and trigger subscriptions SHALL default to workspace-wide visibility.
+
+#### Scenario: OAuth credential defaults to creator-only visibility
+
+- **GIVEN** a member authorizes a new OAuth tool or datasource credential without specifying visibility
+- **WHEN** another member lists credentials for that provider
+- **THEN** the new credential is hidden from the other member
+
+#### Scenario: Referenced private tool credential appears read-only to other members
+
+- **GIVEN** an existing workflow node references member A's private tool credential
+- **WHEN** member B inspects that node's credential options
+- **THEN** the credential is shown as borrowed from another member and cannot be edited or deleted by member B
+
+### Requirement: Select active, default, and fallback credentials
+
+The first credential saved for a model provider SHALL become active and switch the provider to custom; members MAY switch the active credential or enable load balancing. Deleting a model credential SHALL remove dependent load-balancing entries, clear the active selection if active, and revert to system when none remain. Tool and datasource providers SHALL fall back to a workspace default credential when none is selected, while triggers SHALL bind directly to a subscription.
+
+#### Scenario: Deleting the last model credential reverts to system provider
+
+- **GIVEN** model provider `acme` has a single custom credential
+- **WHEN** a member deletes it
+- **THEN** the provider's custom configuration is removed and the preferred provider reverts to system
+
+#### Scenario: Deleting a model credential removes dependent load-balancing entries
+
+- **GIVEN** a model credential referenced by two load-balancing entries
+- **WHEN** a member deletes it
+- **THEN** both load-balancing entries are removed with it
+
+#### Scenario: Tool or datasource execution falls back to the workspace default
+
+- **GIVEN** a tool or datasource provider with multiple credentials and one marked as default
+- **WHEN** an execution omits an explicit credential
+- **THEN** the default credential is selected
+
+### Requirement: Refresh and resolve credentials when used
+
+When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility, and end-user tool OAuth connections SHALL resolve per end user.
+
+#### Scenario: Expiring OAuth credential refreshes automatically on use
+
+- **GIVEN** a tool or datasource OAuth credential whose access token is expired or near expiry
+- **WHEN** a workflow or pipeline invokes that provider
+- **THEN** the token is refreshed, persisted, and used for execution
+
+#### Scenario: Bound datasource document fails closed when its credential is deleted
+
+- **GIVEN** an existing knowledge document imported with an explicit datasource credential that was later deleted
+- **WHEN** the document is synced or re-read
+- **THEN** credential resolution fails rather than falling back to another workspace credential
+
+#### Scenario: End-user tool OAuth resolves separately from workspace credentials
+
+- **GIVEN** a web app configured to authenticate end users against a tool provider
+- **WHEN** two end users invoke the tool
+- **THEN** each invocation uses that end user's own OAuth connection rather than a shared workspace credential
+
+### Requirement: Do not check Enterprise credential policy when saving
+
+Creating, updating, deleting, or activating a credential SHALL NOT consult the Enterprise credential policy in any edition. A credential disallowed by Enterprise policy SHALL remain storable and SHALL be rejected only when used.
+
+#### Scenario: EE - Disallowed credential is saved without error
 
 - **GIVEN** an Enterprise deployment whose policy disallows workspace credentials for provider `acme`
 - **WHEN** a member saves an `acme` credential that passes provider validation
 - **THEN** the credential is stored
 
-### Requirement: Check the Enterprise credential policy when a credential is used
+### Requirement: Enforce Enterprise credential policy when model and tool credentials are used
 
-On Enterprise deployments, any credential with an identifier SHALL pass the Enterprise plugin manager's credential policy before use. Model credentials SHALL be checked the first time a provider configuration yields them and whenever a load-balancing entry is selected; tool credentials SHALL be checked whenever runtime resolution loads or refreshes them. Non-Enterprise deployments SHALL NOT perform this check.
+On Enterprise deployments, model and workspace tool credentials SHALL satisfy the Enterprise credential policy before runtime use, including each selected load-balancing entry and refreshed tool credential. Disallowed credentials or unavailable policy services SHALL deny use, while load balancing SHALL put disallowed entries in cooldown and try the next permitted entry. Non-Enterprise deployments and datasource, trigger, endpoint, and end-user credentials SHALL skip this check.
 
 #### Scenario: EE - Disallowed model credential cannot be used
 
-- **GIVEN** an Enterprise deployment whose plugin manager returns `result: false` for the active `acme` credential
+- **GIVEN** an Enterprise deployment whose policy disallows the active `acme` credential
 - **WHEN** an app invokes an `acme` model
-- **THEN** the invocation fails with "Credentials not available: Please use ENTERPRISE global credentials"
+- **THEN** the invocation is rejected and prompts the user to use Enterprise global credentials
 
-#### Scenario: EE - Plugin manager failure denies use
+#### Scenario: EE - Policy service failure denies tool use
 
-- **GIVEN** an Enterprise deployment whose plugin manager is unreachable or returns a response without `result`
+- **GIVEN** an Enterprise deployment whose credential policy service is unreachable or returns an invalid response
 - **WHEN** a tool node resolves its workspace credential
-- **THEN** resolution fails with a credential policy violation and the tool is not invoked
+- **THEN** resolution fails with a policy violation and the tool is not invoked
 
 #### Scenario: EE - Load balancing skips a disallowed entry
 
-- **GIVEN** an Enterprise deployment and a model with load balancing whose next entry fails the policy
+- **GIVEN** an Enterprise deployment and a model with load balancing whose next entry fails the credential policy
 - **WHEN** the model is invoked
 - **THEN** that entry is placed in cooldown and the next permitted entry is used, or the invocation fails if none is permitted
 
-#### Scenario: EE - One check per credential per configuration
+#### Scenario: EE - Passing model credential is checked once per request
 
-- **GIVEN** an Enterprise deployment and a request that builds multiple model instances from the same provider configuration
-- **THEN** a passing credential is checked once for that configuration, while a failing credential is rechecked on each attempt
+- **GIVEN** an Enterprise deployment and a request that resolves multiple model instances for the same provider
+- **THEN** a passing credential is checked once during that request, while a failing credential is rechecked on each attempt
 
-#### Scenario: Community makes no policy request
+#### Scenario: EE - Datasource and trigger credentials bypass Enterprise policy checks
+
+- **GIVEN** an Enterprise deployment with a credential policy enabled
+- **WHEN** a member uses a datasource credential or runs a trigger subscription
+- **THEN** no Enterprise credential policy check is performed
+
+#### Scenario: Community deployment makes no Enterprise policy check
 
 - **GIVEN** a Community deployment
 - **WHEN** an app invokes a model or tool using a stored credential
 - **THEN** no Enterprise credential policy request is made
 
-### Requirement: Allow disabling the runtime credential check
+### Requirement: Allow disabling runtime Enterprise credential checks
 
-On Enterprise deployments, `ENTERPRISE_DISABLE_RUNTIME_CREDENTIAL_CHECK` SHALL bypass all policy checks routed through model or tool runtime resolution, including the active model credential check triggered while workflow publish resolves a node's model. Explicit publish checks for tool credentials, default tool credentials, and load-balancing credentials SHALL still run.
+On Enterprise deployments, disabling runtime credential policy checks SHALL skip policy checks during model and tool execution, including the active model credential resolved during workflow publish. Explicit publish checks for tool credentials, default tool credentials, and load-balancing credentials SHALL still run.
 
-#### Scenario: EE - Runtime check disabled
+#### Scenario: EE - Runtime check disabled allows model execution
 
-- **GIVEN** an Enterprise deployment with `ENTERPRISE_DISABLE_RUNTIME_CREDENTIAL_CHECK` on and a credential disallowed by policy
+- **GIVEN** an Enterprise deployment with runtime credential checks disabled and a credential disallowed by policy
 - **WHEN** a published workflow invokes a model using that credential
-- **THEN** no credential policy request is made and the invocation proceeds
+- **THEN** no credential policy check is made and the invocation proceeds
 
-#### Scenario: EE - Publish still checks tool credentials
+#### Scenario: EE - Runtime check disabled still checks tool credentials on publish
 
-- **GIVEN** an Enterprise deployment with `ENTERPRISE_DISABLE_RUNTIME_CREDENTIAL_CHECK` on and a tool node whose selected credential is disallowed by policy
+- **GIVEN** an Enterprise deployment with runtime credential checks disabled and a tool node whose selected credential is disallowed by policy
 - **WHEN** a member publishes the workflow
 - **THEN** publish fails with a credential policy violation
 
 ### Requirement: Validate workflow credentials on publish in Enterprise
 
-On Enterprise deployments, publishing a workflow SHALL validate the credentials of every tool, agent, and model-using node: an explicit workspace credential SHALL exist and pass the policy, a tool node without an explicit credential SHALL validate the provider's default credential if one exists, and every load-balancing credential of a node's model SHALL pass the policy. Any failure SHALL reject the publish before creating a workflow version.
+On Enterprise deployments, publishing a workflow SHALL check the credentials of every model, agent, and tool node: explicit credentials SHALL exist and pass the Enterprise credential policy, tool nodes without an explicit credential SHALL check the provider's default credential if present, and every load-balancing entry of a node's model SHALL pass. Any failure SHALL reject publish before creating a workflow version.
 
-#### Scenario: EE - Deleted credential blocks publish
+#### Scenario: EE - Deleted tool credential blocks publish
 
 - **GIVEN** an Enterprise deployment and a tool node whose selected credential has been deleted
 - **WHEN** a member publishes the workflow
-- **THEN** publish fails with "Credential with id <id> for provider <provider> not found." and no workflow version is created
+- **THEN** publish fails before creating a workflow version
 
-#### Scenario: EE - Tool provider without credentials is accepted
+#### Scenario: EE - Tool provider without stored credentials passes publish
 
 - **GIVEN** an Enterprise deployment and a tool node whose provider has no stored workspace credential
 - **WHEN** a member publishes the workflow
 - **THEN** the credential check for that node passes
 
-#### Scenario: Community skips the policy on publish
+#### Scenario: Community deployment skips policy checks on publish
 
 - **GIVEN** a Community deployment
 - **WHEN** a member publishes a workflow
