@@ -5,17 +5,23 @@ import { bootstrapMarketplacePlugins } from './marketplace-plugins.ts'
 /**
  * A scripted OpenAI-compatible model for deterministic scenarios.
  *
- * The mock runs in the Cucumber process; the OpenAI model plugin reaches it from the plugin
- * daemon container through `host.docker.internal`, which maps to the host gateway. The mock
- * therefore listens on every interface by default, not only on loopback.
+ * The mock runs in the Cucumber process; the model plugin reaches it from the plugin daemon
+ * container through `host.docker.internal`, which maps to the host gateway. The mock therefore
+ * listens on every interface by default, not only on loopback.
+ *
+ * The fake model is a custom model of the OpenAI-API-compatible provider with an E2E-only name, so
+ * no provider credential, model credential or load-balancing setting of the workspace can route
+ * its requests elsewhere, and none of them is changed.
  */
 const fakeModelPort = Number(process.env.E2E_FAKE_MODEL_PORT || 4010)
 const fakeModelListenHost = process.env.E2E_FAKE_MODEL_HOST || '0.0.0.0'
 const fakeModelHostForPlugins = process.env.E2E_FAKE_MODEL_PLUGIN_HOST || 'host.docker.internal'
-const fakeModelCredentialName = 'E2E fake model'
-const fakeModelPluginId = 'langgenius/openai'
+const fakeModelPluginId = 'langgenius/openai_api_compatible'
 
-export const fakeModel = { provider: 'langgenius/openai/openai', name: 'gpt-5-nano' } as const
+export const fakeModel = {
+  provider: 'langgenius/openai_api_compatible/openai_api_compatible',
+  name: 'e2e-fake-model',
+} as const
 
 let mock: LLMock | undefined
 
@@ -36,18 +42,6 @@ export const stopFakeModelServer = async () => {
   await mock?.stop()
   mock = undefined
 }
-
-const findProvider = async (client: ConsoleClient) => {
-  const { data } = await client.workspaces.current.modelProviders.get({
-    query: { model_type: 'llm' },
-  })
-  return data.find((item) => item.provider === fakeModel.provider)
-}
-
-const findFakeCredentialId = async (client: ConsoleClient) =>
-  (await findProvider(client))?.custom_configuration.available_credentials?.find(
-    (credential) => credential.credential_name === fakeModelCredentialName,
-  )?.credential_id
 
 const defaultModelTypes = [
   'llm',
@@ -82,11 +76,34 @@ const readDefaultModels = async (client: ConsoleClient): Promise<DefaultModelSet
 const writeDefaultModels = (client: ConsoleClient, settings: DefaultModelSetting[]) =>
   client.workspaces.current.defaultModel.post({ body: { model_settings: settings } })
 
+const params = { provider: fakeModel.provider }
+const fakeModelRef = { model: fakeModel.name, model_type: 'llm' } as const
+
+const fakeModelExists = async (client: ConsoleClient) => {
+  const { data } = await client.workspaces.current.modelProviders.byProvider.models.get({ params })
+  return data.some((model) => model.model === fakeModel.name)
+}
+
+/** Deleting a custom model keeps its credentials, so they are deleted as well. */
+const deleteFakeModel = async (client: ConsoleClient) => {
+  const credentials = client.workspaces.current.modelProviders.byProvider.models.credentials
+  const { available_credentials: fakeCredentials } = await credentials.get({
+    params,
+    query: fakeModelRef,
+  })
+  for (const { credential_id } of fakeCredentials ?? [])
+    await credentials.delete({ params, query: { ...fakeModelRef, credential_id } })
+  if (!(await fakeModelExists(client))) return
+  await client.workspaces.current.modelProviders.byProvider.models.delete({
+    params,
+    query: fakeModelRef,
+  })
+}
+
 /**
- * Points the workspace default LLM at the mock and returns a cleanup that restores the
- * workspace: the previous default models of every type (none included), active credential and
- * preferred provider type are put back, the fake credential is deleted, and the scenario's
- * scripted replies are cleared.
+ * Makes the fake model the workspace default LLM and returns a cleanup that restores the
+ * previous default models of every type (none included), deletes the fake model and clears the
+ * scenario's scripted replies.
  */
 export const useFakeModel = async (client: ConsoleClient) => {
   const server = await getFakeModelServer()
@@ -100,72 +117,47 @@ export const useFakeModel = async (client: ConsoleClient) => {
   )
   if (installed.status === 'blocked') throw new Error(`Fake model plugin: ${installed.reason}`)
 
-  const params = { provider: fakeModel.provider }
-  const provider = await findProvider(client)
   const previousDefaultModels = await readDefaultModels(client)
-  const staleCredentialId = await findFakeCredentialId(client)
-  const previousCredentialId = provider?.custom_configuration.current_credential_id
-  const previous = {
-    credentialId: previousCredentialId === staleCredentialId ? undefined : previousCredentialId,
-    preferredProviderType: provider?.preferred_provider_type,
+  // Saved defaults may name models that are no longer active, which cannot be saved again.
+  // Writing the unchanged set first proves cleanup can restore it before anything is changed.
+  try {
+    await writeDefaultModels(client, previousDefaultModels)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new Error(
+      `The workspace default models cannot be restored after the scenario, so the fake model was not set up: ${reason}`,
+    )
   }
 
   const restore = async () => {
     server.clearFixtures()
     addFallbackReply(server)
-    if (previous.credentialId) {
-      await client.workspaces.current.modelProviders.byProvider.credentials.switch.post({
-        params,
-        body: { credential_id: previous.credentialId },
-      })
-    }
-    if (previous.preferredProviderType) {
-      await client.workspaces.current.modelProviders.byProvider.preferredProviderType.post({
-        params,
-        body: { preferred_provider_type: previous.preferredProviderType },
-      })
-    }
-    await writeDefaultModels(client, previousDefaultModels)
-    const fakeCredentialId = await findFakeCredentialId(client)
-    if (fakeCredentialId) {
-      await client.workspaces.current.modelProviders.byProvider.credentials.delete({
-        params,
-        body: { credential_id: fakeCredentialId },
-      })
-    }
+    const errors: unknown[] = []
+    await writeDefaultModels(client, previousDefaultModels).catch((error) => errors.push(error))
+    // Remove the fake model even when the defaults could not be restored.
+    await deleteFakeModel(client).catch((error) => errors.push(error))
+    if (errors.length > 0) throw new AggregateError(errors, 'Restoring the fake model failed.')
   }
 
   try {
-    const credentials = {
-      openai_api_key: 'e2e-fake-model',
-      openai_api_base: `http://${fakeModelHostForPlugins}:${fakeModelPort}/v1`,
-    }
-    if (staleCredentialId) {
-      await client.workspaces.current.modelProviders.byProvider.credentials.put({
-        params,
-        body: { credential_id: staleCredentialId, credentials, name: fakeModelCredentialName },
-      })
-    } else {
-      await client.workspaces.current.modelProviders.byProvider.credentials.post({
-        params,
-        body: { credentials, name: fakeModelCredentialName },
-      })
-    }
-    // Creating a credential keeps an existing active one, so select the fake one explicitly.
-    const fakeCredentialId = staleCredentialId ?? (await findFakeCredentialId(client))
-    if (!fakeCredentialId) throw new Error('The fake model credential was not saved.')
-    await client.workspaces.current.modelProviders.byProvider.credentials.switch.post({
+    // A fake model left by an interrupted run belongs to the suite; start from a fresh one.
+    await deleteFakeModel(client)
+    await client.workspaces.current.modelProviders.byProvider.models.credentials.post({
       params,
-      body: { credential_id: fakeCredentialId },
-    })
-    await client.workspaces.current.modelProviders.byProvider.preferredProviderType.post({
-      params,
-      body: { preferred_provider_type: 'custom' },
+      body: {
+        ...fakeModelRef,
+        name: 'E2E fake model',
+        credentials: {
+          endpoint_url: `http://${fakeModelHostForPlugins}:${fakeModelPort}/v1`,
+          mode: 'chat',
+          context_size: '4096',
+        },
+      },
     })
     // New chat apps take the workspace default model.
     await writeDefaultModels(client, [
       ...previousDefaultModels.filter((setting) => setting.model_type !== 'llm'),
-      { model: fakeModel.name, model_type: 'llm', provider: fakeModel.provider },
+      { ...fakeModelRef, provider: fakeModel.provider },
     ])
   } catch (error) {
     await restore().catch(() => undefined)
