@@ -5,7 +5,6 @@ import type { SessionControllerContext } from './controller-types'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { sendSessionMessage } from './client'
 import { requestErrorMessage, requestErrorStatus, UNEXPECTED_EOF_ERROR } from './errors'
 import {
   difyBuilderActiveCommandAtom,
@@ -21,6 +20,7 @@ export function useDifyBuilderMaterialControl({
   onAttachmentsAccepted,
   materialAbortRef,
   getTraceBuffer,
+  mutations,
   applySessionView,
   waitForSession,
   refresh,
@@ -29,6 +29,7 @@ export function useDifyBuilderMaterialControl({
   | 'onAttachmentsAccepted'
   | 'materialAbortRef'
   | 'getTraceBuffer'
+  | 'mutations'
   | 'applySessionView'
   | 'waitForSession'
 > & {
@@ -75,7 +76,7 @@ export function useDifyBuilderMaterialControl({
       })
       try {
         await waitForSession(sessionId, controller.signal)
-        const receipt = await sendSessionMessage(
+        const receipt = await mutations.sendSessionMessage(
           sessionId,
           text,
           version,
@@ -115,6 +116,7 @@ export function useDifyBuilderMaterialControl({
       store,
       materialAbortRef,
       getTraceBuffer,
+      mutations,
     ],
   )
 

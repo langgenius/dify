@@ -14,6 +14,7 @@ import type {
   SessionView,
 } from '../types'
 import type { PendingTaskControl } from './controller-types'
+import type { SessionSnapshotQueryData } from './queries'
 import type { TraceBuffer } from './trace-buffer'
 import type {
   PendingRetest,
@@ -21,30 +22,19 @@ import type {
   SessionRunEvents,
   SessionStreamOutcome,
 } from './types'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
-import { useSetAtom, useStore } from 'jotai'
-import { queryClientAtom } from 'jotai-tanstack-query'
+import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
-import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   difyBuilderCanvasAppliedViewAtom,
   difyBuilderCanvasReadyAtom,
   difyBuilderDraftAtom,
   difyBuilderLocalInteractionResponseAtom,
 } from '../state'
-import {
-  createBuildSession,
-  createChecklistFixSession,
-  createEditSession,
-  createFixSession,
-  getSession,
-  runSessionAction,
-  sendSessionMessage,
-} from './client'
 import {
   requestErrorCode,
   requestErrorMessage,
@@ -53,6 +43,7 @@ import {
   UNEXPECTED_EOF_ERROR,
 } from './errors'
 import { hasConversationRange, mergeConversationPage, projectSessionView } from './projection'
+import { fetchQueryWithSignal, sessionSnapshotQueryOptions } from './queries'
 import {
   difyBuilderActiveCommandAtom,
   difyBuilderActiveSessionIdAtom,
@@ -77,6 +68,7 @@ import { useDifyBuilderLifecycleRecovery } from './use-lifecycle-recovery'
 import { useDifyBuilderMaterialControl } from './use-material-control'
 import { useDifyBuilderReasoningBuffer } from './use-reasoning-buffer'
 import { useDifyBuilderSessionHistory } from './use-session-history'
+import { useDifyBuilderSessionMutations } from './use-session-mutations'
 import { useDifyBuilderSessionStream } from './use-session-stream'
 import { useDifyBuilderStreamingTurnBuffer } from './use-streaming-turn-buffer'
 import { useDifyBuilderTaskControl } from './use-task-control'
@@ -101,6 +93,20 @@ export function useDifyBuilderSessionController(
   enabled = true,
 ): DifyBuilderSessionController {
   const store = useStore()
+  const queryClient = useQueryClient()
+  const activeSessionId = useAtomValue(difyBuilderActiveSessionIdAtom)
+  const mutations = useDifyBuilderSessionMutations()
+
+  useQuery({
+    ...sessionSnapshotQueryOptions(activeSessionId),
+    enabled: false,
+  })
+
+  const fetchSessionSnapshot = useCallback(
+    (sessionId: string, signal: AbortSignal) =>
+      fetchQueryWithSignal(queryClient, sessionSnapshotQueryOptions(sessionId), signal),
+    [queryClient],
+  )
 
   const { t } = useTranslation(['difyBuilder'])
 
@@ -188,6 +194,7 @@ export function useDifyBuilderSessionController(
   }, [enabled, setConversationLoading, setIsBusy, setTaskControl, store])
 
   const {
+    clearConversationCache,
     confirmLocalUserMessage,
     syncConversation,
     syncConversationRange,
@@ -200,6 +207,10 @@ export function useDifyBuilderSessionController(
       materialAbortRef.current = null
       lifecycleAbortRef.current?.abort()
       lifecycleAbortRef.current = null
+      const snapshotKey = sessionSnapshotQueryOptions(sessionId).queryKey
+      void queryClient.cancelQueries({ queryKey: snapshotKey, exact: true })
+      queryClient.removeQueries({ queryKey: snapshotKey, exact: true })
+      clearConversationCache(sessionId)
       setActiveSessionId((current) => (current === sessionId ? null : current))
       setActiveCommand((current) => (current?.session_id === sessionId ? null : current))
       setView((current) => (current?.session_id === sessionId ? null : current))
@@ -219,7 +230,9 @@ export function useDifyBuilderSessionController(
     },
     [
       clearAttachmentDraft,
+      clearConversationCache,
       executionProgress,
+      queryClient,
       reasoningBuffer,
       runEvents,
       setActiveSessionId,
@@ -371,6 +384,10 @@ export function useDifyBuilderSessionController(
 
       // Bounded JSON/SSE session projections replace metadata atomically;
       // durable conversation rows have their own paginated owner.
+      queryClient.setQueryData(
+        sessionSnapshotQueryOptions(projected.session_id).queryKey,
+        projected as SessionSnapshotQueryData,
+      )
       setView(projected)
       if (projectLifecycleSettlement(projected, reading)) return true
       onSessionStateChanged?.(projected)
@@ -389,6 +406,7 @@ export function useDifyBuilderSessionController(
       onAttachmentsAccepted,
       onSessionStateChanged,
       projectLifecycleSettlement,
+      queryClient,
       setActiveSessionId,
       setView,
       store,
@@ -663,7 +681,7 @@ export function useDifyBuilderSessionController(
       const priorOutcome = observation.latestOutcome
       let view = store.get(difyBuilderSessionViewAtom)
       if (refresh) {
-        const snapshot = await getSession(sessionId, controller.signal)
+        const snapshot = await fetchSessionSnapshot(sessionId, controller.signal)
         getTraceBuffer().append({
           dir: 'in',
           kind: 'session_snapshot',
@@ -685,7 +703,14 @@ export function useDifyBuilderSessionController(
         if (current.view && !current.view.command_pending) return sessionOutcome(current.view, true)
       }, commandWaitSignal(controller.signal))
     },
-    [getTraceBuffer, hydrateSessionView, readFixControl, store, waitForSession],
+    [
+      fetchSessionSnapshot,
+      getTraceBuffer,
+      hydrateSessionView,
+      readFixControl,
+      store,
+      waitForSession,
+    ],
   )
 
   const runCommand = useCallback(
@@ -775,7 +800,7 @@ export function useDifyBuilderSessionController(
         const startingVersion = store.get(difyBuilderSessionViewAtom)?.version ?? 0
         submitted = true
         const receipt = created
-          ? await runSessionAction(
+          ? await mutations.runSessionAction(
               sessionId,
               'start_session',
               {},
@@ -852,19 +877,9 @@ export function useDifyBuilderSessionController(
         const code = await requestErrorCode(error)
         if (signal.aborted) return false
         store.set(difyBuilderSessionErrorCodeAtom, code)
-        if (code === 'model_unavailable') {
-          void invalidateQueryKeys(store.get(queryClientAtom), [
-            consoleQuery.workspaces.current.defaultModel.get.queryKey({
-              input: { query: { model_type: ModelTypeEnum.textGeneration } },
-            }),
-            consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
-              input: { params: { model_type: ModelTypeEnum.textGeneration } },
-            }),
-          ])
-        }
         if (submitted && sessionId && !signal.aborted) {
           try {
-            const snapshot = await getSession(sessionId, signal)
+            const snapshot = await fetchSessionSnapshot(sessionId, signal)
             await hydrateSessionView(snapshot, controller)
           } catch {
             // Report the admission failure while observation continues.
@@ -883,8 +898,10 @@ export function useDifyBuilderSessionController(
     [
       enabled,
       executionProgress,
+      fetchSessionSnapshot,
       getTraceBuffer,
       hydrateSessionView,
+      mutations,
       onAttachmentsAccepted,
       prepareCommand,
       reasoningBuffer,
@@ -911,6 +928,7 @@ export function useDifyBuilderSessionController(
     abortRef,
     lifecycleAbortRef,
     getTraceBuffer,
+    mutations,
     applySessionView,
     waitForSession,
     reconcileSession,
@@ -928,7 +946,7 @@ export function useDifyBuilderSessionController(
       return store.get(difyBuilderActiveSessionIdAtom) || store.get(difyBuilderSessionViewAtom)
         ? prepareExisting()
         : runCommand({
-            create: (signal) => createFixSession(appId, failedRunId, modelConfig, signal),
+            create: (signal) => mutations.createFixSession(appId, failedRunId, modelConfig, signal),
             prepareExisting,
             trace: {
               kind: 'session_start',
@@ -936,7 +954,7 @@ export function useDifyBuilderSessionController(
             },
           })
     },
-    [prepareExistingFix, runCommand, store],
+    [mutations, prepareExistingFix, runCommand, store],
   )
 
   const startChecklistFix = useCallback(
@@ -950,7 +968,7 @@ export function useDifyBuilderSessionController(
         ? prepareExisting()
         : runCommand({
             create: (signal) =>
-              createChecklistFixSession(appId, checklistErrors, modelConfig, signal),
+              mutations.createChecklistFixSession(appId, checklistErrors, modelConfig, signal),
             prepareExisting,
             trace: {
               kind: 'session_start',
@@ -958,7 +976,7 @@ export function useDifyBuilderSessionController(
             },
           })
     },
-    [prepareExistingFix, runCommand, store],
+    [mutations, prepareExistingFix, runCommand, store],
   )
 
   const startBuild = useCallback(
@@ -970,13 +988,14 @@ export function useDifyBuilderSessionController(
     ) =>
       runCommand({
         initialAttachments: attachments,
-        create: (signal) => createBuildSession(appId, goalText, modelConfig, signal, attachments),
+        create: (signal) =>
+          mutations.createBuildSession(appId, goalText, modelConfig, signal, attachments),
         trace: {
           kind: 'session_start',
           payload: { scenario: 'build', app_id: appId, goal_text: goalText },
         },
       }),
-    [runCommand],
+    [mutations, runCommand],
   )
 
   const startEdit = useCallback(
@@ -988,13 +1007,14 @@ export function useDifyBuilderSessionController(
     ) =>
       runCommand({
         initialAttachments: attachments,
-        create: (signal) => createEditSession(appId, goalText, modelConfig, signal, attachments),
+        create: (signal) =>
+          mutations.createEditSession(appId, goalText, modelConfig, signal, attachments),
         trace: {
           kind: 'session_start',
           payload: { scenario: 'edit', app_id: appId, goal_text: goalText },
         },
       }),
-    [runCommand],
+    [mutations, runCommand],
   )
 
   const restore = useCallback(
@@ -1091,6 +1111,8 @@ export function useDifyBuilderSessionController(
     pendingMessageRef,
     pendingRetestRef,
     getTraceBuffer,
+    mutations,
+    fetchSessionSnapshot,
     syncConversation,
     applySessionView,
     reconcileSession,
@@ -1125,7 +1147,7 @@ export function useDifyBuilderSessionController(
     void runCommand({
       knownSessionId: pending.sessionId,
       submit: (signal) =>
-        runSessionAction(
+        mutations.runSessionAction(
           pending.sessionId,
           pending.actionId,
           {},
@@ -1138,7 +1160,7 @@ export function useDifyBuilderSessionController(
         payload: { action_id: pending.actionId, payload: {}, base_version: pending.version },
       },
     })
-  }, [runCommand, store])
+  }, [mutations, runCommand, store])
 
   const onCanvasRefreshed = useCallback(() => {
     runEvents?.onCanvasRefreshed()
@@ -1203,7 +1225,7 @@ export function useDifyBuilderSessionController(
               }
               signal.throwIfAborted()
               if (!ownsSession()) throw new Error(t(($) => $['taskControl.conflict']))
-              const snapshot = await getSession(view.session_id, signal)
+              const snapshot = await fetchSessionSnapshot(view.session_id, signal)
               signal.throwIfAborted()
               const current = store.get(difyBuilderSessionViewAtom)
               if (!ownsSession() || snapshot.session_id !== view.session_id || !current)
@@ -1224,7 +1246,7 @@ export function useDifyBuilderSessionController(
             }
           : undefined,
         submit: (signal) =>
-          runSessionAction(
+          mutations.runSessionAction(
             view.session_id,
             actionId,
             actionPayload,
@@ -1239,13 +1261,24 @@ export function useDifyBuilderSessionController(
       if (succeeded && pendingRetestRef.current) continueRetest()
       return succeeded
     },
-    [applySessionView, continueRetest, getTraceBuffer, runCommand, store, submitFixDecision, t],
+    [
+      applySessionView,
+      continueRetest,
+      fetchSessionSnapshot,
+      getTraceBuffer,
+      mutations,
+      runCommand,
+      store,
+      submitFixDecision,
+      t,
+    ],
   )
 
   const { sendMaterial, retryMaterial } = useDifyBuilderMaterialControl({
     onAttachmentsAccepted,
     materialAbortRef,
     getTraceBuffer,
+    mutations,
     applySessionView,
     waitForSession,
     refresh,
@@ -1302,7 +1335,13 @@ export function useDifyBuilderSessionController(
       const sent = await runCommand({
         knownSessionId: view.session_id,
         submit: (signal) =>
-          sendSessionMessage(view.session_id, normalizedText, view.version, clientTurnId, signal),
+          mutations.sendSessionMessage(
+            view.session_id,
+            normalizedText,
+            view.version,
+            clientTurnId,
+            signal,
+          ),
         trace: {
           kind: 'message',
           payload: {
@@ -1326,7 +1365,7 @@ export function useDifyBuilderSessionController(
       }
       return sent
     },
-    [runCommand, sendMaterial, setLocalUserMessage, setRetryableMessage, store],
+    [mutations, runCommand, sendMaterial, setLocalUserMessage, setRetryableMessage, store],
   )
 
   const updateModel = useCallback(
@@ -1344,6 +1383,10 @@ export function useDifyBuilderSessionController(
     store.set(difyBuilderLifecycleControlAtom, null)
     abortRef.current?.abort()
     abortRef.current = null
+    const snapshotPrefix = consoleQuery.difyBuilder.sessions.bySessionId.get.key()
+    void queryClient.cancelQueries({ queryKey: snapshotPrefix })
+    queryClient.removeQueries({ queryKey: snapshotPrefix })
+    clearConversationCache()
     pendingRetestRef.current = null
     pendingTaskControlRef.current = null
     setTaskControl(null)
@@ -1367,7 +1410,9 @@ export function useDifyBuilderSessionController(
     traceRef.current?.clear()
   }, [
     clearAttachmentDraft,
+    clearConversationCache,
     executionProgress,
+    queryClient,
     reasoningBuffer,
     runEvents,
     setActiveSessionId,
@@ -1390,6 +1435,8 @@ export function useDifyBuilderSessionController(
     abortRef,
     lifecycleAbortRef,
     getTraceBuffer,
+    mutations,
+    fetchSessionSnapshot,
     syncConversation,
     isolateClearedConversation,
     applySessionView,

@@ -44,20 +44,13 @@ import {
 const mocks = vi.hoisted(() => ({ action: vi.fn(), conversation: vi.fn(), graphApplied: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  return {
-    ...actual,
-    consoleClient: {
-      ...actual.consoleClient,
-      difyBuilder: {
-        sessions: {
-          bySessionId: {
-            actions: { post: mocks.action },
-            conversation: { get: mocks.conversation },
-          },
-        },
-      },
+  const { createMockBuilderConsole } = await import('../session/__tests__/mock-console')
+  return createMockBuilderConsole(actual, {
+    bySessionId: {
+      actions: { post: mocks.action },
+      conversation: { get: mocks.conversation },
     },
-  }
+  })
 })
 
 const Harness = ({

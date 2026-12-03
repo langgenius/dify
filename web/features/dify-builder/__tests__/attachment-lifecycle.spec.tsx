@@ -31,21 +31,18 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   conversation: vi.fn(),
 }))
-vi.mock('@/service/console', async (importOriginal) => ({
-  consoleQuery: (await importOriginal<typeof import('@/service/console')>()).consoleQuery,
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: api.create,
-        bySessionId: {
-          get: api.get,
-          conversation: { get: api.conversation },
-          messages: { post: api.message },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('../session/__tests__/mock-console')
+  return createMockBuilderConsole(actual, {
+    post: api.create,
+    bySessionId: {
+      get: api.get,
+      conversation: { get: api.conversation },
+      messages: { post: api.message },
     },
-  },
-}))
+  })
+})
 vi.mock('@/next/navigation', () => ({
   useParams: () => ({}),
   usePathname: () => '/app/app-1/workflow',

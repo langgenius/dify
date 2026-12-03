@@ -52,27 +52,20 @@ vi.mock('../editor/use-run-events', () => ({ useDifyBuilderRunEvents: () => runE
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-
-  return {
-    ...actual,
-    consoleClient: {
-      difyBuilder: {
-        sessions: {
-          post: mocks.create,
-          bySessionId: {
-            get: mocks.get,
-            conversation: { get: mocks.conversation },
-            stream: { get: mocks.stream },
-            actions: { post: mocks.action },
-            messages: { post: mocks.message },
-            clear: { post: mocks.clear },
-            abandon: { post: mocks.abandon },
-            fixIntents: { post: mocks.fix, get: mocks.fixRead },
-          },
-        },
-      },
+  const { createMockBuilderConsole } = await import('../session/__tests__/mock-console')
+  return createMockBuilderConsole(actual, {
+    post: mocks.create,
+    bySessionId: {
+      get: mocks.get,
+      conversation: { get: mocks.conversation },
+      stream: { get: mocks.stream },
+      actions: { post: mocks.action },
+      messages: { post: mocks.message },
+      clear: { post: mocks.clear },
+      abandon: { post: mocks.abandon },
+      fixIntents: { post: mocks.fix, get: mocks.fixRead },
     },
-  }
+  })
 })
 
 vi.mock('../model/selector', () => ({

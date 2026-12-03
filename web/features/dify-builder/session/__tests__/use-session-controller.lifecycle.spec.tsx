@@ -27,25 +27,22 @@ const api = vi.hoisted(() => ({
   action: vi.fn(),
 }))
 
-vi.mock('@/service/console', async (importOriginal) => ({
-  consoleQuery: (await importOriginal<typeof import('@/service/console')>()).consoleQuery,
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: api.create,
-        bySessionId: {
-          get: api.get,
-          conversation: { get: api.conversation },
-          stream: { get: api.stream },
-          clear: { post: api.clear },
-          abandon: { post: api.abandon },
-          fixIntents: { post: api.fix, get: api.fixRead },
-          actions: { post: api.action },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: api.create,
+    bySessionId: {
+      get: api.get,
+      conversation: { get: api.conversation },
+      stream: { get: api.stream },
+      clear: { post: api.clear },
+      abandon: { post: api.abandon },
+      fixIntents: { post: api.fix, get: api.fixRead },
+      actions: { post: api.action },
     },
-  },
-}))
+  })
+})
 
 const history = [
   {
@@ -491,7 +488,7 @@ it.each(['fix', 'dismiss_fix', 'stop_and_switch_fix'] as const)(
           ...(operation !== 'fix' ? { fix_intent_id: 'intent-1' } : {}),
         },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(api.fix).not.toHaveBeenCalled()
     expect(api.action).not.toHaveBeenCalled()

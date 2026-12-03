@@ -5,7 +5,7 @@ import type { SessionView } from '../types'
 import type { SessionStreamOutcome } from './types'
 import { atom, useStore } from 'jotai'
 import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
-import { getSessionStream } from './client'
+import { consoleClient } from '@/service/console'
 import { requestErrorStatus, streamErrorMessage, UNEXPECTED_EOF_ERROR } from './errors'
 import { isActiveView } from './projection'
 import {
@@ -157,7 +157,10 @@ export function useDifyBuilderSessionStream({
         while (!signal.aborted) {
           observation.failure = undefined
           try {
-            const events = await getSessionStream(sessionId, signal)
+            const events = await consoleClient.difyBuilder.sessions.bySessionId.stream.get(
+              { params: { session_id: sessionId } },
+              { signal },
+            )
             for await (const event of events) {
               if (signal.aborted) return
               if (event.data.session_id && event.data.session_id !== sessionId) continue

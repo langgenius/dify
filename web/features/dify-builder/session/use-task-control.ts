@@ -9,7 +9,6 @@ import {
   difyBuilderLocalInteractionResponseAtom,
   difyBuilderTaskControlOperationAtom,
 } from '../state'
-import { controlSessionTask, getSession } from './client'
 import { requestErrorMessage, requestErrorStatus, UNEXPECTED_EOF_ERROR } from './errors'
 import { isActiveView } from './projection'
 import {
@@ -66,6 +65,8 @@ export function useDifyBuilderTaskControl({
   pendingMessageRef,
   pendingRetestRef,
   getTraceBuffer,
+  mutations,
+  fetchSessionSnapshot,
   syncConversation,
   applySessionView,
   reconcileSession,
@@ -83,6 +84,8 @@ export function useDifyBuilderTaskControl({
   | 'pendingMessageRef'
   | 'pendingRetestRef'
   | 'getTraceBuffer'
+  | 'mutations'
+  | 'fetchSessionSnapshot'
   | 'syncConversation'
   | 'applySessionView'
   | 'reconcileSession'
@@ -149,7 +152,7 @@ export function useDifyBuilderTaskControl({
       setLastError('')
 
       const readLatest = async () => {
-        const snapshot = await getSession(sessionId, controller.signal)
+        const snapshot = await fetchSessionSnapshot(sessionId, controller.signal)
         controller.signal.throwIfAborted()
         getTraceBuffer().append({
           dir: 'in',
@@ -258,7 +261,7 @@ export function useDifyBuilderTaskControl({
             kind: `task_${operation}`,
             payload: { session_id: sessionId, ...intent.body },
           })
-          const receipt = await controlSessionTask(
+          const receipt = await mutations.controlSessionTask(
             sessionId,
             operation,
             intent.body,
@@ -368,6 +371,8 @@ export function useDifyBuilderTaskControl({
       pendingRetestRef,
       pendingMessageRef,
       getTraceBuffer,
+      mutations,
+      fetchSessionSnapshot,
     ],
   )
 

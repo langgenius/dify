@@ -9,7 +9,6 @@ import type { DifyBuilderLifecycleControl } from './state'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { prepareSessionFix, runSessionAction } from './client'
 import { UNEXPECTED_EOF_ERROR } from './errors'
 import { isActiveView } from './projection'
 import {
@@ -27,6 +26,7 @@ export function useDifyBuilderFixControl({
   abortRef,
   lifecycleAbortRef,
   getTraceBuffer,
+  mutations,
   waitForSession,
   applySessionView,
   reconcileSession,
@@ -38,6 +38,7 @@ export function useDifyBuilderFixControl({
   | 'abortRef'
   | 'lifecycleAbortRef'
   | 'getTraceBuffer'
+  | 'mutations'
   | 'waitForSession'
   | 'applySessionView'
   | 'reconcileSession'
@@ -108,7 +109,7 @@ export function useDifyBuilderFixControl({
       getTraceBuffer().append({ dir: 'out', kind: 'fix_intent', payload: body })
       try {
         await waitForSession(sessionId, controller.signal)
-        const receipt = await prepareSessionFix(sessionId, body, controller.signal)
+        const receipt = await mutations.prepareSessionFix(sessionId, body, controller.signal)
         if (
           controller.signal.aborted ||
           store.get(difyBuilderActiveSessionIdAtom) !== sessionId ||
@@ -137,6 +138,7 @@ export function useDifyBuilderFixControl({
       watchFix,
       lifecycleAbortRef,
       getTraceBuffer,
+      mutations,
     ],
   )
 
@@ -189,7 +191,7 @@ export function useDifyBuilderFixControl({
       })
       try {
         await waitForSession(view.session_id, controller.signal)
-        const receipt = await runSessionAction(
+        const receipt = await mutations.runSessionAction(
           view.session_id,
           actionId,
           actionPayload,
@@ -243,6 +245,7 @@ export function useDifyBuilderFixControl({
       watchFix,
       lifecycleAbortRef,
       getTraceBuffer,
+      mutations,
       abortRef,
     ],
   )

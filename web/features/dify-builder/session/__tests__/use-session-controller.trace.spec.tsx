@@ -18,22 +18,20 @@ const clientMocks = vi.hoisted(() => ({
   message: vi.fn(),
 }))
 
-vi.mock('@/service/console', () => ({
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: clientMocks.create,
-        bySessionId: {
-          get: clientMocks.get,
-          conversation: { get: clientMocks.conversation },
-          stream: { get: clientMocks.stream },
-          actions: { post: clientMocks.action },
-          messages: { post: clientMocks.message },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: clientMocks.create,
+    bySessionId: {
+      get: clientMocks.get,
+      conversation: { get: clientMocks.conversation },
+      stream: { get: clientMocks.stream },
+      actions: { post: clientMocks.action },
+      messages: { post: clientMocks.message },
     },
-  },
-}))
+  })
+})
 
 describe('useDifyBuilderSessionController trace capture', () => {
   beforeEach(() => {

@@ -33,22 +33,19 @@ const client = vi.hoisted(() => ({
   message: vi.fn(),
 }))
 
-vi.mock('@/service/console', async (importOriginal) => ({
-  consoleQuery: (await importOriginal<typeof import('@/service/console')>()).consoleQuery,
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        bySessionId: {
-          get: client.get,
-          conversation: { get: client.conversation },
-          stream: { get: client.stream },
-          actions: { post: client.action },
-          messages: { post: client.message },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    bySessionId: {
+      get: client.get,
+      conversation: { get: client.conversation },
+      stream: { get: client.stream },
+      actions: { post: client.action },
+      messages: { post: client.message },
     },
-  },
-}))
+  })
+})
 
 describe('Builder reply language lifecycle', () => {
   beforeEach(() => {

@@ -36,22 +36,20 @@ const clientMocks = vi.hoisted(() => ({
   message: vi.fn(),
 }))
 
-vi.mock('@/service/console', () => ({
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: clientMocks.create,
-        bySessionId: {
-          get: clientMocks.get,
-          conversation: { get: clientMocks.conversation },
-          stream: { get: clientMocks.stream },
-          actions: { post: clientMocks.action },
-          messages: { post: clientMocks.message },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: clientMocks.create,
+    bySessionId: {
+      get: clientMocks.get,
+      conversation: { get: clientMocks.conversation },
+      stream: { get: clientMocks.stream },
+      actions: { post: clientMocks.action },
+      messages: { post: clientMocks.message },
     },
-  },
-}))
+  })
+})
 
 describe('useDifyBuilderSessionController streaming', () => {
   let flushAnimationFrames: () => void
@@ -190,7 +188,7 @@ describe('useDifyBuilderSessionController streaming', () => {
           client_turn_id: expect.any(String),
         },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
   })
 
@@ -262,7 +260,7 @@ describe('useDifyBuilderSessionController streaming', () => {
         params: { session_id: 'session-1' },
         query: { after_seq: 0, limit: 100 },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
   })
 
@@ -359,7 +357,7 @@ describe('useDifyBuilderSessionController streaming', () => {
           client_turn_id: clientTurnId,
         },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(store.get(difyBuilderRetryableMessageAtom)).toBeNull()
   })
@@ -430,7 +428,7 @@ describe('useDifyBuilderSessionController streaming', () => {
         params: { session_id: 'session-1' },
         query: { after_seq: 0, limit: 100 },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
   })
 

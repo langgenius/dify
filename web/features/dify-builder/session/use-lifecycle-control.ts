@@ -5,7 +5,6 @@ import type { DifyBuilderLifecycleControl } from './state'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { controlSessionConversation, getSession } from './client'
 import { requestErrorStatus, UNEXPECTED_EOF_ERROR } from './errors'
 import {
   difyBuilderActiveCommandAtom,
@@ -22,6 +21,8 @@ export function useDifyBuilderLifecycleControl({
   abortRef,
   lifecycleAbortRef,
   getTraceBuffer,
+  mutations,
+  fetchSessionSnapshot,
   syncConversation,
   isolateClearedConversation,
   applySessionView,
@@ -33,6 +34,8 @@ export function useDifyBuilderLifecycleControl({
   | 'abortRef'
   | 'lifecycleAbortRef'
   | 'getTraceBuffer'
+  | 'mutations'
+  | 'fetchSessionSnapshot'
   | 'syncConversation'
   | 'isolateClearedConversation'
   | 'applySessionView'
@@ -79,7 +82,7 @@ export function useDifyBuilderLifecycleControl({
       let posted = false
       try {
         if (escapeFix) {
-          const fresh = await getSession(sessionId, controller.signal)
+          const fresh = await fetchSessionSnapshot(sessionId, controller.signal)
           if (
             controller.signal.aborted ||
             fresh.session_id !== sessionId ||
@@ -97,7 +100,7 @@ export function useDifyBuilderLifecycleControl({
         }
         getTraceBuffer().append({ dir: 'out', kind: `conversation_${operation}`, payload: body })
         posted = true
-        const receipt = await controlSessionConversation(
+        const receipt = await mutations.controlSessionConversation(
           sessionId,
           operation,
           body,
@@ -150,7 +153,7 @@ export function useDifyBuilderLifecycleControl({
           return false
         }
         if (operation === 'abandon') {
-          const snapshot = await getSession(sessionId, controller.signal)
+          const snapshot = await fetchSessionSnapshot(sessionId, controller.signal)
           if (controller.signal.aborted) return false
           applySessionView(snapshot)
           if (
@@ -176,8 +179,10 @@ export function useDifyBuilderLifecycleControl({
     },
     [
       applySessionView,
+      fetchSessionSnapshot,
       isolateClearedConversation,
       lifecycleError,
+      mutations,
       setActiveCommand,
       setIsBusy,
       setLastError,

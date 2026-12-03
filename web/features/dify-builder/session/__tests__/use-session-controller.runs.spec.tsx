@@ -36,20 +36,18 @@ const runEvents = {
   reset: vi.fn(),
   onCanvasRefreshed: vi.fn(),
 } satisfies SessionRunEvents
-vi.mock('@/service/console', () => ({
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: mocks.create,
-        bySessionId: {
-          get: mocks.get,
-          conversation: { get: mocks.conversation },
-          actions: { post: mocks.action },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: mocks.create,
+    bySessionId: {
+      get: mocks.get,
+      conversation: { get: mocks.conversation },
+      actions: { post: mocks.action },
     },
-  },
-}))
+  })
+})
 
 const frame = (
   payload: DifyBuilderWorkflowEventData['payload'],
