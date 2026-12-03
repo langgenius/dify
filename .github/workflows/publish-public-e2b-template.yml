@@ -12,6 +12,8 @@ jobs:
     if: github.repository == 'langgenius/dify' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: e2b-public
+    env:
+      E2B_TEMPLATE_NAME: dify-agent-sandbox
     concurrency:
       group: publish-public-e2b-template
       cancel-in-progress: false
@@ -38,10 +40,14 @@ jobs:
         env:
           E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
           E2B_BASE_IMAGE_REPOSITORY: ${{ vars.DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME || 'langgenius/dify-agent-local-sandbox' }}
-          E2B_TEMPLATE_NAME: dify-agent-sandbox
         run: ./dify-agent-runtime/docker/sync-e2b-template.sh
 
       - name: Publish public E2B Template
         env:
           E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
-        run: npx --yes @e2b/cli@2.13.3 template publish dify-agent-sandbox --yes
+        run: npx --yes @e2b/cli@2.13.3 template publish "$E2B_TEMPLATE_NAME" --yes
+
+      - name: Tag the public template with the commit
+        env:
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
+        run: bash dify-agent-runtime/docker/tag-e2b-template.sh "$E2B_TEMPLATE_NAME"

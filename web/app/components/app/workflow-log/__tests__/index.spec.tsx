@@ -329,6 +329,108 @@ describe('Logs Container', () => {
       await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
       await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
     })
+
+    it('keeps page 1 workflow logs visible with aria-busy while page 2 request is pending', async () => {
+      const user = userEvent.setup()
+      const page1Logs = [
+        createMockWorkflowLog({
+          id: 'wf-log-1',
+          workflow_run: createMockWorkflowRun({ total_tokens: 111 }),
+        }),
+      ]
+      let resolvePage2!: (value: ReturnType<typeof createMockLogsResponse>) => void
+      const page2Deferred = new Promise<ReturnType<typeof createMockLogsResponse>>((resolve) => {
+        resolvePage2 = resolve
+      })
+
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, APP_PAGE_LIMIT + 5))
+        .mockReturnValueOnce(page2Deferred)
+
+      renderWithQueryClient(<Logs {...defaultProps} />)
+
+      expect(await screen.findByText('111')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+      await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
+
+      expect(screen.getByText('111')).toBeInTheDocument()
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      const tbody = screen.getByRole('table').querySelector('tbody')
+      expect(tbody).toHaveAttribute('aria-busy', 'true')
+      expect(tbody).toHaveClass('opacity-60')
+
+      resolvePage2(
+        createMockLogsResponse(
+          [
+            createMockWorkflowLog({
+              id: 'wf-log-2',
+              workflow_run: createMockWorkflowRun({ total_tokens: 222 }),
+            }),
+          ],
+          APP_PAGE_LIMIT + 5,
+        ),
+      )
+
+      expect(await screen.findByText('222')).toBeInTheDocument()
+      expect(screen.queryByText('111')).not.toBeInTheDocument()
+      expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
+    })
+
+    it('shows loading instead of the empty state while a filter that follows an empty one loads', async () => {
+      const user = userEvent.setup()
+      let resolveSucceeded!: (value: ReturnType<typeof createMockLogsResponse>) => void
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(createMockLogsResponse([], 0))
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveSucceeded = resolve
+          }),
+        )
+
+      renderWithQueryClient(<Logs {...defaultProps} />)
+      expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
+
+      await user.click(screen.getByText('appLog.status.all'))
+      await user.click(await screen.findByText('appLog.status.succeeded'))
+      await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
+
+      expect(screen.getByRole('progressbar')).toBeInTheDocument()
+      expect(screen.queryByText('appLog.table.empty.element.title')).not.toBeInTheDocument()
+
+      resolveSucceeded(
+        createMockLogsResponse([
+          createMockWorkflowLog({ workflow_run: createMockWorkflowRun({ total_tokens: 333 }) }),
+        ]),
+      )
+      expect(await screen.findByText('333')).toBeInTheDocument()
+    })
+
+    it('does not retain previous app workflow logs when switching appDetail.id', async () => {
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(
+          createMockLogsResponse(
+            [
+              createMockWorkflowLog({
+                id: 'wf-app-1',
+                workflow_run: createMockWorkflowRun({ total_tokens: 777 }),
+              }),
+            ],
+            1,
+          ),
+        )
+        .mockReturnValueOnce(new Promise(() => {}))
+
+      const { rerender } = renderWithQueryClient(
+        <Logs appDetail={createMockApp({ id: 'wf-app-one' })} />,
+      )
+      expect(await screen.findByText('777')).toBeInTheDocument()
+
+      rerender(<Logs appDetail={createMockApp({ id: 'wf-app-two' })} />)
+
+      await waitFor(() => expect(screen.queryByText('777')).not.toBeInTheDocument())
+      expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    })
   })
 
   describe('List Rendering', () => {

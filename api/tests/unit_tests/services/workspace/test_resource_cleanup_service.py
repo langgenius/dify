@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models import Dataset
 from models.agent import Agent, AgentHomeSnapshot, AgentScope, AgentSource, AgentStatus, AgentWorkingResourceStatus
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
@@ -296,8 +297,6 @@ def test_direct_cleanup_does_not_resolve_a_console_login(
 def test_tenant_home_snapshot_retirement_is_tenant_scoped_and_idempotent(sqlite_session: Session) -> None:
     from datetime import datetime
 
-    from services.agent.home_snapshot_service import AgentHomeSnapshotService
-
     retired_at = datetime(2026, 1, 1)
     sqlite_session.add_all(
         [
@@ -314,7 +313,7 @@ def test_tenant_home_snapshot_retirement_is_tenant_scoped_and_idempotent(sqlite_
         ]
     )
     sqlite_session.commit()
-    ids = AgentHomeSnapshotService.retire_all_for_tenant(session=sqlite_session, tenant_id="target")
+    ids = AgentWorkspaceRepository(session=sqlite_session).retire_home_snapshots_for_tenant(tenant_id="target")
     sqlite_session.commit()
     assert set(ids) == {"active", "retired"}
     active = sqlite_session.get(AgentHomeSnapshot, "active")

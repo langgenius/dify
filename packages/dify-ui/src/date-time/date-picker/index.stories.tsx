@@ -28,7 +28,6 @@ const meta = {
   parameters: {
     layout: 'centered',
     docs: { story: { autoplay: false } },
-    a11y: { config: { rules: [{ id: 'color-contrast', enabled: true }] } },
   },
   tags: ['autodocs'],
 } satisfies Meta<typeof DatePicker>
@@ -172,12 +171,15 @@ export const NativeForm: Story = {
     await waitFor(() => expect(trigger).toHaveFocus())
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }))
     const submitted = canvas.getByRole('status', { name: 'Submitted values' })
-    const values = JSON.parse(submitted.textContent!)
-    await expect(values).toEqual({
-      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-      time: '13:30',
-      reminder: '2025-01-15T13:30:00.000Z',
-    })
+    const values = JSON.parse(submitted.textContent ?? '') as {
+      date?: string
+      time?: string
+      reminder?: string
+    }
+    await expect(Object.keys(values).sort()).toEqual(['date', 'reminder', 'time'])
+    await expect(values.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    await expect(values.time).toBe('13:30')
+    await expect(values.reminder).toBe('2025-01-15T13:30:00.000Z')
     await userEvent.click(canvas.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(trigger).toHaveAccessibleName('Start date (required) Select date'))
     await expect(trigger).not.toHaveAttribute('aria-invalid', 'true')

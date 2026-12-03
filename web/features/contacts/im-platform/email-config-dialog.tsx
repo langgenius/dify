@@ -15,6 +15,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { canRetainCredential } from './credential-draft'
 import { useSaveContactImCredentials, useTestContactImConnection } from './hooks'
@@ -145,14 +146,9 @@ export function ContactEmailConfigContent({
             i18nKey={($) => $['imPlatform.email.description']}
             components={{ emphasis: <span className="text-text-secondary" /> }}
           />{' '}
-          <a
-            className="text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-            href={docLink('/use-dify/workspace/channels/overview')}
-            rel="noreferrer"
-            target="_blank"
-          >
+          <TextLink href={docLink('/use-dify/workspace/channels/overview')} target="_blank">
             {t(($) => $['imPlatform.learnMore'])}
-          </a>
+          </TextLink>
         </DialogDescription>
       </DialogHeader>
 

@@ -8,12 +8,12 @@ import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import PublishAsKnowledgePipelineModal from '../../publish-as-knowledge-pipeline-modal'
@@ -69,13 +69,13 @@ const Publisher = () => {
                 <span className="system-xs-regular text-text-secondary">
                   {t(($) => $['publishTemplate.success.tip'], { ns: 'datasetPipeline' })}
                 </span>
-                <Link
+                <TextLink
                   href={docLink()}
                   target="_blank"
-                  className="inline-block system-xs-medium-uppercase text-text-accent"
+                  className="inline-block system-xs-medium-uppercase"
                 >
                   {t(($) => $['publishTemplate.success.learnMore'], { ns: 'datasetPipeline' })}
-                </Link>
+                </TextLink>
               </div>
             ),
           },
@@ -121,13 +121,12 @@ const Publisher = () => {
           />
         </PopoverContent>
       </Popover>
-      {showPublishAsKnowledgePipelineModal && (
-        <PublishAsKnowledgePipelineModal
-          confirmDisabled={isPublishingAsCustomizedPipeline}
-          onConfirm={handlePublishAsKnowledgePipeline}
-          onCancel={hidePublishAsKnowledgePipelineModal}
-        />
-      )}
+      <PublishAsKnowledgePipelineModal
+        open={showPublishAsKnowledgePipelineModal}
+        confirmDisabled={isPublishingAsCustomizedPipeline}
+        onConfirm={handlePublishAsKnowledgePipeline}
+        onCancel={hidePublishAsKnowledgePipelineModal}
+      />
     </>
   )
 }

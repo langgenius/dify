@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import type { Plugin } from '../../plugins/types'
 import type { BlockEnum, ToolWithProvider } from '../types'
 import type { ToolDefaultValue, ToolValue } from './types'
@@ -347,7 +347,7 @@ function ToolBrowser({
               <PluginList
                 marketplace={marketplace}
                 ref={pluginRef}
-                wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                wrapElemRef={wrapElemRef}
                 list={notInstalledPlugins}
                 searchText={trimmedSearchText}
                 category={PluginCategoryEnum.tool}
@@ -377,7 +377,7 @@ function ToolBrowser({
         {marketplace && !hasFilter && (
           <footer className={marketplaceFooterClassName}>
             <Link
-              className="inline-flex items-center rounded-md text-text-accent-light-mode-only focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               href={marketplace.category(PluginCategoryEnum.tool)}
               target="_blank"
               rel="noopener noreferrer"

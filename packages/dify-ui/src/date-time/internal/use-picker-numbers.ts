@@ -9,8 +9,8 @@ function usePickerNumbers(locale: Intl.LocalesArgument = 'en-US') {
     )
     return {
       numberingSystem: integer.resolvedOptions().numberingSystem,
-      formatInteger: integer.format,
-      formatMinute: minute.format,
+      formatInteger: (value: number) => integer.format(value),
+      formatMinute: (value: number) => minute.format(value),
       normalizeDigits: (text: string) =>
         Array.from(text, (char) => digits.get(char) ?? char).join(''),
     }

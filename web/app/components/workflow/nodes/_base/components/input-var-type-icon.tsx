@@ -18,25 +18,19 @@ type Props = Readonly<{
   type: InputVarType
 }>
 
-const getIcon = (type: InputVarType) => {
-  return (
-    (
-      {
-        [InputVarType.textInput]: RiTextSnippet,
-        [InputVarType.paragraph]: RiAlignLeft,
-        [InputVarType.select]: RiCheckboxMultipleLine,
-        [InputVarType.number]: RiHashtag,
-        [InputVarType.checkbox]: RiCheckboxLine,
-        [InputVarType.jsonObject]: RiBracesLine,
-        [InputVarType.singleFile]: RiFileList2Line,
-        [InputVarType.multiFiles]: RiFileCopy2Line,
-      } as any
-    )[type] || RiTextSnippet
-  )
+const ICON_MAP: Partial<Record<InputVarType, React.ComponentType<{ className?: string }>>> = {
+  [InputVarType.textInput]: RiTextSnippet,
+  [InputVarType.paragraph]: RiAlignLeft,
+  [InputVarType.select]: RiCheckboxMultipleLine,
+  [InputVarType.number]: RiHashtag,
+  [InputVarType.checkbox]: RiCheckboxLine,
+  [InputVarType.jsonObject]: RiBracesLine,
+  [InputVarType.singleFile]: RiFileList2Line,
+  [InputVarType.multiFiles]: RiFileCopy2Line,
 }
 
 const InputVarTypeIcon: FC<Props> = ({ className, type }) => {
-  const Icon = getIcon(type)
+  const Icon = ICON_MAP[type] || RiTextSnippet
   return <Icon className={className} />
 }
 export default React.memo(InputVarTypeIcon)

@@ -2,13 +2,15 @@ import type { AgentInviteOptionResponse } from '@dify/contracts/api/console/agen
 import type { AgentRosterNodeData } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { Button } from '@langgenius/dify-ui/button'
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInputClear } from '@/app/components/base/search-input'
@@ -25,7 +27,11 @@ type AgentSource = 'all' | 'dify' | 'external'
 
 type WorkflowAgentSelectorContentProps = {
   onSelect: (agent: AgentRosterNodeData) => void
-  onSelectExternal?: (agent: ExternalAgentWorkflowPreviewAgent) => void | Promise<boolean>
+  onSelectExternal?: (
+    agent: ExternalAgentWorkflowPreviewAgent,
+    includeMatching?: boolean,
+  ) => void | Promise<boolean>
+  matchingExternalNodes?: { count: number; previousAgentName?: string }
   onStartFromScratch?: () => void
   onRequestClose: () => void
 }
@@ -33,12 +39,14 @@ type WorkflowAgentSelectorContentProps = {
 export function WorkflowAgentSelectorContent({
   onSelect,
   onSelectExternal,
+  matchingExternalNodes,
   onStartFromScratch,
   onRequestClose,
 }: WorkflowAgentSelectorContentProps) {
   const { t } = useTranslation(['agentRoster', 'workflow', 'common'])
   const appId = useAtomValue(editorAppIdAtom)
-  const [selectedSource, setSource] = useState<AgentSource>('all')
+  const [selectedSource, setSelectedSource] = useState<AgentSource>('all')
+  const [includeMatching, setIncludeMatching] = useState(true)
   const [search, setSearch] = useState('')
   const [hasSearched, setHasSearched] = useState(false)
   const { inputProps, canClear, clearProps } = useSearchInput({
@@ -49,20 +57,22 @@ export function WorkflowAgentSelectorContent({
     },
   })
   const keyword = useDebounce(search.trim(), { wait: 300 })
-  const [tagIds, setTagIds] = useState<string[]>([])
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
       input: { query: { type: 'agent' } },
-      enabled: tagIds.length > 0,
+      enabled: selectedTagIds.length > 0,
     }),
   )
-  useEffect(() => {
-    if (!tagCatalog.isSuccess || tagCatalog.isFetching) return
+  let tagIds = selectedTagIds
+  if (selectedTagIds.length > 0 && tagCatalog.isSuccess && !tagCatalog.isFetching) {
     const available = new Set(tagCatalog.data.map((tag) => tag.id))
-    if (tagIds.every((id) => available.has(id))) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- A deleted shared tag must not remain an invisible picker filter.
-    setTagIds((ids) => ids.filter((id) => available.has(id)))
-  }, [tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching, tagIds])
+    const validTagIds = selectedTagIds.filter((id) => available.has(id))
+    if (validTagIds.length !== selectedTagIds.length) {
+      tagIds = validTagIds
+      setSelectedTagIds(validTagIds)
+    }
+  }
   const tagPortalRef = useRef<HTMLDivElement>(null)
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
@@ -172,7 +182,9 @@ export function WorkflowAgentSelectorContent({
           showEmpty={isKeywordCurrent && (source === 'external' || isDifyEmpty)}
           showError={source === 'external'}
           onSelect={async (agent) => {
-            const selected = await onSelectExternal(agent)
+            const selected = await (matchingExternalNodes
+              ? onSelectExternal(agent, includeMatching)
+              : onSelectExternal(agent))
             if (selected !== false) onRequestClose()
           }}
         />
@@ -216,7 +228,7 @@ export function WorkflowAgentSelectorContent({
             <CompactTagFilter
               type="agent"
               value={tagIds}
-              onChange={setTagIds}
+              onChange={setSelectedTagIds}
               container={tagPortalRef}
             />
           </InputGroupAddon>
@@ -226,7 +238,8 @@ export function WorkflowAgentSelectorContent({
         <Tabs
           value={source}
           onValueChange={(value) => {
-            if (value === 'all' || value === 'dify' || value === 'external') setSource(value)
+            if (value === 'all' || value === 'dify' || value === 'external')
+              setSelectedSource(value)
           }}
         >
           <TabsList
@@ -257,6 +270,25 @@ export function WorkflowAgentSelectorContent({
         <div className="flex max-h-64 min-h-26 flex-col overflow-y-auto overscroll-contain p-1">
           {agentList}
         </div>
+      )}
+      {showExternal && matchingExternalNodes && (
+        <Field className="gap-0.5 py-2 ps-3 pe-2">
+          <FieldLabel className="flex w-full cursor-pointer items-start gap-2 py-0 system-sm-medium text-text-primary">
+            <Checkbox checked={includeMatching} onCheckedChange={setIncludeMatching} />
+            <span className="min-w-0 wrap-break-word">
+              {t(($) => $['roster.nodeSelector.alsoConnectOtherNodes'], {
+                count: matchingExternalNodes.count,
+              })}
+            </span>
+          </FieldLabel>
+          {matchingExternalNodes.previousAgentName && (
+            <FieldDescription className="py-0 ps-6 system-xs-medium wrap-break-word">
+              {t(($) => $['roster.nodeSelector.previouslyUsedAgent'], {
+                name: matchingExternalNodes.previousAgentName,
+              })}
+            </FieldDescription>
+          )}
+        </Field>
       )}
       {onStartFromScratch && source !== 'external' && (
         <div className="border-t border-divider-subtle p-1">

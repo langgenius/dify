@@ -100,21 +100,15 @@ async function setup(
   return { screen, open, fake }
 }
 
-it.each([
-  { centrallyManaged: false, rbacEnabled: false },
-  { centrallyManaged: true, rbacEnabled: true },
-  { centrallyManaged: true, rbacEnabled: false },
-])(
-  'removes members without an add option (centrally managed $centrallyManaged, RBAC $rbacEnabled)',
-  async ({ centrallyManaged, rbacEnabled }) => {
-    flags.contactsEnabled.mockReturnValue(true)
-    const { screen, open, fake } = await setup(['Alpha', 'Beta'], { centrallyManaged, rbacEnabled })
-    await open('Alpha')
-    const dialog = screen.getByRole('alertdialog')
-    await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument()
-    const contactImpact = dialog.getByText(/^contacts\.memberRemoval\.contactRemovalImpact:/)
-    if (centrallyManaged) await expect.element(contactImpact).toBeVisible()
-    else await expect.element(contactImpact).not.toBeInTheDocument()
+async function openRemovalWithoutContactOption(centrallyManaged: boolean, rbacEnabled: boolean) {
+  flags.contactsEnabled.mockReturnValue(true)
+  const { screen, open, fake } = await setup(['Alpha', 'Beta'], { centrallyManaged, rbacEnabled })
+  await open('Alpha')
+  const dialog = screen.getByRole('alertdialog')
+  await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument()
+  const contactImpact = dialog.getByText(/^contacts\.memberRemoval\.contactRemovalImpact:/)
+
+  async function confirmRemoval() {
     await screen.getByRole('button', { name: 'contacts.memberRemoval.remove', exact: true }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect.element(screen.getByRole('button', { name: 'Beta', exact: true })).toHaveFocus()
@@ -124,6 +118,26 @@ it.each([
       params: { member_id: memberId('Alpha') },
       query: { keep_as_platform_contact: false },
     })
+  }
+
+  return { contactImpact, confirmRemoval }
+}
+
+it('removes members from a self-managed workspace without showing a contact outcome', async () => {
+  const { contactImpact, confirmRemoval } = await openRemovalWithoutContactOption(false, false)
+  await expect.element(contactImpact).not.toBeInTheDocument()
+  await confirmRemoval()
+})
+
+it.each([true, false])(
+  'shows the contact removal outcome without an add option when centrally managed and RBAC is %s',
+  async (rbacEnabled) => {
+    const { contactImpact, confirmRemoval } = await openRemovalWithoutContactOption(
+      true,
+      rbacEnabled,
+    )
+    await expect.element(contactImpact).toBeVisible()
+    await confirmRemoval()
   },
 )
 

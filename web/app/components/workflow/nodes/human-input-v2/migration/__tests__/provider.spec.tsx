@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
-import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
+import type {
+  Shape as HooksStoreShape,
+  SyncDraftCallback,
+} from '@/app/components/workflow/hooks-store/store'
 import type { HumanInputNodeType } from '@/app/components/workflow/nodes/human-input/types'
 import type { Node } from '@/app/components/workflow/types'
 import { ORPCError } from '@orpc/client'

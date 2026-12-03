@@ -156,7 +156,7 @@ function ConnectionGraph() {
   return <output aria-label="Connection graph">{JSON.stringify(nodes)}</output>
 }
 const readConnectionGraph = () =>
-  JSON.parse(screen.getByLabelText('Connection graph').textContent!) as ReturnType<
+  JSON.parse(screen.getByLabelText('Connection graph').textContent) as ReturnType<
     typeof createNode
   >[]
 
@@ -348,28 +348,45 @@ it('validates required inputs before saving and checking test credentials', asyn
   )
 })
 
-it.each(['invalid', 'request-error', 'save-error'] as const)(
-  'keeps connection setup and does not run after %s',
-  async (failure) => {
+it.each([
+  {
+    failure: 'invalid' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'status' as const,
+    bannerText: 'share.connections.apiKeys.warning',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'request-error' as const,
+    setupPreflight: () => preflight.mockRejectedValue(new Error('preflight unavailable')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'save-error' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: null,
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 0,
+  },
+])(
+  'keeps connection setup and does not run after $failure',
+  async ({ setupPreflight, syncResult, bannerRole, bannerText, preflightCalls }) => {
     const user = userEvent.setup()
-    if (failure === 'request-error') preflight.mockRejectedValue(new Error('preflight unavailable'))
-    else preflight.mockResolvedValue(connectionReadiness('invalid'))
-    const sync = vi.fn(async () =>
-      failure === 'save-error' ? null : { hash: 'saved', updatedAt: 1 },
-    )
+    setupPreflight()
+    const sync = vi.fn(async () => syncResult)
     const { handleRun } = renderConnectionPreview({ sync })
 
     await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
     const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
-    if (failure === 'invalid')
-      expect(await within(setup).findByRole('status')).toHaveTextContent(
-        'share.connections.apiKeys.warning',
-      )
-    else
-      expect(await within(setup).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(await within(setup).findByRole(bannerRole)).toHaveTextContent(bannerText)
     expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
     expect(handleRun).not.toHaveBeenCalled()
-    if (failure === 'save-error') expect(preflight).not.toHaveBeenCalled()
+    expect(preflight).toHaveBeenCalledTimes(preflightCalls)
   },
 )
 
@@ -547,7 +564,9 @@ it('loads the approval URL for the live run after it pauses and details are open
   })
   await user.click(screen.getByText('runLog.detail'))
 
-  const approval = await screen.findByRole('link', { name: '/human-input/live-approval-token' })
+  const approval = await screen.findByRole('link', {
+    name: '/human-input/live-approval-token common.operation.opensInNewTab',
+  })
   expect(approval).toHaveAttribute('href', '/human-input/live-approval-token')
   expect(
     screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
@@ -645,9 +664,9 @@ it('opens the trace from the partial-success warning', async () => {
     },
   })
   await user.click(screen.getByText('runLog.detail'))
-  await user.click(screen.getByRole('link', { name: /TRACING/ }))
+  await user.click(screen.getByRole('button', { name: /TRACING/ }))
   expect(screen.getByText('Recoverable error')).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: /TRACING/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /TRACING/ })).not.toBeInTheDocument()
 })
 
 it('loads nested tool traces using the editor app identity and preview run ID', async () => {
@@ -713,8 +732,9 @@ it('shows the test run destination from its execution identity', async () => {
       }),
     },
   })
-  expect(await screen.findByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveAttribute(
-    'href',
-    'https://traces.example.com/preview-run',
-  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', 'https://traces.example.com/preview-run')
 })

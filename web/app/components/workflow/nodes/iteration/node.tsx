@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import type { IterationNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Background, useNodesInitialized, useViewport } from 'reactflow'
 import { toast } from '@/app/notifications'
@@ -17,15 +17,15 @@ const Node: FC<NodeProps<IterationNodeType>> = ({ id, data }) => {
   const nodesInitialized = useNodesInitialized()
   const { handleNodeIterationRerender } = useNodeIterationInteractions()
   const { t } = useTranslation(['workflow', 'workflowLogic'])
-  const [showTips, setShowTips] = useState(data._isShowTips)
+  const showTipsRef = useRef(data._isShowTips)
 
   useEffect(() => {
     if (nodesInitialized) handleNodeIterationRerender(id)
-    if (data.is_parallel && showTips) {
+    if (data.is_parallel && showTipsRef.current) {
       toast.warning(t(($) => $[`${i18nPrefix}.answerNodeWarningDesc`], { ns: 'workflowLogic' }))
-      setShowTips(false)
+      showTipsRef.current = false
     }
-  }, [nodesInitialized, id, handleNodeIterationRerender, data.is_parallel, showTips, t])
+  }, [nodesInitialized, id, handleNodeIterationRerender, data.is_parallel, t])
 
   return (
     <div

@@ -175,10 +175,11 @@ function researchPayloadLines(payload: Record<string, unknown>, labels: Research
         ['chunkcount', 'chunks', 'count'].includes(normalizedPayloadKey(candidate)) &&
         typeof nested === 'number',
     )
+    const chunkCount = countEntry && typeof countEntry[1] === 'number' ? countEntry[1] : undefined
     if (labelEntry) {
       const [, label] = labelEntry
       lines.push(
-        `${String(label).trim()}${countEntry ? ` · ${countEntry[1]} ${labels.chunks}` : ''}`,
+        `${String(label).trim()}${chunkCount !== undefined ? ` · ${chunkCount} ${labels.chunks}` : ''}`,
       )
     }
     entries.sort(compareResearchPayloadEntries).forEach(([nestedKey, nested]) => {
@@ -472,7 +473,7 @@ export function ResearchProcess({
                       <span
                         className={cn(
                           'block size-1.75 shrink-0 rounded-full',
-                          completed ? 'bg-gray-400' : 'bg-divider-deep',
+                          completed ? 'bg-divider-solid-alt' : 'bg-divider-deep',
                           current &&
                             'i-ri-loader-4-line size-2.5 animate-spin rounded-none text-text-accent motion-reduce:animate-none',
                         )}

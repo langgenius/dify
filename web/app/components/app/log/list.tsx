@@ -43,6 +43,7 @@ dayjs.extend(timezone)
 type IConversationList = {
   logs?: ConversationWithSummaryPagination | ConversationPagination
   appDetail: AppDetailWithSite
+  isPlaceholderData?: boolean
   onRefresh: () => void
 }
 
@@ -113,7 +114,12 @@ const statusTdRender = (statusCount: StatusCount | null | undefined) => {
 /**
  * Conversation list component including basic information
  */
-const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh }) => {
+const ConversationList: FC<IConversationList> = ({
+  logs,
+  appDetail,
+  isPlaceholderData,
+  onRefresh,
+}) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
   const [conversationIdInUrl, setConversationIdInUrl] = useQueryState(
@@ -230,9 +236,16 @@ const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh })
               </th>
             </tr>
           </thead>
-          <tbody className="system-sm-regular text-text-secondary">
+          <tbody
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              'system-sm-regular text-text-secondary',
+              isPlaceholderData && 'opacity-60 transition-opacity',
+            )}
+          >
             <Suspense fallback={<LogListSkeleton columns={isChatflow ? 9 : 8} />}>
-              {!logs ? (
+              {/* An empty result kept from the previous filter says nothing about the next one. */}
+              {!logs || (isPlaceholderData && logs.total === 0) ? (
                 <LogListSkeleton columns={isChatflow ? 9 : 8} />
               ) : logs.total === 0 ? (
                 <tr>
@@ -241,6 +254,9 @@ const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh })
                   </td>
                 </tr>
               ) : (
+                // Omit hover/focus intent prefetching on log rows: both detail GET endpoints call
+                // mark_console_read (clearing unread markers on unopened logs), while chatMessages
+                // uses gcTime: 0 and suspends alongside detail in ChatConversationContent.
                 logs.data.map((log) => {
                   const { endUser, isLeftEmpty, isRightEmpty, leftValue, rightValue } =
                     getConversationRowValues({

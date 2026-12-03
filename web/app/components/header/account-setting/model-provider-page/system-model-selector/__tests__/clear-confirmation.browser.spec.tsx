@@ -92,32 +92,41 @@ async function renderSettings() {
   return settings
 }
 
+it('returns focus to the Text-to-Speech Model selector after canceling or confirming clear', async () => {
+  // The clear button unmounts on clearing; browser focus must stay on this field in the parent dialog.
+  const label = 'Text-to-Speech Model'
+  const settings = await renderSettings()
+  await settings.getByRole('button', { name: `${label} tts model` }).hover()
+  const clearButton = settings.getByRole('button', { name: `Clear ${label}` })
+  const settingsPopup = settings.element()
+  await clearButton.click()
+  const confirmation = page.getByRole('alertdialog', { name: `Clear ${label}?` })
+  await expect.element(confirmation).toBeVisible()
+  await expect.element(settingsPopup).toBeVisible()
+  await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  await expect.element(confirmation).not.toBeInTheDocument()
+  await expect.element(clearButton).toHaveFocus()
+  await clearButton.click()
+  await confirmation.getByRole('button', { name: 'Clear' }).click()
+  await expect.element(confirmation).not.toBeInTheDocument()
+  await expect.element(clearButton).not.toBeInTheDocument()
+  await expect
+    .element(settings.getByRole('button', { name: `${label} Configure model` }))
+    .toHaveFocus()
+})
+
 it.each([
-  { modelType: 'tts', label: 'Text-to-Speech Model', requiresConfirmation: true },
-  { modelType: 'text-embedding', label: 'Embedding Model', requiresConfirmation: false },
-  { modelType: 'rerank', label: 'Rerank Model', requiresConfirmation: false },
+  { modelType: 'text-embedding', label: 'Embedding Model' },
+  { modelType: 'rerank', label: 'Rerank Model' },
 ])(
-  'returns focus to the $label selector after clearing',
-  async ({ modelType, label, requiresConfirmation }) => {
+  'returns focus to the $label selector immediately when clearing without confirmation',
+  async ({ modelType, label }) => {
     // The clear button unmounts on clearing; browser focus must stay on this field in the parent dialog.
     const settings = await renderSettings()
     await settings.getByRole('button', { name: `${label} ${modelType} model` }).hover()
     const clearButton = settings.getByRole('button', { name: `Clear ${label}` })
-    const settingsPopup = settings.element()
     await clearButton.click()
-    if (requiresConfirmation) {
-      const confirmation = page.getByRole('alertdialog', { name: `Clear ${label}?` })
-      await expect.element(confirmation).toBeVisible()
-      await expect.element(settingsPopup).toBeVisible()
-      await confirmation.getByRole('button', { name: 'Cancel' }).click()
-      await expect.element(confirmation).not.toBeInTheDocument()
-      await expect.element(clearButton).toHaveFocus()
-      await clearButton.click()
-      await confirmation.getByRole('button', { name: 'Clear' }).click()
-      await expect.element(confirmation).not.toBeInTheDocument()
-    } else {
-      await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
-    }
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect.element(clearButton).not.toBeInTheDocument()
     await expect
       .element(settings.getByRole('button', { name: `${label} Configure model` }))

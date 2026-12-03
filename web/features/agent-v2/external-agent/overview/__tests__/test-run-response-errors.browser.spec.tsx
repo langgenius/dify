@@ -67,42 +67,54 @@ beforeEach(() => {
   onTestFinished(() => toast.dismiss())
 })
 
+async function expectReceivedReplyIssue(
+  code:
+    | 'message_context_id_missing'
+    | 'message_context_id_invalid'
+    | 'message_role_missing'
+    | 'message_role_invalid'
+    | 'message_context_id_and_role_invalid',
+  detail: string,
+) {
+  fake.console.externalAgents.byAgentId.tests.post.mockResolvedValueOnce(failedReply(code))
+  await openAndRun()
+  await expect.element(panel().getByRole('status')).toMatchTextContent('Failed')
+  await expect.element(resultPanel()).toMatchTextContent('Dify received the external agent’s reply')
+  await expect.element(resultPanel()).toMatchTextContent(detail)
+  await expect.element(resultPanel()).toMatchTextContent(maintainerAction)
+  await expect.element(resultPanel()).not.toMatchTextContent(legacyMessage)
+  await expect.element(task()).not.toHaveAttribute('readonly')
+  await expect.element(runButton()).toBeEnabled()
+  expect(fake.console.externalAgents.byAgentId.tests.post).toHaveBeenCalledTimes(1)
+  expect(fake.console.externalAgents.byAgentId.tests.byInvocationId.get).not.toHaveBeenCalled()
+}
+
 it.each([
-  [
-    'message_context_id_missing',
-    'is missing the conversation identifier (message.contextId)',
-    false,
-  ],
-  ['message_context_id_invalid', 'message.contextId must be a non-empty string', false],
-  ['message_role_missing', 'is missing the sender role (message.role)', true],
-  ['message_role_invalid', 'has an invalid sender role (message.role)', true],
+  ['message_context_id_missing', 'is missing the conversation identifier (message.contextId)'],
+  ['message_context_id_invalid', 'message.contextId must be a non-empty string'],
+] as const)(
+  'explains the received reply context issue %s without role guidance or remote diagnostics',
+  async (code, detail) => {
+    await expectReceivedReplyIssue(code, detail)
+    await expect.element(resultPanel()).not.toMatchTextContent('message.role')
+  },
+)
+
+it.each([
+  ['message_role_missing', 'is missing the sender role (message.role)'],
+  ['message_role_invalid', 'has an invalid sender role (message.role)'],
   [
     'message_context_id_and_role_invalid',
     'message.contextId must be a non-empty string and message.role must be ROLE_AGENT',
-    true,
   ],
 ] as const)(
-  'explains the received reply issue %s without exposing remote diagnostics',
-  async (code, detail, role) => {
-    fake.console.externalAgents.byAgentId.tests.post.mockResolvedValueOnce(failedReply(code))
-    await openAndRun()
-    await expect.element(panel().getByRole('status')).toMatchTextContent('Failed')
+  'explains the received reply role issue %s with ROLE_AGENT guidance and no remote diagnostics',
+  async (code, detail) => {
+    await expectReceivedReplyIssue(code, detail)
+    await expect.element(resultPanel()).toMatchTextContent('ROLE_AGENT')
     await expect
       .element(resultPanel())
-      .toMatchTextContent('Dify received the external agent’s reply')
-    await expect.element(resultPanel()).toMatchTextContent(detail)
-    await expect.element(resultPanel()).toMatchTextContent(maintainerAction)
-    await expect.element(resultPanel()).not.toMatchTextContent(legacyMessage)
-    if (role) {
-      await expect.element(resultPanel()).toMatchTextContent('ROLE_AGENT')
-      await expect
-        .element(resultPanel())
-        .toMatchTextContent('separate from Role in Dify’s agent details')
-    } else await expect.element(resultPanel()).not.toMatchTextContent('message.role')
-    await expect.element(task()).not.toHaveAttribute('readonly')
-    await expect.element(runButton()).toBeEnabled()
-    expect(fake.console.externalAgents.byAgentId.tests.post).toHaveBeenCalledTimes(1)
-    expect(fake.console.externalAgents.byAgentId.tests.byInvocationId.get).not.toHaveBeenCalled()
+      .toMatchTextContent('separate from Role in Dify’s agent details')
   },
 )
 

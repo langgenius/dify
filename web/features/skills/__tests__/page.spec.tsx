@@ -15,6 +15,7 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import { captureDownloads } from '@/test/download'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import SkillsPage from '../list/page'
+import { skillsListInfiniteOptions } from '../list/queries'
 
 type SkillResponse = ReturnType<typeof zSkillResponse.parse>
 
@@ -268,6 +269,7 @@ describe('SkillsPage', () => {
       pages: [{ data: [], has_more: false, limit: 20, page: 1, total: 0 }],
       pageParams: [1],
     })
+    await queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
 
     renderSkillsPage(queryClient)
 
@@ -308,6 +310,20 @@ describe('SkillsPage', () => {
     expect(screen.getByText('Handle refund requests.')).toBeInTheDocument()
     expect(screen.getByText('support')).toBeInTheDocument()
     expect(screen.getByText('skill.skillManagement.referenceCount:{"count":2}')).toBeInTheDocument()
+  })
+
+  it('renders a fresh prefetched skills list without refetching on mount', async () => {
+    const queryClient = createTestQueryClient()
+    const options = skillsListInfiniteOptions({ keyword: '', selectedTags: [] })
+    queryClient.setQueryData(options.queryKey, {
+      pages: [{ data: [createSkill()], has_more: false, limit: 20, page: 1, total: 1 }],
+      pageParams: [1],
+    })
+
+    renderSkillsPage(queryClient)
+
+    expect(await screen.findByRole('link', { name: /Refund approval/ })).toBeInTheDocument()
+    expect(mocks.list).not.toHaveBeenCalled()
   })
 
   it('identifies unpublished skills as drafts', async () => {
@@ -496,6 +512,7 @@ describe('SkillsPage', () => {
       ],
       pageParams: [1],
     })
+    await queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
 
     renderSkillsPage(queryClient)
 

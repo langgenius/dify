@@ -144,9 +144,9 @@ export const shareConversationsQueryOptions = (
   options: ShareQueryOptions = {},
 ) => {
   const { enabled = true, refetchOnReconnect, refetchOnWindowFocus } = options
-  return queryOptions<AppConversationData>({
+  return queryOptions({
     queryKey: shareQueryKeys.conversationList(resolveWebAppAddress(), params),
-    queryFn: () =>
+    queryFn: (): Promise<AppConversationData> =>
       fetchConversations(
         params.appSourceType,
         params.appId,
@@ -201,9 +201,9 @@ export const shareConversationNameQueryOptions = (
   options: ShareQueryOptions = {},
 ) => {
   const { enabled = true, refetchOnReconnect, refetchOnWindowFocus } = options
-  return queryOptions<ConversationItem>({
+  return queryOptions({
     queryKey: shareQueryKeys.conversationName(resolveWebAppAddress(), params),
-    queryFn: () =>
+    queryFn: (): Promise<ConversationItem> =>
       generationConversationName(params.appSourceType, params.appId, params.conversationId),
     enabled:
       enabled &&

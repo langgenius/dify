@@ -380,7 +380,7 @@ function AgentPromptToolRows({
 }) {
   const { t } = useTranslation(['agentV2'])
   const language = useGetLanguage()
-  const { getProviderIcon, getProviderIcons } = useAgentPromptToolIconResolver()
+  const { getProviderIcons } = useAgentPromptToolIconResolver()
   const [activeTab, setActiveTab] = useState<ToolPromptTab>('all')
   const [expandedProviderIds, setExpandedProviderIds] = useState<Set<string>>(() => new Set())
   const { data: builtInTools = [] } = useQuery(
@@ -514,7 +514,7 @@ function AgentPromptToolRows({
                     selectedTools={selectedTools}
                     language={language}
                     isExpanded={expandedProviderIds.has(provider.id)}
-                    getProviderIcon={getProviderIcon}
+                    getProviderIcons={getProviderIcons}
                     onClick={() => handleSelectProvider(provider)}
                     onToggle={() => toggleProvider(provider.id)}
                   />
@@ -642,7 +642,7 @@ function AgentPromptProviderToolRow({
   selectedTools,
   language,
   isExpanded,
-  getProviderIcon,
+  getProviderIcons,
   onClick,
   onToggle,
 }: {
@@ -651,7 +651,7 @@ function AgentPromptProviderToolRow({
   selectedTools: ToolValue[]
   language: string
   isExpanded: boolean
-  getProviderIcon: (provider: ToolWithProvider) => ToolWithProvider['icon'] | undefined
+  getProviderIcons: ReturnType<typeof useAgentPromptToolIconResolver>['getProviderIcons']
   onClick: () => void
   onToggle: () => void
 }) {
@@ -668,7 +668,7 @@ function AgentPromptProviderToolRow({
         className="flex min-w-0 flex-1 items-center gap-1.5 rounded-s-md py-1 ps-2 pe-1 text-start group-hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-hidden data-agent-prompt-menu-active:bg-state-base-hover"
         onClick={onClick}
       >
-        <AgentPromptProviderIcon provider={provider} getProviderIcon={getProviderIcon} />
+        <AgentPromptProviderIcon provider={provider} getProviderIcons={getProviderIcons} />
         <span className="flex min-w-0 flex-1 items-center">
           <span className="min-w-0 truncate system-sm-regular text-text-secondary">
             {providerLabel}
@@ -700,14 +700,23 @@ function AgentPromptProviderToolRow({
 
 function AgentPromptProviderIcon({
   provider,
-  getProviderIcon,
+  getProviderIcons,
 }: {
   provider: ToolWithProvider
-  getProviderIcon: (provider: ToolWithProvider) => ToolWithProvider['icon'] | undefined
+  getProviderIcons: ReturnType<typeof useAgentPromptToolIconResolver>['getProviderIcons']
 }) {
-  const icon = getProviderIcon(provider)
+  const { icon, iconDark } = getProviderIcons(provider)
 
-  return <BlockIcon className="shrink-0" type={BlockEnum.Tool} size="sm" toolIcon={icon} />
+  return (
+    <BlockIcon
+      className="shrink-0"
+      type={BlockEnum.Tool}
+      size="sm"
+      toolIcon={icon}
+      toolIconDark={iconDark}
+      toolProviderType={provider.type}
+    />
+  )
 }
 
 function AgentPromptToolFooter({ onAddCliTool }: { onAddCliTool?: () => void }) {

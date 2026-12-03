@@ -19,7 +19,6 @@ import type { ToolNodeType } from '../../../tool/types'
 import type { AgentV2NodeType } from '@/app/components/workflow/nodes/agent-v2/types'
 import type { AgentNodeType } from '@/app/components/workflow/nodes/agent/types'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
-import type { HumanInputV2NodeType } from '@/app/components/workflow/nodes/human-input-v2/types'
 import type { HumanInputNodeType } from '@/app/components/workflow/nodes/human-input/types'
 import type { CaseItem, Condition } from '@/app/components/workflow/nodes/if-else/types'
 import type { Field as StructField } from '@/app/components/workflow/nodes/llm/types'
@@ -913,7 +912,7 @@ const getIterationItemType = ({
     }
   }
 
-  switch (arrayType as VarType) {
+  switch (arrayType) {
     case VarType.arrayString:
       return VarType.string
     case VarType.arrayNumber:
@@ -963,7 +962,7 @@ const getLoopItemType = ({
     })
   }
 
-  switch (arrayType as VarType) {
+  switch (arrayType) {
     case VarType.arrayString:
       return VarType.string
     case VarType.arrayNumber:
@@ -1520,6 +1519,8 @@ export const getNodeUsedVars = (node: Node, { forExecution = false } = {}): Valu
       res = [...matchNotSystemVars([formContent, ...mailTemplates]), ...inputSelectors]
       break
     }
+    default:
+      break
   }
   return res || []
 }
@@ -1625,6 +1626,8 @@ export const getNodeUsedVarPassToServerKey = (
       res = `#${valueSelector.join('.')}#`
       break
     }
+    default:
+      break
   }
   return res
 }
@@ -1809,10 +1812,10 @@ export const updateNodeVars = (
         if (hasShouldRenameVar) {
           Object.keys(payload.tool_parameters).forEach((key) => {
             const value = payload.tool_parameters[key]!
-            const { type } = value!
+            const { type } = value
             if (
               type === VarKindType.variable &&
-              value!.value.join('.') === oldVarSelector.join('.')
+              value.value.join('.') === oldVarSelector.join('.')
             ) {
               payload.tool_parameters[key] = {
                 ...value,
@@ -1861,12 +1864,12 @@ export const updateNodeVars = (
         if (payload.agent_parameters) {
           Object.keys(payload.agent_parameters).forEach((key) => {
             const value = payload.agent_parameters![key]!
-            const { type } = value!
+            const { type } = value
 
             if (
               type === VarKindType.variable &&
-              Array.isArray(value!.value) &&
-              value!.value.join('.') === oldVarSelector.join('.')
+              Array.isArray(value.value) &&
+              value.value.join('.') === oldVarSelector.join('.')
             ) {
               payload.agent_parameters![key] = {
                 ...value,
@@ -1874,10 +1877,10 @@ export const updateNodeVars = (
               }
             }
 
-            if (type === VarKindType.mixed && typeof value!.value === 'string') {
+            if (type === VarKindType.mixed && typeof value.value === 'string') {
               payload.agent_parameters![key] = {
                 ...value,
-                value: replaceOldVarInText(value!.value, oldVarSelector, newVarSelector),
+                value: replaceOldVarInText(value.value, oldVarSelector, newVarSelector),
               }
             }
           })
@@ -1912,10 +1915,10 @@ export const updateNodeVars = (
         if (hasShouldRenameVar) {
           Object.keys(payload.datasource_parameters).forEach((key) => {
             const value = payload.datasource_parameters[key]!
-            const { type } = value!
+            const { type } = value
             if (
               type === VarKindType.variable &&
-              value!.value.join('.') === oldVarSelector.join('.')
+              value.value.join('.') === oldVarSelector.join('.')
             ) {
               payload.datasource_parameters[key] = {
                 ...value,
@@ -2007,7 +2010,7 @@ export const updateNodeVars = (
       }
       case BlockEnum.HumanInput: {
         if (isHumanInputV2NodeData(data)) {
-          const payload = data as HumanInputV2NodeType
+          const payload = data
           payload.form_content = replaceOldVarInText(
             payload.form_content,
             oldVarSelector,
@@ -2251,6 +2254,8 @@ export const getNodeOutputVars = (node: Node, isChatflow: boolean): ValueSelecto
       res.push([id, 'last_record'])
       break
     }
+    default:
+      break
   }
 
   return res

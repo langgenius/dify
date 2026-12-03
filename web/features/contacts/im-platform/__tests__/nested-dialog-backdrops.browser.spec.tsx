@@ -125,63 +125,109 @@ async function setup() {
   return queryClient
 }
 
-it.each(['IM configuration', 'Email configuration', 'replacement', 'deletion', 'sync details'])(
-  'dims Settings behind the nested %s and removes the scrim when it closes',
-  async (surface) => {
-    await page.viewport(1280, 900)
-    const client = await setup()
+async function openNestedBackdropPopup({
+  open,
+  role = 'dialog',
+  title,
+}: {
+  open: () => Promise<void>
+  role?: 'dialog' | 'alertdialog'
+  title: RegExp
+}) {
+  await page.viewport(1280, 900)
+  const client = await setup()
+  await open()
+  const popup = page.getByRole(role, { name: title })
+  await expect.poll(visibleViewportScrims).toBe(1)
+  return { client, popup }
+}
+
+async function closeNestedBackdropPopup(popup: ReturnType<typeof page.getByRole>) {
+  await userEvent.keyboard('{Escape}')
+  await expect.element(popup).not.toBeInTheDocument()
+  await expect.poll(visibleViewportScrims).toBe(0)
+  await expect
+    .element(page.getByRole('dialog', { name: 'Workspace settings', exact: true }))
+    .toBeVisible()
+}
+
+it.each([
+  {
+    surface: 'replacement',
+    role: 'alertdialog' as const,
+    title: /^Replace .+ with .+\?$/,
+    open: () =>
+      page
+        .getByRole('group', { name: 'Slack', exact: true })
+        .getByRole('button', { name: 'Slack — Replace' })
+        .click(),
+  },
+  {
+    surface: 'deletion',
+    role: 'alertdialog' as const,
+    title: /^Delete Feishu notification channel\?$/,
+    open: () =>
+      page
+        .getByRole('group', { name: 'Feishu', exact: true })
+        .getByRole('button', { name: 'Delete Feishu' })
+        .click(),
+  },
+  {
+    surface: 'sync details',
+    role: 'dialog' as const,
+    title: /^Sync details$/,
+    open: () => page.getByRole('button', { name: 'View details' }).click(),
+  },
+])(
+  'dims Settings behind the nested $surface and removes the scrim when it closes',
+  async ({ role, title, open }) => {
+    const { client, popup } = await openNestedBackdropPopup({ open, role, title })
     try {
-      let role: 'dialog' | 'alertdialog' = 'dialog'
-      let title = /^Configure /i
-      if (surface === 'IM configuration' || surface === 'Email configuration') {
-        const provider = surface === 'IM configuration' ? 'Feishu' : 'Email'
-        await page
-          .getByRole('group', { name: provider, exact: true })
-          .getByRole('button', { name: `Configure ${provider}` })
-          .click()
-        title = new RegExp(`^Configure ${provider}$`)
-      } else if (surface === 'replacement') {
-        await page
-          .getByRole('group', { name: 'Slack', exact: true })
-          .getByRole('button', { name: 'Slack — Replace' })
-          .click()
-        role = 'alertdialog'
-        title = /^Replace .+ with .+\?$/
-      } else if (surface === 'deletion') {
-        await page
-          .getByRole('group', { name: 'Feishu', exact: true })
-          .getByRole('button', { name: 'Delete Feishu' })
-          .click()
-        role = 'alertdialog'
-        title = /^Delete Feishu notification channel\?$/
-      } else {
-        await page.getByRole('button', { name: 'View details' }).click()
-        title = /^Sync details$/
-      }
-      const popup = page.getByRole(role, { name: title })
       await expect.element(popup).toBeVisible()
-      await expect.poll(visibleViewportScrims).toBe(1)
-      if (surface === 'Email configuration') {
-        await expect
-          .element(popup.getByRole('link', { name: 'Learn more' }))
-          .toHaveAttribute(
-            'href',
-            'https://docs.dify.ai/en/self-host/use-dify/workspace/channels/overview',
-          )
-      }
-      if (surface === 'IM configuration') {
-        await popup.getByRole('button', { name: 'Back' }).click()
-        await expect.element(popup.getByLabelText('App ID')).toBeVisible()
-        expect(visibleViewportScrims()).toBe(1)
-      }
-      await userEvent.keyboard('{Escape}')
-      await expect.element(popup).not.toBeInTheDocument()
-      await expect.poll(visibleViewportScrims).toBe(0)
-      await expect
-        .element(page.getByRole('dialog', { name: 'Workspace settings', exact: true }))
-        .toBeVisible()
+      await closeNestedBackdropPopup(popup)
     } finally {
       client.clear()
     }
   },
 )
+
+it('dims Settings behind the nested Email configuration and removes the scrim when it closes', async () => {
+  const { client, popup } = await openNestedBackdropPopup({
+    title: /^Configure Email$/,
+    open: () =>
+      page
+        .getByRole('group', { name: 'Email', exact: true })
+        .getByRole('button', { name: 'Configure Email' })
+        .click(),
+  })
+  try {
+    await expect
+      .element(popup.getByRole('link', { name: /^Learn more\b/ }))
+      .toHaveAttribute(
+        'href',
+        'https://docs.dify.ai/en/self-host/use-dify/workspace/channels/overview',
+      )
+    await closeNestedBackdropPopup(popup)
+  } finally {
+    client.clear()
+  }
+})
+
+it('dims Settings behind the nested IM configuration and removes the scrim when it closes', async () => {
+  const { client, popup } = await openNestedBackdropPopup({
+    title: /^Configure Feishu$/,
+    open: () =>
+      page
+        .getByRole('group', { name: 'Feishu', exact: true })
+        .getByRole('button', { name: 'Configure Feishu' })
+        .click(),
+  })
+  try {
+    await popup.getByRole('button', { name: 'Back' }).click()
+    await expect.element(popup.getByLabelText('App ID')).toBeVisible()
+    expect(visibleViewportScrims()).toBe(1)
+    await closeNestedBackdropPopup(popup)
+  } finally {
+    client.clear()
+  }
+})

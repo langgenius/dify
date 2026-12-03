@@ -1,14 +1,14 @@
 """Persist the deployment credential key reference without provisioning material.
 
 Revision ID: a84d72e9c61f
-Revises: 6b7e2a9c4d10
+Revises: 3d9a6f1c2b84
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "a84d72e9c61f"
-down_revision = "6b7e2a9c4d10"
+down_revision = "3d9a6f1c2b84"
 branch_labels = None
 depends_on = None
 

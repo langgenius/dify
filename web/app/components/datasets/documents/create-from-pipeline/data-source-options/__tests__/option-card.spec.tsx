@@ -53,11 +53,7 @@ describe('OptionCard', () => {
       wrapper,
     })
 
-    await waitFor(() =>
-      expect(container.querySelector('.bg-cover')).toHaveStyle({
-        backgroundImage: `url("${expected}")`,
-      }),
-    )
+    await waitFor(() => expect(container.querySelector('img')).toHaveAttribute('src', expected))
     expect(client.getQueryData(key)).toEqual([provider])
     expect(request).toHaveBeenCalledOnce()
   })
@@ -70,20 +66,20 @@ describe('OptionCard', () => {
       wrapper,
     })
 
-    expect(container.querySelector('.bg-cover')).toHaveStyle({
-      backgroundImage: 'url("/base/datasource.svg")',
-    })
+    expect(container.querySelector('img')).toHaveAttribute('src', '/base/datasource.svg')
   })
 
-  it('keeps a missing or pending provider icon empty instead of constructing a URL', async () => {
+  it('uses datasource artwork for missing and pending providers without constructing a URL', async () => {
     const { container } = render(
       <OptionCard label="Local File" selected={false} nodeData={node} />,
       { wrapper },
     )
 
-    expect(container.querySelector<HTMLElement>('.bg-cover')?.style.backgroundImage).toBe('')
+    expect(container.querySelector('[data-category="datasource"]')).toBeInTheDocument()
+    expect(container.querySelector('img')).not.toBeInTheDocument()
     await waitFor(() => expect(client.getQueryState(key)?.status).toBe('success'))
-    expect(container.querySelector<HTMLElement>('.bg-cover')?.style.backgroundImage).toBe('')
+    expect(container.querySelector('[data-category="datasource"]')).toBeInTheDocument()
+    expect(container.querySelector('img')).not.toBeInTheDocument()
     expect(screen.getByText('Local File')).toBeInTheDocument()
   })
 
@@ -96,9 +92,7 @@ describe('OptionCard', () => {
     )
 
     await waitFor(() =>
-      expect(container.querySelector('.bg-cover')).toHaveStyle({
-        backgroundImage: 'url("/base/datasource.svg")',
-      }),
+      expect(container.querySelector('img')).toHaveAttribute('src', '/base/datasource.svg'),
     )
     expect(client.getQueryData(key)).toEqual([provider])
   })

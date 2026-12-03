@@ -16,12 +16,12 @@ import { useAvailableBlocks } from '../hooks/use-available-blocks'
 import { useNodesMetaData } from '../hooks/use-nodes-meta-data'
 import { usePanelInteractions } from '../hooks/use-panel-interactions'
 import { useNodesReadOnly } from '../hooks/use-workflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import {
   generateNewNode,
   getNodeCustomTypeByNodeDataType,
   getNodesWithSameDefaultDataType,
-} from '../utils'
+} from '../utils/node'
 
 type AddBlockProps = Pick<
   BlockSelectorProps,

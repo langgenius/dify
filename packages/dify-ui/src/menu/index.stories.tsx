@@ -203,11 +203,11 @@ export const RTL: Story = {
     await waitFor(() =>
       expect(body.getByRole('menuitem', { name: 'البريد الإلكتروني' })).toHaveFocus(),
     )
-    await waitFor(() => {
+    await waitFor(() =>
       expect(submenu.getBoundingClientRect().right).toBeLessThanOrEqual(
         share.getBoundingClientRect().left,
-      )
-    })
+      ),
+    )
 
     await userEvent.keyboard('{ArrowRight}')
     await waitFor(() => expect(share).toHaveFocus())

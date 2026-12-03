@@ -1473,7 +1473,7 @@ describe('RetrievalTestPage', () => {
     await renderPage({ searchParams: '?research=research-completed' })
 
     expect(screen.queryByRole('heading', { name: 'Chunk 7' })).not.toBeInTheDocument()
-    await user.click(await screen.findByRole('link', { name: '[7]' }))
+    await user.click(await screen.findByRole('button', { name: '[7]' }))
 
     const citedEvidence = screen.getByRole('heading', { name: 'Chunk 7' }).closest('article')
     expect(citedEvidence).toHaveFocus()

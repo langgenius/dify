@@ -4,7 +4,8 @@ import type { NodeProps } from '@/app/components/workflow/types'
 import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import NodeStatus, { NodeStatusEnum } from '@/app/components/base/node-status'
+import NodeStatus from '@/app/components/base/node-status'
+import { NodeStatusEnum } from '@/app/components/base/node-status/types'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
 import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
 import useConfig from './use-config'
@@ -57,7 +58,7 @@ const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
               [data.plugin_id, data.provider_id, data.provider_name].filter(Boolean) as string[]
             }
             className="font-medium! text-text-accent!"
-            uniqueIdentifier={uniqueIdentifier!}
+            uniqueIdentifier={uniqueIdentifier}
             onSuccess={onInstallSuccess}
           />
         </div>

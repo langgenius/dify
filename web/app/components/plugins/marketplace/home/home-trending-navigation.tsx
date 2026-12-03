@@ -3,6 +3,7 @@
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from '#i18n'
@@ -50,11 +51,20 @@ function TrendingNavigation({
   const { t } = useTranslation(['plugin'])
   const progressRef = useRef<HTMLSpanElement>(null)
   const progressAnimationRef = useRef<Animation | null>(null)
-  const pauseReasonsRef = useRefWithInit(
-    () => new Set<AutoplayPauseReason>(pauseWhenOffscreen ? ['viewport'] : []),
-  )
+  const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', {})
+  const [prevPrefersReducedMotion, setPrevPrefersReducedMotion] = useState(prefersReducedMotion)
   const [isUserPaused, setIsUserPaused] = useState(false)
-  const [isReducedMotionPaused, setIsReducedMotionPaused] = useState(false)
+  const [isReducedMotionPaused, setIsReducedMotionPaused] = useState(prefersReducedMotion)
+  if (prevPrefersReducedMotion !== prefersReducedMotion) {
+    setPrevPrefersReducedMotion(prefersReducedMotion)
+    setIsReducedMotionPaused(prefersReducedMotion)
+  }
+  const pauseReasonsRef = useRefWithInit(() => {
+    const reasons = new Set<AutoplayPauseReason>()
+    if (pauseWhenOffscreen) reasons.add('viewport')
+    if (isReducedMotionPaused) reasons.add('reduced-motion')
+    return reasons
+  })
   const isExplicitlyPaused = isUserPaused || isReducedMotionPaused
   const paginationWidth =
     PAGINATION_ACTIVE_WIDTH + Math.max(0, banners.length - 1) * PAGINATION_STEP
@@ -167,18 +177,8 @@ function TrendingNavigation({
   }, [carouselRootRef, pauseWhenOffscreen, setPauseReason])
 
   useEffect(() => {
-    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const syncReducedMotion = () => {
-      setIsReducedMotionPaused(reducedMotionQuery.matches)
-      setPauseReason('reduced-motion', reducedMotionQuery.matches)
-    }
-
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- This state mirrors the initial external media query before subscribing to updates.
-    syncReducedMotion()
-    reducedMotionQuery.addEventListener('change', syncReducedMotion)
-
-    return () => reducedMotionQuery.removeEventListener('change', syncReducedMotion)
-  }, [setPauseReason])
+    setPauseReason('reduced-motion', isReducedMotionPaused)
+  }, [isReducedMotionPaused, setPauseReason])
 
   const clearImplicitPauseReasons = () => {
     // Pointer activation leaves hover and/or focus on the control, which

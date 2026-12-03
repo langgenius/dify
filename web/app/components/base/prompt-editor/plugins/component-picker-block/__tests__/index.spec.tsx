@@ -29,12 +29,12 @@ import { GeneratorType } from '@/app/components/app/configuration/config/automat
 import { VarType } from '@/app/components/workflow/types'
 import { TestLexicalComposer } from '@/test/lexical'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../../agent-output-block/commands'
-import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block'
-import { INSERT_CURRENT_BLOCK_COMMAND } from '../../current-block'
+import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block/commands'
+import { INSERT_CURRENT_BLOCK_COMMAND } from '../../current-block/commands'
 import { CustomTextNode } from '../../custom-text/node'
-import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../../error-message-block'
-import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../../last-run-block'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../../workflow-variable-block'
+import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../../error-message-block/commands'
+import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../../last-run-block/commands'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../../workflow-variable-block/commands'
 import ComponentPicker from '../index'
 
 // Mock Range.getClientRects / getBoundingClientRect for Lexical menu positioning in JSDOM.

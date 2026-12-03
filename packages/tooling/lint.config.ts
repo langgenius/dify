@@ -290,9 +290,21 @@ export const stylingContractRules = {
   'shadcn/no-restyle': [
     'error',
     {
-      componentImports: ['^@langgenius/dify-ui/'],
+      componentImports: ['^@langgenius/dify-ui/', '^@/app/components/base/text-link$'],
       allow: ['*'],
       contracts: [
+        {
+          pattern: '^TextLink$',
+          allow: ['layout', 'spacing', 'typography', 'system-*'],
+          deny: [
+            'text-decoration',
+            'text-decoration-style',
+            'text-decoration-thickness',
+            'underline-offset',
+          ],
+          message:
+            '"{{className}}" changes the shared text link. TextLink owns its color, underline, focus ring, and new-tab arrow; callers may place it and set its type.',
+        },
         {
           pattern: '^SegmentedControl$',
           allow: [
@@ -660,7 +672,9 @@ export const jsxA11yRules = {
       allowExpressionValues: true,
     },
   ],
-  'jsx-a11y/no-redundant-roles': 'error',
+  // Tailwind Preflight strips list markers (`list-style: none`), which causes Safari VoiceOver
+  // to suppress list semantics unless `role="list"` is explicitly restored on `<ul>`/`<ol>`.
+  'jsx-a11y/no-redundant-roles': ['error', { ul: ['list'], ol: ['list'] }],
   'jsx-a11y/no-static-element-interactions': [
     'error',
     {
@@ -673,6 +687,116 @@ export const jsxA11yRules = {
   'jsx-a11y/scope': 'error',
   'jsx-a11y/tabindex-no-positive': 'error',
 } satisfies NonNullable<OxlintConfig['rules']>
+
+const coreTypeAwareTypeScriptRules = {
+  'no-implied-eval': 'off',
+  'no-throw-literal': 'off',
+  'prefer-promise-reject-errors': 'off',
+  'typescript/await-thenable': 'error',
+  'typescript/no-array-delete': 'error',
+  'typescript/no-base-to-string': 'error',
+  'typescript/no-duplicate-type-constituents': 'error',
+  'typescript/no-floating-promises': 'error',
+  'typescript/no-for-in-array': 'error',
+  'typescript/no-implied-eval': 'error',
+  'typescript/no-misused-promises': 'error',
+  'typescript/no-redundant-type-constituents': 'error',
+  'typescript/no-unnecessary-type-assertion': 'error',
+  'typescript/only-throw-error': 'error',
+  'typescript/prefer-promise-reject-errors': 'error',
+  'typescript/restrict-plus-operands': 'error',
+  'typescript/restrict-template-expressions': 'error',
+  'typescript/switch-exhaustiveness-check': 'error',
+} satisfies NonNullable<OxlintConfig['rules']>
+
+const allowedInlineDisableRules = [
+  'antfu/no-top-level-await',
+  'better-tailwindcss/enforce-logical-properties',
+  'dify/no-always-open-overlay',
+  'dify/no-query-data-type-parameters',
+  'dify/no-raw-reactflow-graph-write',
+  'dify/require-i18n-namespace',
+  'dify/require-title-for-truncated-text',
+  'eslint-react/set-state-in-effect',
+  'eslint/no-alert',
+  'jsx-a11y/click-events-have-key-events',
+  'jsx-a11y/no-autofocus',
+  'jsx-a11y/no-noninteractive-element-interactions',
+  'jsx-a11y/no-static-element-interactions',
+  'no-barrel-files/no-barrel-files',
+  'no-console',
+  'no-restricted-globals',
+  'no-restricted-imports',
+  'no-restricted-properties',
+  'no-template-curly-in-string',
+  'react/no-array-index-key',
+  'react/no-clone-element',
+  'shadcn/no-restyle',
+  'typescript/consistent-type-definitions',
+  'typescript/no-deprecated',
+  'typescript/only-throw-error',
+]
+
+const testAllowedInlineDisableRules = [
+  ...allowedInlineDisableRules,
+  'typescript/prefer-promise-reject-errors',
+  'unicorn/error-message',
+]
+
+const restrictedDisableHints: Record<string, string> = {
+  'react/exhaustive-deps':
+    'Fix the dependency array, derive values during render, or extract a non-reactive callback with useEffectEvent.',
+  'react/rules-of-hooks':
+    'Call React hooks unconditionally at the top level of components or custom hooks.',
+  'eslint-react/no-context-provider':
+    'Use <Context value={...}> for React 19 contexts or <ContextSelectorProvider> from @/context/selector-provider for use-context-selector contexts.',
+  'eslint-react/use-state':
+    'Destructure useState as [value, setValue] or name non-tuple controller hooks without the use*State suffix.',
+  'jsx-a11y/no-redundant-roles':
+    'This rule is already disabled at config level for web/ in packages/tooling/lint.config.ts.',
+  'typescript/no-explicit-any':
+    'Use unknown, generics, or a narrow domain type instead of suppressing any inline.',
+  'typescript/no-floating-promises':
+    'Await the promise, return it, or mark an intentional fire-and-forget call with void.',
+  'typescript/no-misused-promises':
+    'Wrap async event handlers or return void explicitly instead of suppressing inline.',
+  'typescript/ban-ts-comment':
+    'Production code forbids @ts-expect-error/@ts-ignore; fix the underlying type or add a runtime type guard.',
+  'vitest/no-conditional-expect':
+    'Split conditional assertions into dedicated test cases, assert preconditions unconditionally before narrowing, or use expect(...).rejects / toThrow instead of try/catch expect blocks.',
+  'vitest/valid-expect':
+    'Attach a synchronous rejection handler (for example, void promise.catch(() => {})) before advancing timers or triggering cleanup, then directly await expect(promise).rejects.',
+}
+
+const productionBanTsCommentRule = [
+  'error',
+  {
+    'ts-expect-error': true,
+    'ts-ignore': true,
+    'ts-nocheck': true,
+    'ts-check': false,
+  },
+] satisfies NonNullable<OxlintConfig['rules']>[string]
+
+const testBanTsCommentRule = [
+  'error',
+  {
+    'ts-expect-error': 'allow-with-description',
+    'ts-ignore': true,
+    'ts-nocheck': true,
+    'ts-check': false,
+    minimumDescriptionLength: 10,
+  },
+] satisfies NonNullable<OxlintConfig['rules']>[string]
+
+const testAndTypeContractFiles = [
+  '**/*.{spec,test,test-d}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  '**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'web/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'packages/**/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'cli/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'sdks/nodejs-client/tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+]
 
 /**
  * Oxlint equivalent of the ESLint configurations that were active before the migration.
@@ -974,6 +1098,13 @@ export const lintConfig = {
     yoda: ['error', 'never'],
     'unicorn/no-abusive-eslint-disable': 'error',
     'dify/no-file-wide-disable': 'error',
+    'dify/no-restricted-disable': [
+      'error',
+      {
+        allow: allowedInlineDisableRules,
+        hints: restrictedDisableHints,
+      },
+    ],
     'dify/require-disable-directive-description': 'error',
     'dify/require-i18n-namespace': 'error',
     'dify/require-t-function-namespace': 'error',
@@ -1154,12 +1285,7 @@ export const lintConfig = {
             variables: true,
           },
         ],
-        'typescript/ban-ts-comment': [
-          'error',
-          {
-            'ts-expect-error': 'allow-with-description',
-          },
-        ],
+        'typescript/ban-ts-comment': productionBanTsCommentRule,
         'typescript/no-duplicate-enum-values': 'error',
         'typescript/no-dynamic-delete': 'off',
         'typescript/no-empty-object-type': [
@@ -1225,14 +1351,40 @@ export const lintConfig = {
             withinDescribe: 'it',
           },
         ],
+        'vitest/expect-expect': [
+          'error',
+          {
+            assertFunctionNames: ['expect*', 'assert*'],
+            additionalTestBlockFunctions: ['describeVisual'],
+          },
+        ],
+        'vitest/hoisted-apis-on-top': 'error',
+        'vitest/no-conditional-expect': 'error',
+        'vitest/no-duplicate-hooks': 'error',
+        'vitest/no-focused-tests': 'error',
         'vitest/no-identical-title': 'error',
         'vitest/no-import-node-test': 'error',
+        'vitest/no-standalone-expect': [
+          'error',
+          {
+            additionalTestBlockFunctions: ['describeVisual'],
+          },
+        ],
         'vitest/prefer-hooks-in-order': 'error',
         'vitest/prefer-lowercase-title': 'off',
+        'vitest/require-awaited-expect-poll': 'error',
+        'vitest/require-local-test-context-for-concurrent-snapshots': 'error',
+        'vitest/valid-describe-callback': 'error',
+        'vitest/valid-expect': [
+          'error',
+          {
+            maxArgs: 2,
+          },
+        ],
+        'vitest/valid-expect-in-promise': 'error',
         'antfu/no-top-level-await': 'off',
         'no-unused-expressions': 'off',
         'typescript/explicit-function-return-type': 'off',
-        'vitest/no-focused-tests': 'error',
       },
     },
     {
@@ -1253,6 +1405,24 @@ export const lintConfig = {
         'no-console': 'off',
       },
       excludeFiles: ['cli/**'],
+    },
+    {
+      // Dedicated CLI migration package whose command output is written to stdout/stderr.
+      files: [
+        'packages/migrate-no-unchecked-indexed-access/src/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
+      rules: {
+        'no-console': 'off',
+      },
+    },
+    {
+      // Integration and test `.mjs` files intentionally exercise built `dist/` artifacts
+      // under Node's built-in `node:test` runner rather than Vitest or source files.
+      files: ['packages/openapi-content-mapper/{test,integration}/**/*.mjs'],
+      rules: {
+        'antfu/no-import-dist': 'off',
+        'vitest/no-import-node-test': 'off',
+      },
     },
     {
       files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
@@ -1289,7 +1459,7 @@ export const lintConfig = {
       rules: {
         'no-barrel-files/no-barrel-files': 'error',
         '@tanstack/query/exhaustive-deps': 'error',
-        '@tanstack/query/no-rest-destructuring': 'warn',
+        '@tanstack/query/no-rest-destructuring': 'error',
         '@tanstack/query/stable-query-client': 'error',
         '@tanstack/query/no-unstable-deps': 'error',
         '@tanstack/query/infinite-query-property-order': 'error',
@@ -1297,12 +1467,12 @@ export const lintConfig = {
         '@tanstack/query/mutation-property-order': 'error',
         '@tanstack/query/prefer-query-options': 'error',
         'dify/no-query-data-type-parameters': 'error',
-        'react/exhaustive-deps': 'warn',
+        'react/exhaustive-deps': 'error',
         'react/no-array-index-key': 'warn',
         'react/no-clone-element': 'warn',
         'react/no-direct-mutation-state': 'error',
         'react/rules-of-hooks': 'error',
-        'react/jsx-no-comment-textnodes': 'warn',
+        'react/jsx-no-comment-textnodes': 'error',
         'react/only-export-components': [
           'error',
           {
@@ -1442,8 +1612,8 @@ export const lintConfig = {
         'eslint-react/jsx-no-children-prop': 'warn',
         'eslint-react/jsx-no-children-prop-with-children': 'error',
         'eslint-react/jsx-no-key-after-spread': 'error',
-        'eslint-react/jsx-no-leaked-dollar': 'warn',
-        'eslint-react/jsx-no-leaked-semicolon': 'warn',
+        'eslint-react/jsx-no-leaked-dollar': 'error',
+        'eslint-react/jsx-no-leaked-semicolon': 'error',
         'eslint-react/jsx-no-namespace': 'error',
         'eslint-react/rsc-function-definition': 'error',
         'eslint-react/dom-no-dangerously-set-innerhtml': 'warn',
@@ -1453,22 +1623,22 @@ export const lintConfig = {
         'eslint-react/dom-no-hydrate': 'error',
         'eslint-react/dom-no-render': 'error',
         'eslint-react/dom-no-render-return-value': 'error',
-        'eslint-react/dom-no-script-url': 'warn',
-        'eslint-react/dom-no-unsafe-iframe-sandbox': 'warn',
+        'eslint-react/dom-no-script-url': 'error',
+        'eslint-react/dom-no-unsafe-iframe-sandbox': 'error',
         'eslint-react/dom-no-use-form-state': 'error',
         'eslint-react/dom-no-void-elements-with-children': 'error',
-        'eslint-react/web-api-no-leaked-event-listener': 'warn',
-        'eslint-react/web-api-no-leaked-fetch': 'warn',
-        'eslint-react/web-api-no-leaked-intersection-observer': 'warn',
-        'eslint-react/web-api-no-leaked-interval': 'warn',
-        'eslint-react/web-api-no-leaked-resize-observer': 'warn',
-        'eslint-react/web-api-no-leaked-timeout': 'warn',
+        'eslint-react/web-api-no-leaked-event-listener': 'error',
+        'eslint-react/web-api-no-leaked-fetch': 'error',
+        'eslint-react/web-api-no-leaked-intersection-observer': 'error',
+        'eslint-react/web-api-no-leaked-interval': 'error',
+        'eslint-react/web-api-no-leaked-resize-observer': 'error',
+        'eslint-react/web-api-no-leaked-timeout': 'error',
         'eslint-react/naming-convention-context-name': 'warn',
         'eslint-react/naming-convention-id-name': 'warn',
         'eslint-react/naming-convention-ref-name': 'warn',
         'eslint-react/error-boundaries': 'error',
         'eslint-react/no-access-state-in-setstate': 'error',
-        'eslint-react/purity': 'warn',
+        'eslint-react/purity': 'error',
         'eslint-react/set-state-in-effect': 'error',
         'eslint-react/set-state-in-render': 'error',
         'eslint-react/static-components': 'error',
@@ -1486,6 +1656,7 @@ export const lintConfig = {
         'web/**/*.story.{jsx,tsx}',
       ],
       rules: {
+        'dify/no-always-open-overlay': 'error',
         'dify/no-redundant-cursor-pointer': 'error',
         'dify/require-title-for-truncated-text': 'warn',
       },
@@ -1538,10 +1709,26 @@ export const lintConfig = {
         'react/no-clone-element': 'warn',
         'react/no-direct-mutation-state': 'error',
         'react/rules-of-hooks': 'error',
-        'react/jsx-no-comment-textnodes': 'warn',
+        'react/jsx-no-comment-textnodes': 'error',
         'react/only-export-components': 'off',
         'eslint-react/no-context-provider': 'off',
         'eslint-react/no-use-context': 'off',
+      },
+    },
+    {
+      files: ['packages/dify-ui/**/*.{ts,cts,mts,tsx}'],
+      rules: {
+        ...coreTypeAwareTypeScriptRules,
+        'typescript/no-deprecated': 'error',
+        'typescript/no-unsafe-argument': 'error',
+        'typescript/no-unsafe-assignment': 'error',
+        'typescript/no-unsafe-call': 'error',
+        'typescript/no-unsafe-enum-comparison': 'error',
+        'typescript/no-unsafe-member-access': 'error',
+        'typescript/no-unsafe-return': 'error',
+        'typescript/no-unsafe-unary-minus': 'error',
+        'typescript/require-await': 'error',
+        'typescript/unbound-method': 'error',
       },
     },
     {
@@ -1571,6 +1758,23 @@ export const lintConfig = {
           'error',
           {
             packageJsonLocation: difyUiPackageJson,
+          },
+        ],
+      },
+    },
+    {
+      files: [
+        'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
+      rules: {
+        'no-restricted-properties': [
+          ...defaultRestrictedProperties,
+          {
+            property: 'toHaveClass',
+            message:
+              'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui/docs/testing.md).',
           },
         ],
       },
@@ -1805,7 +2009,7 @@ export const lintConfig = {
         'jsdoc-js/require-yields-check': 'off',
         'getter-return': 'error',
         'no-setter-return': 'error',
-        'typescript/ban-ts-comment': 'error',
+        'typescript/ban-ts-comment': productionBanTsCommentRule,
         'typescript/no-duplicate-enum-values': 'error',
         'typescript/no-dynamic-delete': 'off',
         'typescript/no-empty-object-type': 'error',
@@ -1841,12 +2045,22 @@ export const lintConfig = {
         'typescript/no-import-type-side-effects': 'off',
         'typescript/dot-notation': 'off',
         'vitest/consistent-test-it': 'off',
+        'vitest/expect-expect': 'off',
+        'vitest/hoisted-apis-on-top': 'off',
+        'vitest/no-conditional-expect': 'off',
+        'vitest/no-duplicate-hooks': 'off',
+        'vitest/no-focused-tests': 'off',
         'vitest/no-identical-title': 'off',
         'vitest/no-import-node-test': 'off',
+        'vitest/no-standalone-expect': 'off',
         'vitest/prefer-hooks-in-order': 'off',
         'vitest/prefer-lowercase-title': 'off',
+        'vitest/require-awaited-expect-poll': 'off',
+        'vitest/require-local-test-context-for-concurrent-snapshots': 'off',
+        'vitest/valid-describe-callback': 'off',
+        'vitest/valid-expect': 'off',
+        'vitest/valid-expect-in-promise': 'off',
         'typescript/explicit-function-return-type': 'off',
-        'vitest/no-focused-tests': 'off',
         'for-direction': 'error',
         'no-constant-binary-expression': 'error',
         'no-constant-condition': 'error',
@@ -1895,6 +2109,18 @@ export const lintConfig = {
       files: ['web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
       rules: {
         'typescript/no-deprecated': 'error',
+      },
+    },
+    {
+      files: ['web/**/*.{ts,cts,mts,tsx}'],
+      rules: {
+        ...coreTypeAwareTypeScriptRules,
+        // Large Web unions (such as BlockEnum and Locale) use `default` intentionally as a fallback;
+        // switches without `default` remain strictly checked for exhaustiveness.
+        'typescript/switch-exhaustiveness-check': [
+          'error',
+          { considerDefaultExhaustiveForUnions: true },
+        ],
       },
     },
     {
@@ -1971,14 +2197,11 @@ export const lintConfig = {
       rules: {
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+        'dify/prefer-text-link': 'error',
       },
     },
     {
       ...handwrittenApiScope,
-      files: [
-        'web/service/console/policies/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        'web/service/webapp/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-      ],
       excludeFiles: [
         ...handwrittenApiScope.excludeFiles,
         'web/service/query-invalidation.ts',
@@ -1999,6 +2222,20 @@ export const lintConfig = {
       ],
       rules: {
         'dify/no-raw-reactflow-graph-write': 'error',
+      },
+    },
+    {
+      // Keep test-only inline suppressions and @ts-expect-error type-contract assertions scoped to tests.
+      files: testAndTypeContractFiles,
+      rules: {
+        'dify/no-restricted-disable': [
+          'error',
+          {
+            allow: testAllowedInlineDisableRules,
+            hints: restrictedDisableHints,
+          },
+        ],
+        'typescript/ban-ts-comment': testBanTsCommentRule,
       },
     },
   ],

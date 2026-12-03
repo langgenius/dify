@@ -62,7 +62,7 @@ describe('variable-assigner/panel', () => {
       screen.getByRole('button', { name: 'workflowLogic.nodes.variableAssigner.addGroup' }),
     )
     expect(data().advanced_settings?.groups).toEqual([
-      ...createData().advanced_settings!.groups,
+      ...createData().advanced_settings.groups,
       expect.objectContaining({ group_name: 'Group3', output_type: VarType.any, variables: [] }),
     ])
     expect(screen.getByText('Group3')).toBeInTheDocument()

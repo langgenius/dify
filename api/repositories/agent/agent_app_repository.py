@@ -14,7 +14,6 @@ from core.agent.publish_visibility import agent_has_workflow_callable_active_sna
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
 from events.app_event import app_model_config_was_updated
 from libs.datetime_utils import naive_utc_now
-from libs.uuid_utils import filter_uuid_strings
 from machinery.context import RequestContext
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
@@ -34,13 +33,13 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model, build_initial_agent_soul
-from models.dataset import Dataset
 from models.enums import ApiTokenType, AppStatus, MessageStatus
 from models.model import ApiToken, App, AppMode, AppModelConfig, AppModelConfigDict, Conversation, Message
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import (
     composer_snapshot,
     publication_source,
+    read_composer_dataset_labels,
     read_composer_state,
     require_composer_agent,
 )
@@ -112,7 +111,6 @@ from services.agent.agent_config_contracts import (
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
     AgentComposerCandidateSource,
-    AgentComposerDatasetLabel,
     AgentComposerSnapshotMissingError,
     AgentComposerState,
     AgentPublication,
@@ -748,25 +746,10 @@ class AgentAppRepository:
         except AgentBuildBaseUnavailableError as exc:
             raise AgentComposerSnapshotMissingError from exc
 
-    @staticmethod
-    def _composer_datasets(
-        session: Session, *, tenant_id: str, dataset_ids: list[str]
-    ) -> dict[str, AgentComposerDatasetLabel]:
-        """Return labels for valid dataset IDs owned by the tenant."""
-        ids = filter_uuid_strings(dataset_ids)
-        if not ids:
-            return {}
-        rows = session.execute(
-            select(Dataset.id, Dataset.name, Dataset.description).where(
-                Dataset.tenant_id == tenant_id, Dataset.id.in_(ids)
-            )
-        )
-        return {dataset_id: AgentComposerDatasetLabel(name, description) for dataset_id, name, description in rows}
-
     def missing_composer_datasets(self, *, tenant_id: str, dataset_ids: list[str]) -> list[str]:
         """Return malformed, missing and foreign dataset IDs in the request order."""
         with self._session_factory() as session:
-            datasets = self._composer_datasets(session, tenant_id=tenant_id, dataset_ids=dataset_ids)
+            datasets = read_composer_dataset_labels(session, tenant_id=tenant_id, dataset_ids=dataset_ids)
         return [dataset_id for dataset_id in dataset_ids if dataset_id not in datasets]
 
     def prepare_publication(self, *, tenant_id: str, agent_id: str) -> AgentPublicationSource:
@@ -864,7 +847,9 @@ class AgentAppRepository:
             except AgentComposerAgentMissingError:
                 return AgentComposerCandidateSource(soul=None, datasets={})
             soul = AgentSoulConfig.model_validate(read_composer_state(session, agent=agent).agent_soul)
-            datasets = self._composer_datasets(session, tenant_id=tenant_id, dataset_ids=soul.knowledge.dataset_ids())
+            datasets = read_composer_dataset_labels(
+                session, tenant_id=tenant_id, dataset_ids=soul.knowledge.dataset_ids()
+            )
             return AgentComposerCandidateSource(soul=soul, datasets=datasets)
 
     def get_build_draft(self, *, tenant_id: str, agent_id: str, account_id: str) -> AgentBuildDraft:

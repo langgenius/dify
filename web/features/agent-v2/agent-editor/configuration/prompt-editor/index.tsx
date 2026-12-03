@@ -11,7 +11,6 @@ import type { SlashMenuCategory, SlashMenuView } from './slash'
 import type { RosterReferenceToken } from '@/app/components/base/prompt-editor/plugins/roster-reference-block/utils'
 import type {
   AgentFileNode,
-  AgentProviderTool,
   AgentSkill,
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
@@ -92,11 +91,13 @@ const flattenFileNodes = (files: AgentFileNode[]): AgentFileNode[] =>
 function AgentPromptRosterReferenceIcon({
   token,
   tools,
-  getConfiguredToolIcon,
+  getConfiguredToolIcons,
 }: {
   token: RosterReferenceToken
   tools: AgentTool[]
-  getConfiguredToolIcon: (tool: AgentProviderTool) => AgentProviderTool['icon']
+  getConfiguredToolIcons: ReturnType<
+    typeof useAgentPromptToolIconResolver
+  >['getConfiguredToolIcons']
 }) {
   if (token.kind === 'cli_tool') {
     return (
@@ -110,10 +111,19 @@ function AgentPromptRosterReferenceIcon({
   const providerTool = getProviderToolFromToken(token, tools)
   if (!providerTool || providerTool.kind !== 'provider') return null
 
-  const icon = getConfiguredToolIcon(providerTool)
+  const { icon, iconDark } = getConfiguredToolIcons(providerTool)
 
-  if (icon) {
-    return <BlockIcon className="shrink-0" type={BlockEnum.Tool} size="xs" toolIcon={icon} />
+  if (icon || iconDark) {
+    return (
+      <BlockIcon
+        className="shrink-0"
+        type={BlockEnum.Tool}
+        size="xs"
+        toolIcon={icon}
+        toolIconDark={iconDark}
+        toolProviderType={providerTool.providerType}
+      />
+    )
   }
 
   return <span aria-hidden className={cn('size-3.5 shrink-0', providerTool.iconClassName)} />
@@ -450,7 +460,7 @@ export function AgentPromptEditor() {
   const { files } = useAgentConfigFiles()
   const tools = useAtomValue(agentComposerToolsAtom)
   const addProviderTools = useSetAtom(addProviderToolsAtom)
-  const { getConfiguredToolIcon } = useAgentPromptToolIconResolver()
+  const { getConfiguredToolIcons } = useAgentPromptToolIconResolver()
   const retrievals = useAtomValue(agentComposerKnowledgeRetrievalsAtom)
   const knowledgeEnabled = useAtomValue(agentKnowledgeFsEnabledAtom)
   const addActions = useAgentOrchestrateAddActions()
@@ -821,11 +831,11 @@ export function AgentPromptEditor() {
         <AgentPromptRosterReferenceIcon
           token={token}
           tools={tools}
-          getConfiguredToolIcon={getConfiguredToolIcon}
+          getConfiguredToolIcons={getConfiguredToolIcons}
         />
       )
     },
-    [getConfiguredToolIcon, tools],
+    [getConfiguredToolIcons, tools],
   )
 
   const getRosterReferenceLabel = useCallback(
@@ -1218,7 +1228,7 @@ export function AgentTemplatePromptEditor() {
   const providerTypes = new Set(
     tools.filter((tool) => tool.kind === 'provider').map((tool) => tool.providerType),
   )
-  const { getConfiguredToolIcon } = useAgentPromptToolIconResolver(providerTypes)
+  const { getConfiguredToolIcons } = useAgentPromptToolIconResolver(providerTypes)
 
   return (
     <section className="flex flex-col gap-1 py-3" aria-labelledby={labelId}>
@@ -1249,7 +1259,7 @@ export function AgentTemplatePromptEditor() {
               <AgentPromptRosterReferenceIcon
                 token={token}
                 tools={tools}
-                getConfiguredToolIcon={getConfiguredToolIcon}
+                getConfiguredToolIcons={getConfiguredToolIcons}
               />
             )
           },

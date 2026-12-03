@@ -49,24 +49,20 @@ const Blocks = ({
   }, [])
 
   // Use external blocks if provided, otherwise fallback to hook-based blocks
-  const blocks =
+  const blocks: NodeDefault[] =
     blocksFromProps ||
-    blocksFromHooks.map(
-      (block) =>
-        ({
-          metaData: {
-            classification: block.classification,
-            sort: 0, // Default sort order
-            type: block.type,
-            title: block.title,
-            author: 'Dify',
-            // @ts-expect-error Fix this missing field later
-            description: block.description,
-          },
-          defaultValue: {},
-          checkValid: () => ({ isValid: true }),
-        }) as NodeDefault,
-    )
+    blocksFromHooks.map((block): NodeDefault => ({
+      metaData: {
+        classification: block.classification,
+        sort: 0, // Default sort order
+        type: block.type,
+        title: block.title,
+        author: 'Dify',
+        description: block.description,
+      },
+      defaultValue: {},
+      checkValid: () => ({ isValid: true }),
+    }))
 
   const groups = useMemo(() => {
     return BLOCK_CLASSIFICATIONS.reduce(
