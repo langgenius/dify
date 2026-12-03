@@ -10,12 +10,14 @@ describe('Input', () => {
   it('should show keyboard focus when read-only', async () => {
     const screen = await render(<Input aria-label="API key" defaultValue="sk-test" readOnly />)
     const input = screen.getByRole('textbox', { name: 'API key' })
-    const restingBoxShadow = getComputedStyle(input.element()).boxShadow
+    const restingOutlineStyle = getComputedStyle(input.element()).outlineStyle
 
     await userEvent.keyboard('{Tab}')
 
     await expect.element(input).toHaveFocus()
-    await expect.poll(() => getComputedStyle(input.element()).boxShadow).not.toBe(restingBoxShadow)
+    await expect
+      .poll(() => getComputedStyle(input.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
   })
 
   it('should use Field invalid state', async () => {

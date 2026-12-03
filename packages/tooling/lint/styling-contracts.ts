@@ -11,10 +11,16 @@ const focusIndicatorOverrides = [
   'ring-color',
   'ring-offset-w',
   'ring-offset-color',
+  'ring-inset',
   'outline-w',
   'outline-color',
   'outline-style',
-  'outline-offset',
+  'outline-offset-0',
+  'outline-offset-1',
+  'outline-offset-4',
+  'outline-offset-8',
+  'outline-offset-[*]',
+  '*:outline-offset-*',
   'focus:inset-ring-*',
   'focus*:inset-ring-*',
   '*:focus:inset-ring-*',
@@ -74,7 +80,7 @@ export const stylingContractRules = {
             'border-components-segmented-control-item-active-*',
             'data-checked:bg-components-panel-bg',
             'not-data-checked:hover:bg-transparent',
-            'focus-visible:ring-inset',
+            'focus-visible:-outline-offset-2',
             'shadow-xs',
             'shadow-sm',
             'shadow-black/5',
@@ -87,7 +93,7 @@ export const stylingContractRules = {
         {
           pattern: '^(ScrollArea|ScrollAreaViewport)$',
           allow: ['*'],
-          deny: [...focusIndicatorOverrides, 'ring-*', 'inset-ring-*'],
+          deny: [...focusIndicatorOverrides, 'outline-offset', 'ring-*', 'inset-ring-*'],
           message:
             '"{{className}}" duplicates or overrides the ScrollArea focus indicator. Put focus, keyboard events and accessible names on ScrollAreaViewport; ScrollArea paints the indicator above its contents. Do not add another ring or outline to either part.',
         },
@@ -96,7 +102,7 @@ export const stylingContractRules = {
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
-            '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width, color and primary-button inner separator. Callers may use ring-inset to avoid clipping; a different focus owner or a box-shadow animation requires a documented local exception.',
+            '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width, color and primary-button inner separator. Callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping; a different focus owner or a box-shadow animation requires a documented local exception.',
         },
         {
           pattern:
@@ -104,14 +110,14 @@ export const stylingContractRules = {
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
-            '"{{className}}" duplicates or overrides the {{component}} focus indicator. The visible field owns focus; an input inside a styled group stays bare. Use ring-inset for clipped edges. A custom composite that moves the indicator needs a documented local exception.',
+            '"{{className}}" duplicates or overrides the {{component}} focus indicator. The visible field owns focus; an input inside a styled group stays bare. Use -outline-offset-2 for clipped edges. A custom composite that moves the indicator needs a documented local exception.',
         },
         {
           pattern: '^(TabsTab|TabsPanel)$',
           allow: ['*'],
           deny: focusIndicatorOverrides,
           message:
-            '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width and color; callers may use ring-inset to avoid clipping. A different focus owner requires a documented local exception.',
+            '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width and color; callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping. A different focus owner requires a documented local exception.',
         },
         {
           pattern: '^TabsIndicator$',
