@@ -1936,11 +1936,6 @@
       "count": 1
     }
   },
-  "web/app/components/integrations/__tests__/page.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
   "web/app/components/integrations/hooks/use-tool-provider-category.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -1997,11 +1992,6 @@
       "count": 4
     }
   },
-  "web/app/components/plugins/install-plugin/hooks/__tests__/use-refresh-plugin-list.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 10
-    }
-  },
   "web/app/components/plugins/install-plugin/hooks/create-fold-anim-into.ts": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2015,11 +2005,6 @@
   "web/app/components/plugins/install-plugin/install-bundle/steps/install.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-github/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/plugins/install-plugin/install-from-github/index.tsx": {
@@ -2040,11 +2025,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/install-plugin/install-from-local-package/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/install-plugin/install-from-local-package/steps/install.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2053,11 +2033,6 @@
   "web/app/components/plugins/install-plugin/install-from-local-package/steps/uploading.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-marketplace/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/plugins/install-plugin/install-from-marketplace/index.tsx": {
@@ -2075,16 +2050,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/home/__tests__/home-trending.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 10
-    }
-  },
-  "web/app/components/plugins/marketplace/home/banners.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
   "web/app/components/plugins/marketplace/home/catalog-languages-filter.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2100,21 +2065,6 @@
       "count": 2
     }
   },
-  "web/app/components/plugins/plugin-auth/__tests__/authorized-in-node.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-auth/__tests__/plugin-auth.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 12
-    }
-  },
-  "web/app/components/plugins/plugin-auth/app-user-auth/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 10
-    }
-  },
   "web/app/components/plugins/plugin-auth/app-user-auth/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2123,11 +2073,6 @@
   "web/app/components/plugins/plugin-auth/authorize/__tests__/add-oauth-button.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 4
     }
   },
   "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
@@ -2150,11 +2095,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-auth/authorized/__tests__/index.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 8
-    }
-  },
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 5
@@ -2163,29 +2103,11 @@
   "web/app/components/plugins/plugin-auth/hooks/__tests__/use-credential.spec.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 4
     }
   },
   "web/app/components/plugins/plugin-auth/plugin-auth-in-agent.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-auth/workspace-auth/__tests__/connection-selector.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/app/components/plugins/plugin-auth/workspace-auth/__tests__/created-connection.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
-  "web/app/components/plugins/plugin-auth/workspace-auth/__tests__/edit-connection-modal.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/workspace-auth/index.tsx": {
@@ -2203,16 +2125,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/__tests__/endpoint-list.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 4
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/app-selector/app-inputs-form.tsx": {
     "typescript/no-explicit-any": {
       "count": 6
@@ -2221,9 +2133,6 @@
   "web/app/components/plugins/plugin-detail-panel/detail-header/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
-    },
-    "vitest/no-conditional-expect": {
-      "count": 4
     }
   },
   "web/app/components/plugins/plugin-detail-panel/detail-header/index.tsx": {
@@ -2242,11 +2151,6 @@
   "web/app/components/plugins/plugin-detail-panel/model-list.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/model-selector/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/plugins/plugin-detail-panel/model-selector/index.tsx": {
@@ -2327,19 +2231,9 @@
       "count": 5
     }
   },
-  "web/app/components/plugins/plugin-item/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
   "web/app/components/plugins/plugin-item/action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-page/__tests__/category-marketplace-panel.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/plugins/plugin-page/category-marketplace-panel.tsx": {
@@ -2350,21 +2244,6 @@
   "web/app/components/plugins/plugin-page/context-provider.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-page/empty/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-page/plugin-tasks/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/app/components/plugins/plugin-page/plugin-tasks/components/__tests__/error-plugin-item.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/plugins/plugin-page/plugin-tasks/components/error-plugin-item.tsx": {
@@ -2704,21 +2583,6 @@
       "count": 1
     }
   },
-  "web/app/components/tools/marketplace/__tests__/index.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 4
-    }
-  },
-  "web/app/components/tools/mcp/__tests__/modal.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
-  "web/app/components/tools/mcp/__tests__/provider-card.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/components/tools/mcp/detail/content.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2735,16 +2599,6 @@
   "web/app/components/tools/mcp/modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/tools/mcp/sections/__tests__/headers-section.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/tools/provider/__tests__/detail.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/tools/provider/custom-create-card.tsx": {
