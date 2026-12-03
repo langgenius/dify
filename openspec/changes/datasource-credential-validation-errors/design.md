@@ -10,11 +10,11 @@ Classify outcomes using the structured SDK error type and the validation result.
 
 Both Console create and update operations declare the following business errors in their generated contracts.
 
-| Outcome | Error code | HTTP status |
-| --- | --- | --- |
-| Known credential validation failure | `data_source_credential_validation_failed` | 400 |
-| Typed provider rate limit | `data_source_credential_validation_rate_limited` | 429 |
-| Unavailable, unknown, or unconfirmed validation | `data_source_credential_validation_unavailable` | 502 |
+| Outcome                                         | Error code                                       | HTTP status |
+| ----------------------------------------------- | ------------------------------------------------ | ----------- |
+| Known credential validation failure             | `data_source_credential_validation_failed`       | 400         |
+| Typed provider rate limit                       | `data_source_credential_validation_rate_limited` | 429         |
+| Unavailable, unknown, or unconfirmed validation | `data_source_credential_validation_unavailable`  | 502         |
 
 Keep validation failures in the application layer and translate them at the Console boundary. Use a fixed primary response message and include the Dify server request identifier as diagnostic detail when available. Include provider text only as optional secondary detail for a known validation failure and only when safe to display. Keep exception chains and request correlation in server logs. Exclude credential values and traces from user-visible errors.
 
