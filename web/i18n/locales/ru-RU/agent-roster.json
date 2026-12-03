@@ -136,6 +136,7 @@
   "external.overview.connectedBy": "Кто подключил",
   "external.overview.connection": "Подключение",
   "external.overview.createApp": "Создать приложение",
+  "external.overview.createAppDisabled": "Этот агент отключён. Включите его, чтобы создать приложение.",
   "external.overview.defaultInputFormats": "Форматы ввода по умолчанию",
   "external.overview.defaultInputFormatsHint": "Заявлены агентом. Отдельные навыки могут поддерживать разные форматы.",
   "external.overview.defaultOutputFormats": "Форматы вывода по умолчанию",

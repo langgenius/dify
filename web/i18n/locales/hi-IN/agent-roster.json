@@ -132,6 +132,7 @@
   "external.overview.connectedBy": "कनेक्ट करने वाला",
   "external.overview.connection": "कनेक्शन",
   "external.overview.createApp": "ऐप बनाएँ",
+  "external.overview.createAppDisabled": "यह एजेंट अक्षम है। ऐप बनाने के लिए इसे सक्षम करें।",
   "external.overview.defaultInputFormats": "डिफ़ॉल्ट इनपुट प्रारूप",
   "external.overview.defaultInputFormatsHint": "एजेंट द्वारा घोषित। अलग-अलग कौशल अलग-अलग प्रारूपों का समर्थन कर सकते हैं।",
   "external.overview.defaultOutputFormats": "डिफ़ॉल्ट आउटपुट प्रारूप",

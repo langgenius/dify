@@ -136,6 +136,7 @@
   "external.overview.connectedBy": "Хто підключив",
   "external.overview.connection": "Підключення",
   "external.overview.createApp": "Створити застосунок",
+  "external.overview.createAppDisabled": "Цього агента вимкнено. Увімкніть його, щоб створити застосунок.",
   "external.overview.defaultInputFormats": "Типові формати введення",
   "external.overview.defaultInputFormatsHint": "Заявлено агентом. Окремі навички можуть підтримувати різні формати.",
   "external.overview.defaultOutputFormats": "Типові формати виведення",

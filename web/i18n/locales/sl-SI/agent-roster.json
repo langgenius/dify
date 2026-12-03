@@ -136,6 +136,7 @@
   "external.overview.connectedBy": "Povezal",
   "external.overview.connection": "Povezava",
   "external.overview.createApp": "Ustvari aplikacijo",
+  "external.overview.createAppDisabled": "Ta agent je onemogočen. Omogočite ga, da ustvarite aplikacijo.",
   "external.overview.defaultInputFormats": "Privzete vhodne oblike",
   "external.overview.defaultInputFormatsHint": "Navedeno s strani agenta. Posamezne veščine lahko podpirajo različne oblike.",
   "external.overview.defaultOutputFormats": "Privzete izhodne oblike",

@@ -132,6 +132,7 @@
   "external.overview.connectedBy": "Verbunden von",
   "external.overview.connection": "Verbindung",
   "external.overview.createApp": "App erstellen",
+  "external.overview.createAppDisabled": "Dieser Agent ist deaktiviert. Aktivieren Sie ihn, um eine App zu erstellen.",
   "external.overview.defaultInputFormats": "Standard-Eingabeformate",
   "external.overview.defaultInputFormatsHint": "Vom Agenten deklariert. Einzelne Skills unterstützen möglicherweise unterschiedliche Formate.",
   "external.overview.defaultOutputFormats": "Standard-Ausgabeformate",

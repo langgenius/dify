@@ -132,6 +132,7 @@
   "external.overview.connectedBy": "Qoşan istifadəçi",
   "external.overview.connection": "Bağlantı",
   "external.overview.createApp": "Tətbiq yaradın",
+  "external.overview.createAppDisabled": "Bu agent deaktivdir. Tətbiq yaratmaq üçün onu aktivləşdirin.",
   "external.overview.defaultInputFormats": "Standart giriş formatları",
   "external.overview.defaultInputFormatsHint": "Agent tərəfindən elan edilir. Ayrı-ayrı bacarıqlar fərqli formatları dəstəkləyə bilər.",
   "external.overview.defaultOutputFormats": "Standart çıxış formatları",

@@ -132,6 +132,7 @@
   "external.overview.connectedBy": "เชื่อมต่อโดย",
   "external.overview.connection": "การเชื่อมต่อ",
   "external.overview.createApp": "สร้างแอป",
+  "external.overview.createAppDisabled": "เอเจนต์นี้ถูกปิดใช้งาน โปรดเปิดใช้งานเพื่อสร้างแอป",
   "external.overview.defaultInputFormats": "รูปแบบข้อมูลขาเข้าเริ่มต้น",
   "external.overview.defaultInputFormatsHint": "ประกาศโดยเอเจนต์ ทักษะแต่ละรายการอาจรองรับรูปแบบที่แตกต่างกัน",
   "external.overview.defaultOutputFormats": "รูปแบบข้อมูลขาออกเริ่มต้น",
