@@ -7,7 +7,7 @@ from uuid import UUID
 from flask import abort, request
 from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, Field, ValidationError, field_validator
-from werkzeug.exceptions import UnprocessableEntity
+from werkzeug.exceptions import Forbidden, UnprocessableEntity
 
 from controllers.common.rbac import AgentId, RBACCheck, Workspace
 from controllers.common.schema import (
@@ -103,6 +103,7 @@ from services.agent.version_store import (
 from services.app_service import CreateAppParams
 from services.entities.agent_entities import RosterListQuery
 from services.entities.app_entities import AppListParams, UpdateAppParams
+from services.errors.base import NoPermissionError
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
@@ -477,6 +478,8 @@ class AgentAppListApi(Resource):
         )
         try:
             detail = application_services().agent_apps.collection.create(context, params)
+        except NoPermissionError as exc:
+            raise Forbidden(str(exc)) from exc
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
         except AgentAppNameConflictError as exc:
@@ -623,6 +626,8 @@ class AgentAppCopyApi(Resource):
                     icon_background=req_data.icon_background,
                 ),
             )
+        except NoPermissionError as exc:
+            raise Forbidden(str(exc)) from exc
         except AgentAppNameConflictError as exc:
             raise AgentNameConflictError from exc
         except AgentAppNotFoundError as exc:

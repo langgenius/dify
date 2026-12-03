@@ -55,6 +55,7 @@ from services.app.console_gateway import (
     notify_app_deleted,
 )
 from services.app_generate_service import AppGenerateService
+from services.app_quota_service import AppQuotaService
 from services.app_service import AppService
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
@@ -147,6 +148,7 @@ def build_agent_app_services(
             notify_created=notify_app_created,
             detail=detail,
             inherit_webapp_access=inherit_agent_webapp_access,
+            resolve_quota_limit=AppQuotaService.get_quota_limit,
         ),
         features=AgentAppFeatureConfigService(features=apps, validator=AgentAppFeatureValidator()),
         runtime=AgentConsoleRuntime(

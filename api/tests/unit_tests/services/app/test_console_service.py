@@ -1527,10 +1527,30 @@ def test_import_checks_the_quota_for_every_app_it_creates(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> None:
+    from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+
     exported = app_services.console.export(workspaces.source, workspaces.caller_app_id, AppExportOptions())
     assert not isinstance(exported, str)
     config_overrides(DEPLOYMENT_EDITION="CLOUD")
-    # Billing limits come from the billing service; one App slot is left for a package that needs two.
+    target_id = workspaces.target.active_workspace_id
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                Agent(
+                    tenant_id=target_id,
+                    name=f"Existing Roster Agent {idx}",
+                    description="",
+                    agent_kind=AgentKind.DIFY_AGENT,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    status=AgentStatus.ACTIVE,
+                    created_by=workspaces.target.account_id,
+                    updated_by=workspaces.target.account_id,
+                )
+                for idx in range(4)
+            ]
+        )
+    # Billing limits come from the billing service; four Roster Agents leave one slot for a package that needs two.
     monkeypatch.setattr(FeatureService, "get_features", _features_with_one_free_app)
 
     with exported, pytest.raises(NoPermissionError, match="limit"):
@@ -1538,7 +1558,6 @@ def test_import_checks_the_quota_for_every_app_it_creates(
             workspaces.target, AppImportParams(mode="yaml-content"), source=exported.archive
         )
 
-    target_id = workspaces.target.active_workspace_id
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(App.id).where(App.tenant_id == target_id))) == []
 

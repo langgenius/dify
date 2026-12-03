@@ -46,8 +46,10 @@ from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from models import AppMode
 from models.account import TenantAccountRole, TenantPluginInstallPermission
+from services.app_quota_service import AppQuotaService
 from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode
 from services.entities.feature_entities import LicenseStatus
+from services.errors.base import NoPermissionError
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
@@ -225,11 +227,16 @@ class CheckAppQuota(Requirement):
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+        if not FeatureService.has_app_subscription_limits():
             return
-        apps = FeatureService.get_features(load_workspace(ctx).id, exclude_vector_space=True).apps
-        if 0 < apps.limit <= apps.size:
-            raise Forbidden("The number of apps has reached the limit of your subscription.")
+        try:
+            AppQuotaService.check_preflight_quota(
+                tenant_id=load_workspace(ctx).id,
+                added_slots=1,
+                session=session,
+            )
+        except NoPermissionError as error:
+            raise Forbidden(str(error)) from error
 
 
 class CheckKnowledgeRateLimit(Requirement):

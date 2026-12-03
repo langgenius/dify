@@ -83,6 +83,7 @@ class AppStatus(StrEnum):
     """App Status Enum"""
 
     NORMAL = "normal"
+    DISABLED = "disabled"
 
 
 class ConversationStatus(StrEnum):

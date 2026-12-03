@@ -30,6 +30,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig, IconType, UploadFile
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage, AgentPackageMetadata
 from services.agent.dsl_service import AgentDslService
@@ -47,9 +48,12 @@ from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.app_dsl_service import AppDslService
 from services.app_import_source import download_app_import_source
+from services.app_quota_service import AppQuotaService
 from services.app_service import AppService
 from services.entities.dsl_entities import DslImportWarning
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
+from services.errors.app import AppQuotaCheckError
+from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from services.icon_configuration import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE, is_valid_image_icon
 from services.recommended_app_package_service import RecommendedAgentPackageSource
@@ -204,7 +208,12 @@ class RosterAgentPackageImporter:
             raise InvalidRosterAgentPackageError("Invalid Agent metadata overrides") from exc
 
         try:
-            # Resolve billing before uploading package members or opening the write transaction.
+            # Resolve billing and preflight quota before uploading package members or opening the write transaction.
+            quota_limit = AppQuotaService.check_preflight_quota(
+                tenant_id=tenant_id,
+                added_slots=1,
+                session_factory=session_factory.create_session,
+            )
             allow_premium_site_settings = app_dsl.site is None or FeatureService.can_import_premium_site_settings(
                 tenant_id
             )
@@ -257,6 +266,7 @@ class RosterAgentPackageImporter:
                 site_data=site_data,
                 allow_premium_site_settings=allow_premium_site_settings,
                 soul=resolved_soul,
+                quota_limit=quota_limit,
             )
         except Exception as exc:
             if isinstance(exc, IntegrityError) and "roster_unique_name" in str(exc):
@@ -268,6 +278,8 @@ class RosterAgentPackageImporter:
                     InvalidRosterAgentPackageError,
                     RosterAgentPackageTooLargeError,
                     RosterAgentPackageResourceUnavailableError,
+                    NoPermissionError,
+                    AppQuotaCheckError,
                 ),
             ):
                 raise
@@ -304,8 +316,15 @@ class RosterAgentPackageImporter:
         allow_premium_site_settings: bool,
         app_metadata: AgentPackageMetadata | None = None,
         site_data: SiteDsl | None = None,
+        quota_limit: int | None = None,
     ) -> tuple[str, str]:
         with session_factory.create_session() as session, session.begin():
+            admit_app_quota_growth(
+                session,
+                tenant_id=tenant_id,
+                quota_limit=quota_limit,
+                added_slots=1,
+            )
             name = AgentDslService(session).unique_roster_name(tenant_id=tenant_id, requested=metadata.name)
             app = App(**default_app_templates[AppMode.AGENT]["app"])
             app.id = str(uuid4())

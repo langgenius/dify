@@ -41,6 +41,7 @@ from repositories.agent.agent_drafts import (
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
 from repositories.agent.agent_runtime_app import create_workflow_only_agent
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.workflow_agent_composer_queries import (
     find_workflow_composer_agent,
@@ -70,6 +71,7 @@ from services.agent.session_policy import (
     merge_workflow_agent_session_policy,
 )
 from services.agent.workflow_composer_store import render_workflow_composer_state
+from services.app_quota_service import AppQuotaService
 from services.app_service import AppService, CreateAppParams
 from services.entities.agent_entities import (
     AgentSoulConfig,
@@ -87,6 +89,12 @@ _DRAFT_WORKFLOW_VERSION = "draft"
 _PUBLISH_SAVE_STRATEGIES = frozenset(
     {
         ComposerSaveStrategy.SAVE_AS_NEW_VERSION,
+        ComposerSaveStrategy.SAVE_AS_NEW_AGENT,
+        ComposerSaveStrategy.SAVE_TO_ROSTER,
+    }
+)
+_NEW_ROSTER_SAVE_STRATEGIES = frozenset(
+    {
         ComposerSaveStrategy.SAVE_AS_NEW_AGENT,
         ComposerSaveStrategy.SAVE_TO_ROSTER,
     }
@@ -139,6 +147,8 @@ class AgentComposerService:
                 )
             if payload.save_strategy in _PUBLISH_SAVE_STRATEGIES:
                 cls.validate_knowledge_datasets(session=session, tenant_id=tenant_id, agent_soul=payload.agent_soul)
+            creates_roster_agent = payload.save_strategy in _NEW_ROSTER_SAVE_STRATEGIES
+            quota_limit = AppQuotaService.get_quota_limit(tenant_id) if creates_roster_agent else None
             workflow = cls._get_draft_workflow(session=session, tenant_id=tenant_id, app_id=app_id, for_update=True)
             binding = cls._get_workflow_binding(
                 session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id, for_update=True
@@ -190,6 +200,8 @@ class AgentComposerService:
                         account_id=account_id,
                         binding=binding,
                         payload=payload,
+                        quota_limit=quota_limit,
+                        quota_limit_resolved=True,
                     )
                 case ComposerSaveStrategy.SAVE_TO_ROSTER:
                     binding = cls._save_to_roster(
@@ -198,6 +210,8 @@ class AgentComposerService:
                         account_id=account_id,
                         binding=binding,
                         payload=payload,
+                        quota_limit=quota_limit,
+                        quota_limit_resolved=True,
                     )
 
             binding.node_job_config = merge_workflow_agent_session_policy(
@@ -239,6 +253,8 @@ class AgentComposerService:
             )
             state["validation"] = cls.collect_validation_findings(payload=payload)
             session.commit()
+            if creates_roster_agent:
+                AppQuotaService.invalidate_billing_cache(tenant_id)
             WorkflowAgentRetirementService.retire_unowned(
                 tenant_id=tenant_id,
                 agent_ids=retirement_candidates,
@@ -328,6 +344,13 @@ class AgentComposerService:
 
         agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_id, prefer_latest=True)
         if not agent:
+            quota_limit = AppQuotaService.get_quota_limit(tenant_id)
+            admit_app_quota_growth(
+                session,
+                tenant_id=tenant_id,
+                quota_limit=quota_limit,
+                added_slots=1,
+            )
             agent = Agent(
                 tenant_id=tenant_id,
                 name=payload.new_agent_name or "Untitled Agent",
@@ -838,6 +861,8 @@ class AgentComposerService:
         account_id: str,
         binding: WorkflowAgentNodeBinding | None,
         payload: ComposerSavePayload,
+        quota_limit: int | None = None,
+        quota_limit_resolved: bool = False,
     ) -> WorkflowAgentNodeBinding:
         if payload.agent_soul is None:
             raise ValueError("agent_soul is required")
@@ -855,6 +880,8 @@ class AgentComposerService:
             agent_soul=payload.agent_soul,
             operation=AgentConfigRevisionOperation.SAVE_NEW_AGENT,
             version_note=payload.version_note,
+            quota_limit=quota_limit,
+            quota_limit_resolved=quota_limit_resolved,
         )
         source_agent_id = binding.agent_id if binding else None
         source_snapshot_id = binding.current_snapshot_id if binding else None
@@ -897,6 +924,8 @@ class AgentComposerService:
         account_id: str,
         binding: WorkflowAgentNodeBinding | None,
         payload: ComposerSavePayload,
+        quota_limit: int | None = None,
+        quota_limit_resolved: bool = False,
     ) -> WorkflowAgentNodeBinding:
         binding = cls._require_binding(binding)
         source_agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
@@ -923,6 +952,8 @@ class AgentComposerService:
             agent_soul=agent_soul,
             operation=AgentConfigRevisionOperation.SAVE_TO_ROSTER,
             version_note=payload.version_note,
+            quota_limit=quota_limit,
+            quota_limit_resolved=quota_limit_resolved,
         )
         if source_agent.active_config_snapshot_id and roster_agent.active_config_snapshot_id:
             SkillManagementService(session=session).copy_agent_bindings(
@@ -957,24 +988,37 @@ class AgentComposerService:
         icon_type: AgentIconType | None = None,
         icon: str | None = None,
         icon_background: str | None = None,
+        quota_limit: int | None = None,
+        quota_limit_resolved: bool = False,
     ) -> Agent:
         """Use the caller's session to create the roster App and configure its backing Agent."""
         account = cls._require_account(session=session, account_id=account_id)
         try:
-            app = AppService().create_app(
-                tenant_id,
-                CreateAppParams(
-                    name=name,
-                    description=description,
-                    mode="agent",
-                    agent_role=role,
-                    icon_type=icon_type.value if isinstance(icon_type, AgentIconType) else icon_type,
-                    icon=icon,
-                    icon_background=icon_background,
-                ),
-                account,
-                session=session,
+            create_params = CreateAppParams(
+                name=name,
+                description=description,
+                mode="agent",
+                agent_role=role,
+                icon_type=icon_type.value if isinstance(icon_type, AgentIconType) else icon_type,
+                icon=icon,
+                icon_background=icon_background,
             )
+            if quota_limit_resolved:
+                app = AppService().create_app(
+                    tenant_id,
+                    create_params,
+                    account,
+                    session=session,
+                    quota_limit=quota_limit,
+                    quota_limit_resolved=True,
+                )
+            else:
+                app = AppService().create_app(
+                    tenant_id,
+                    create_params,
+                    account,
+                    session=session,
+                )
         except IntegrityError as exc:
             raise AgentNameConflictError() from exc
 

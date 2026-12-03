@@ -113,6 +113,7 @@ from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app.access import AppRunAccessFilter
+from services.app_quota_service import AppQuotaService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import (
     IsDraftWorkflowError,
@@ -2376,6 +2377,8 @@ class WorkflowService:
             raise ValueError(f"Current App mode: {app_model.mode} is not supported convert to workflow.")
 
         source_app_id = app_model.id
+        tenant_id = app_model.tenant_id
+        quota_limit = AppQuotaService.get_quota_limit(tenant_id)
         # convert to workflow
         new_app: App = workflow_converter.convert_to_workflow(
             app_model=app_model,
@@ -2385,7 +2388,10 @@ class WorkflowService:
             icon=args.get("icon", "🤖"),
             icon_background=args.get("icon_background", "#FFEAD5"),
             session=session,
+            quota_limit=quota_limit,
+            quota_limit_resolved=True,
         )
+        AppQuotaService.invalidate_billing_cache(tenant_id)
 
         if SystemFeatureService.is_webapp_auth_enabled():
             # The converter committed and expired the App. Read its identity without

@@ -79,6 +79,13 @@ class AgentStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+class AgentQuotaStatus(StrEnum):
+    """Quota availability state for Agent records, independent of lifecycle."""
+
+    NORMAL = "normal"
+    DISABLED = "disabled"
+
+
 class AgentConfigRevisionOperation(StrEnum):
     """Audit operation recorded for Agent Soul version/revision changes."""
 
@@ -250,6 +257,13 @@ class Agent(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True):
     )
     status: Mapped[AgentStatus] = mapped_column(
         EnumText(AgentStatus, length=32), nullable=False, default=AgentStatus.ACTIVE
+    )
+    quota_status: Mapped[AgentQuotaStatus] = mapped_column(
+        EnumText(AgentQuotaStatus, length=32),
+        nullable=False,
+        default=AgentQuotaStatus.NORMAL,
+        server_default=sa.text("'normal'"),
+        comment="Quota availability state, independent of lifecycle archival and publication.",
     )
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, init=False)
     roster_unique_name: Mapped[str | None] = mapped_column(

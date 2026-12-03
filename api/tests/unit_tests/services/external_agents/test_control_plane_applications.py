@@ -958,3 +958,149 @@ def test_fetch_failure_and_left_page_cannot_create_or_revive_input_or_business_w
         )
     assert control.uploads.blobs == {}
     assert control.gateway.sent == []
+
+
+def test_external_agent_create_quota_replay_conflict_outage_and_archive(
+    control: ControlPlane,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    from repositories.app_quota_repository import count_app_quota_resources
+    from services.app_quota_service import AppQuotaService
+    from services.entities.feature_entities import FeatureModel, LimitationModel
+    from services.errors.app import AppQuotaCheckError
+    from services.feature_service import FeatureService
+
+    config_overrides(DEPLOYMENT_EDITION="CLOUD")
+    sessions = control.database[1]
+    tenant_id = control.context.active_workspace_id
+    invalidated: list[str] = []
+
+    assets = ExternalAssetService(
+        store=ExternalAssetRepository(session_factory=sessions),
+        access=control.access,
+        permissions=control.access,
+        reference_access=control.access,
+        icons=DifyExternalIconURLs(),
+        gateway=control.gateway,
+        secrets=control.secrets,
+        clock=control.clock.now,
+        new_id=uid,
+        limits=ExternalAgentLimits(),
+        resolve_app_quota_limit=AppQuotaService.get_quota_limit,
+        invalidate_billing_cache=invalidated.append,
+    )
+
+    with sessions() as session:
+        baseline = count_app_quota_resources(session, tenant_id=tenant_id)
+    assert baseline >= 1
+
+    # Allow exactly one additional slot (limit = baseline + 1), even with stale-low Billing size=0.
+    monkeypatch.setattr(
+        FeatureService,
+        "get_features",
+        lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=0, limit=baseline + 1)),
+    )
+
+    proof_one = assets.verify(
+        control.context,
+        endpoint="https://agent.example.test",
+        auth_type="none",
+        credential_action="remove",
+        credential=None,
+        agent_id=None,
+        expected_connection_revision_id=None,
+    )
+    created = assets.create(
+        control.context,
+        verification_id=proof_one.id,
+        metadata={"name": "Quota External One"},
+        operation_key="quota-create-1",
+    )
+    assert invalidated == [tenant_id]
+    with sessions() as session:
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == baseline + 1
+
+    # Matching idempotent replay succeeds even though the workspace is now at capacity.
+    replayed = assets.create(
+        control.context,
+        verification_id=proof_one.id,
+        metadata={"name": "Quota External One"},
+        operation_key="quota-create-1",
+    )
+    assert replayed.resource_id == created.resource_id
+
+    # A brand-new creation at capacity is rejected without consuming the proof or inserting rows.
+    proof_two = assets.verify(
+        control.context,
+        endpoint="https://agent.example.test",
+        auth_type="none",
+        credential_action="remove",
+        credential=None,
+        agent_id=None,
+        expected_connection_revision_id=None,
+    )
+    with pytest.raises(ExternalAgentForbiddenError, match="limit"):
+        assets.create(
+            control.context,
+            verification_id=proof_two.id,
+            metadata={"name": "Quota External Two"},
+            operation_key="quota-create-2",
+        )
+    with sessions() as session:
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == baseline + 1
+        assert stored(session, ExternalAgentVerification, proof_two.id).consumed_at is None
+
+    # During a Billing outage, matching replay still succeeds, fingerprint conflict still reports 409,
+    # and a brand-new creation fails closed with AppQuotaCheckError without consuming proof_two.
+    def _billing_outage(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("billing unreachable")
+
+    monkeypatch.setattr(FeatureService, "get_features", _billing_outage)
+    replayed_during_outage = assets.create(
+        control.context,
+        verification_id=proof_one.id,
+        metadata={"name": "Quota External One"},
+        operation_key="quota-create-1",
+    )
+    assert replayed_during_outage.resource_id == created.resource_id
+
+    with pytest.raises(ExternalAgentIdempotencyConflictError):
+        assets.create(
+            control.context,
+            verification_id=proof_one.id,
+            metadata={"name": "Different Name"},
+            operation_key="quota-create-1",
+        )
+
+    with pytest.raises(AppQuotaCheckError, match="Unable to check the app quota"):
+        assets.create(
+            control.context,
+            verification_id=proof_two.id,
+            metadata={"name": "Quota External Two"},
+            operation_key="quota-create-2",
+        )
+    with sessions() as session:
+        assert stored(session, ExternalAgentVerification, proof_two.id).consumed_at is None
+
+    # Archiving the External Agent invalidates Billing cache and frees the slot for proof_two.
+    invalidated.clear()
+    assets.delete(control.context, created.resource_id)
+    assert invalidated == [tenant_id]
+    with sessions() as session:
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == baseline
+
+    monkeypatch.setattr(
+        FeatureService,
+        "get_features",
+        lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=0, limit=baseline + 1)),
+    )
+    created_two = assets.create(
+        control.context,
+        verification_id=proof_two.id,
+        metadata={"name": "Quota External Two"},
+        operation_key="quota-create-2",
+    )
+    assert created_two.resource_id != created.resource_id
+    with sessions() as session:
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == baseline + 1
