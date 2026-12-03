@@ -451,13 +451,6 @@ describe('accessibility', () => {
           .click({ button: 'right', position: { x: 16, y: 16 } })
         await expect.element(screen.getByRole('menu')).toBeVisible()
       },
-      rules: [
-        {
-          // Dark-mode `ContextMenuGroupLabel` pairs `text-text-tertiary` (`#8a8d96`) with `bg-components-panel-bg-blur` (`#2c2c2f`, 4.19:1).
-          id: 'color-contrast',
-          selector: '*:not(html[data-theme="dark"] [role="group"] > .text-text-tertiary)',
-        },
-      ],
     })
   })
 })
