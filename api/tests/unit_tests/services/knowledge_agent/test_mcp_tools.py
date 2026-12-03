@@ -35,6 +35,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCatResponse,
     KnowledgeFSDocumentChunkListResponse,
     KnowledgeFSDocumentOutlineResponse,
+    KnowledgeFSGrepMatchResponse,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
@@ -500,24 +501,24 @@ def test_search_cuts_long_passages_and_stops_at_the_shared_text_budget(harness: 
 # -- grep --------------------------------------------------------------------------------------------
 
 
-def _match(path: str, snippet: str, node_id: str | None = None) -> dict[str, object]:
-    return {
-        "endOffset": 9,
-        "kind": "node",
-        "metadata": {},
-        "nodeId": node_id,
-        "path": path,
-        "snippet": snippet,
-        "startOffset": 3,
-    }
+def _match(path: str, snippet: str, node_id: str | None = None) -> KnowledgeFSGrepMatchResponse:
+    """Build a node match for the given path and snippet, with an optional openable node ID."""
+    return KnowledgeFSGrepMatchResponse(
+        end_offset=9,
+        kind="node",
+        metadata={},
+        node_id=node_id,
+        path=path,
+        snippet=snippet,
+        start_offset=3,
+    )
 
 
 def _grep(
-    matches: list[dict[str, object]], *, next_cursor: str | None = None, truncated: bool = False
+    matches: list[KnowledgeFSGrepMatchResponse], *, next_cursor: str | None = None, truncated: bool = False
 ) -> KnowledgeFSGrepResponse:
-    return KnowledgeFSGrepResponse.model_validate(
-        {"matches": matches, "nextCursor": next_cursor, "path": "/knowledge", "truncated": truncated}
-    )
+    """Build a grep page from the given matches and pagination state."""
+    return KnowledgeFSGrepResponse(matches=matches, next_cursor=next_cursor, path="/knowledge", truncated=truncated)
 
 
 def test_grep_searches_the_documents_by_default_and_returns_openable_matches(harness: Harness) -> None:
