@@ -13,6 +13,7 @@ description: A native scroll container with Dify overlay scrollbars.
 - Wrap the content in `ScrollAreaContent`. It keeps the scrollbars in sync when the content changes size.
 - Base UI sets the viewport's `overflow` and the content's `min-width` inline. Override them with `style`, such as `style={{ minWidth: 0 }}` on `ScrollAreaContent` so a vertical list truncates long text; `min-w-0` and `overflow-*` utilities do not apply.
 - Render one `ScrollAreaScrollbar` per scrolling axis. Add `ScrollAreaCorner` when both axes scroll.
+- `ScrollAreaScrollbar` stays hidden at rest and reveals while hovering the scroll area or scrolling. Override `className` with `pointer-events-auto opacity-100` if a surface requires a persistent scrollbar.
 
 ## Anatomy
 
@@ -57,7 +58,7 @@ Set `orientation="horizontal"` on the scrollbar for a row that overflows sideway
 
 ### Scroll fade
 
-The viewport exposes `--scroll-area-overflow-y-start` and `--scroll-area-overflow-y-end`. Use them in a mask so the edges fade only when there is more content in that direction, and give each `var()` a fallback so the mask is valid before hydration. The scrollbar here appears only while hovering or scrolling.
+The viewport exposes `--scroll-area-overflow-y-start` and `--scroll-area-overflow-y-end`. Use them in a mask so the edges fade only when there is more content in that direction, and give each `var()` a fallback so the mask is valid before hydration.
 
 <Demo src="./demos/scroll-fade.tsx" />
 

@@ -88,8 +88,16 @@ function DemoCode({ file, expanded }: DemoCodeProps) {
     window.scrollBy({ top: trigger.getBoundingClientRect().top - before, behavior: 'instant' })
   }, [collapsed])
 
+  const bareCode = React.useMemo(
+    () => ({
+      label: file.name,
+      preClassName: collapsible && expanded ? 'pb-13' : undefined,
+    }),
+    [file.name, collapsible, expanded],
+  )
+
   return (
-    <div className="relative">
+    <div className="relative flex flex-col">
       <CollapsiblePanel
         keepMounted
         hidden={false}
@@ -99,7 +107,7 @@ function DemoCode({ file, expanded }: DemoCodeProps) {
           collapsed && 'max-h-[calc(7*1.7*0.875rem+1.5rem)] overflow-hidden',
         )}
       >
-        <BareCodeContext value={file.name}>{file.code}</BareCodeContext>
+        <BareCodeContext value={bareCode}>{file.code}</BareCodeContext>
       </CollapsiblePanel>
       {collapsed && (
         <div
@@ -110,8 +118,8 @@ function DemoCode({ file, expanded }: DemoCodeProps) {
       {collapsible && (
         <div
           className={cn(
-            'flex justify-center',
-            collapsed ? 'absolute inset-x-0 bottom-3' : 'sticky bottom-4 pb-3',
+            'pointer-events-none flex justify-center',
+            collapsed ? 'absolute inset-x-0 bottom-3' : 'sticky bottom-4 -mt-10 mb-4',
           )}
         >
           <CollapsibleTrigger
@@ -121,7 +129,11 @@ function DemoCode({ file, expanded }: DemoCodeProps) {
                 pendingTopRef.current = triggerRef.current?.getBoundingClientRect().top ?? null
             }}
             render={
-              <Button variant="secondary" size="small" className="gap-0.5 rounded-full pe-2" />
+              <Button
+                variant="secondary"
+                size="small"
+                className="pointer-events-auto gap-0.5 rounded-full pe-2"
+              />
             }
           >
             {expanded ? 'Hide code' : 'Show code'}

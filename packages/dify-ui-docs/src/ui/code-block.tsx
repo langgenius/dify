@@ -13,7 +13,12 @@ const plainLanguages = new Set(['text', 'plaintext', 'txt'])
 
 const CodeBlockPreContext = React.createContext<React.RefObject<HTMLPreElement | null> | null>(null)
 
-const BareCodeContext = React.createContext<string | null>(null)
+type BareCodeConfig = {
+  label: string
+  preClassName?: string
+}
+
+const BareCodeContext = React.createContext<BareCodeConfig | null>(null)
 
 const InsidePreContext = React.createContext(false)
 
@@ -115,13 +120,13 @@ type CodeBlockProps = Omit<CodeBlockPreProps, 'label'> & {
 
 function CodeBlock({ title, ...props }: CodeBlockProps) {
   const preRef = React.useRef<HTMLPreElement>(null)
-  const bareLabel = React.use(BareCodeContext)
-  if (bareLabel !== null)
+  const bare = React.use(BareCodeContext)
+  if (bare !== null)
     return (
       <CodeBlockPre
         {...props}
-        label={bareLabel}
-        className={cn('bg-transparent', props.className)}
+        label={bare.label}
+        className={cn('bg-transparent', bare.preClassName, props.className)}
       />
     )
   const language = props['data-language']

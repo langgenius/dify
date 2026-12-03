@@ -95,6 +95,60 @@ describe('Demo', () => {
     expect(writeText).toHaveBeenLastCalledWith(data.text)
   })
 
+  it('places the horizontal scrollbar below the Hide code button when expanded code overflows', async () => {
+    const longLines = Array.from(
+      { length: 12 },
+      (_, index) => `const line${index + 1} = '${'overflowing '.repeat(12)}'`,
+    )
+    const file: DemoSourceFile = {
+      name: 'wide.tsx',
+      lines: longLines.length,
+      code: (
+        <CodeBlock data-language="tsx">
+          <code>
+            {longLines.map((line, index) => (
+              <span key={line} className="line">
+                {line}
+                {index < longLines.length - 1 && '\n'}
+              </span>
+            ))}
+          </code>
+        </CodeBlock>
+      ),
+    }
+
+    const screen = await render(
+      <TooltipProvider>
+        <CopyToastProvider>
+          <div className="w-80">
+            <Demo>
+              <DemoPreview>
+                <button type="button">Preview</button>
+              </DemoPreview>
+              <DemoSource files={[file]} />
+            </Demo>
+          </div>
+        </CopyToastProvider>
+      </TooltipProvider>,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show code' }))
+    const hideButton = screen.getByRole('button', { name: 'Hide code' })
+    await expect.element(hideButton).toBeVisible()
+
+    let scrollbar: Element | null = null
+    await expect
+      .poll(() => {
+        scrollbar = screen.container.querySelector('[data-orientation="horizontal"]')
+        return scrollbar !== null
+      })
+      .toBe(true)
+
+    const buttonRect = hideButton.element().getBoundingClientRect()
+    const scrollbarRect = scrollbar!.getBoundingClientRect()
+    expect(scrollbarRect.top).toBeGreaterThanOrEqual(buttonRect.bottom)
+  })
+
   it('marks the preview and contains a demo that throws', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const screen = await renderDemo([sourceFile('broken.tsx', 3)], <Broken />)
