@@ -248,7 +248,8 @@ async function runPollingHub(hub: TaskPollingHub) {
     }
   } catch (error) {
     if (!hub.controller.signal.aborted)
-      for (const subscription of [...hub.subscriptions]) failSubscription(subscription, error)
+      for (const subscription of Array.from(hub.subscriptions))
+        failSubscription(subscription, error)
   } finally {
     hub.controller.abort()
     hub.wake?.()

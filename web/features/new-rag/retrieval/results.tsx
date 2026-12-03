@@ -512,7 +512,7 @@ export function QualityActions({
         </Menu>
       )}
       {!noResults && (
-        <Button loading={pending} variant="secondary" onClick={() => void onGolden()}>
+        <Button loading={pending} variant="secondary" onClick={onGolden}>
           <span aria-hidden className="i-ri-thumb-up-line size-4" />
           {t(($) => $['retrievalTest.keepGoldenQuestion'], { ns: 'knowledgeRetrieval' })}
         </Button>

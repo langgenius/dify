@@ -130,12 +130,14 @@ function websiteDatasourceConfiguration(
 }
 
 function findConnectionById(connections: Connection[], connectionId: string) {
-  return [...connections.filter((connection) => connection.id === connectionId)].sort(
-    (left, right) =>
-      right.version - left.version ||
-      right.updatedAt.localeCompare(left.updatedAt) ||
-      sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
-  )[0]
+  return connections
+    .filter((connection) => connection.id === connectionId)
+    .sort(
+      (left, right) =>
+        right.version - left.version ||
+        right.updatedAt.localeCompare(left.updatedAt) ||
+        sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
+    )[0]
 }
 
 function normalizeSourceType(value: string | null): SourceType {
