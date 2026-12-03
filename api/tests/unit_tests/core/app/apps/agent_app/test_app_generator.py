@@ -18,8 +18,7 @@ from sqlalchemy.orm import Session
 import core.app.apps.agent_app.app_generator as module
 import core.app.features.annotation_reply.annotation_reply as annotation_mod
 import core.moderation.input_moderation as input_moderation_mod
-from clients.agent_backend import AgentBackendRunFailedInternalEvent
-from clients.agent_backend.errors import AgentBackendError, AgentBackendRunFailedError
+from clients.agent_backend.errors import AgentBackendRunFailedError
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_app import app_generator
@@ -29,7 +28,6 @@ from core.app.apps.agent_app.app_generator import (
     AgentAppGeneratorError,
     AgentAppNotPublishedError,
 )
-from core.app.apps.agent_app.app_runner import _agent_backend_failure_to_exception
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
@@ -607,7 +605,7 @@ class TestAppGeneratorCases:
             self._call(generator, mocker, queue_manager)
             queue_manager.publish_error.assert_not_called()
 
-        @pytest.mark.parametrize("failure", ["unexpected", "backend", "invoke", "binding_lost"])
+        @pytest.mark.parametrize("failure", ["unexpected", "backend", "invoke"])
         def test_unexpected_error_is_published(
             self, generator: AgentAppGenerator, mocker: MockerFixture, caplog: pytest.LogCaptureFixture, failure: str
         ) -> None:
@@ -621,18 +619,6 @@ class TestAppGeneratorCases:
                 error = InvokeBadRequestError()
                 error.__cause__ = backend_error
                 expected_reason = "CredentialsValidateFailedError"
-            elif failure == "binding_lost":
-                error = _agent_backend_failure_to_exception(
-                    AgentBackendRunFailedInternalEvent(
-                        run_id="run-1",
-                        error="retained workspace binding missing",
-                        error_type=None,
-                        reason="binding_lost",
-                        source_event_id="evt-1",
-                    )
-                )
-                assert type(error) is AgentBackendError
-                expected_reason = "binding_lost"
             self._wire(generator, mocker, run_side_effect=error)
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)

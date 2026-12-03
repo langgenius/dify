@@ -1,12 +1,13 @@
 """Exercise Agent Console routes with real admission and persistence."""
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from typing import Self
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -1746,6 +1747,27 @@ class _AgentGenerationCall:
     streaming: bool
 
 
+class _ClosableAgentStream:
+    """Iterator wrapper that counts only explicit ``close()`` calls rather than generator exhaustion or GC."""
+
+    def __init__(self, chunks: Generator[str], on_close: Callable[[], None]) -> None:
+        self._chunks = chunks
+        self._on_close = on_close
+        self._closed = False
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._chunks)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._on_close()
+        self._chunks.close()
+
+
 @dataclass
 class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
@@ -1753,6 +1775,9 @@ class _AgentGenerator:
     closed_streams: int = 0
     collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
     custom_chunks: list[str] | None = None
+
+    def _record_stream_close(self) -> None:
+        self.closed_streams += 1
 
     def __call__(
         self,
@@ -1769,23 +1794,20 @@ class _AgentGenerator:
         assert isinstance(conversation_id, str)
         self.calls.append(_AgentGenerationCall(app_model.id, user.id, dict(args), invoke_from, streaming))
         session.get_one(Conversation, conversation_id).name = f"Generation {len(self.calls)}"
-        return self._stream(conversation_id)
+        return _ClosableAgentStream(self._stream(conversation_id), self._record_stream_close)
 
-    def _stream(self, conversation_id: str) -> Iterator[str]:
+    def _stream(self, conversation_id: str) -> Generator[str]:
         """Emit a complete SSE reply and distinguish draining through the terminal event from exhaustion."""
-        try:
-            if self.custom_chunks is not None:
-                yield from self.custom_chunks
-                return
-            self.events.append("ping")
-            yield "event: ping\n\n"
-            for event_name in ("message", "message_end"):
-                self.events.append(event_name)
-                payload = {"event": event_name, "conversation_id": conversation_id}
-                yield f"data: {json.dumps(payload)}\n\n"
-            self.events.append("exhausted")
-        finally:
-            self.closed_streams += 1
+        if self.custom_chunks is not None:
+            yield from self.custom_chunks
+            return
+        self.events.append("ping")
+        yield "event: ping\n\n"
+        for event_name in ("message", "message_end"):
+            self.events.append(event_name)
+            payload = {"event": event_name, "conversation_id": conversation_id}
+            yield f"data: {json.dumps(payload)}\n\n"
+        self.events.append("exhausted")
 
 
 @pytest.fixture

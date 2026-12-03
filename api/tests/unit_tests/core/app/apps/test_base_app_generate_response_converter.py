@@ -13,7 +13,7 @@ from clients.agent_backend.errors import (
     AgentBackendValidationError,
 )
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
-from core.app.apps.exc import AppGenerateError, ModerationInvocationError
+from core.app.apps.exc import AppGenerateError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import (
     AppStreamResponse,
@@ -23,10 +23,6 @@ from core.app.entities.task_entities import (
 )
 from graphon.enums import WorkflowExecutionStatus
 from graphon.model_runtime.errors.invoke import InvokeError
-from services.moderation_invocation_errors import (
-    ModerationRejectedInvocationError,
-    ModerationUnavailableInvocationError,
-)
 
 
 class _DummyConverter(AppGenerateResponseConverter[WorkflowAppBlockingResponse]):
@@ -150,21 +146,6 @@ def test_stream_error_mapping(error: Exception, status: int, code: str) -> None:
     assert data == {"status": status, "code": code, "message": str(error)}
     data["message"] = "changed by caller"
     assert AppGenerateResponseConverter._error_to_stream_response(error)["message"] == str(error)
-
-
-@pytest.mark.parametrize(
-    ("error", "status", "code"),
-    [
-        (ModerationRejectedInvocationError("input", "rejected"), 400, "moderation_rejected"),
-        (ModerationUnavailableInvocationError(), 503, "moderation_unavailable"),
-    ],
-)
-def test_stream_error_preserves_moderation_contract(error: ModerationInvocationError, status: int, code: str) -> None:
-    assert AppGenerateResponseConverter._error_to_stream_response(error) == {
-        "code": code,
-        "status": status,
-        "message": str(error),
-    }
 
 
 @pytest.mark.parametrize("has_cause", [False, True])

@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from inspect import getsource
@@ -206,30 +206,33 @@ def test_agent_app_create_payload_allows_optional_role() -> None:
     assert blank.role == ""
 
 
+class _ClosableStream:
+    """Iterator wrapper whose ``closed`` flag flips only on explicit ``close()``."""
+
+    def __init__(self, chunks: Iterable[str]) -> None:
+        self.closed = False
+        self._chunks = iter(chunks)
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._chunks)
+
+    def close(self) -> None:
+        self.closed = True
+
+
 def test_agent_chat_stream_preflight_raises_first_error_event() -> None:
-    class ClosableStream:
-        def __init__(self) -> None:
-            self.closed = False
-            self._chunks = iter(
-                [
-                    "event: ping\n\n",
-                    (
-                        'data: {"event":"error","message":"Incorrect API key provided",'
-                        '"code":"completion_request_error","status":400}\n\n'
-                    ),
-                ]
-            )
-
-        def __iter__(self) -> Self:
-            return self
-
-        def __next__(self) -> str:
-            return next(self._chunks)
-
-        def close(self) -> None:
-            self.closed = True
-
-    stream = ClosableStream()
+    stream = _ClosableStream(
+        [
+            "event: ping\n\n",
+            (
+                'data: {"event":"error","message":"Incorrect API key provided",'
+                '"code":"completion_request_error","status":400}\n\n'
+            ),
+        ]
+    )
     with pytest.raises(RelayedHTTPError) as exc_info:
         completion_controller._raise_agent_stream_error_before_response(stream)
     assert exc_info.value.description is not None
@@ -284,7 +287,7 @@ def test_agent_stream_error_relays_status_and_correlation_ids(
         "task_id": "task-1",
         "credentials": "must not be relayed",
     }
-    response = (chunk for chunk in [f"data: {json.dumps(payload)}\n\n"])
+    response = _ClosableStream([f"data: {json.dumps(payload)}\n\n"])
     relay = (
         completion_controller._drain_streaming_generate_response
         if finalize
@@ -308,6 +311,7 @@ def test_agent_stream_error_relays_status_and_correlation_ids(
             "message": "backend failed",
             "details": expected_details,
         }
+        assert response.closed is True
     finally:
         clear_request_context()
 
@@ -349,17 +353,8 @@ def test_drain_streaming_generate_response_raises_when_stream_ends_early(
     conversation_id: str | None, with_frame: bool
 ) -> None:
     clear_request_context()
-    closed: list[bool] = []
     frame = {"event": "message", "conversation_id": "conversation-1", "message_id": "msg-1", "task_id": "task-1"}
-
-    def generate_response() -> Generator[str]:
-        try:
-            if with_frame:
-                yield f"data: {json.dumps(frame)}\n\n"
-        finally:
-            closed.append(True)
-
-    response = generate_response()
+    response = _ClosableStream([f"data: {json.dumps(frame)}\n\n"] if with_frame else [])
     with pytest.raises(RelayedHTTPError, match="did not complete") as exc_info:
         completion_controller._drain_streaming_generate_response(response, conversation_id=conversation_id)
     expected_details = (
@@ -373,14 +368,13 @@ def test_drain_streaming_generate_response_raises_when_stream_ends_early(
     assert exc_info.value.error_code == "agent_stream_incomplete"
     assert exc_info.value.data is not None
     assert exc_info.value.data.get("details", {}) == expected_details
-    assert closed == [True]
+    assert response.closed is True
 
 
 def test_drain_streaming_generate_response_keeps_ids_from_earlier_frames_on_error() -> None:
     clear_request_context()
-    response = (
-        chunk
-        for chunk in [
+    response = _ClosableStream(
+        [
             'data: {"event":"message","conversation_id":"conversation-1","message_id":"msg-1","task_id":"task-1"}\n\n',
             'data: {"event":"error","code":"backend_failure","status":502,"message_id":null}\n\n',
         ]
@@ -393,6 +387,7 @@ def test_drain_streaming_generate_response_keeps_ids_from_earlier_frames_on_erro
         "message_id": "msg-1",
         "task_id": "task-1",
     }
+    assert response.closed is True
 
 
 @pytest.mark.parametrize(
