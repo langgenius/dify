@@ -514,6 +514,18 @@ def test_platform_moderates_workflow_body_inside_rendered_prompt(template: str, 
             id="ambiguous-inline-boundary",
         ),
         pytest.param(
+            '{malformed {"title":"Library"}}',
+            80,
+            ['{malformed {"title":"Library"}}'],
+            id="malformed-outer-json-with-valid-inner-object",
+        ),
+        pytest.param(
+            '\u00a0{"title":"Library"}',
+            80,
+            ['\u00a0{"title":"Library"}'],
+            id="non-json-leading-whitespace",
+        ),
+        pytest.param(
             '["Library","https://example.org/\\ud800"]',
             80,
             ['["Library","https://example.org/\\ud800"]'],
