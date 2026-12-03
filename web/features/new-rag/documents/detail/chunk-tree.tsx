@@ -204,7 +204,7 @@ export function DocumentChunkTreePanel() {
           activeSelectedNodeId === node.id && 'bg-state-accent-hover text-text-accent',
           treeHasFocus &&
             currentFocusedNodeId === node.id &&
-            'bg-state-base-hover ring-1 ring-state-accent-solid ring-inset',
+            'bg-state-base-hover outline-1 -outline-offset-1 outline-state-accent-solid outline-solid',
         )}
         role="treeitem"
         style={{

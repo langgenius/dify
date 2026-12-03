@@ -139,6 +139,7 @@ it.each(['keyboard', 'pointer'])(
     await userEvent.keyboard('{Escape}')
     await expect.element(trigger).toHaveFocus()
     expect(trigger.element().matches(':focus-visible')).toBe(true)
-    expect(getComputedStyle(trigger.element()).boxShadow).not.toBe('none')
+    expect(getComputedStyle(trigger.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(trigger.element()).outlineWidth).toBe('2px')
   },
 )

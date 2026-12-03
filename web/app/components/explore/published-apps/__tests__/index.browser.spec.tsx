@@ -156,13 +156,14 @@ it('shows a single card focus ring and moves the focus indicator to the star on 
 
   await userEvent.keyboard('{Tab}')
   await expect.element(card).toHaveFocus()
-  expect(getComputedStyle(card.element()).boxShadow).not.toContain('0px 0px 0px 2px')
-  expect(getComputedStyle(card.element(), '::after').boxShadow).toContain('inset')
+  expect(getComputedStyle(card.element()).outlineStyle).toBe('none')
+  expect(getComputedStyle(card.element(), '::after').outlineStyle).toBe('solid')
+  expect(getComputedStyle(card.element(), '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
   await expect.element(star).toHaveFocus()
-  expect(getComputedStyle(card.element(), '::after').boxShadow).toBe('none')
-  expect(getComputedStyle(star.element()).boxShadow).not.toBe('none')
+  expect(getComputedStyle(card.element(), '::after').outlineStyle).toBe('none')
+  expect(getComputedStyle(star.element()).outlineStyle).toBe('solid')
 })
 
 it.each([
