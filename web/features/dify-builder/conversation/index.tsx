@@ -135,6 +135,13 @@ export const DifyBuilderConversation = memo(
           : undefined,
       [items, localInteractionResponse],
     )
+    const latestTestResultSeq = useMemo(() => {
+      for (let index = items.length - 1; index >= 0; index -= 1) {
+        const candidate = items[index]
+        if (candidate?.kind === 'test_result') return candidate.seq
+      }
+      return undefined
+    }, [items])
     const entries = useMemo(
       () => addLocalEntries(groups, items, localUserMessage, localInteractionResponse),
       [groups, items, localInteractionResponse, localUserMessage],
@@ -190,6 +197,7 @@ export const DifyBuilderConversation = memo(
                   }
                   item={group.item}
                   invalidated={false}
+                  defaultOutputsOpen={group.item.seq === latestTestResultSeq}
                   sourceFormFields={sourceFormFieldsByResponse.get(group.item.seq)}
                 />
               )
@@ -212,6 +220,7 @@ export const DifyBuilderConversation = memo(
                     key={`${item.seq}-${item.kind}`}
                     item={item}
                     invalidated={group.invalidated}
+                    defaultOutputsOpen={item.seq === latestTestResultSeq}
                     sourceFormFields={sourceFormFieldsByResponse.get(item.seq)}
                   />
                 ))}

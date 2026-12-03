@@ -272,7 +272,7 @@ export const difyBuilderCheckMaterialAtom = atom(null, (get) => {
   return runtime?.enabled &&
     get(difyBuilderMaterialControlAtom)?.phase === 'unknown' &&
     !get(difyBuilderSessionBusyAtom)
-    ? runtime.session.refresh()
+    ? (runtime.session.retryMaterial ?? runtime.session.refresh)()
     : Promise.resolve(false)
 })
 export const difyBuilderModelReadonlyAtom = atom((get) => {
@@ -643,7 +643,7 @@ export const difyBuilderCheckLifecycleControlAtom = atom(null, (get) => {
   return runtime?.enabled &&
     get(difyBuilderLifecycleControlAtom)?.phase === 'unknown' &&
     !get(difyBuilderSessionBusyAtom)
-    ? runtime.session.refresh()
+    ? (runtime.session.retryLifecycleControl ?? runtime.session.refresh)()
     : Promise.resolve(false)
 })
 

@@ -119,6 +119,8 @@ export type DifyBuilderSessionController = {
   reset: () => void
   clearConversation: () => Promise<boolean>
   abandonTask: () => Promise<boolean>
+  retryLifecycleControl?: () => Promise<boolean>
+  retryMaterial?: () => Promise<boolean>
   getTrace: () => TraceSnapshot
   onCanvasRefreshed: () => void
 }

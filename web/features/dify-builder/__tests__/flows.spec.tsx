@@ -888,7 +888,12 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
       await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3))
       expect(getComposer()).toBeDisabled()
-      expect(mocks.clear).toHaveBeenCalledOnce()
+      if (outcome === 'pending settlement') {
+        expect(mocks.clear).toHaveBeenCalledOnce()
+      } else {
+        await waitFor(() => expect(mocks.clear).toHaveBeenCalledTimes(2))
+        expect(mocks.clear.mock.calls[1]![0].body.client_action_id).toBe(clientActionId)
+      }
       expect(mocks.create).not.toHaveBeenCalled()
       expect(mocks.action).not.toHaveBeenCalled()
       expect(mocks.message).not.toHaveBeenCalled()

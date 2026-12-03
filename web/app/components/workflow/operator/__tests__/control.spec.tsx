@@ -106,9 +106,20 @@ describe('Control', () => {
 
     expect(store.getState()).toMatchObject({
       candidateNode: undefined,
-      controlMode: ControlMode.Hand,
+      controlMode: ControlMode.Pointer,
       nodeAnimation: false,
     })
+  })
+
+  it('allows hand mode while viewport navigation remains interactive on a locked canvas', async () => {
+    const user = userEvent.setup()
+    const { store } = renderControl({
+      initialStoreState: { canvasReadOnly: true, viewportInteractiveWhileReadOnly: true },
+    })
+
+    await user.click(getModeButton('handMode'))
+
+    expect(store.getState().controlMode).toBe(ControlMode.Hand)
   })
 
   it('still allows comment mode on a read-only canvas', async () => {

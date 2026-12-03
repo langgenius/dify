@@ -6,12 +6,7 @@ import type { SessionStreamOutcome } from './types'
 import { atom, useStore } from 'jotai'
 import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import { getSessionStream } from './client'
-import {
-  requestErrorCode,
-  requestErrorStatus,
-  streamErrorMessage,
-  UNEXPECTED_EOF_ERROR,
-} from './errors'
+import { requestErrorStatus, streamErrorMessage, UNEXPECTED_EOF_ERROR } from './errors'
 import { isActiveView } from './projection'
 import {
   difyBuilderActiveCommandAtom,
@@ -23,6 +18,7 @@ import {
 } from './state'
 
 const RECONNECT_DELAY_MS = 1000
+const MAX_RECONNECT_DELAY_MS = 30_000
 const IDLE_TIMEOUT_MS = 2 * 60_000
 const MAX_RECENT_OUTCOMES = 16
 
@@ -94,15 +90,16 @@ class SessionObservation {
   }
 }
 
-const reconnectDelay = (signal: AbortSignal) =>
+const reconnectDelay = (signal: AbortSignal, attempt: number) =>
   new Promise<void>((resolve) => {
+    const delayMs = Math.min(MAX_RECONNECT_DELAY_MS, RECONNECT_DELAY_MS * 2 ** Math.min(attempt, 5))
     let timer: ReturnType<typeof setTimeout>
     const finish = () => {
       clearTimeout(timer)
       signal.removeEventListener('abort', finish)
       resolve()
     }
-    timer = setTimeout(finish, RECONNECT_DELAY_MS)
+    timer = setTimeout(finish, delayMs)
     if (signal.aborted) finish()
     else signal.addEventListener('abort', finish, { once: true })
   })
@@ -155,50 +152,54 @@ export function useDifyBuilderSessionStream({
       const { signal } = controller
       let connected = false
       let initialFailures = 0
-      while (!signal.aborted) {
-        observation.failure = undefined
-        try {
-          const events = await getSessionStream(sessionId, signal)
-          for await (const event of events) {
-            if (signal.aborted) return
-            if (event.data.session_id && event.data.session_id !== sessionId) continue
-            if (event.event === 'error' && !event.data.command_id)
-              throw new Error(streamErrorMessage(event.data))
-            const update = await projectEvent(event, controller)
-            if (signal.aborted) return
-            if (update?.view) observation.view = update.view
-            if (update?.outcome) observation.record(update.outcome)
-            if (event.event === 'session_ready' && update?.view) {
-              observation.ready = true
-              connected = true
+      let reconnectAttempt = 0
+      try {
+        while (!signal.aborted) {
+          observation.failure = undefined
+          try {
+            const events = await getSessionStream(sessionId, signal)
+            for await (const event of events) {
+              if (signal.aborted) return
+              if (event.data.session_id && event.data.session_id !== sessionId) continue
+              if (event.event === 'error' && !event.data.command_id)
+                throw new Error(streamErrorMessage(event.data))
+              const update = await projectEvent(event, controller)
+              if (signal.aborted) return
+              if (update?.view) observation.view = update.view
+              if (update?.outcome) observation.record(update.outcome)
+              if (event.event === 'session_ready' && update?.view) {
+                observation.ready = true
+                connected = true
+                reconnectAttempt = 0
+              }
+              if (update?.started && observation.view)
+                observation.view = { ...observation.view, command_pending: true }
+              if (update) observation.notify()
+              if (update?.view?.conversation_cleared) return
             }
-            if (update?.started && observation.view)
-              observation.view = { ...observation.view, command_pending: true }
-            if (update) observation.notify()
-            if (update?.view?.conversation_cleared) return
+            if (!observation.ready) throw new Error(UNEXPECTED_EOF_ERROR)
+          } catch (error) {
+            if (signal.aborted) return
+            const status = requestErrorStatus(error)
+            if (status === 401 || status === 403 || status === 404 || status === 410) {
+              observation.failure = { error }
+              observation.notify()
+              return
+            }
+            if (!connected && ++initialFailures === 3) {
+              observation.failure = { error }
+              observation.notify()
+              return
+            }
           }
-          if (!observation.ready) throw new Error(UNEXPECTED_EOF_ERROR)
-        } catch (error) {
           if (signal.aborted) return
-          const status = requestErrorStatus(error)
-          const forbidden =
-            status === 403 && (await requestErrorCode(error)) !== 'feature_unavailable'
-          if (signal.aborted) return
-          if (forbidden || status === 401 || status === 404 || status === 410) {
-            observation.failure = { error }
-            observation.notify()
-            return
-          }
-          if (!connected && status !== 403 && ++initialFailures === 3) {
-            observation.failure = { error }
-            observation.notify()
-            return
-          }
+          observation.ready = false
+          if (connected) disconnect()
+          await reconnectDelay(signal, reconnectAttempt++)
         }
-        if (signal.aborted) return
-        observation.ready = false
-        if (connected) disconnect()
-        await reconnectDelay(signal)
+      } finally {
+        if (currentObservation === observation && !observation.ready && !observation.failure)
+          currentObservation = undefined
       }
     }
 

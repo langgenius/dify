@@ -24,17 +24,36 @@ import {
   difyBuilderTaskControlAtom,
 } from './state'
 
-const waitForTaskSettlement = (signal: AbortSignal) =>
+const TASK_SETTLEMENT_POLL_MS = 1000
+const TASK_SETTLEMENT_TIMEOUT_MS = 30_000
+
+const waitForTaskSettlement = (
+  signal: AbortSignal,
+  delayMs: number,
+  observation?: Awaited<ReturnType<SessionControllerContext['waitForSession']>>,
+  isSettled?: (view: NonNullable<typeof observation>['view']) => boolean,
+) =>
   new Promise<void>((resolve) => {
+    const waitController = new AbortController()
+    const combined = AbortSignal.any([signal, waitController.signal])
     let timer: ReturnType<typeof setTimeout>
     const finish = () => {
       clearTimeout(timer)
+      waitController.abort()
       signal.removeEventListener('abort', finish)
       resolve()
     }
-    timer = setTimeout(finish, 1000)
-    if (signal.aborted) finish()
-    else signal.addEventListener('abort', finish, { once: true })
+    timer = setTimeout(finish, Math.max(0, delayMs))
+    if (signal.aborted) {
+      finish()
+      return
+    }
+    signal.addEventListener('abort', finish, { once: true })
+    if (observation && isSettled) {
+      void observation
+        .waitFor((current) => (isSettled(current.view) ? true : undefined), combined)
+        .then(finish, () => {})
+    }
   })
 
 export function useDifyBuilderTaskControl({
@@ -139,7 +158,11 @@ export function useDifyBuilderTaskControl({
           version: snapshot.version,
         })
         applySessionView(snapshot)
-        const latest = store.get(difyBuilderSessionViewAtom)!
+        const latest = store.get(difyBuilderSessionViewAtom)
+        if (!latest || snapshot.conversation_cleared) {
+          setActiveCommand(null)
+          return null
+        }
         setActiveCommand(
           isActiveView(latest)
             ? {
@@ -172,10 +195,16 @@ export function useDifyBuilderTaskControl({
       try {
         await preparation
         controller.signal.throwIfAborted()
-        if (operation === 'resume') await waitForSession(sessionId, controller.signal)
+        const observation =
+          operation === 'resume' ? await waitForSession(sessionId, controller.signal) : undefined
         let intent = pending
         if (!intent) {
           const latest = operation === 'resume' ? await readLatest() : view
+          if (operation === 'resume' && !latest) {
+            pendingTaskControlRef.current = null
+            setTaskControl(null)
+            return false
+          }
           if (operation === 'resume' && latest?.run_status !== 'paused') {
             setTaskControl(null)
             setLastError(t(($) => $['taskControl.conflict']))
@@ -198,6 +227,11 @@ export function useDifyBuilderTaskControl({
           // An uncertain request is reconciled before replay, and replay keeps
           // the original body and ID even if the session has since advanced.
           const latest = await readLatest()
+          if (!latest) {
+            pendingTaskControlRef.current = null
+            setTaskControl(null)
+            return false
+          }
           if (intent.rejected) {
             pendingTaskControlRef.current = null
             setTaskControl(null)
@@ -241,18 +275,36 @@ export function useDifyBuilderTaskControl({
           })
         }
 
+        const isPendingSettlement = (
+          candidate: NonNullable<Awaited<ReturnType<typeof readLatest>>>,
+        ) =>
+          (operation === 'stop' &&
+            candidate.run_status === 'processing' &&
+            (candidate.version <= intent.body.base_version ||
+              candidate.last_command_id === intent.body.client_action_id)) ||
+          (operation === 'resume' &&
+            candidate.run_status === 'paused' &&
+            candidate.version <= intent.body.base_version)
+        const deadline = Date.now() + TASK_SETTLEMENT_TIMEOUT_MS
         while (!controller.signal.aborted) {
           const latest = await readLatest()
-          if (
-            (operation === 'stop' &&
-              latest.run_status === 'processing' &&
-              (latest.version <= intent.body.base_version ||
-                latest.last_command_id === intent.body.client_action_id)) ||
-            (operation === 'resume' &&
-              latest.run_status === 'paused' &&
-              latest.version <= intent.body.base_version)
-          ) {
-            await waitForTaskSettlement(controller.signal)
+          if (!latest) {
+            pendingTaskControlRef.current = null
+            setTaskControl(null)
+            return false
+          }
+          if (isPendingSettlement(latest)) {
+            const remaining = deadline - Date.now()
+            if (remaining <= 0) throw new Error(UNEXPECTED_EOF_ERROR)
+            await waitForTaskSettlement(
+              controller.signal,
+              Math.min(TASK_SETTLEMENT_POLL_MS, remaining),
+              observation,
+              (candidate) =>
+                Boolean(
+                  candidate && (candidate.conversation_cleared || !isPendingSettlement(candidate)),
+                ),
+            )
             continue
           }
           pendingTaskControlRef.current = null

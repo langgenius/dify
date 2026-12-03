@@ -60,8 +60,8 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   const zoom = useStore((state) => state.transform[2])
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { workflowReadOnly, getWorkflowReadOnly } = useWorkflowReadOnly()
-  const { canvasReadOnly, handleViewportUserInteraction } = useWorkflowViewport()
-  const viewportReadOnly = workflowReadOnly && !canvasReadOnly
+  const { viewportInteractiveWhileReadOnly, handleViewportUserInteraction } = useWorkflowViewport()
+  const viewportReadOnly = workflowReadOnly && !viewportInteractiveWhileReadOnly
   const isCollaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
 
   const zoomOptions = [
@@ -119,7 +119,7 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   ]
 
   const handleZoom = (type: ZoomType) => {
-    if (getWorkflowReadOnly() && !canvasReadOnly) return
+    if (getWorkflowReadOnly() && !viewportInteractiveWhileReadOnly) return
 
     if (type === ZoomType.toggleUserComments) {
       if (!isCommentMode) onToggleUserComments?.()

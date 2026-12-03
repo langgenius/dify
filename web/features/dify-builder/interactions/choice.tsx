@@ -45,13 +45,21 @@ export const ChoiceInteraction = ({
   const selectedOption = options.find((option) => option.id === selectedId)
   const optionInput = selectedOption?.input
   const trimmedFreeText = freeText.trim()
-  const inputValid =
-    !optionInput ||
-    ((!optionInput.required || trimmedFreeText.length > 0) &&
-      trimmedFreeText.length >= (optionInput.min_length ?? 0) &&
-      trimmedFreeText.length <= (optionInput.max_length ?? 100))
+  const minLength = optionInput?.min_length ?? 0
+  const maxLength = optionInput?.max_length ?? 100
+  const freeTextErrorId = useId()
+  const freeTextTooLong = Boolean(optionInput && trimmedFreeText.length > maxLength)
+  const freeTextTooShort = Boolean(
+    optionInput &&
+    ((optionInput.required && trimmedFreeText.length === 0) ||
+      (trimmedFreeText.length > 0 && trimmedFreeText.length < minLength)),
+  )
+  const inputValid = !freeTextTooLong && !freeTextTooShort
   const canSubmit =
     Boolean(selectedOption) && inputValid && (selectedId !== 'recheck' || recheckReady)
+  const freeTextError = freeTextTooLong
+    ? t(($) => $['validation.maxLength'], { ns: 'difyBuilder', limit: maxLength })
+    : undefined
 
   const handleSubmit = async () => {
     if (busy || pending || !canSubmit) return
@@ -139,17 +147,30 @@ export const ChoiceInteraction = ({
           ))}
         </RadioGroup>
         {optionInput && (
-          <Textarea
-            value={freeText}
-            disabled={busy || pending}
-            required={optionInput.required}
-            minLength={optionInput.min_length}
-            maxLength={optionInput.max_length}
-            aria-label={renderText(optionInput.placeholder) || renderText(selectedOption?.label)}
-            placeholder={renderText(optionInput.placeholder)}
-            className="mt-2 min-h-18 resize-y"
-            onValueChange={setFreeText}
-          />
+          <>
+            <Textarea
+              value={freeText}
+              disabled={busy || pending}
+              required={optionInput.required}
+              minLength={optionInput.min_length}
+              maxLength={maxLength}
+              aria-invalid={freeTextError ? true : undefined}
+              aria-describedby={freeTextError ? freeTextErrorId : undefined}
+              aria-label={renderText(optionInput.placeholder) || renderText(selectedOption?.label)}
+              placeholder={renderText(optionInput.placeholder)}
+              className="mt-2 min-h-18 resize-y"
+              onValueChange={setFreeText}
+            />
+            {freeTextError && (
+              <p
+                id={freeTextErrorId}
+                role="alert"
+                className="mt-1 system-xs-regular text-text-destructive"
+              >
+                {freeTextError}
+              </p>
+            )}
+          </>
         )}
       </form>
     </InteractionDockShell>

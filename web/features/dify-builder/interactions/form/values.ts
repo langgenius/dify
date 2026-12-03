@@ -30,6 +30,8 @@ export const FILE_UPLOAD_METHOD_VALUES = new Set<string>(Object.values(TransferM
 export const EMPTY_FORM_FIELDS: FormField[] = []
 
 export type FormValidationError =
+  | 'file-upload-failed'
+  | 'file-upload-pending'
   | 'invalid-json'
   | 'invalid-json-object'
   | 'invalid-number'
@@ -69,6 +71,8 @@ export const prepareFormValues = (fields: FormField[], values: Record<string, un
 
     if (field.type === 'bool' || field.type === 'checkbox') {
       preparedValues[field.key] = value === true
+      if (field.required && value !== true)
+        valid = setValidationError(errors, field.key, 'required')
       return
     }
 
@@ -119,13 +123,16 @@ export const prepareFormValues = (fields: FormField[], values: Record<string, un
 
     if (FILE_FIELD_TYPES.has(field.type)) {
       const files = toFileEntities(value)
-      if (!files.every(fileIsUploaded)) valid = false
+      if (files.some((file) => file.progress === -1))
+        valid = setValidationError(errors, field.key, 'file-upload-failed')
+      else if (!files.every(fileIsUploaded))
+        valid = setValidationError(errors, field.key, 'file-upload-pending')
 
       const processedFiles = getProcessedFiles(files.filter(fileIsUploaded))
       const fileLimit = MULTI_FILE_FIELD_TYPES.has(field.type)
         ? (field.number_limits ?? field.max_length)
         : 1
-      if (processedFiles.length === 0 && field.required)
+      if (processedFiles.length === 0 && field.required && !errors[field.key])
         valid = setValidationError(errors, field.key, 'required')
       if (fileLimit && processedFiles.length > fileLimit)
         valid = setValidationError(errors, field.key, 'max-files')

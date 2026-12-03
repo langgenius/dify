@@ -187,12 +187,14 @@ export function useDifyBuilderSessionController(
     syncConversation,
     syncConversationRange,
     loadOlderConversation,
-  } = useDifyBuilderSessionHistory({ abortRef, runEvents })
+  } = useDifyBuilderSessionHistory({ runEvents })
 
   const clearSession = useCallback(
     (sessionId: string) => {
       materialAbortRef.current?.abort()
       materialAbortRef.current = null
+      lifecycleAbortRef.current?.abort()
+      lifecycleAbortRef.current = null
       setActiveSessionId((current) => (current === sessionId ? null : current))
       setActiveCommand((current) => (current?.session_id === sessionId ? null : current))
       setView((current) => (current?.session_id === sessionId ? null : current))
@@ -200,6 +202,9 @@ export function useDifyBuilderSessionController(
       setConversationHasMore(false)
       setLocalUserMessage(null)
       setRetryableMessage(null)
+      store.set(difyBuilderLifecycleControlAtom, (current) =>
+        current?.sessionId === sessionId ? null : current,
+      )
       store.set(difyBuilderMaterialControlAtom, null)
       clearAttachmentDraft?.()
       executionProgress.clear()
@@ -318,6 +323,15 @@ export function useDifyBuilderSessionController(
       ) {
         store.set(difyBuilderLifecycleControlAtom, null)
         setLastError('')
+      } else if (
+        control?.phase === 'unknown' &&
+        (control.operation === 'clear' || control.operation === 'abandon') &&
+        control.sessionId === view.session_id &&
+        view.version > control.baseVersion &&
+        view.last_command_id !== control.clientActionId
+      ) {
+        store.set(difyBuilderLifecycleControlAtom, null)
+        setLastError('')
       }
       return false
     },
@@ -340,11 +354,6 @@ export function useDifyBuilderSessionController(
         return false
       const projected = projectSessionView(current, nextView)
       if (!projected) return false
-      if (current && isEqual(current, projected)) return true
-
-      // Bounded JSON/SSE session projections replace metadata atomically;
-      // durable conversation rows have their own paginated owner.
-      setView(projected)
       const material = store.get(difyBuilderMaterialControlAtom)
       if (
         material?.phase === 'unknown' &&
@@ -353,6 +362,11 @@ export function useDifyBuilderSessionController(
         store.set(difyBuilderMaterialControlAtom, null)
         onAttachmentsAccepted?.(material.attachments, material.text)
       }
+      if (current && isEqual(current, projected)) return true
+
+      // Bounded JSON/SSE session projections replace metadata atomically;
+      // durable conversation rows have their own paginated owner.
+      setView(projected)
       if (projectLifecycleSettlement(projected, reading)) return true
       onSessionStateChanged?.(projected)
       const canvasCursor = canvasCursorRef.current
@@ -733,8 +747,16 @@ export function useDifyBuilderSessionController(
         const dispatchTrace = prepareDispatch ? await prepareDispatch(signal) : trace
         signal.throwIfAborted()
         const observation = await waitForSession(sessionId, signal)
-        if (created && !created.requires_start)
-          return options.prepareExisting ? await options.prepareExisting() : true
+        if (created && !created.requires_start) {
+          if (options.prepareExisting) {
+            if (abortRef.current === controller) {
+              abortRef.current = null
+              setIsBusy(false)
+            }
+            return await options.prepareExisting()
+          }
+          return true
+        }
         if (!create && dispatchTrace)
           traceRef.current.append({
             dir: 'out',
@@ -1210,12 +1232,13 @@ export function useDifyBuilderSessionController(
     [applySessionView, continueRetest, runCommand, store, submitFixDecision, t],
   )
 
-  const { sendMaterial } = useDifyBuilderMaterialControl({
+  const { sendMaterial, retryMaterial } = useDifyBuilderMaterialControl({
     onAttachmentsAccepted,
     materialAbortRef,
     traceRef,
     applySessionView,
     waitForSession,
+    refresh,
   })
 
   const sendMessage = useCallback(
@@ -1352,7 +1375,7 @@ export function useDifyBuilderSessionController(
     streamingTurnBuffer,
   ])
 
-  const { clearConversation, abandonTask } = useDifyBuilderLifecycleControl({
+  const { clearConversation, abandonTask, retryLifecycleControl } = useDifyBuilderLifecycleControl({
     t,
     abortRef,
     lifecycleAbortRef,
@@ -1361,6 +1384,7 @@ export function useDifyBuilderSessionController(
     isolateClearedConversation,
     applySessionView,
     lifecycleError,
+    refresh,
   })
 
   const getTrace = useCallback(() => traceRef.current.snapshot(), [])
@@ -1382,6 +1406,8 @@ export function useDifyBuilderSessionController(
       reset,
       clearConversation,
       abandonTask,
+      retryLifecycleControl,
+      retryMaterial,
       getTrace,
       onCanvasRefreshed,
     }),
@@ -1391,6 +1417,8 @@ export function useDifyBuilderSessionController(
       reset,
       clearConversation,
       abandonTask,
+      retryLifecycleControl,
+      retryMaterial,
       restore,
       stopTask,
       resumeTask,

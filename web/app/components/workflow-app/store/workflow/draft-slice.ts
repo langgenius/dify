@@ -19,6 +19,7 @@ const getCanvasState = (state: WorkflowAppDraftSliceShape) => {
   const builderActive = state.builderCanvasReadOnly || state.workflowDraftSyncPhase !== 'idle'
   return {
     canvasReadOnly: builderActive,
+    viewportInteractiveWhileReadOnly: builderActive,
     autoFollowExecution: !(builderActive && state.builderViewportManuallyChanged),
   }
 }

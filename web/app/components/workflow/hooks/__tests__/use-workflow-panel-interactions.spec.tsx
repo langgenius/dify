@@ -23,8 +23,19 @@ const setup = (state: Partial<Shape> = {}) =>
     },
   )
 
-it('allows hand and pointer modes while canvas editing is locked', () => {
+it('blocks hand and pointer modes on a plain readonly canvas', () => {
   const { result, store } = setup({ canvasReadOnly: true })
+  expect(result.current.mode.moveModeReadOnly).toBe(true)
+  act(() => result.current.mode.handleModeHand())
+  expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+})
+
+it('allows hand and pointer modes while canvas editing is locked with interactive viewport', () => {
+  const { result, store } = setup({
+    canvasReadOnly: true,
+    viewportInteractiveWhileReadOnly: true,
+  })
+  expect(result.current.mode.moveModeReadOnly).toBe(false)
   act(() => result.current.mode.handleModeHand())
   expect(store.getState().controlMode).toBe(ControlMode.Hand)
   act(() => result.current.mode.handleModePointer())
@@ -41,8 +52,11 @@ it('switches from pointer to hand and clears the real graph selection', () => {
   expect(store.getState().controlMode).toBe(ControlMode.Pointer)
 })
 
-it('allows navigation and comments on a readonly canvas', () => {
-  const { result, store } = setup({ canvasReadOnly: true })
+it('allows navigation and comments on a readonly canvas with interactive viewport', () => {
+  const { result, store } = setup({
+    canvasReadOnly: true,
+    viewportInteractiveWhileReadOnly: true,
+  })
   act(() => result.current.mode.handleModeHand())
   expect(store.getState().controlMode).toBe(ControlMode.Hand)
   expect(result.current.flow.getNode('a')?.data._isBundled).toBe(false)

@@ -151,6 +151,10 @@ export const InteractionForm = memo(
     }
 
     const validationMessage = (field: FormField, error: FormValidationError) => {
+      if (error === 'file-upload-failed')
+        return t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' })
+      if (error === 'file-upload-pending')
+        return t(($) => $['validation.fileUploadPending'], { ns: 'difyBuilder' })
       if (error === 'required')
         return t(($) => $['validation.fieldRequired'], {
           ns: 'difyBuilder',

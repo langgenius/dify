@@ -86,10 +86,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
   const onWorkflowHistoryOpen = useCallback(() => {
     workflowStore.getState().setShowDifyBuilderPanel(false)
   }, [workflowStore])
-  useEffect(() => {
-    if (showBuilder) return
-    workflowStore.getState().setWorkflowDraftSyncPhase('idle')
-  }, [showBuilder, workflowStore])
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )

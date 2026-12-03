@@ -1,12 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
 
-export function useDifyBuilderEnabled() {
-  const { data, isSuccess } = useQuery(
+export function useDifyBuilderAvailability() {
+  const { data, isPending } = useQuery(
     consoleQuery.features.get.queryOptions({
-      retry: false,
-      select: (features) => features.dify_builder_enabled,
+      select: (features) => features.dify_builder_enabled === true,
     }),
   )
-  return isSuccess && data === true
+  return {
+    enabled: data === true,
+    isPending: isPending && data === undefined,
+  }
+}
+
+export function useDifyBuilderEnabled() {
+  return useDifyBuilderAvailability().enabled
 }

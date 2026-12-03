@@ -5,7 +5,9 @@ import { useStore } from '../store'
 
 export const useWorkflowViewport = () => {
   const canvas = useStoreApi()
-  const canvasReadOnly = useStore((state) => state.canvasReadOnly)
+  const viewportInteractiveWhileReadOnly = useStore(
+    (state) => state.viewportInteractiveWhileReadOnly,
+  )
   const onViewportInteraction = useHooksStore((state) => state.onViewportInteraction)
 
   const handleViewportUserInteraction = useCallback(() => {
@@ -13,5 +15,5 @@ export const useWorkflowViewport = () => {
     canvas.getState().d3Selection?.interrupt()
   }, [canvas, onViewportInteraction])
 
-  return { canvasReadOnly, handleViewportUserInteraction }
+  return { viewportInteractiveWhileReadOnly, handleViewportUserInteraction }
 }

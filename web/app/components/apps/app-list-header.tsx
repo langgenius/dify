@@ -36,6 +36,7 @@ type AppListHeaderProps = {
   creatorIDs: string[]
   sortBy: AppListSortBy
   isBuilderEnabled: boolean
+  isBuilderFeaturePending?: boolean
   onCategoryChange: (category: AppListCategory) => void
   onTagIDsChange: (tagIDs: string[]) => void
   onKeywordsChange: (keywords: string) => void
@@ -56,6 +57,7 @@ export function AppListHeader({
   creatorIDs,
   sortBy,
   isBuilderEnabled,
+  isBuilderFeaturePending = false,
   onCategoryChange,
   onTagIDsChange,
   onKeywordsChange,
@@ -128,7 +130,12 @@ export function AppListHeader({
             {t(($) => $['studio.viewSnippets'], { ns: 'app' })}
           </StudioListLink>
           {showCreateButton &&
-            (isBuilderEnabled ? (
+            (isBuilderFeaturePending ? (
+              <div
+                aria-hidden
+                className="h-8 w-24 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none"
+              />
+            ) : isBuilderEnabled ? (
               <CreateAppEntry {...createMenuProps} />
             ) : (
               <CreateAppMenu {...createMenuProps} onCreateBlank={onCreateBlank} />

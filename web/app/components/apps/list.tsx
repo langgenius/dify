@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { FileDrop } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useDifyBuilderEnabled } from '@/features/dify-builder/use-enabled'
+import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 import { CheckResultToast } from '@/hooks/use-pay'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
@@ -49,7 +49,8 @@ type Props = Readonly<{
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isBuilderEnabled = useDifyBuilderEnabled()
+  const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
+    useDifyBuilderAvailability()
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
   const { category, keywords, creatorIDs, tagIDs, sort_by: sortBy } = urlQuery
@@ -180,6 +181,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             creatorIDs={creatorIDs}
             sortBy={sortBy}
             isBuilderEnabled={isBuilderEnabled}
+            isBuilderFeaturePending={isBuilderFeaturePending}
             onCategoryChange={changeCategory}
             onTagIDsChange={changeTagIDs}
             onKeywordsChange={changeKeywords}
@@ -196,6 +198,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             canCreateApp={canCreateApp}
             hasActiveFilters={hasActiveFilters}
             isBuilderEnabled={isBuilderEnabled}
+            isBuilderFeaturePending={isBuilderFeaturePending}
             onCreateBlank={openCreateBlankModal}
             onCreateLearnDify={onCreateLearnDify}
             onCreateTemplate={openCreateTemplateDialog}

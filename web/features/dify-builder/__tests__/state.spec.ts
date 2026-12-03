@@ -356,6 +356,7 @@ it('sends at most five uploaded material refs when input is available, restores 
   store.set(difyBuilderMaterialControlAtom, {
     phase: 'unknown',
     clientTurnId: 'material-turn',
+    baseVersion: 1,
     text: 'Material context',
     attachments,
   })

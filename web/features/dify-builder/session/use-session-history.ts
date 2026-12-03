@@ -3,7 +3,7 @@
 import type { ConversationItem } from '../types'
 import type { SessionControllerContext } from './controller-types'
 import { useSetAtom, useStore } from 'jotai'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { getSessionConversation } from './client'
 import { requestErrorMessage } from './errors'
 import { hasConversationRange, mergeConversation, mergeConversationPage } from './projection'
@@ -19,10 +19,18 @@ import {
 } from './state'
 
 export function useDifyBuilderSessionHistory({
-  abortRef,
   runEvents,
-}: Pick<SessionControllerContext, 'abortRef' | 'runEvents'>) {
+}: Pick<SessionControllerContext, 'runEvents'>) {
   const store = useStore()
+  const historyAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(
+    () => () => {
+      historyAbortRef.current?.abort()
+      historyAbortRef.current = null
+    },
+    [],
+  )
 
   const setConversation = useSetAtom(difyBuilderConversationAtom)
 
@@ -78,7 +86,7 @@ export function useDifyBuilderSessionHistory({
         )
           return false
         const pageItems = page.data.filter((item) => item.seq <= targetLastSeq)
-        items = mergeConversationPage(store.get(difyBuilderConversationAtom), pageItems)
+        items = mergeConversationPage(items, pageItems)
         setConversation(items)
         confirmLocalUserMessage(sessionId, items)
         setConversationHasMore(page.has_more)
@@ -174,8 +182,9 @@ export function useDifyBuilderSessionHistory({
     )
       return false
 
+    historyAbortRef.current?.abort()
     const controller = new AbortController()
-    abortRef.current = controller
+    historyAbortRef.current = controller
     setConversationLoading(true)
     try {
       const page = await getSessionConversation(
@@ -199,8 +208,10 @@ export function useDifyBuilderSessionHistory({
       if (!controller.signal.aborted) setLastError(message)
       return false
     } finally {
-      if (abortRef.current === controller) abortRef.current = null
-      setConversationLoading(false)
+      if (historyAbortRef.current === controller) {
+        historyAbortRef.current = null
+        setConversationLoading(false)
+      }
     }
   }, [
     confirmLocalUserMessage,
@@ -210,7 +221,6 @@ export function useDifyBuilderSessionHistory({
     setConversationLoading,
     setLastError,
     store,
-    abortRef,
   ])
 
   return { confirmLocalUserMessage, syncConversation, syncConversationRange, loadOlderConversation }

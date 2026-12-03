@@ -41,8 +41,9 @@ export const useDifyBuilderCanvasRefresh = (
       sessionStore.get(difyBuilderTaskControlAtom) !== null ||
       !sessionStore.get(difyBuilderCanvasReadyAtom) ||
       !!sessionStore.get(difyBuilderSessionViewAtom)?.canvas_read_only
-    const { canvasReadOnly, setCanvasReadOnly } = workflowStore.getState()
-    if (canvasReadOnly !== locked) setCanvasReadOnly(locked)
+    const state = workflowStore.getState()
+    const currentLock = state.builderCanvasReadOnly ?? state.canvasReadOnly
+    if (currentLock !== locked) state.setCanvasReadOnly(locked)
   }, [sessionStore, workflowStore])
 
   useEffect(
@@ -71,8 +72,9 @@ export const useDifyBuilderCanvasRefresh = (
     sessionStore.set(difyBuilderCanvasPendingRefreshAtom, null)
     sessionStore.set(difyBuilderCanvasAppliedViewAtom, null)
     sessionStore.set(difyBuilderCanvasRefreshFailedAtom, false)
+    workflowStore.getState().setWorkflowDraftSyncPhase?.('idle')
     syncCanvasLock()
-  }, [sessionStore, syncCanvasLock])
+  }, [sessionStore, syncCanvasLock, workflowStore])
 
   const refresh = useCallback(
     async (force = false) => {
