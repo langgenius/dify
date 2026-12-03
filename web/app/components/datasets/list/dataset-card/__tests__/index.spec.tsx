@@ -95,15 +95,17 @@ it('exposes the document entry as a named link reachable by keyboard', async () 
   expect(link).toHaveFocus()
 })
 
-it.each([true, false])(
-  'describes the entry as unavailable only when embedding_available=%s is false',
-  (embeddingAvailable) => {
-    setup({ embedding_available: embeddingAvailable })
-    const link = screen.getByRole('link', { name: 'Test Dataset' })
-    if (embeddingAvailable) expect(link).not.toHaveAccessibleDescription()
-    else expect(link).toHaveAccessibleDescription('dataset.cornerLabel.unavailable')
-  },
-)
+it('omits the unavailable description when embedding is available', () => {
+  setup({ embedding_available: true })
+  expect(screen.getByRole('link', { name: 'Test Dataset' })).not.toHaveAccessibleDescription()
+})
+
+it('describes the entry as unavailable when embedding is unavailable', () => {
+  setup({ embedding_available: false })
+  expect(screen.getByRole('link', { name: 'Test Dataset' })).toHaveAccessibleDescription(
+    'dataset.cornerLabel.unavailable',
+  )
+})
 
 it.each([
   {

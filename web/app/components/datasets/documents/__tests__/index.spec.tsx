@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -79,16 +80,14 @@ const documentList = (overrides: Partial<DocumentWithSegmentsListResponse> = {})
     has_more: false,
     ...overrides,
   })
-async function setup({
+async function renderDocuments({
   searchParams = '',
   currentDataset = dataset(),
   cached,
-  waitForList = true,
 }: {
   searchParams?: string
   currentDataset?: ReturnType<typeof dataset>
   cached?: ReturnType<typeof documentList>
-  waitForList?: boolean
 } = {}) {
   const queryClient = createConsoleQueryClient()
   if (cached)
@@ -106,17 +105,20 @@ async function setup({
   await act(async () => {
     rendered = renderWithConsoleQuery(
       <NuqsTestingAdapter hasMemory searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <DatasetDetailContext.Provider value={{ dataset: currentDataset }}>
+        <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: currentDataset }}>
           <Documents datasetId="dataset-1" />
-        </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>,
       { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
     )
   })
-  if (waitForList)
-    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
   return { ...rendered, user: userEvent.setup(), queryClient, onUrlUpdate }
+}
+
+async function setup(options?: Parameters<typeof renderDocuments>[0]) {
+  const result = await renderDocuments(options)
+  await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
+  return result
 }
 const filter = () =>
   screen.getByRole('combobox', { name: 'datasetDocuments.list.table.header.status' })
@@ -137,7 +139,7 @@ afterEach(() => vi.useRealTimers())
 it('replaces initial loading with the real document rows', async () => {
   const request = createDeferred<ReturnType<typeof documentList>>()
   api.documents.mockReturnValue(request.promise)
-  await setup({ waitForList: false })
+  await renderDocuments()
   expect(screen.getByRole('progressbar')).toBeInTheDocument()
   expect(screen.queryByText('Guide')).not.toBeInTheDocument()
   await act(async () => request.resolve(documentList()))
@@ -177,47 +179,43 @@ it.each([
   },
 )
 
-it.each(['upload_file', 'notion_import'] as const)(
-  'shows the appropriate empty state for %s',
-  async (data_source_type) => {
-    api.documents.mockResolvedValue(documentList({ data: [], total: 0 }))
-    const { user } = await setup({
-      currentDataset: createDatasetFixture({ ...dataset(), data_source_type }),
-    })
-    expect(
-      screen.getByText(
-        `datasetDocuments.list.empty.${data_source_type === 'upload_file' ? 'upload' : 'sync'}.tip`,
-      ),
-    ).toBeInTheDocument()
-    if (data_source_type === 'upload_file') {
-      await user.click(
-        screen.getAllByRole('button', { name: 'datasetDocuments.list.addFile' }).at(-1)!,
-      )
-      expect(api.push).toHaveBeenCalledWith('/datasets/dataset-1/documents/create')
-    }
-  },
-)
+async function setupEmptyDocuments(overrides: Partial<ReturnType<typeof dataset>>) {
+  api.documents.mockResolvedValue(documentList({ data: [], total: 0 }))
+  return setup({
+    currentDataset: createDatasetFixture({ ...dataset(), ...overrides }),
+  })
+}
 
-it.each(['permission', 'embedding'] as const)(
-  'withholds document creation and metadata editing when %s is unavailable',
-  async (reason) => {
-    api.documents.mockResolvedValue(documentList({ data: [], total: 0 }))
-    await setup({
-      currentDataset: createDatasetFixture({
-        ...dataset(),
-        ...(reason === 'permission' ? { permission_keys: [] } : { embedding_available: false }),
-      }),
-    })
-    expect(
-      screen.queryByRole('button', { name: 'datasetDocuments.list.addFile' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'dataset.metadata.metadata' }),
-    ).not.toBeInTheDocument()
-    if (reason === 'embedding')
-      expect(screen.getByText('dataset.embeddingModelNotAvailable')).toBeInTheDocument()
-  },
-)
+it('shows the upload empty state and navigates to document creation from its action', async () => {
+  const { user } = await setupEmptyDocuments({ data_source_type: 'upload_file' })
+  expect(screen.getByText('datasetDocuments.list.empty.upload.tip')).toBeInTheDocument()
+  await user.click(screen.getAllByRole('button', { name: 'datasetDocuments.list.addFile' }).at(-1)!)
+  expect(api.push).toHaveBeenCalledWith('/datasets/dataset-1/documents/create')
+})
+
+it('shows the sync empty state for notion_import datasets', async () => {
+  await setupEmptyDocuments({ data_source_type: 'notion_import' })
+  expect(screen.getByText('datasetDocuments.list.empty.sync.tip')).toBeInTheDocument()
+})
+
+async function expectCreationAndMetadataWithheld(overrides: Partial<ReturnType<typeof dataset>>) {
+  await setupEmptyDocuments(overrides)
+  expect(
+    screen.queryByRole('button', { name: 'datasetDocuments.list.addFile' }),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'dataset.metadata.metadata' }),
+  ).not.toBeInTheDocument()
+}
+
+it('withholds document creation and metadata editing when edit permission is unavailable', async () => {
+  await expectCreationAndMetadataWithheld({ permission_keys: [] })
+})
+
+it('withholds document creation and metadata editing and shows notice when embedding is unavailable', async () => {
+  await expectCreationAndMetadataWithheld({ embedding_available: false })
+  expect(screen.getByText('dataset.embeddingModelNotAvailable')).toBeInTheDocument()
+})
 
 it('restores bookmarked search, pagination, sorting and a legacy status filter in the service request', async () => {
   await setup({ searchParams: '?page=3&limit=25&keyword=initial&status=enabled&sort=hit_count' })
@@ -357,7 +355,7 @@ it('polls processing documents until all documents reach a terminal state', asyn
     })),
   })
   api.documents.mockResolvedValue(documentList())
-  await setup({ cached: pending, waitForList: false })
+  await renderDocuments({ cached: pending })
   expect(api.documents).not.toHaveBeenCalled()
   await act(async () => vi.advanceTimersByTimeAsync(2500))
   expect(api.documents).toHaveBeenCalledOnce()
@@ -369,7 +367,7 @@ it('polls processing documents until all documents reach a terminal state', asyn
 it('continues polling an empty indexing filter so newly queued documents can appear', async () => {
   vi.useFakeTimers()
   api.documents.mockResolvedValue(documentList({ data: [], total: 0 }))
-  await setup({ searchParams: '?status=indexing', waitForList: false })
+  await renderDocuments({ searchParams: '?status=indexing' })
   await act(async () => vi.advanceTimersByTimeAsync(5000))
   expect(api.documents).toHaveBeenCalledTimes(3)
   expect(api.documents).toHaveBeenLastCalledWith({
@@ -443,12 +441,12 @@ it('does not retain previous dataset documents when datasetId changes', async ()
   await act(async () => {
     rerender(
       <NuqsTestingAdapter hasMemory searchParams="" onUrlUpdate={onUrlUpdate}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <DatasetDetailContext.Provider
+        <ContextSelectorProvider
+          context={DatasetDetailContext}
           value={{ dataset: createDatasetFixture({ id: 'dataset-2' }) }}
         >
           <Documents datasetId="dataset-2" />
-        </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>,
     )
   })

@@ -36,6 +36,7 @@ import {
 import useTimestamp from '@/hooks/use-timestamp'
 import { useParams, usePathname } from '@/next/navigation'
 import { streamEvents } from '@/service/event-stream'
+import { isServerReportedStreamError } from '@/service/stream-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { TransferMethod } from '@/types/app'
@@ -1598,7 +1599,7 @@ export const useChat = (
         onMessageReplace: (messageReplace) => {
           responseItem.content = messageReplace.answer
         },
-        onError(message, _code, identity) {
+        onError(message, code, identity) {
           if (requestGeneration !== workflowRequestGenerationRef.current) return
 
           if (identity?.conversationId) conversationIdRef.current = identity.conversationId
@@ -1609,10 +1610,12 @@ export const useChat = (
           }
           if (options.isNewAgent && hasStopRespondedRef.current) return
           // A stopped answer is not a failure. Agent errors can carry provider details, so Agent
-          // answers keep the generic reason; other chats repeat the reason the toast already shows.
+          // answers keep the generic reason; other chats repeat the reason the server gave. A
+          // browser failure (a dropped connection, a thrown exception) keeps the generic reason too.
           if (!hasStopRespondedRef.current) {
             responseItem.isError = true
-            if (message && !options.isNewAgent) responseItem.errorMessage = message
+            if (message && !options.isNewAgent && isServerReportedStreamError(code))
+              responseItem.errorMessage = message
           }
           handleResponding(false)
           settleSend(true)

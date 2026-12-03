@@ -348,28 +348,45 @@ it('validates required inputs before saving and checking test credentials', asyn
   )
 })
 
-it.each(['invalid', 'request-error', 'save-error'] as const)(
-  'keeps connection setup and does not run after %s',
-  async (failure) => {
+it.each([
+  {
+    failure: 'invalid' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'status' as const,
+    bannerText: 'share.connections.apiKeys.warning',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'request-error' as const,
+    setupPreflight: () => preflight.mockRejectedValue(new Error('preflight unavailable')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'save-error' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: null,
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 0,
+  },
+])(
+  'keeps connection setup and does not run after $failure',
+  async ({ setupPreflight, syncResult, bannerRole, bannerText, preflightCalls }) => {
     const user = userEvent.setup()
-    if (failure === 'request-error') preflight.mockRejectedValue(new Error('preflight unavailable'))
-    else preflight.mockResolvedValue(connectionReadiness('invalid'))
-    const sync = vi.fn(async () =>
-      failure === 'save-error' ? null : { hash: 'saved', updatedAt: 1 },
-    )
+    setupPreflight()
+    const sync = vi.fn(async () => syncResult)
     const { handleRun } = renderConnectionPreview({ sync })
 
     await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
     const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
-    if (failure === 'invalid')
-      expect(await within(setup).findByRole('status')).toHaveTextContent(
-        'share.connections.apiKeys.warning',
-      )
-    else
-      expect(await within(setup).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(await within(setup).findByRole(bannerRole)).toHaveTextContent(bannerText)
     expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
     expect(handleRun).not.toHaveBeenCalled()
-    if (failure === 'save-error') expect(preflight).not.toHaveBeenCalled()
+    expect(preflight).toHaveBeenCalledTimes(preflightCalls)
   },
 )
 

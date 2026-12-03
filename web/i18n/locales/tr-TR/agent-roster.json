@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "Bağlayan",
   "external.overview.connection": "Bağlantı",
   "external.overview.createApp": "Uygulama oluştur",
+  "external.overview.createAppDisabled": "Bu ajan devre dışı. Uygulama oluşturmak için etkinleştirin.",
   "external.overview.defaultInputFormats": "Varsayılan girdi biçimleri",
   "external.overview.defaultInputFormatsHint": "Aracı tarafından bildirilir. Tek tek beceriler farklı biçimleri destekleyebilir.",
   "external.overview.defaultOutputFormats": "Varsayılan çıktı biçimleri",

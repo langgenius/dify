@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "연결한 사용자",
   "external.overview.connection": "연결",
   "external.overview.createApp": "앱 만들기",
+  "external.overview.createAppDisabled": "이 에이전트는 비활성화되어 있습니다. 앱을 만들려면 활성화하세요.",
   "external.overview.defaultInputFormats": "기본 입력 형식",
   "external.overview.defaultInputFormatsHint": "에이전트가 선언합니다. 개별 스킬은 서로 다른 형식을 지원할 수 있습니다.",
   "external.overview.defaultOutputFormats": "기본 출력 형식",

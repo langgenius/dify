@@ -2,7 +2,7 @@ import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { AppSourceType } from '@/service/share'
-import { useResultRunState } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 
 const { stopChatMessageRespondingMock, stopWorkflowMessageMock, updateFeedbackMock } = vi.hoisted(
   () => ({
@@ -25,7 +25,7 @@ vi.mock('@/service/share', async () => {
   }
 })
 
-describe('useResultRunState', () => {
+describe('useResultRun', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     window.history.replaceState({}, '', '/')
@@ -39,7 +39,7 @@ describe('useResultRunState', () => {
     const notify = vi.fn()
     const onRunControlChange = vi.fn()
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appId: 'app-1',
         appSourceType: AppSourceType.webApp,
         controlStopResponding: 0,
@@ -95,7 +95,7 @@ describe('useResultRunState', () => {
       })
       const notify = vi.fn()
       const { result } = renderHook(() =>
-        useResultRunState({
+        useResultRun({
           appSourceType: AppSourceType.webApp,
           isWorkflow,
           notify,
@@ -112,14 +112,7 @@ describe('useResultRunState', () => {
     },
   )
 
-  it.each([
-    ['new run', 'resolve'],
-    ['new run', 'reject'],
-    ['navigation', 'resolve'],
-    ['navigation', 'reject'],
-    ['unmount', 'resolve'],
-    ['unmount', 'reject'],
-  ] as const)('should ignore a stop after %s when it ends with %s', async (transition, outcome) => {
+  function setupPendingStopForRace() {
     window.history.replaceState({}, '', '/completion/stop-race')
     let resolveStop!: () => void
     let rejectStop!: (error: unknown) => void
@@ -131,7 +124,7 @@ describe('useResultRunState', () => {
     const notify = vi.fn()
     const onRunControlChange = vi.fn()
     const { result, unmount } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.webApp,
         isWorkflow: false,
         notify,
@@ -147,40 +140,104 @@ describe('useResultRunState', () => {
       result.current.setCurrentTaskId('task-old')
       result.current.setRespondingTrue()
     })
-    let stopping: Promise<void>
+    let stopping!: Promise<void>
     act(() => {
       stopping = result.current.handleStop()
     })
     expect(result.current.isStopping).toBe(true)
+    return {
+      result,
+      unmount,
+      notify,
+      onRunControlChange,
+      newController,
+      abort,
+      abortNewRun,
+      stopping,
+      resolveStop,
+      rejectStop,
+    }
+  }
 
-    act(() => {
-      if (transition === 'navigation')
-        window.history.replaceState({}, '', '/completion/another-app')
-      if (transition === 'unmount') unmount()
-      if (transition === 'new run') {
-        result.current.prepareForNewRun()
-        result.current.abortControllerRef.current = newController
-        result.current.setCurrentTaskId('task-new')
-        result.current.setIsStopping(true)
-      }
-    })
-    const controlsBeforeCompletion = onRunControlChange.mock.calls.length
-    const abortsBeforeCompletion = abort.mock.calls.length
-
+  async function settlePendingStop(
+    outcome: 'resolve' | 'reject',
+    stopping: Promise<void>,
+    resolveStop: () => void,
+    rejectStop: (error: unknown) => void,
+  ) {
     await act(async () => {
       if (outcome === 'resolve') resolveStop()
       else rejectStop(new Error('Late stop failure'))
       await stopping
     })
+  }
+
+  it.each(['resolve', 'reject'] as const)(
+    'should ignore a stop after new run when it ends with %s',
+    async (outcome) => {
+      const {
+        result,
+        notify,
+        onRunControlChange,
+        newController,
+        abort,
+        abortNewRun,
+        stopping,
+        resolveStop,
+        rejectStop,
+      } = setupPendingStopForRace()
+
+      act(() => {
+        result.current.prepareForNewRun()
+        result.current.abortControllerRef.current = newController
+        result.current.setCurrentTaskId('task-new')
+        result.current.setIsStopping(true)
+      })
+      const controlsBeforeCompletion = onRunControlChange.mock.calls.length
+      const abortsBeforeCompletion = abort.mock.calls.length
+
+      await settlePendingStop(outcome, stopping, resolveStop, rejectStop)
+
+      expect(notify).not.toHaveBeenCalled()
+      expect(abortNewRun).not.toHaveBeenCalled()
+      expect(abort).toHaveBeenCalledTimes(abortsBeforeCompletion)
+      expect(onRunControlChange).toHaveBeenCalledTimes(controlsBeforeCompletion)
+      expect(result.current.currentTaskId).toBe('task-new')
+      expect(result.current.isStopping).toBe(true)
+    },
+  )
+
+  it.each([
+    ['navigation', 'resolve'],
+    ['navigation', 'reject'],
+    ['unmount', 'resolve'],
+    ['unmount', 'reject'],
+  ] as const)('should ignore a stop after %s when it ends with %s', async (transition, outcome) => {
+    const {
+      unmount,
+      notify,
+      onRunControlChange,
+      abort,
+      abortNewRun,
+      stopping,
+      resolveStop,
+      rejectStop,
+    } = setupPendingStopForRace()
+
+    act(() => {
+      if (transition === 'navigation')
+        window.history.replaceState({}, '', '/completion/another-app')
+      else unmount()
+    })
+    const controlsBeforeCompletion = onRunControlChange.mock.calls.length
+    const abortsBeforeCompletion = abort.mock.calls.length
+
+    await settlePendingStop(outcome, stopping, resolveStop, rejectStop)
 
     expect(notify).not.toHaveBeenCalled()
     expect(abortNewRun).not.toHaveBeenCalled()
     expect(abort).toHaveBeenCalledTimes(abortsBeforeCompletion)
     expect(onRunControlChange).toHaveBeenCalledTimes(controlsBeforeCompletion)
-    if (transition === 'new run') {
-      expect(result.current.currentTaskId).toBe('task-new')
-      expect(result.current.isStopping).toBe(true)
-    }
   })
 
   it('should not send a stop request after another public request denies access', async () => {
@@ -188,7 +245,7 @@ describe('useResultRunState', () => {
     const scope = captureAppAccessScope()
     const notify = vi.fn()
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.webApp,
         isWorkflow: true,
         notify,
@@ -212,7 +269,7 @@ describe('useResultRunState', () => {
     const onRunControlChange = vi.fn()
     const { result, rerender } = renderHook(
       ({ controlStopResponding }) =>
-        useResultRunState({
+        useResultRun({
           appId: 'app-2',
           appSourceType: AppSourceType.installedApp,
           controlStopResponding,
@@ -269,7 +326,7 @@ describe('useResultRunState', () => {
   it('should stop workflow requests through the workflow stop API', async () => {
     const notify = vi.fn()
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appId: 'app-3',
         appSourceType: AppSourceType.installedApp,
         controlStopResponding: 0,
@@ -299,7 +356,7 @@ describe('useResultRunState', () => {
     stopChatMessageRespondingMock.mockRejectedValueOnce('stop failed')
 
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.webApp,
         controlStopResponding: 0,
         isWorkflow: false,
@@ -339,7 +396,7 @@ describe('useResultRunState', () => {
     stopWorkflowMessageMock.mockRejectedValueOnce(new Error('workflow stop failed'))
 
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.installedApp,
         controlStopResponding: 0,
         isWorkflow: true,

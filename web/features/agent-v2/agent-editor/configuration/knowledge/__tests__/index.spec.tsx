@@ -342,30 +342,34 @@ describe('shared knowledge binding dialog', () => {
 
   beforeEach(() => getDatasets.mockResolvedValue(datasetPage()))
 
-  it.each([false, true])(
-    'selects Classic knowledge and commits only on confirmation (KnowledgeFS=%s)',
-    async (enabled) => {
-      const user = userEvent.setup()
-      setup([binding], { enabled })
-      const dialog = await open(user)
-      await user.click(
-        await within(dialog).findByRole('option', { name: optionName('Test Dataset') }),
-      )
-      expect(snapshot().knowledge.sets).toEqual([])
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-      expect(snapshot().knowledge.sets[0]).toMatchObject({
-        name: 'Test Dataset',
-        datasets: [{ id: TEST_DATASET_ID }],
-        query: { mode: 'generated_query' },
-      })
-      expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: binding.id })
-      expect(screen.getAllByRole('heading')).toHaveLength(1)
-      if (!enabled) {
-        expect(screen.queryByText('Product manual')).not.toBeInTheDocument()
-        expect(getSpaces).not.toHaveBeenCalled()
-      }
-    },
-  )
+  async function selectClassicKnowledgeAndConfirm(enabled: boolean) {
+    const user = userEvent.setup()
+    setup([binding], { enabled })
+    const dialog = await open(user)
+    await user.click(
+      await within(dialog).findByRole('option', { name: optionName('Test Dataset') }),
+    )
+    expect(snapshot().knowledge.sets).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    expect(snapshot().knowledge.sets[0]).toMatchObject({
+      name: 'Test Dataset',
+      datasets: [{ id: TEST_DATASET_ID }],
+      query: { mode: 'generated_query' },
+    })
+    expect(snapshot().knowledge.spaces[0]).toMatchObject({ id: binding.id })
+  }
+
+  it('selects Classic knowledge and commits only on confirmation when KnowledgeFS is enabled', async () => {
+    await selectClassicKnowledgeAndConfirm(true)
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+  })
+
+  it('selects Classic knowledge and commits only on confirmation when KnowledgeFS is disabled', async () => {
+    await selectClassicKnowledgeAndConfirm(false)
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+    expect(screen.queryByText('Product manual')).not.toBeInTheDocument()
+    expect(getSpaces).not.toHaveBeenCalled()
+  })
 
   it('edits standalone metadata without a Workflow graph scope', async () => {
     const user = userEvent.setup()
@@ -755,30 +759,67 @@ describe('shared knowledge binding dialog', () => {
     ])
   })
 
+  async function replaceMetadataFilterDataset({
+    from,
+    to,
+    operator,
+    value,
+    keepOriginal = false,
+  }: {
+    from: 'string' | 'number' | 'time'
+    to: 'string' | 'number' | 'time'
+    operator: ComparisonOperator
+    value: string | number | string[] | null | undefined
+    keepOriginal?: boolean
+  }) {
+    const user = userEvent.setup()
+    const source = createDatasetFixture({
+      name: 'Original docs',
+      doc_metadata: [{ id: 'old-code', name: 'code', type: from }],
+    })
+    const replacement = createDatasetFixture({
+      id: 'replacement',
+      name: 'Replacement docs',
+      doc_metadata: [{ id: 'new-code', name: 'code', type: to }],
+    })
+    getDatasets.mockResolvedValue(datasetPage([source, replacement]))
+    setupClassic({
+      id: 'group',
+      name: 'Saved group',
+      selectedDatasets: [source],
+      metadataFilterMode: MetadataFilteringModeEnum.manual,
+      metadataFilteringConditions: {
+        logical_operator: LogicalOperator.and,
+        conditions: [
+          {
+            id: 'condition',
+            metadata_id: 'old-code',
+            name: 'code',
+            comparison_operator: operator,
+            value,
+          },
+        ],
+      },
+    })
+    const original = snapshot().knowledge
+    const dialog = await open(user)
+    await advanced(user, dialog)
+    const picker = await openDatasetPicker(user, dialog)
+    if (!keepOriginal)
+      await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
+    await user.click(await within(picker).findByRole('button', { name: /Replacement docs/ }))
+    await confirmDatasetPicker(user, picker)
+    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    return { dialog, original }
+  }
+
   it.each([
-    {
-      title: 'rejects unsupported operators even when field types match',
-      from: MetadataFilteringVariableType.number,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.contains,
-      value: 12,
-      valid: false,
-    },
-    {
-      title: 'requires reconfiguration when the field type changes',
-      from: MetadataFilteringVariableType.string,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.empty,
-      value: undefined,
-      valid: false,
-    },
     {
       title: 'retains compatible empty-value conditions',
       from: MetadataFilteringVariableType.number,
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.empty,
       value: undefined,
-      valid: true,
     },
     {
       title: 'retains compatible timestamp conditions',
@@ -786,23 +827,6 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.time,
       operator: ComparisonOperator.after,
       value: 1700000000,
-      valid: true,
-    },
-    {
-      title: 'rejects string operators on a replacement numeric field',
-      from: MetadataFilteringVariableType.string,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.contains,
-      value: 'abc',
-      valid: false,
-    },
-    {
-      title: 'rejects nonnumeric values on numeric fields',
-      from: MetadataFilteringVariableType.number,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.equal,
-      value: 'abc',
-      valid: false,
     },
     {
       title: 'retains numeric workflow variable conditions',
@@ -810,15 +834,6 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.equal,
       value: '{{#start.program_input#}}',
-      valid: true,
-    },
-    {
-      title: 'rejects interpolated text on numeric fields',
-      from: MetadataFilteringVariableType.number,
-      to: MetadataFilteringVariableType.number,
-      operator: ComparisonOperator.equal,
-      value: 'prefix-{{#start.program_input#}}',
-      valid: false,
     },
     {
       title: 'retains compatible numeric conditions',
@@ -826,7 +841,6 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.equal,
       value: 12,
-      valid: true,
     },
     {
       title: 'retains compatible list membership conditions',
@@ -834,7 +848,61 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.string,
       operator: ComparisonOperator.in,
       value: ['abc', 'def'],
-      valid: true,
+    },
+  ])('$title when changing datasets', async ({ from, to, operator, value }) => {
+    const { dialog } = await replaceMetadataFilterDataset({ from, to, operator, value })
+    expect(dialog).not.toBeInTheDocument()
+    expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
+      {
+        id: 'condition',
+        metadata_id: 'new-code',
+        name: 'code',
+        comparison_operator: operator,
+        value,
+      },
+    ])
+  })
+
+  it.each([
+    {
+      title: 'rejects unsupported operators even when field types match',
+      from: MetadataFilteringVariableType.number,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.contains,
+      value: 12,
+      keepOriginal: false,
+    },
+    {
+      title: 'requires reconfiguration when the field type changes',
+      from: MetadataFilteringVariableType.string,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.empty,
+      value: undefined,
+      keepOriginal: false,
+    },
+    {
+      title: 'rejects string operators on a replacement numeric field',
+      from: MetadataFilteringVariableType.string,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.contains,
+      value: 'abc',
+      keepOriginal: false,
+    },
+    {
+      title: 'rejects nonnumeric values on numeric fields',
+      from: MetadataFilteringVariableType.number,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.equal,
+      value: 'abc',
+      keepOriginal: false,
+    },
+    {
+      title: 'rejects interpolated text on numeric fields',
+      from: MetadataFilteringVariableType.number,
+      to: MetadataFilteringVariableType.number,
+      operator: ComparisonOperator.equal,
+      value: 'prefix-{{#start.program_input#}}',
+      keepOriginal: false,
     },
     {
       title: 'rejects same-name fields with conflicting types within a group',
@@ -842,70 +910,16 @@ describe('shared knowledge binding dialog', () => {
       to: MetadataFilteringVariableType.number,
       operator: ComparisonOperator.contains,
       value: 'abc',
-      valid: false,
       keepOriginal: true,
     },
-  ])(
-    '$title when changing datasets',
-    async ({ from, to, operator, value, valid, keepOriginal = false }) => {
-      const user = userEvent.setup()
-      const source = createDatasetFixture({
-        name: 'Original docs',
-        doc_metadata: [{ id: 'old-code', name: 'code', type: from }],
-      })
-      const replacement = createDatasetFixture({
-        id: 'replacement',
-        name: 'Replacement docs',
-        doc_metadata: [{ id: 'new-code', name: 'code', type: to }],
-      })
-      getDatasets.mockResolvedValue(datasetPage([source, replacement]))
-      setupClassic({
-        id: 'group',
-        name: 'Saved group',
-        selectedDatasets: [source],
-        metadataFilterMode: MetadataFilteringModeEnum.manual,
-        metadataFilteringConditions: {
-          logical_operator: LogicalOperator.and,
-          conditions: [
-            {
-              id: 'condition',
-              metadata_id: 'old-code',
-              name: 'code',
-              comparison_operator: operator,
-              value,
-            },
-          ],
-        },
-      })
-      const original = snapshot().knowledge
-      const dialog = await open(user)
-      await advanced(user, dialog)
-      const picker = await openDatasetPicker(user, dialog)
-      if (!keepOriginal)
-        await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
-      await user.click(await within(picker).findByRole('button', { name: /Replacement docs/ }))
-      await confirmDatasetPicker(user, picker)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-      if (valid) {
-        expect(dialog).not.toBeInTheDocument()
-        expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
-          {
-            id: 'condition',
-            metadata_id: 'new-code',
-            name: 'code',
-            comparison_operator: operator,
-            value,
-          },
-        ])
-      } else {
-        expect(dialog).toBeInTheDocument()
-        expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
-          /metadata.panel.conditions/,
-        )
-        expect(snapshot().knowledge).toEqual(original)
-      }
-    },
-  )
+  ])('$title when changing datasets', async (caseParams) => {
+    const { dialog, original } = await replaceMetadataFilterDataset(caseParams)
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
+      /metadata.panel.conditions/,
+    )
+    expect(snapshot().knowledge).toEqual(original)
+  })
 
   it('retains Classic bindings when dataset lookup fails and supports retry', async () => {
     const user = userEvent.setup()
@@ -975,14 +989,16 @@ describe('shared knowledge binding dialog', () => {
       await toggleDatasets(user, dialog, [/Replacement docs/])
       expect(snapshot().knowledge).toEqual(original)
       await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      const retainedDatasetMatcher = expect.objectContaining({ id: retained.id })
+      const replacementDatasetMatcher = expect.objectContaining({ id: replacement.id })
+      const expectedDatasets = hasRetainedDataset
+        ? [retainedDatasetMatcher, replacementDatasetMatcher]
+        : [replacementDatasetMatcher]
       expect(snapshot().knowledge.sets).toEqual([
         expect.objectContaining({
           id: 'saved-group',
           name: 'Saved group',
-          datasets: [
-            ...(hasRetainedDataset ? [expect.objectContaining({ id: retained.id })] : []),
-            expect.objectContaining({ id: replacement.id }),
-          ],
+          datasets: expectedDatasets,
           query: { mode: 'user_query', value: 'support question' },
           retrieval: expect.objectContaining({ top_k: 7, score_threshold: 0.4 }),
           metadata_filtering: {
@@ -1005,98 +1021,102 @@ describe('shared knowledge binding dialog', () => {
     },
   )
 
-  it.each([false, true])(
-    'cleans incompatible metadata only after replacing datasets (shared field=%s)',
-    async (hasSharedField) => {
-      const user = userEvent.setup()
-      const originalDataset = createDatasetFixture({
-        name: 'Original docs',
-        doc_metadata: [
-          { id: 'topic-old', name: 'topic', type: 'string' },
-          { id: 'language-old', name: 'language', type: 'string' },
-        ],
-      })
-      const replacement = createDatasetFixture({
-        id: 'replacement',
-        name: 'Replacement docs',
-        doc_metadata: hasSharedField
-          ? [{ id: 'language-new', name: 'language', type: 'string' }]
-          : [],
-      })
-      getDatasets.mockResolvedValue(datasetPage([originalDataset, replacement]))
-      setupClassic({
-        id: 'group',
-        name: 'Saved group',
-        selectedDatasets: [originalDataset],
-        metadataFilterMode: MetadataFilteringModeEnum.manual,
-        metadataFilteringConditions: {
-          logical_operator: LogicalOperator.and,
-          conditions: [
-            {
-              id: 'topic-condition',
-              metadata_id: 'topic-old',
-              name: 'topic',
-              comparison_operator: ComparisonOperator.is,
-              value: 'agents',
-            },
-            {
-              id: 'language-condition',
-              metadata_id: 'language-old',
-              name: 'language',
-              comparison_operator: ComparisonOperator.is,
-              value: 'en',
-            },
-          ],
-        },
-      })
-      const original = snapshot().knowledge
-      const dialog = await open(user)
-      await advanced(user, dialog)
-      const picker = await openDatasetPicker(user, dialog)
-      await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
-      await user.click(within(picker).getByRole('button', { name: /Replacement docs/ }))
-      await confirmDatasetPicker(user, picker)
-      expect(snapshot().knowledge).toEqual(original)
-      const conditions = within(dialog).getByRole('button', { name: /metadata.panel.conditions/ })
-      await user.click(conditions)
-      expect(screen.queryByRole('group', { name: 'topic' })).not.toBeInTheDocument()
-      expect(screen.queryByDisplayValue('agents')).not.toBeInTheDocument()
-      if (hasSharedField)
-        expect(
-          within(screen.getByRole('group', { name: 'language' })).getByRole('textbox'),
-        ).toHaveValue('en')
-      await user.click(conditions)
-      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-      if (hasSharedField) {
-        expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
+  async function replaceWithMetadataDatasets(hasSharedField: boolean) {
+    const user = userEvent.setup()
+    const originalDataset = createDatasetFixture({
+      name: 'Original docs',
+      doc_metadata: [
+        { id: 'topic-old', name: 'topic', type: 'string' },
+        { id: 'language-old', name: 'language', type: 'string' },
+      ],
+    })
+    const replacement = createDatasetFixture({
+      id: 'replacement',
+      name: 'Replacement docs',
+      doc_metadata: hasSharedField
+        ? [{ id: 'language-new', name: 'language', type: 'string' }]
+        : [],
+    })
+    getDatasets.mockResolvedValue(datasetPage([originalDataset, replacement]))
+    setupClassic({
+      id: 'group',
+      name: 'Saved group',
+      selectedDatasets: [originalDataset],
+      metadataFilterMode: MetadataFilteringModeEnum.manual,
+      metadataFilteringConditions: {
+        logical_operator: LogicalOperator.and,
+        conditions: [
+          {
+            id: 'topic-condition',
+            metadata_id: 'topic-old',
+            name: 'topic',
+            comparison_operator: ComparisonOperator.is,
+            value: 'agents',
+          },
           {
             id: 'language-condition',
-            metadata_id: 'language-new',
+            metadata_id: 'language-old',
             name: 'language',
-            comparison_operator: 'is',
+            comparison_operator: ComparisonOperator.is,
             value: 'en',
           },
-        ])
-      } else {
-        expect(dialog).toBeInTheDocument()
-        expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
-          /metadata.panel.conditions/,
-        )
-        expect(snapshot().knowledge).toEqual(original)
-        await user.click(
-          within(dialog).getByRole('button', { name: /metadata.options.manual.title/ }),
-        )
-        await user.click(
-          screen.getByRole('menuitemradio', { name: /metadata.options.disabled.title/ }),
-        )
-        await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
-        expect(snapshot().knowledge.sets[0].metadata_filtering).toEqual({ mode: 'disabled' })
-      }
-      expect(snapshot().knowledge.sets[0].datasets).toEqual([
-        expect.objectContaining({ id: replacement.id }),
-      ])
-    },
-  )
+        ],
+      },
+    })
+    const original = snapshot().knowledge
+    const dialog = await open(user)
+    await advanced(user, dialog)
+    const picker = await openDatasetPicker(user, dialog)
+    await user.click(await within(picker).findByRole('button', { name: /Original docs/ }))
+    await user.click(within(picker).getByRole('button', { name: /Replacement docs/ }))
+    await confirmDatasetPicker(user, picker)
+    expect(snapshot().knowledge).toEqual(original)
+    const conditions = within(dialog).getByRole('button', { name: /metadata.panel.conditions/ })
+    await user.click(conditions)
+    expect(screen.queryByRole('group', { name: 'topic' })).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('agents')).not.toBeInTheDocument()
+    return { user, dialog, conditions, original, replacement }
+  }
+
+  it('retains compatible metadata after replacing datasets when a shared field exists', async () => {
+    const { user, dialog, conditions, replacement } = await replaceWithMetadataDatasets(true)
+    expect(
+      within(screen.getByRole('group', { name: 'language' })).getByRole('textbox'),
+    ).toHaveValue('en')
+    await user.click(conditions)
+    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    expect(snapshot().knowledge.sets[0].metadata_filtering.conditions.conditions).toEqual([
+      {
+        id: 'language-condition',
+        metadata_id: 'language-new',
+        name: 'language',
+        comparison_operator: 'is',
+        value: 'en',
+      },
+    ])
+    expect(snapshot().knowledge.sets[0].datasets).toEqual([
+      expect.objectContaining({ id: replacement.id }),
+    ])
+  })
+
+  it('cleans incompatible metadata after replacing datasets when no shared field exists', async () => {
+    const { user, dialog, conditions, original, replacement } =
+      await replaceWithMetadataDatasets(false)
+    await user.click(conditions)
+    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('alert')[0]?.textContent).toMatch(
+      /metadata.panel.conditions/,
+    )
+    expect(snapshot().knowledge).toEqual(original)
+    await user.click(within(dialog).getByRole('button', { name: /metadata.options.manual.title/ }))
+    await user.click(screen.getByRole('menuitemradio', { name: /metadata.options.disabled.title/ }))
+    await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+    expect(snapshot().knowledge.sets[0].metadata_filtering).toEqual({ mode: 'disabled' })
+    expect(snapshot().knowledge.sets[0].datasets).toEqual([
+      expect.objectContaining({ id: replacement.id }),
+    ])
+  })
 
   it.each(['zero', 'empty operator'])(
     'blocks an unfilled metadata value and accepts correction with %s',

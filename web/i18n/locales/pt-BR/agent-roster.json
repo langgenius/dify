@@ -133,6 +133,7 @@
   "external.overview.connectedBy": "Conectado por",
   "external.overview.connection": "Conexão",
   "external.overview.createApp": "Criar aplicativo",
+  "external.overview.createAppDisabled": "Este agente está desativado. Ative-o para criar um aplicativo.",
   "external.overview.defaultInputFormats": "Formatos de entrada padrão",
   "external.overview.defaultInputFormatsHint": "Declarados pelo agente. Habilidades individuais podem oferecer suporte a formatos diferentes.",
   "external.overview.defaultOutputFormats": "Formatos de saída padrão",

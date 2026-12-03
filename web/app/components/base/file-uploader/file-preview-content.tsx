@@ -11,9 +11,10 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { useObjectUrl } from '@/hooks/use-object-url'
 
 const PdfPreview = dynamic(() => import('./pdf-preview').then((module) => module.PdfPreview), {
   ssr: false,
@@ -32,16 +33,9 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const [source] = useState(() => ({
     url: file.url || file.base64Url,
-    originalFile: file.originalFile,
+    blob: file.url || file.base64Url ? undefined : file.originalFile?.slice(),
   }))
-  const [objectUrl, setObjectUrl] = useState<string>()
-  useEffect(() => {
-    if (source.url || !source.originalFile) return
-    const url = URL.createObjectURL(source.originalFile.slice())
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Allocate Blob URLs after commit and pair them with Effect cleanup.
-    setObjectUrl(url)
-    return () => URL.revokeObjectURL(url)
-  }, [source])
+  const objectUrl = useObjectUrl(source.blob)
   const url = source.url || objectUrl
 
   return (

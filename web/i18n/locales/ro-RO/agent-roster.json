@@ -133,6 +133,7 @@
   "external.overview.connectedBy": "Conectat de",
   "external.overview.connection": "Conexiune",
   "external.overview.createApp": "Creați o aplicație",
+  "external.overview.createAppDisabled": "Acest agent este dezactivat. Activează-l pentru a crea o aplicație.",
   "external.overview.defaultInputFormats": "Formate de intrare implicite",
   "external.overview.defaultInputFormatsHint": "Declarate de agent. Abilitățile individuale pot accepta formate diferite.",
   "external.overview.defaultOutputFormats": "Formate de ieșire implicite",

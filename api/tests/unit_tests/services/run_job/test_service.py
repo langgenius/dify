@@ -663,6 +663,49 @@ def test_a_stop_right_after_the_start_call_reaches_the_run_once_its_row_exists()
 # Waiting
 
 
+@pytest.mark.parametrize("retry_start", [False, True], ids=["wait", "idempotent-start"])
+def test_wait_observes_a_chatflow_reply_saved_without_a_run_row(retry_start: bool) -> None:
+    harness = _harness()
+    opening = _opening(AppMode.ADVANCED_CHAT, key="annotation")
+    launches = Launches()
+    pending = _start(harness, launches, opening=opening)
+    assert pending.status is JobStatus.RUNNING
+
+    def save_reply_during_sleep(seconds: float) -> None:
+        harness.clock.sleep(seconds)
+        harness.results.messages.setdefault(
+            (OWNER.app_id, "msg-1"),
+            MessageResult(message_id="msg-1", conversation_id="conv-1", answer="preset answer", saved=True),
+        )
+        harness.store.record_ids(pending.record.key, JobIds(message_id="msg-1", conversation_id="conv-1"))
+        harness.store.settle(pending.record.key, JobEnding(status=JobStatus.SUCCEEDED))
+
+    service = RunJobService(
+        store=harness.store,
+        results=harness.results,
+        tasks=harness.tasks,
+        run_time_limit=RUN_TIME_LIMIT,
+        paused_job_life=PAUSED_JOB_LIFE,
+        sleep=save_reply_during_sleep,
+        monotonic=harness.clock.monotonic,
+        now=harness.clock.utc_now,
+    )
+    if retry_start:
+        view = service.start(opening, launches, wait_seconds=3, after_launch=lambda: None)
+    else:
+        view = service.wait(OWNER, pending.record.id, wait_seconds=3)
+
+    assert view.record.id == pending.record.id
+    assert (view.status, view.answer, view.message_id, view.conversation_id) == (
+        JobStatus.SUCCEEDED,
+        "preset answer",
+        "msg-1",
+        "conv-1",
+    )
+    assert harness.clock.slept == [POLL_INTERVAL_SECONDS]
+    assert launches.count == 1
+
+
 def test_wait_looks_once_a_second_and_gives_up_after_wait_seconds() -> None:
     harness = _harness()
     job = _job(harness)

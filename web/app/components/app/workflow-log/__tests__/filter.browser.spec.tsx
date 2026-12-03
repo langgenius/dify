@@ -78,6 +78,34 @@ it.each(['running', 'paused', 'scheduled'] as const)(
   },
 )
 
+async function expectPeriodResetBehavior(
+  screen: Awaited<ReturnType<typeof setup>>,
+  list: ReturnType<Awaited<ReturnType<typeof setup>>['getByRole']>,
+  cleared: 'today' | 'allTime',
+) {
+  await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
+  await expect
+    .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
+    .toBeVisible()
+  await screen
+    .getByRole('button', {
+      name: 'common.operation.clear appLog.filter.period.today',
+      exact: true,
+    })
+    .click()
+  await expect
+    .element(screen.getByRole('combobox', { name: `appLog.filter.period.${cleared}`, exact: true }))
+    .toBeVisible()
+  await expect
+    .element(
+      screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.failed' }),
+    )
+    .toBeVisible()
+  await expect
+    .element(screen.getByRole('searchbox', { name: 'common.operation.search' }))
+    .toHaveValue('invoice')
+}
+
 it('uses the today reset and 30-day period list for CLOUD sandbox', async () => {
   const screen = await setup({
     edition: 'CLOUD',
@@ -96,28 +124,7 @@ it('uses the today reset and 30-day period list for CLOUD sandbox', async () => 
     .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
     .not.toBeInTheDocument()
   expect(list.getByRole('option').elements()).toHaveLength(3)
-
-  await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
-  await expect
-    .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
-    .toBeVisible()
-  await screen
-    .getByRole('button', {
-      name: 'common.operation.clear appLog.filter.period.today',
-      exact: true,
-    })
-    .click()
-  await expect
-    .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today', exact: true }))
-    .toBeVisible()
-  await expect
-    .element(
-      screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.failed' }),
-    )
-    .toBeVisible()
-  await expect
-    .element(screen.getByRole('searchbox', { name: 'common.operation.search' }))
-    .toHaveValue('invoice')
+  await expectPeriodResetBehavior(screen, list, 'today')
 })
 
 it.each([
@@ -139,27 +146,7 @@ it.each([
       .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
       .toBeInViewport({ ratio: 1 })
 
-    await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
-    await expect
-      .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
-      .toBeVisible()
-    await screen
-      .getByRole('button', {
-        name: 'common.operation.clear appLog.filter.period.today',
-        exact: true,
-      })
-      .click()
-    await expect
-      .element(screen.getByRole('combobox', { name: 'appLog.filter.period.allTime', exact: true }))
-      .toBeVisible()
-    await expect
-      .element(
-        screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.failed' }),
-      )
-      .toBeVisible()
-    await expect
-      .element(screen.getByRole('searchbox', { name: 'common.operation.search' }))
-      .toHaveValue('invoice')
+    await expectPeriodResetBehavior(screen, list, 'allTime')
 
     await screen.getByRole('combobox', { name: 'appLog.filter.period.allTime' }).click()
     await expect.element(list.getByRole('option').first()).toBeInViewport({ ratio: 1 })

@@ -1461,10 +1461,11 @@ class DataSetConfig(BaseSettings):
 
 
 class OpenApiAgentConfig(BaseSettings):
-    """Settings for agents that work through /openapi/v1: the MCP endpoint and run jobs."""
+    """Settings for agents that work through /openapi/v1: the MCP endpoint, run jobs and file transfers."""
 
     OPENAPI_MCP_ENABLED: bool = Field(
-        description="Serve the MCP endpoint, POST /openapi/v1/mcp. When false the endpoint answers 404.",
+        description="Serve the MCP endpoint, POST /openapi/v1/mcp, and file transfers. When false the endpoint "
+        "answers 404 and file transfers answer 503.",
         default=True,
     )
 
@@ -1477,6 +1478,34 @@ class OpenApiAgentConfig(BaseSettings):
     OPENAPI_MCP_RESULT_MAX_CHARS: PositiveInt = Field(
         description="Characters of one MCP tool result. A longer result is cut there, with a note that says so.",
         default=40_000,
+    )
+
+    FILE_TRANSFER_TTL_SECONDS: PositiveInt = Field(
+        description="How long a file transfer id can be used in calls, in seconds, before the transfer is deleted.",
+        default=1800,
+    )
+
+    FILE_TRANSFER_MAX_BYTES: PositiveInt = Field(
+        description="Largest file one transfer holds, in bytes. The operation that uses the file applies its own "
+        "limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT and the image, audio and video limits. One upload "
+        "request must also fit the reverse proxy's body limit (100 MB in the bundled nginx).",
+        default=32 * 1024 * 1024,
+    )
+
+    FILE_TRANSFER_MAX_PER_OWNER: PositiveInt = Field(
+        description="Live file transfers per owner. Creating one more first deletes the owner's expired "
+        "transfers, then its oldest.",
+        default=20,
+    )
+
+    FILE_TRANSFER_MAX_ACTIVE: PositiveInt = Field(
+        description="Max requests that hold file transfer bytes in one API process at the same time. Each holds "
+        "one of the worker's SERVER_WORKER_CONNECTIONS (10 by default) and the file in memory, so raise it only "
+        "together with that number and the process's memory. At worst one process holds this number x 3 x "
+        "FILE_TRANSFER_MAX_BYTES for folders (the zip, its unpacked files and the copy being stored) and x 2 for "
+        "single files: about 192 MiB with the defaults. Each of the SERVER_WORKER_AMOUNT processes has its own "
+        "slots.",
+        default=2,
     )
 
 

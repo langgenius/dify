@@ -1,6 +1,7 @@
 import { act, render as renderUI, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChatContext } from '@/app/components/base/chat/chat/context'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createDeferred } from '@/test/deferred'
 import MarkdownForm from '../form'
 
@@ -33,10 +34,9 @@ const { mockOnSend } = vi.hoisted(() => ({
 const render = (ui: Parameters<typeof renderUI>[0]) =>
   renderUI(ui, {
     wrapper: ({ children }) => (
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its custom Provider.
-      <ChatContext.Provider value={{ chatList: [], onSend: mockOnSend }}>
+      <ContextSelectorProvider context={ChatContext} value={{ chatList: [], onSend: mockOnSend }}>
         {children}
-      </ChatContext.Provider>
+      </ContextSelectorProvider>
     ),
   })
 

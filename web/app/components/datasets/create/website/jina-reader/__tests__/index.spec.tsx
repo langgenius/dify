@@ -99,24 +99,15 @@ describe('JinaReader', () => {
       render(<JinaReader {...props} />)
 
       // Find the limit input by its associated label text
-      const limitLabel = screen.queryByText('datasetCreation.stepOne.website.limit')
-
-      if (limitLabel) {
-        // The limit input is a number input (spinbutton role) within the same container
-        const limitInput = limitLabel
-          .closest('div')
-          ?.parentElement?.querySelector('input[type="number"]')
-
-        if (limitInput) {
-          await user.clear(limitInput)
-          await user.type(limitInput, '20')
-
-          expect(onCrawlOptionsChange).toHaveBeenCalled()
-        }
-      } else {
-        // Options might not be visible, just verify component renders
-        expect(screen.getByText('datasetCreation.stepOne.website.options')).toBeInTheDocument()
-      }
+      const limitLabel = screen.getByText('datasetCreation.stepOne.website.limit')
+      const limitInput =
+        limitLabel.parentElement?.parentElement?.querySelector<HTMLInputElement>(
+          'input[type="number"]',
+        )
+      expect(limitInput).toBeInstanceOf(HTMLInputElement)
+      await user.clear(limitInput!)
+      await user.type(limitInput!, '20')
+      expect(onCrawlOptionsChange).toHaveBeenCalled()
     })
   })
 
