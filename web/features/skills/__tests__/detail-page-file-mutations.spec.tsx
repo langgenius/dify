@@ -2,12 +2,15 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
+  createFileTabSkillDetail,
   createSkillDetail,
   getFileTreeButton,
   getFileTreeItem,
   getMocks,
+  getSourceEditor,
   openFileTreeActions,
   openRootCreateMenu,
+  preserveDraftFilesOnSave,
   renderSkillDetailPage,
   resetDetailPageFixture,
 } from './detail-page.fixture'
@@ -371,6 +374,42 @@ describe('SkillDetailPage file mutations', () => {
         }),
         expect.anything(),
       )
+    })
+  })
+
+  it('saves edits made just before renaming the open file ahead of the rename', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetail = createFileTabSkillDetail()
+    preserveDraftFilesOnSave()
+    renderSkillDetailPage()
+
+    await user.click(await waitFor(() => getFileTreeButton('prompt.md')))
+    await user.click(
+      await screen.findByRole('radio', {
+        name: 'skill.skillManagement.detail.markdownSourceMode',
+      }),
+    )
+    await user.type(getSourceEditor(), '\nEdited before rename')
+    // Rename before the autosave delay passes.
+    await openFileTreeActions(user, 'prompt.md')
+    await user.click(await screen.findByText('common.operation.rename...'))
+    const renameInput = await screen.findByDisplayValue('prompt.md')
+    await user.clear(renameInput)
+    await user.type(renameInput, 'renamed.md{Enter}')
+
+    await waitFor(() => {
+      expect(mocks.saveDraftFileMutationFn.mock.calls.map(([input]) => input.body)).toEqual([
+        expect.objectContaining({
+          operation: 'upsert_text',
+          path: 'prompt.md',
+          content: expect.stringContaining('Edited before rename'),
+        }),
+        expect.objectContaining({
+          operation: 'rename',
+          path: 'prompt.md',
+          target_path: 'renamed.md',
+        }),
+      ])
     })
   })
 

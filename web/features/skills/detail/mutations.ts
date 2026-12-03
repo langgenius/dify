@@ -1,6 +1,11 @@
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 
 export type SkillDraftMutationCoordinator = {
+  /**
+   * Queues a save of the open file's unsaved edits. A file operation that changes the file's path
+   * calls it first, so the edits are saved under the old path and move with the file.
+   */
+  flushPendingDraft?: () => void
   latestDetail: SkillDetailResponse | undefined
   queue: Promise<void>
   skillId: string
