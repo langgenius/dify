@@ -447,10 +447,11 @@ it('shows a real remote debug connection from the sidebar', async () => {
   await user.click(await screen.findByRole('button', { name: 'plugin.debugInfo.title' }))
   const dialog = screen.getByRole('dialog', { name: 'plugin.debugInfo.title' })
   expect(within(dialog).getByText('localhost:5003')).toBeInTheDocument()
-  expect(within(dialog).getByRole('link', { name: 'plugin.debugInfo.viewDocs' })).toHaveAttribute(
-    'href',
-    expect.stringContaining('remote-debug-a-plugin'),
-  )
+  expect(
+    within(dialog).getByRole('link', {
+      name: 'plugin.debugInfo.viewDocs common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', expect.stringContaining('remote-debug-a-plugin'))
 })
 
 it('hides install, debug, and settings actions for a reader without requesting debug credentials', async () => {

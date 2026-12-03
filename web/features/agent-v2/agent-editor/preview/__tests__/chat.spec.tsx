@@ -521,7 +521,11 @@ describe('Agent sends and interruptions', () => {
       expect.objectContaining({ timeout: 0 }),
     )
     render(<>{api.error.mock.calls[0]?.[1]?.description}</>)
-    expect(screen.getByRole('link', { name: `${prefix}.rightPanel.learnMore` })).toHaveAttribute(
+    expect(
+      screen.getByRole('link', {
+        name: `${prefix}.rightPanel.learnMore common.operation.opensInNewTab`,
+      }),
+    ).toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/build#publish',
     )

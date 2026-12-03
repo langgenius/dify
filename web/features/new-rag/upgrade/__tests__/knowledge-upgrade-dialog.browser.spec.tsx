@@ -129,7 +129,9 @@ describe('KnowledgeUpgradeDialog', () => {
 
     await expect.element(page.getByText('knowledgeUpgrade.upgrade.dialogDuration')).toBeVisible()
     await expect.element(page.getByText('knowledgeUpgrade.upgrade.dialogLinkedApps')).toBeVisible()
-    const learnMore = page.getByRole('link', { name: 'knowledgeSpace.learnMore' })
+    const learnMore = page.getByRole('link', {
+      name: 'knowledgeSpace.learnMore common.operation.opensInNewTab',
+    })
     await expect
       .element(learnMore)
       .toHaveAttribute(

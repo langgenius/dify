@@ -142,11 +142,13 @@ from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
+from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
+from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_gateway import WorkflowComposerGateway
 from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_tool_inner_service import AgentToolInnerService
@@ -396,6 +398,7 @@ class ApplicationServices:
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
+    workflow_composer_queries: WorkflowComposer
     workflow_composer: WorkflowComposerGateway
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
@@ -846,6 +849,8 @@ def build_application_services(
     external_agents = build_external_agent_services(
         sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
     )
+    workflow_composer_store = WorkflowComposerRepository(session_factory=database_client)
+
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -912,7 +917,10 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
-        workflow_composer_store=WorkflowComposerRepository(session_factory=database_client),
+        workflow_composer_store=workflow_composer_store,
+        workflow_composer_queries=WorkflowComposer(
+            store=workflow_composer_store, workspace_tools=list_workspace_dify_tools
+        ),
         workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),

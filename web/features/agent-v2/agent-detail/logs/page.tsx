@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { AgentDetailSectionSurface } from '../section-surface'
@@ -131,15 +132,9 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           </h2>
           <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-0.5 system-xs-regular text-text-tertiary">
             <span>{t(($) => $['agentDetail.logs.description'])}</span>
-            <a
-              href={docLink('/use-dify/monitor/logs')}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-            >
+            <TextLink href={docLink('/use-dify/monitor/logs')} target="_blank" className="shrink-0">
               {t(($) => $['agentDetail.logs.learnMore'])}
-              <span aria-hidden className="i-ri-external-link-line size-3" />
-            </a>
+            </TextLink>
           </p>
         </div>
 

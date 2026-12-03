@@ -194,6 +194,7 @@
   "operation.noSearchResults": "No {{content}} were found",
   "operation.ok": "OK",
   "operation.openInNewTab": "Open in new tab",
+  "operation.opensInNewTab": "(opent in nieuw tabblad)",
   "operation.params": "Params",
   "operation.pause": "Pauzeren",
   "operation.play": "Afspelen",
