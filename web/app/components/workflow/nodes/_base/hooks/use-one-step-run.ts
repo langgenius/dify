@@ -1,4 +1,5 @@
 import type { DraftWorkflowNodeRunPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { TFunction } from 'i18next'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type {
   CommonNodeType,
@@ -143,42 +144,44 @@ function getContainerNodeRunRequest(
   }
 }
 
-const { checkValid: checkLLMValid } = LLMDefault
-const { checkValid: checkKnowledgeRetrievalValid } = KnowledgeRetrievalDefault
-const { checkValid: checkKnowledgeRetrievalV2Valid } = KnowledgeRetrievalV2Default
-const { checkValid: checkIfElseValid } = IfElseDefault
-const { checkValid: checkCodeValid } = CodeDefault
-const { checkValid: checkTemplateTransformValid } = TemplateTransformDefault
-const { checkValid: checkQuestionClassifyValid } = QuestionClassifyDefault
-const { checkValid: checkHttpValid } = HTTPDefault
-const { checkValid: checkToolValid } = ToolDefault
-const { checkValid: checkVariableAssignerValid } = VariableAssigner
-const { checkValid: checkAssignerValid } = Assigner
-const { checkValid: checkParameterExtractorValid } = ParameterExtractorDefault
-const { checkValid: checkIterationValid } = IterationDefault
-const { checkValid: checkDocumentExtractorValid } = DocumentExtractorDefault
-const { checkValid: checkLoopValid } = LoopDefault
-const { checkValid: checkHumanInputValid } = HumanInputDefault
+type NodeValidationResult = {
+  isValid: boolean
+  errorMessage?: string
+}
 
-// oxlint-disable-next-line typescript/no-unsafe-function-type -- Node validators accept distinct node-specific payload types; Function preserves bivariant lookup without widening validators to any.
-const checkValidFns: Partial<Record<BlockEnum, Function>> = {
-  [BlockEnum.LLM]: checkLLMValid,
-  [BlockEnum.KnowledgeRetrieval]: checkKnowledgeRetrievalValid,
-  [BlockEnum.KnowledgeRetrievalV2]: checkKnowledgeRetrievalV2Valid,
-  [BlockEnum.IfElse]: checkIfElseValid,
-  [BlockEnum.Code]: checkCodeValid,
-  [BlockEnum.TemplateTransform]: checkTemplateTransformValid,
-  [BlockEnum.QuestionClassifier]: checkQuestionClassifyValid,
-  [BlockEnum.HttpRequest]: checkHttpValid,
-  [BlockEnum.Tool]: checkToolValid,
-  [BlockEnum.VariableAssigner]: checkAssignerValid,
-  [BlockEnum.VariableAggregator]: checkVariableAssignerValid,
-  [BlockEnum.ParameterExtractor]: checkParameterExtractorValid,
-  [BlockEnum.Iteration]: checkIterationValid,
-  [BlockEnum.DocExtractor]: checkDocumentExtractorValid,
-  [BlockEnum.Loop]: checkLoopValid,
-  [BlockEnum.HumanInput]: checkHumanInputValid,
-  [BlockEnum.HumanInputV2]: HumanInputV2Default.checkValid,
+type SingleRunTranslator = TFunction<['common', 'workflow']>
+
+type SingleRunNodeValidator = (
+  payload: CommonNodeType<unknown>,
+  t: SingleRunTranslator,
+  moreDataForCheckValid?: unknown,
+) => NodeValidationResult
+
+const createNodeValidator =
+  <T, TTranslator = SingleRunTranslator, TMore = unknown>(
+    checkValid: (payload: T, t: TTranslator, moreDataForCheckValid: TMore) => NodeValidationResult,
+  ): SingleRunNodeValidator =>
+  (payload, t, moreDataForCheckValid) =>
+    checkValid(payload as unknown as T, t as unknown as TTranslator, moreDataForCheckValid as TMore)
+
+const checkValidFns: Partial<Record<BlockEnum, SingleRunNodeValidator>> = {
+  [BlockEnum.LLM]: createNodeValidator(LLMDefault.checkValid),
+  [BlockEnum.KnowledgeRetrieval]: createNodeValidator(KnowledgeRetrievalDefault.checkValid),
+  [BlockEnum.KnowledgeRetrievalV2]: createNodeValidator(KnowledgeRetrievalV2Default.checkValid),
+  [BlockEnum.IfElse]: createNodeValidator(IfElseDefault.checkValid),
+  [BlockEnum.Code]: createNodeValidator(CodeDefault.checkValid),
+  [BlockEnum.TemplateTransform]: createNodeValidator(TemplateTransformDefault.checkValid),
+  [BlockEnum.QuestionClassifier]: createNodeValidator(QuestionClassifyDefault.checkValid),
+  [BlockEnum.HttpRequest]: createNodeValidator(HTTPDefault.checkValid),
+  [BlockEnum.Tool]: createNodeValidator(ToolDefault.checkValid),
+  [BlockEnum.VariableAssigner]: createNodeValidator(Assigner.checkValid),
+  [BlockEnum.VariableAggregator]: createNodeValidator(VariableAssigner.checkValid),
+  [BlockEnum.ParameterExtractor]: createNodeValidator(ParameterExtractorDefault.checkValid),
+  [BlockEnum.Iteration]: createNodeValidator(IterationDefault.checkValid),
+  [BlockEnum.DocExtractor]: createNodeValidator(DocumentExtractorDefault.checkValid),
+  [BlockEnum.Loop]: createNodeValidator(LoopDefault.checkValid),
+  [BlockEnum.HumanInput]: createNodeValidator(HumanInputDefault.checkValid),
+  [BlockEnum.HumanInputV2]: createNodeValidator(HumanInputV2Default.checkValid),
 }
 
 export type Params<T> = {

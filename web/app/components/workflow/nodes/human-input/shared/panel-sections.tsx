@@ -79,6 +79,20 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
   const addActionRef = useRef<HTMLButtonElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
   const actionFocusRef = useRef<number | undefined>(undefined)
+  const nextActionKeyRef = useRef(0)
+  const actionRowKeysRef = useRef<WeakMap<UserAction, string> | null>(null)
+  if (actionRowKeysRef.current === null) {
+    const keys = new WeakMap<UserAction, string>()
+    inputs.user_actions.forEach((action, index) => {
+      keys.set(action, `${id}-init-${index}`)
+    })
+    actionRowKeysRef.current = keys
+  }
+  const createActionRowKey = () => {
+    nextActionKeyRef.current += 1
+    return `${id}-action-${nextActionKeyRef.current}`
+  }
+
   useLayoutEffect(() => {
     const index = actionFocusRef.current
     if (index === undefined) return
@@ -91,14 +105,16 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
     const existingIds = new Set(inputs.user_actions.map((action) => action.id))
     let index = inputs.user_actions.length + 1
     while (existingIds.has(`action_${index}`)) index += 1
-    handleUserActionAdd({
+    const newAction: UserAction = {
       id: `action_${index}`,
       title: t(($) => $[`${i18nPrefix}.userActions.defaultTitle`], {
         ns: 'workflowHumanInput',
         index,
       }),
       button_style: UserActionButtonType.Default,
-    })
+    }
+    actionRowKeysRef.current?.set(newAction, createActionRowKey())
+    handleUserActionAdd(newAction)
   }
 
   return (
@@ -214,10 +230,17 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
           <div ref={actionsRef} className="space-y-2">
             {inputs.user_actions.map((action, index) => (
               <UserActionItem
-                // oxlint-disable-next-line react/no-array-index-key -- Editable action IDs cannot provide stable keys while typing.
-                key={`${id}-${index}`}
+                key={actionRowKeysRef.current?.get(action) ?? `${id}-${action.id}`}
                 data={action}
-                onChange={(data) => handleUserActionChange(index, data)}
+                onChange={(data) => {
+                  const keys = actionRowKeysRef.current
+                  if (keys) {
+                    const existingKey =
+                      keys.get(action) ?? (action.id ? `${id}-${action.id}` : createActionRowKey())
+                    keys.set(data, existingKey)
+                  }
+                  handleUserActionChange(index, data)
+                }}
                 onDelete={(actionId) => {
                   actionFocusRef.current = Math.max(
                     0,

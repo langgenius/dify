@@ -752,6 +752,55 @@ function SkillFileEditorContent({
     })
   }
 
+  const handleInsertReferenceFile = (referenceFile: SkillFileResponse, bodyMode = false) => {
+    if (!referencePicker) return
+
+    if (bodyMode && liveBodyEditorRef.current) {
+      const bodyPrefixLength = getMarkdownBodyPrefix(draftContentRef.current).length
+      const bodyCaretIndex =
+        getMarkdownLiveEditorSelectionOffset(liveBodyEditorRef.current) ??
+        referencePicker.slashIndex - bodyPrefixLength + referencePicker.query.length + 1
+      const replaceEnd = bodyPrefixLength + bodyCaretIndex
+      const referenceText = `${getReferenceText(referenceFile)}\n`
+      const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
+      const nextBody = nextContent.slice(bodyPrefixLength)
+
+      updateDraftContent(nextContent)
+      setReferencePicker(null)
+      window.requestAnimationFrame(() => {
+        const editor = liveBodyEditorRef.current
+        if (!editor) return
+
+        renderMarkdownLiveEditorContent(editor, nextBody)
+        editor.focus()
+        setMarkdownLiveEditorSelectionOffset(
+          editor,
+          referencePicker.slashIndex - bodyPrefixLength + referenceText.length,
+        )
+      })
+      return
+    }
+
+    const textarea = bodyMode ? liveBodyTextareaRef.current : sourceTextareaRef.current
+    const bodyPrefixLength = bodyMode ? getMarkdownBodyPrefix(draftContentRef.current).length : 0
+    const replaceEnd =
+      (textarea?.selectionStart ?? referencePicker.slashIndex + referencePicker.query.length + 1) +
+      bodyPrefixLength
+    const referenceText = bodyMode
+      ? `${getReferenceText(referenceFile)}\n`
+      : getReferenceText(referenceFile)
+    const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
+    const nextCaretIndex = referencePicker.slashIndex + referenceText.length
+    const textareaCaretIndex = bodyMode ? nextCaretIndex - bodyPrefixLength : nextCaretIndex
+
+    updateDraftContent(nextContent)
+    setReferencePicker(null)
+    window.requestAnimationFrame(() => {
+      textarea?.focus()
+      textarea?.setSelectionRange(textareaCaretIndex, textareaCaretIndex)
+    })
+  }
+
   const handleTextEditorKeyDown = (
     event: KeyboardEvent<HTMLDivElement | HTMLTextAreaElement>,
     bodyMode = false,
@@ -852,7 +901,6 @@ function SkillFileEditorContent({
           return
         }
 
-        // oxlint-disable-next-line typescript/no-use-before-define -- Reference insertion reads current picker state and is kept beside its write logic.
         handleInsertReferenceFile(selectedFile, bodyMode)
         return
       }
@@ -902,55 +950,6 @@ function SkillFileEditorContent({
       query: '',
     })
     setReferenceSelectedIndex(0)
-  }
-
-  const handleInsertReferenceFile = (referenceFile: SkillFileResponse, bodyMode = false) => {
-    if (!referencePicker) return
-
-    if (bodyMode && liveBodyEditorRef.current) {
-      const bodyPrefixLength = getMarkdownBodyPrefix(draftContentRef.current).length
-      const bodyCaretIndex =
-        getMarkdownLiveEditorSelectionOffset(liveBodyEditorRef.current) ??
-        referencePicker.slashIndex - bodyPrefixLength + referencePicker.query.length + 1
-      const replaceEnd = bodyPrefixLength + bodyCaretIndex
-      const referenceText = `${getReferenceText(referenceFile)}\n`
-      const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
-      const nextBody = nextContent.slice(bodyPrefixLength)
-
-      updateDraftContent(nextContent)
-      setReferencePicker(null)
-      window.requestAnimationFrame(() => {
-        const editor = liveBodyEditorRef.current
-        if (!editor) return
-
-        renderMarkdownLiveEditorContent(editor, nextBody)
-        editor.focus()
-        setMarkdownLiveEditorSelectionOffset(
-          editor,
-          referencePicker.slashIndex - bodyPrefixLength + referenceText.length,
-        )
-      })
-      return
-    }
-
-    const textarea = bodyMode ? liveBodyTextareaRef.current : sourceTextareaRef.current
-    const bodyPrefixLength = bodyMode ? getMarkdownBodyPrefix(draftContentRef.current).length : 0
-    const replaceEnd =
-      (textarea?.selectionStart ?? referencePicker.slashIndex + referencePicker.query.length + 1) +
-      bodyPrefixLength
-    const referenceText = bodyMode
-      ? `${getReferenceText(referenceFile)}\n`
-      : getReferenceText(referenceFile)
-    const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
-    const nextCaretIndex = referencePicker.slashIndex + referenceText.length
-    const textareaCaretIndex = bodyMode ? nextCaretIndex - bodyPrefixLength : nextCaretIndex
-
-    updateDraftContent(nextContent)
-    setReferencePicker(null)
-    window.requestAnimationFrame(() => {
-      textarea?.focus()
-      textarea?.setSelectionRange(textareaCaretIndex, textareaCaretIndex)
-    })
   }
 
   const handleAddMetadata = (keyOverride?: string, valueOverride?: string) => {

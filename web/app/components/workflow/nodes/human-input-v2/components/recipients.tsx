@@ -43,6 +43,7 @@ import {
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { isImeComposing } from '@/utils/ime'
 import { getContactRecipientQueryOptions } from '../contact-queries'
 import {
   addRecipient,
@@ -538,9 +539,7 @@ const RecipientsContent = ({
                     }
                     className="min-w-4 py-0.5"
                     onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return
-                      // oxlint-disable-next-line typescript/no-deprecated -- Safari can report 229 without isComposing while confirming IME text.
-                      if (event.nativeEvent.keyCode === 229) return
+                      if (isImeComposing(event)) return
                       if (event.key === '/' && !query.trim()) {
                         event.preventDefault()
                         variableTriggerRef.current?.click()

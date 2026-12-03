@@ -7,6 +7,7 @@ import { ModelTypeEnum } from '@/app/components/header/account-setting/model-pro
 import {
   ChunkingMode,
   DataSourceType,
+  IndexingType,
   RerankingModeEnum,
   WeightedScoreEnum,
 } from '@/models/datasets'
@@ -19,7 +20,6 @@ import { renderHook as renderHookWithConsoleState } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
-import { IndexingType } from '../../../../create/step-two'
 import { useFormState } from '../use-form-state'
 
 const invalidateQueries = vi.spyOn(QueryClient.prototype, 'invalidateQueries')

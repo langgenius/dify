@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { IndexingType } from '../../../create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
