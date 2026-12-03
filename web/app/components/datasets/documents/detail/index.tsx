@@ -37,6 +37,7 @@ import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
@@ -330,8 +331,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
   } ${t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}`
 
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts are not React 19 context components.
-    <DocumentContext.Provider value={contextValue}>
+    <ContextSelectorProvider context={DocumentContext} value={contextValue}>
       <div className="flex h-full flex-col bg-background-default">
         <div className="flex min-h-16 flex-wrap items-center justify-between border-b border-b-divider-subtle py-2.5 ps-3 pe-4">
           <button
@@ -547,7 +547,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </DocumentContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

@@ -15,7 +15,7 @@ import {
 } from '../derive-model-status'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
-import { useCredentialPanelState as useCredentialPanelInfo } from '../provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '../provider-added-card/use-credential-panel-state'
 
 type ModelSelectorTriggerProps = {
   'aria-describedby'?: string
@@ -78,7 +78,7 @@ function ModelSelectorTrigger({
   )
   const isStatusUnavailable = loading || (!!providerId && providerSummary === undefined)
   const isDisabled = disabled || loading
-  const credentialPanel = useCredentialPanelInfo(resolvedProvider)
+  const credentialPanel = useCredentialPanel(resolvedProvider)
 
   const status = isStatusUnavailable
     ? undefined

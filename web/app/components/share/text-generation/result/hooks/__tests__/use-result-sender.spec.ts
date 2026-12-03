@@ -8,7 +8,7 @@ import { captureAppAccessScope, handleAppAccessError } from '@/features/app-acce
 import { AppSourceType } from '@/service/share'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { Resolution, TransferMethod } from '@/types/app'
-import { useResultRunState } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 type CompletionHandlers = {
@@ -67,7 +67,7 @@ function renderSender(
   const isWorkflow = options.isWorkflow ?? false
   const hook = renderHook(
     ({ controlSend, controlRetry }) => {
-      const state = useResultRunState({ appId: 'app-1', appSourceType, isWorkflow, notify })
+      const state = useResultRun({ appId: 'app-1', appSourceType, isWorkflow, notify })
       const sender = useResultSender({
         appId: 'app-1',
         appSourceType,
