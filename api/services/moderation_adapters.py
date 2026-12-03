@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never
 
 from core.extension.api_based_extension_requestor import APIBasedExtensionPoint, APIBasedExtensionRequestor
 from core.moderation.base import Moderation, ModerationInputsResult, ModerationOutputsResult
@@ -216,23 +216,63 @@ def _is_json_payload_metadata(text: str) -> bool:
     )
 
 
-def _json_input_text(text: str) -> str | None:
-    """Join readable values of a complete JSON object or array, or request raw-text fallback.
+_JSON_CONTAINER_START = re.compile(
+    r"""
+    (?:(?<!\S)|(?<=:))
+    (?:
+        \{ (?=\s*["}])
+        | \[ (?=\s*(?:["{\[\]0-9-]|true\b|false\b|null\b))
+    )
+    """,
+    re.VERBOSE,
+)
+_JSON_FENCE_OPEN = re.compile(r"^[ \t]*```(?:json)?[ \t]*\r?\n\s*\Z", re.IGNORECASE | re.MULTILINE)
+_JSON_FENCE_CLOSE = re.compile(r"[ \t]*\r?\n[ \t]*```[ \t]*(?=\r?\n|\Z)")
+_JSON_PROSE_SENTENCE_END = re.compile(r'\n|[。！？][”’」』】）]{0,2}|[.!?]["”’)]{0,2}(?=\s)')
+_JSON_PROSE_WHITESPACE = re.compile(r"\s")
 
-    Preserve value order and duplicate-key values. Malformed JSON, excessive nesting,
-    and strings that cannot be encoded for the checker retain their original text.
+
+def _reject_non_json_constant(constant: str) -> Never:
+    """Reject decoder extensions such as NaN so moderation can inspect the raw input."""
+    raise ValueError(f"Invalid JSON constant: {constant}")
+
+
+_JSON_INPUT_DECODER = json.JSONDecoder(
+    object_pairs_hook=lambda pairs: [value for _, value in pairs],
+    parse_constant=_reject_non_json_constant,
+)
+
+
+def _json_input_text(text: str) -> str | None:
+    """Extract one JSON object or array, preserving any surrounding prompt text.
+
+    A complete bare container with no readable strings returns an empty string.
+    None requests raw-text fallback when no container is found, parsing fails,
+    the container boundary is ambiguous, or extracted text is not UTF-8 encodable.
+    Duplicate-key values retain their original order. Only the inspection text changes.
     """
-    if not text.lstrip().startswith(("{", "[")):
+    container = _JSON_CONTAINER_START.search(text)
+    if container is None:
         return None
     try:
-        # Keep duplicate-key values and reject the decoder's non-JSON NaN and Infinity constants.
-        pending: list[object] = [
-            json.loads(text, object_pairs_hook=lambda pairs: [value for _, value in pairs], parse_constant=int)
-        ]
+        root, end = _JSON_INPUT_DECODER.raw_decode(text, container.start())
     except (ValueError, RecursionError):
+        return None
+    if end < len(text) and not text[end].isspace():
+        return None
+
+    prefix, suffix = text[: container.start()], text[end:]
+    if opening_fence := _JSON_FENCE_OPEN.search(prefix):
+        closing_fence = _JSON_FENCE_CLOSE.match(suffix)
+        if closing_fence is None:
+            return None
+        prefix, suffix = prefix[: opening_fence.start()], suffix[closing_fence.end() :]
+    elif not prefix.strip() and (prefix.strip(" \t\r\n") or suffix.strip(" \t\r\n")):
+        # Bare JSON must consume the full message, apart from JSON whitespace.
         return None
 
     parts: list[str] = []
+    pending: list[object] = [root]
     while pending:
         value = pending.pop()
         if isinstance(value, list):
@@ -241,7 +281,12 @@ def _json_input_text(text: str) -> str | None:
             value = value.strip()
             if value and not _is_json_payload_metadata(value):
                 parts.append(value)
-    prose = "\n".join(parts)
+
+    prefix, suffix = prefix.strip(), suffix.strip()
+    if not parts and (prefix or suffix):
+        # Keep ambiguous inline containers such as numeric footnotes in the prompt.
+        return None
+    prose = "\n".join(part for part in (prefix, *parts, suffix) if part)
     return None if re.search(r"[\ud800-\udfff]", prose) else prose
 
 
@@ -378,23 +423,40 @@ class LLMModerationGuard:
             start = end
 
     def _platform_input_segments(self, text: str, segment_size: int) -> Generator[str]:
-        """Inspect message text with a positive size target and preserve complete words in JSON prose.
+        """Yield inspection segments within the positive character limit.
 
-        A word longer than the target is sent alone. Plain text uses fixed-width slices.
+        Prefer sentence or line boundaries for JSON prose, then whitespace, then
+        the hard limit. Empty extracted prose yields no segments. Raw text retains
+        the fixed-width behavior.
         """
         prose = _json_input_text(text)
         if prose is None:
             yield from self._segments(text, segment_size)
             return
 
-        start = end = 0
-        for word in re.finditer(r"\S+", prose):
-            if word.end() - start > segment_size and end > start:
-                yield prose[start:end]
-                start = word.start()
-            end = word.end()
-        if end > start:
-            yield prose[start:end]
+        start = 0
+        while len(prose) - start > segment_size:
+            limit = start + segment_size
+            # Include one lookahead character so a boundary at the limit is visible.
+            end = max(
+                (
+                    match.end()
+                    for match in _JSON_PROSE_SENTENCE_END.finditer(prose, start, limit + 1)
+                    if match.end() <= limit
+                ),
+                default=start,
+            )
+            if end == start:
+                end = max(
+                    (match.start() for match in _JSON_PROSE_WHITESPACE.finditer(prose, start, limit + 1)),
+                    default=limit,
+                )
+            yield prose[start:end].rstrip()
+            start = end
+            while start < len(prose) and prose[start].isspace():
+                start += 1
+        if start < len(prose):
+            yield prose[start:]
 
     @staticmethod
     def _stream_fragment(chunk: LLMResultChunk) -> str:
