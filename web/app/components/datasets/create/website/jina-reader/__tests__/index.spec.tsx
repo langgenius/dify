@@ -86,7 +86,7 @@ describe('JinaReader', () => {
       render(<JinaReader {...props} />)
 
       const docLink = screen.getByRole('link')
-      expect(docLink)!.toHaveAttribute('href', 'https://jina.ai/reader')
+      expect(docLink).toHaveAttribute('href', 'https://jina.ai/reader')
     })
   })
 
@@ -115,7 +115,7 @@ describe('JinaReader', () => {
         }
       } else {
         // Options might not be visible, just verify component renders
-        expect(screen.getByText('datasetCreation.stepOne.website.options'))!.toBeInTheDocument()
+        expect(screen.getByText('datasetCreation.stepOne.website.options')).toBeInTheDocument()
       }
     })
   })
@@ -144,7 +144,7 @@ describe('JinaReader', () => {
 
       // Assert - crawling indicator should appear
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped/i))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped/i)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise and wait for component to finish
@@ -171,7 +171,7 @@ describe('JinaReader', () => {
       render(<JinaReader {...props} />)
 
       // Options should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const input = screen.getByRole('textbox')
       await user.type(input, 'https://example.com')
@@ -228,7 +228,7 @@ describe('JinaReader', () => {
 
       // Assert - result should be displayed
       await waitFor(() => {
-        expect(screen.getByText('Preview Test'))!.toBeInTheDocument()
+        expect(screen.getByText('Preview Test')).toBeInTheDocument()
       })
 
       const previewButton = screen.getByText('datasetCreation.stepOne.website.preview')
@@ -260,7 +260,7 @@ describe('JinaReader', () => {
       render(<JinaReader {...props} />)
 
       // Options content should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const optionsHeader = screen.getByText('datasetCreation.stepOne.website.options')
       await user.click(optionsHeader)
@@ -273,7 +273,7 @@ describe('JinaReader', () => {
       await user.click(optionsHeader)
 
       // Options should be visible again
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
     })
   })
 
@@ -330,10 +330,10 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
 
-      expect(screen.getByText('Crawl failed due to network error'))!.toBeInTheDocument()
+      expect(screen.getByText('Crawl failed due to network error')).toBeInTheDocument()
     })
 
     it('stops polling when the crawl is cancelled', async () => {
@@ -381,7 +381,7 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
       expect(screen.getByText('API Error occurred')).toBeInTheDocument()
     })
@@ -521,7 +521,7 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
       expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
 
@@ -572,7 +572,7 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
     })
 
@@ -595,9 +595,7 @@ describe('JinaReader', () => {
       await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(
-          screen.getByText('datasetCreation.stepOne.website.unknownError'),
-        )!.toBeInTheDocument()
+        expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
       })
     })
 
@@ -709,7 +707,7 @@ describe('JinaReader', () => {
 
       // Assert - should show 0/10 when crawlResult is undefined
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/10/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/10/)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise
@@ -742,7 +740,7 @@ describe('JinaReader', () => {
 
       // Assert - should show 0/0 when limit parses to 0
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/0/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/0/)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise
@@ -845,7 +843,7 @@ describe('JinaReader', () => {
       await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(screen.getByText(/scrapTimeInfo/i))!.toBeInTheDocument()
+        expect(screen.getByText(/scrapTimeInfo/i)).toBeInTheDocument()
       })
     })
   })
@@ -902,8 +900,8 @@ describe('JinaReader', () => {
 
       // Assert - final results should be displayed
       await waitFor(() => {
-        expect(screen.getByText('Page 1'))!.toBeInTheDocument()
-        expect(screen.getByText('Page 5'))!.toBeInTheDocument()
+        expect(screen.getByText('Page 1')).toBeInTheDocument()
+        expect(screen.getByText('Page 5')).toBeInTheDocument()
       })
 
       expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({

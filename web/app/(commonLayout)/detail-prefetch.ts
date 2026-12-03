@@ -4,6 +4,9 @@ import { getQueryClient } from '@/app/get-query-client'
 import { consoleQuery } from '@/service/console'
 import { resolveServerConsoleApiUrl } from '@/service/console/server'
 
+/** The browser repeats a failed detail request and redirects on these, so they are not errors here. */
+const DETAIL_PREFETCH_EXPECTED_ERROR_STATUSES = [403, 404] as const
+
 async function dehydrateServerQuery(
   apiPath: string | null,
   prefetch: (queryClient: ReturnType<typeof getQueryClient>) => Promise<unknown>,
@@ -21,6 +24,7 @@ export const prefetchAppDetail = cache((appId: string) =>
     queryClient.query(
       consoleQuery.apps.byAppId.get.queryOptions({
         input: { params: { app_id: appId } },
+        context: { expectedErrorStatuses: DETAIL_PREFETCH_EXPECTED_ERROR_STATUSES },
         retry: false,
       }),
     ),
@@ -35,6 +39,7 @@ export const prefetchDatasetDetail = cache((datasetId: string) =>
       queryClient.query(
         consoleQuery.datasets.byDatasetId.get.queryOptions({
           input: { params: { dataset_id: datasetId } },
+          context: { expectedErrorStatuses: DETAIL_PREFETCH_EXPECTED_ERROR_STATUSES },
           retry: false,
         }),
       ),

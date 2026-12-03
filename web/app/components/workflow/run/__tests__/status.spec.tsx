@@ -22,7 +22,8 @@ vi.mock('react-i18next', async () => {
   return {
     useTranslation: () => ({
       t: withSelectorKey((key: string, options?: Record<string, unknown>) => {
-        const fullKey = options?.ns ? `${options.ns}.${key}` : key
+        const ns = typeof options?.ns === 'string' ? options.ns : undefined
+        const fullKey = ns ? `${ns}.${key}` : key
         if (fullKey === 'workflow.nodes.common.errorHandle.partialSucceeded.tip')
           return 'There are {{num}} nodes in the process running abnormally, please go to TRACING to check the logs.'
 

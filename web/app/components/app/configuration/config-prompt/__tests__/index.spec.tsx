@@ -67,7 +67,7 @@ const renderComponent = (
 }
 
 const configuredPrompt = (): DebugConfiguration['currentAdvancedPrompt'] =>
-  JSON.parse(screen.getByLabelText('Configured prompt').textContent!)
+  JSON.parse(screen.getByLabelText('Configured prompt').textContent)
 
 describe('Prompt config component', () => {
   it('should render advanced chat prompts and show context missing tip when dataset context is not set', async () => {

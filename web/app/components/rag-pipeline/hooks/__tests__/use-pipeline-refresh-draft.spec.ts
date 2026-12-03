@@ -1,4 +1,3 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act, waitFor } from '@testing-library/react'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -37,7 +36,7 @@ const createDraft = (overrides: Record<string, unknown> = {}) => ({
 const renderRefreshDraft = () =>
   renderWorkflowCanvasHook(() => usePipelineRefreshDraft(), {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     initialStoreState: { syncWorkflowDraftHash: 'old-hash' },
   })
 

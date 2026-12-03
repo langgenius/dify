@@ -79,8 +79,8 @@ function setup(options: Options = {}, showTip = false) {
   return renderWithConsoleQuery(<Caller />)
 }
 const currentInputs = () =>
-  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent!)
-const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent!)
+  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent)
+const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent)
 
 beforeEach(() => {
   vi.mocked(fileUpload)

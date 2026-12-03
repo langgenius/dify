@@ -101,7 +101,7 @@ describe('SegmentedControl', () => {
   })
 
   it('uses non-submitting native buttons for its items', async () => {
-    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault())
+    const onSubmit = vi.fn((event: React.SubmitEvent) => event.preventDefault())
     const screen = await render(
       <form onSubmit={onSubmit}>
         <SegmentedControl defaultValue="one" aria-label="View">

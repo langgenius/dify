@@ -169,7 +169,7 @@ const ClassItem: FC<Props> = ({
       headerClassName={headerClassName}
       title={title}
       placeholder={
-        placeholder ?? t(($) => $[`${i18nPrefix}.topicPlaceholder`], { ns: 'workflowModels' })!
+        placeholder ?? t(($) => $[`${i18nPrefix}.topicPlaceholder`], { ns: 'workflowModels' })
       }
       value={payload.name}
       onChange={handleNameChange}

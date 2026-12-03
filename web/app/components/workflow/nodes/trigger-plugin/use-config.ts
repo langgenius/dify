@@ -22,7 +22,7 @@ const normalizeEventParameters = (
   params: ResourceVarInputs | Record<string, unknown> | null | undefined,
   { allowScalars = false }: { allowScalars?: boolean } = {},
 ): ResourceVarInputs => {
-  if (!params || typeof params !== 'object' || Array.isArray(params)) return {} as ResourceVarInputs
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return {}
 
   return Object.entries(params).reduce((acc, [key, entry]) => {
     if (!entry && entry !== 0 && entry !== false) return acc
@@ -124,7 +124,7 @@ const useConfig = (id: string, payload: PluginTriggerNodeType) => {
   }, [triggerSpecificParameterSchema])
 
   const triggerParameterValue = useMemo(() => {
-    if (!triggerParameterSchema.length) return {} as ResourceVarInputs
+    if (!triggerParameterSchema.length) return {}
 
     const hasStoredParameters = event_parameters && Object.keys(event_parameters).length > 0
     const baseValue = hasStoredParameters ? event_parameters : legacy_config_parameters
@@ -171,7 +171,7 @@ const useConfig = (id: string, payload: PluginTriggerNodeType) => {
             type: VarKindType.variable,
             value: varDetail.variable,
           },
-        } as ResourceVarInputs)
+        })
 
         draft.event_parameters = nextEventParameters
         draft.config = nextEventParameters

@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { SortField, SortOrder } from '../hooks'
+import type { SortField, SortOrder } from '../hooks/use-document-sort'
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
 

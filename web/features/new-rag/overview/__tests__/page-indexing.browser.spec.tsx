@@ -315,10 +315,10 @@ describe('KnowledgeOverviewPage indexing', () => {
     queryData.tasks[0]!.source_id = 'source-1'
     queryData.tasks[0]!.state = 'running'
     await renderOverview()
-    await // The source name is a dependent request that starts once the indexing task is known.
+    // The source name is a dependent request that starts once the indexing task is known.
     await expect
       .element(
-        await page.getByRole('heading', {
+        page.getByRole('heading', {
           name: 'knowledgeOverview.overview.indexingSource:{"source":"Notion — Support SOP"}',
         }),
       )

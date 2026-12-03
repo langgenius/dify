@@ -14,7 +14,7 @@ from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphIn
 from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from enums.creator import CreatorUserRole
-from graphon.entities.pause_reason import HitlRequired, PauseReasonType
+from graphon.entities.pause_reason import HitlRequired, PauseReasonType  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from models import Message
 from models.enums import ConversationFromSource, MessageStatus, WorkflowRunTriggeredFrom
@@ -268,6 +268,7 @@ def test_workflow_pause_reason_to_entity_restores_graphon_hitl_reason() -> None:
 
     reason = reason_model.to_entity()
 
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(reason, HitlRequired)
     assert reason.TYPE == PauseReasonType.HITL_REQUIRED
     assert reason.session_id == "form-1"
@@ -277,12 +278,14 @@ def test_workflow_pause_reason_to_entity_restores_graphon_hitl_reason() -> None:
 @pytest.mark.parametrize(
     "reason",
     [
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         HitlRequired(session_id="hitlv2:form-2", node_id="node-2", node_title="Approval"),
         HumanInputRequired(
             form_version="2", form_id="form-2", form_content="Approve", node_id="node-2", node_title="Approval"
         ),
     ],
 )
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 def test_legacy_pause_reason_rejects_v2_references(reason: HitlRequired | HumanInputRequired) -> None:
     with pytest.raises(ValueError, match="only accepts HITL v1"):
         WorkflowPauseReason.from_entity(pause_id="pause-2", pause_reason=reason)

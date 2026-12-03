@@ -65,7 +65,7 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
     ExternalHitTestingResponse | undefined
   >()
   const [queries, setQueries] = useState<DatasetQueryContentResponse[]>([])
-  const [queryInputKey, setQueryInputKey] = useState(Date.now())
+  const [queryInputKey, setQueryInputKey] = useState(0)
 
   const [currPage, setCurrPage] = useState<number>(0)
   const { dataset: currentDataset } = useContext(DatasetDetailContext)
@@ -196,7 +196,7 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
 
   const handleClickRecord = useCallback((record: DatasetQueryDetailResponse) => {
     setQueries(record.queries)
-    setQueryInputKey(Date.now())
+    setQueryInputKey((prev) => prev + 1)
   }, [])
 
   if (!canRunRetrievalRecall) return <LoadingPlaceholder className="h-full" />

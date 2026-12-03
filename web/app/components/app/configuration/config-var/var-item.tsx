@@ -96,7 +96,9 @@ const VarItem: FC<ItemProps> = ({
               className="flex size-6 items-center justify-center border-none bg-transparent p-0 text-text-tertiary hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
               onClick={onRemove}
               onMouseOver={() => setIsDeleting(true)}
+              onFocus={() => setIsDeleting(true)}
               onMouseLeave={() => setIsDeleting(false)}
+              onBlur={() => setIsDeleting(false)}
             >
               <RiDeleteBinLine className="size-4" aria-hidden="true" />
             </button>

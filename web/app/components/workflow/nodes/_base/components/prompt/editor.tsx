@@ -20,7 +20,7 @@ import { editorResourceKindAtom } from '@/app/components/workflow/editor-resourc
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import ToggleExpandBtn from '@/app/components/workflow/nodes/_base/components/toggle-expand-btn'
 import useToggleExpend from '@/app/components/workflow/nodes/_base/hooks/use-toggle-expend'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useWorkflowVariableType } from '../../../../hooks/use-workflow-variables'
 import { BlockEnum, EditionType } from '../../../../types'

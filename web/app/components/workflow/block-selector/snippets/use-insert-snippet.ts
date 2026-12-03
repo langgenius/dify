@@ -17,7 +17,7 @@ import { AssignerNodeInputType } from '../../nodes/assigner/types'
 import { notifyHumanInputInsertionBlocked } from '../../nodes/human-input-v2/migration/insertion-feedback'
 import { getHumanInputNodesInsertionBlocker } from '../../nodes/human-input-v2/migration/policy'
 import { BlockEnum } from '../../types'
-import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../../utils'
+import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../../utils/workflow'
 
 type SnippetInsertPayload = Parameters<OnNodeAdd>[1]
 
@@ -368,7 +368,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }
@@ -396,7 +396,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }

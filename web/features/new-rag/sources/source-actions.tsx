@@ -65,7 +65,6 @@ export function SourceActions({
   const removeSourceFromList = useSetAtom(removeSourceFromListAtom)
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
   const [pendingAction, setPendingAction] = useState<SourceAction>()
-  const [menuOpen, setMenuOpen] = useState(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [removeDialogOpen, setRemoveDialogOpen] = useState(false)
   const syncWorkflow = source.syncWorkflow
@@ -233,11 +232,6 @@ export function SourceActions({
       () => removeSourceFromList(source.id),
     )
 
-  const openEditDialog = () => {
-    setMenuOpen(false)
-    setEditDialogOpen(true)
-  }
-
   if (!canEdit && !canRemove && !canSync && !canToggle && !sourceUri) return null
 
   return (
@@ -254,7 +248,7 @@ export function SourceActions({
           {tCommon(($) => $['operation.retry'])}
         </Button>
       )}
-      <Menu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
+      <Menu modal={false}>
         <MenuTrigger
           aria-label={t(($) => $.sourceActions, { ns: 'knowledgeSources', name: source.name })}
           disabled={Boolean(pendingAction)}
@@ -297,7 +291,10 @@ export function SourceActions({
             </MenuLinkItem>
           )}
           {canEdit && (
-            <MenuItem onClick={openEditDialog} className="mb-px h-7 gap-2 px-2 system-sm-medium">
+            <MenuItem
+              onClick={() => setEditDialogOpen(true)}
+              className="mb-px h-7 gap-2 px-2 system-sm-medium"
+            >
               <span aria-hidden className="i-ri-edit-line size-4" />
               {tCommon(($) => $['operation.edit'])}
             </MenuItem>
@@ -327,10 +324,7 @@ export function SourceActions({
                 <MenuSeparator className="my-px" />
               )}
               <MenuItem
-                onClick={() => {
-                  setMenuOpen(false)
-                  setRemoveDialogOpen(true)
-                }}
+                onClick={() => setRemoveDialogOpen(true)}
                 variant="destructive"
                 className="h-7 gap-2 px-2 system-sm-medium"
               >

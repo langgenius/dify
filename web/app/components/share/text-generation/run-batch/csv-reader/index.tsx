@@ -46,7 +46,7 @@ const CSVReader: FC<Props> = ({ onParsed }) => {
     activeReaderRef.current = reader
     reader.addEventListener('load', () => {
       activeReaderRef.current = null
-      readString<string[]>(String(reader.result), {
+      readString<string[]>(typeof reader.result === 'string' ? reader.result : '', {
         complete: (results) => onParsed(results.data),
       })
     })

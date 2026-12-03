@@ -3,7 +3,7 @@ import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useMemo } from 'react'
 import { snippetListQueryParsers } from '../query-params'
 
-export function useSnippetsQueryState() {
+export function useSnippetsQuery() {
   const [query, setQuery] = useQueryStates(snippetListQueryParsers)
 
   const setKeywords = useCallback(

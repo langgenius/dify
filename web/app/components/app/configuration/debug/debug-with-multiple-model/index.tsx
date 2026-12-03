@@ -40,7 +40,7 @@ const DebugWithMultipleModel = () => {
           message,
           files,
         },
-      } as any)
+      })
     },
     [canTestAndRun, eventEmitter, checkCanSend],
   )

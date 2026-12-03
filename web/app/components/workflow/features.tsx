@@ -13,7 +13,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { updateFeatures } from '@/service/workflow'
 import { useNodesReadOnly } from './hooks/use-workflow'
 import useConfig from './nodes/start/use-config'
-import { useStore } from './store'
+import { useStore } from './store/workflow'
 import { InputVarType } from './types'
 
 const Features = () => {

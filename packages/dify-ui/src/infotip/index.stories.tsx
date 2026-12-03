@@ -76,7 +76,7 @@ export const WithLink: Story = {
     )
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(trigger).toHaveFocus()
+    await expect(trigger).toHaveFocus()
   },
 }
 

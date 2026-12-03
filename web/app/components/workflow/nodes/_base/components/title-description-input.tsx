@@ -2,6 +2,7 @@ import type { Ref } from 'react'
 import { memo, useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
+import { isImeComposing } from '@/utils/ime'
 
 type TitleInputProps = {
   value: string
@@ -29,8 +30,7 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
-    // oxlint-disable-next-line typescript/no-deprecated -- Safari can report 229 after composition ends.
-    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+    if (isImeComposing(e)) return
     e.preventDefault()
     e.currentTarget.blur()
   }, [])

@@ -9,7 +9,7 @@ import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { basePath } from '@/utils/var'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 
 const ToolBrowser = dynamic(() => import('./tool-browser'), {
   loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,

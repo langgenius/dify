@@ -15,7 +15,7 @@ import {
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import VariableItem from '@/app/components/workflow/panel/chat-variable-panel/components/variable-item'
 import VariableModalTrigger from '@/app/components/workflow/panel/chat-variable-panel/components/variable-modal-trigger'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { updateConversationVariables } from '@/service/workflow'
@@ -25,7 +25,7 @@ import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 const ChatVariablePanel = () => {
   const { t } = useTranslation(['common', 'workflow'])
   const setShowChatVariablePanel = useStore((s) => s.setShowChatVariablePanel)
-  const varList = useStore((s) => s.conversationVariables) as ConversationVariable[]
+  const varList = useStore((s) => s.conversationVariables)
   const updateChatVarList = useStore((s) => s.setConversationVariables)
   const setControlPromptEditorRerenderKey = useStore((s) => s.setControlPromptEditorRerenderKey)
   const { appId } = useAtomValue(workflowAppIdentityAtom)

@@ -160,14 +160,13 @@ const CardWrapperContent = ({
           onOpenChange={handleMarketplaceDetailOpenChange}
         />
       )}
-      {isShowInstallFromMarketplace && (
-        <InstallFromMarketplace
-          manifest={plugin}
-          uniqueIdentifier={plugin.latest_package_identifier}
-          onClose={hideInstallFromMarketplace}
-          onSuccess={hideInstallFromMarketplace}
-        />
-      )}
+      <InstallFromMarketplace
+        open={isShowInstallFromMarketplace}
+        manifest={plugin}
+        uniqueIdentifier={plugin.latest_package_identifier}
+        onClose={hideInstallFromMarketplace}
+        onSuccess={hideInstallFromMarketplace}
+      />
     </div>
   )
 }

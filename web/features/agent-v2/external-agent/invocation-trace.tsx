@@ -103,7 +103,7 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       params: { invocation_id: invocationId },
       query: { limit: 50, offset: cursor.offset, revision: cursor.revision },
     }),
-    initialPageParam: { offset: 0 } as TraceCursor,
+    initialPageParam: { offset: 0 },
     getNextPageParam: (page) =>
       page.next_offset === null ? undefined : { offset: page.next_offset, revision: page.revision },
     meta: { errorToast: false },
