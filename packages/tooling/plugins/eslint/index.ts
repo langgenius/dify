@@ -11,6 +11,7 @@ import noQueryDataTypeParameters from './rules/no-query-data-type-parameters.ts'
 import noRawReactflowGraphWrite from './rules/no-raw-reactflow-graph-write.ts'
 import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
 import noRestrictedDisable from './rules/no-restricted-disable.ts'
+import preferFieldset from './rules/prefer-fieldset.ts'
 import preferInvalidateQueryKeys from './rules/prefer-invalidate-query-keys.ts'
 import preferTailwindIcons from './rules/prefer-tailwind-icons.ts'
 import preferTextLink from './rules/prefer-text-link.ts'
@@ -37,6 +38,7 @@ const plugin: ESLint.Plugin = {
     'no-raw-reactflow-graph-write': noRawReactflowGraphWrite,
     'no-redundant-cursor-pointer': noRedundantCursorPointer,
     'no-restricted-disable': noRestrictedDisable,
+    'prefer-fieldset': preferFieldset,
     'prefer-invalidate-query-keys': preferInvalidateQueryKeys,
     'prefer-tailwind-icons': preferTailwindIcons,
     'prefer-text-link': preferTextLink,

@@ -1619,6 +1619,7 @@ export const lintConfig = {
         ),
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+        'dify/prefer-fieldset': 'error',
         'dify/prefer-text-link': 'error',
       },
     },
