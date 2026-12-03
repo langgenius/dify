@@ -25,6 +25,7 @@ from clients.agent_backend import AgentBackendRunEventAdapter
 from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
+from context.app_run_start import collecting_run_starts, roster_start_observer
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import WorkspaceOwnerScope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
@@ -61,6 +62,7 @@ from models.agent import (
     AgentConfigDraftType,
     AgentConfigSnapshot,
     AgentConfigVersionKind,
+    AgentKind,
     AgentScope,
     AgentStatus,
     AgentWorkspaceBinding,
@@ -295,6 +297,13 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     else None
                 )
                 runner.run(
+                    on_run_started=roster_start_observer(app_config.tenant_id, agent.id)
+                    if collecting_run_starts()
+                    and agent.scope == AgentScope.ROSTER
+                    and agent.agent_kind == AgentKind.DIFY_AGENT
+                    and agent.status != AgentStatus.ARCHIVED
+                    and application_generate_entity.agent_config_version_kind == AgentConfigVersionKind.SNAPSHOT
+                    else None,
                     dify_context=dify_context,
                     agent_id=application_generate_entity.agent_id,
                     agent_config_snapshot_id=application_generate_entity.agent_config_snapshot_id,

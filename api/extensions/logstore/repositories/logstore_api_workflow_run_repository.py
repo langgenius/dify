@@ -189,8 +189,8 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         )
 
     @override
-    def bind_workflow_task(self, *, tenant_id: str, app_id: str, workflow_run_id: str, task_id: str) -> None:
-        self._control_repository.bind_workflow_task(
+    def bind_workflow_task(self, *, tenant_id: str, app_id: str, workflow_run_id: str, task_id: str) -> bool:
+        return self._control_repository.bind_workflow_task(
             tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id, task_id=task_id
         )
 

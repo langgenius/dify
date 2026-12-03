@@ -17,6 +17,7 @@ from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from extensions.app_run_start import observe_production_starts
 from models import Account, TenantAccountJoin
 from models.model import (
     App,
@@ -86,6 +87,7 @@ class PluginAppInvocationService:
             "data": get_parameters_from_feature_dict(features_dict=features_dict, user_input_form=user_input_form),
         }
 
+    @observe_production_starts()
     def invoke_app(
         self,
         app_id: str,

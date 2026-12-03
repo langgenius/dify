@@ -18,6 +18,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.db.session_factory import session_factory
+from extensions.app_run_start import observe_production_starts
 from extensions.ext_redis import redis_client
 from models.enums import WorkflowTriggerStatus
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
@@ -238,6 +239,7 @@ def _build_generator_args(trigger_data: TriggerData) -> WorkflowGeneratorArgsDic
     }
 
 
+@observe_production_starts()
 def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval: KnowledgeRetriever) -> None:
     """Execute workflow with common logic and trigger log updates."""
     with session_factory.create_session() as session:

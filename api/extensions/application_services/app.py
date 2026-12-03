@@ -7,6 +7,7 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from extensions.ext_redis import RedisClientWrapper
 from libs.datetime_utils import naive_utc_now
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.app.api_key_repository import AppApiKeyRepository
@@ -14,6 +15,8 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.run_recency_buffer import RedisRunStartBuffer
+from repositories.app.run_recency_repository import AppRunRecencyRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -29,6 +32,7 @@ from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
+from services.app.run_recency import AppRunRecencyService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_tracing_config_service import AppTracingConfigService
@@ -49,6 +53,7 @@ class AppServices:
     discovery: AppDiscoveryService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
+    run_recency: AppRunRecencyService
     triggers: AppTriggerStore
     trigger_status: AppTriggerService
     create_trigger_publication_service: Callable[[Session], AppTriggerPublicationService]
@@ -57,6 +62,7 @@ class AppServices:
 def build_app_services(
     *,
     database_client: sessionmaker[Session],
+    redis: RedisClientWrapper,
     oauth: OAuthServerService,
     recommended_packages: RecommendedAppPackageService,
     repository: ConsoleAppRepository,
@@ -103,6 +109,7 @@ def build_app_services(
             workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker=database_client),
             now=naive_utc_now,
         ),
+        run_recency=AppRunRecencyService(RedisRunStartBuffer(redis), AppRunRecencyRepository(database_client)),
         triggers=triggers,
         trigger_status=AppTriggerService(triggers=triggers),
         # Retain the session only within the caller's publication transaction.

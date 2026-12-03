@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from datetime import datetime
 from functools import singledispatchmethod
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, override
@@ -25,6 +26,7 @@ from clients.agent_backend import (
     AgentBackendTransportError,
     AgentBackendValidationError,
 )
+from context.app_run_start import collecting_run_starts, roster_start_observer
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.tools.entities.common_entities import I18nObjectDict
@@ -59,6 +61,7 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime.container_state import IterationFrameState, IterationRunState
 from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
+from models.agent import AgentKind, AgentScope, AgentStatus, WorkflowAgentBindingType
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
@@ -372,6 +375,25 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             session_scope,
             home_snapshot_id=bundle.snapshot.home_snapshot_id,
         )
+        roster_observer = (
+            roster_start_observer(dify_ctx.tenant_id, bundle.agent.id)
+            if (
+                collecting_run_starts()
+                and bundle.binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+                and bundle.agent.agent_kind == AgentKind.DIFY_AGENT
+                and bundle.agent.scope == AgentScope.ROSTER
+                and bundle.agent.status != AgentStatus.ARCHIVED
+            )
+            else None
+        )
+        run_start_recorded = False
+
+        def record_once(started_at: datetime) -> None:
+            nonlocal run_start_recorded
+            if not run_start_recorded and roster_observer is not None:
+                run_start_recorded = True
+                roster_observer(started_at)
+
         # ──── Retry loop (Stage 4 §7) ────
         attempt = 0
         while True:
@@ -444,6 +466,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
 
             terminal_event, exhausted = yield from self._consume_event_stream(
                 create_response.run_id,
+                on_run_started=record_once if roster_observer is not None and not run_start_recorded else None,
                 inputs=inputs,
                 process_data=process_data,
                 metadata=metadata,
@@ -589,6 +612,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         process_data: dict[str, Any],
         metadata: dict[str, Any],
         stream_text: bool,
+        on_run_started: Callable[[datetime], None] | None = None,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
     ) -> Generator[
@@ -643,6 +667,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             stream_text=stream_text,
             evaluation_trace_collector=evaluation_trace_collector,
             projector=projector,
+            on_run_started=on_run_started,
         )
         if projector is not None:
             finish_status, finish_error = self._tool_activity_finish(
@@ -676,6 +701,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         metadata: dict[str, Any],
         stream_text: bool,
         projector: WorkflowAgentToolActivityProjector | None,
+        on_run_started: Callable[[datetime], None] | None = None,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
@@ -702,6 +728,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     if evaluation_trace_collector is not None:
                         evaluation_trace_collector.consume(internal_event)
                     if internal_event.type == AgentBackendInternalEventType.RUN_STARTED:
+                        if on_run_started is not None:
+                            on_run_started(public_event.created_at)
+                            on_run_started = None
                         continue
                     if internal_event.type == AgentBackendInternalEventType.STREAM_EVENT:
                         if isinstance(internal_event, AgentBackendStreamInternalEvent):

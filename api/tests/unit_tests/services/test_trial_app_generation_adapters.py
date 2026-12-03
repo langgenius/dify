@@ -118,7 +118,9 @@ def _patch_generation(
         args: Mapping[str, object],
         invoke_from: InvokeFrom,
         streaming: bool,
+        record_run_start: bool,
     ) -> GenerationResponse:
+        assert record_run_start is False
         assert len(harness.closed_sessions) == 1
         read_session = harness.closed_sessions[0]
         assert not read_session.in_transaction()
@@ -366,7 +368,9 @@ def _patch_chat_generation(monkeypatch: pytest.MonkeyPatch, harness: _Harness) -
         args: Mapping[str, object],
         invoke_from: InvokeFrom,
         streaming: bool,
+        record_run_start: bool,
     ) -> GenerationResponse:
+        assert record_run_start is False
         assert len(harness.closed_sessions) == 1
         assert not harness.closed_sessions[0].in_transaction()
         assert session is not harness.closed_sessions[0]

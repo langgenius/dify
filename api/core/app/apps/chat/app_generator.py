@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants import UUID_NIL
+from context.app_run_start import app_run_started
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
@@ -278,6 +279,9 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 # chatbot app
                 runner = ChatAppRunner(knowledge_retrieval=self._knowledge_retrieval)
                 with session_factory.create_session() as session:
+                    app_run_started(
+                        application_generate_entity.app_config.tenant_id, application_generate_entity.app_config.app_id
+                    )
                     runner.run(
                         application_generate_entity=application_generate_entity,
                         queue_manager=queue_manager,

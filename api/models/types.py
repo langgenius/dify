@@ -7,12 +7,14 @@ from typing import Any, cast, overload, override
 import sqlalchemy as sa
 from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import CHAR, TEXT, VARCHAR, LargeBinary, TypeDecorator
-from sqlalchemy.dialects.mysql import LONGBLOB, LONGTEXT
+from sqlalchemy.dialects.mysql import DATETIME, LONGBLOB, LONGTEXT
 from sqlalchemy.dialects.postgresql import BYTEA, JSONB, UUID
 from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.sql.type_api import TypeEngine
 
 from configs import dify_config
+
+MicrosecondDateTime = sa.DateTime().with_variant(DATETIME(fsp=6), "mysql", "mariadb")
 
 
 class StringUUID(TypeDecorator[uuid.UUID | str | None]):

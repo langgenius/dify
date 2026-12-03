@@ -1651,6 +1651,11 @@ class CeleryScheduleTasksConfig(BaseSettings):
         default=0,
     )
 
+    ENABLE_APP_RUN_RECENCY: bool = Field(
+        default=True, description="Collect and flush production App and Roster Agent starts"
+    )
+    APP_RUN_RECENCY_FLUSH_INTERVAL: int = Field(default=15, ge=1, description="Minutes between App run recency flushes")
+
     # API token last_used_at batch update
     ENABLE_API_TOKEN_LAST_USED_UPDATE_TASK: bool = Field(
         description="Enable periodic batch update of API token last_used_at timestamps",

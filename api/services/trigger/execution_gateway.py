@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from extensions.app_run_start import observe_production_starts
 from models.account import Account
 from models.model import App, EndUser
 from models.workflow import Workflow
@@ -40,6 +41,7 @@ class WorkflowTriggerExecutionGateway:
         self._logs = logs
         self._session_factory = session_factory
 
+    @observe_production_starts()
     def run(self, execution: TriggerExecution, started_at: datetime) -> None:
         app_model, workflow, actor = self._models.get_execution_models(execution)
         generator = WorkflowAppGenerator(
