@@ -83,7 +83,7 @@ const StatusStep = ({
 }) => {
   const className = `flex items-center gap-1 system-2xs-semibold-uppercase ${
     isActive ? 'text-state-accent-solid' : 'text-text-tertiary'
-  } ${clickable ? 'rounded bg-transparent p-0 text-start hover:text-text-secondary focus-visible:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-hover focus-visible:outline-hidden' : ''}`
+  } ${clickable ? 'rounded bg-transparent p-0 text-start hover:text-text-secondary focus-visible:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-components-input-border-hover' : ''}`
 
   const content = (
     <>

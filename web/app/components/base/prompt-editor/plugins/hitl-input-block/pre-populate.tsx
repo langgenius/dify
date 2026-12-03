@@ -124,15 +124,16 @@ const PrePopulate: FC<Props> = ({
     <div
       className={cn(
         'relative min-h-20 rounded-lg border border-transparent bg-components-input-bg-normal pb-1',
-        isFocus && 'bg-components-input-bg-active ring-2 ring-state-accent-solid',
+        isFocus &&
+          'bg-components-input-bg-active outline-2 outline-offset-0 outline-state-accent-solid outline-solid',
       )}
     >
       <Textarea
         ref={staticTextareaRef}
         aria-label={t(($) => $[`${i18nPrefix}.staticContent`], { ns: 'workflowHumanInput' })}
         value={value || ''}
-        // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus ring around the textarea and type switch.
-        className="h-10.75 min-h-10.75 rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:ring-0"
+        // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus outline around the textarea and type switch.
+        className="h-10.75 min-h-10.75 rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:outline-none"
         onValueChange={(value) => onValueChange?.(value)}
         onFocus={() => {
           setOnPlaceholderClicked(true)

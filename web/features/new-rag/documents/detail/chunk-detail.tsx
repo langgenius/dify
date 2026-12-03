@@ -97,7 +97,7 @@ function DocumentSectionSummary({ children }: { children: React.ReactNode }) {
       <button
         aria-expanded={expanded}
         className={cn(
-          'flex w-full items-center gap-1.5 px-3.5 pt-3 text-start system-xs-regular text-text-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset',
+          'flex w-full items-center gap-1.5 px-3.5 pt-3 text-start system-xs-regular text-text-secondary outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           !expanded && 'pb-3',
         )}
         type="button"

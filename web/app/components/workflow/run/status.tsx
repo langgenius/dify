@@ -115,7 +115,7 @@ const StatusPanel: FC<ResultProps> = ({
         tracingLink: onOpenTracingTab ? (
           <button
             type="button"
-            className="rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-sm text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={onOpenTracingTab}
           >
             {t(($) => $.tracing, { ns: 'runLog' })}

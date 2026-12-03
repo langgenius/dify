@@ -92,7 +92,7 @@ const Item = ({
       ) : (
         <button
           type="button"
-          className="flex min-w-0 grow items-center gap-x-1 overflow-hidden rounded-sm border-0 bg-transparent p-0 py-0.5 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex min-w-0 grow items-center gap-x-1 overflow-hidden rounded-sm border-0 bg-transparent p-0 py-0.5 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleClickItem}
         >
           <FileIcon type={type} fileName={name} className="shrink-0 transform-gpu" />

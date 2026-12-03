@@ -57,14 +57,14 @@ describe('NumberField wrapper', () => {
       const screen = await renderNumberField()
       const group = screen.getByTestId('group')
       const input = screen.getByRole('textbox', { name: 'Amount' })
-      const restingBoxShadow = getComputedStyle(group.element()).boxShadow
+      const restingOutlineStyle = getComputedStyle(group.element()).outlineStyle
 
       await userEvent.keyboard('{Tab}')
 
       await expect.element(input).toHaveFocus()
       await expect
-        .poll(() => getComputedStyle(group.element()).boxShadow)
-        .not.toBe(restingBoxShadow)
+        .poll(() => getComputedStyle(group.element()).outlineStyle)
+        .not.toBe(restingOutlineStyle)
     })
 
     it('should surface field invalid state on the visual group', async () => {
@@ -214,13 +214,15 @@ describe('Invalid focus colors', () => {
           return [style.borderTopColor, style.backgroundColor]
         }
         const restingColors = colors()
-        const restingShadow = getComputedStyle(surface).boxShadow
+        const restingOutlineStyle = getComputedStyle(surface).outlineStyle
         await screen.getByRole('button', { name: 'Before' }).click()
         await userEvent.keyboard('{Tab}')
         await expect.element(input).toHaveFocus()
         await expect.element(input).toHaveAttribute('aria-invalid', 'true')
         await expect.poll(colors).toEqual(restingColors)
-        await expect.poll(() => getComputedStyle(surface).boxShadow).not.toBe(restingShadow)
+        await expect
+          .poll(() => getComputedStyle(surface).outlineStyle)
+          .not.toBe(restingOutlineStyle)
         await input.click()
         await expect.poll(colors).toEqual(restingColors)
       } finally {

@@ -814,7 +814,7 @@ function CoachmarkPopup({
         className={(state) =>
           cn(
             floatingPopupAnimationClassName,
-            'relative flex max-h-(--available-height) w-88 max-w-[min(var(--available-width,100dvw),calc(100dvw-16px))] flex-col rounded-2xl border-[0.5px] border-state-base-hover-alt bg-components-panel-bg-blur-burn bg-linear-to-r from-components-icon-bg-blue-soft to-components-icon-bg-blue-soft p-4 shadow-xl outline-hidden backdrop-blur-[5px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+            'relative flex max-h-(--available-height) w-88 max-w-[min(var(--available-width,100dvw),calc(100dvw-16px))] flex-col rounded-2xl border-[0.5px] border-state-base-hover-alt bg-components-panel-bg-blur-burn bg-linear-to-r from-components-icon-bg-blue-soft to-components-icon-bg-blue-soft p-4 shadow-xl outline-hidden outline-offset-2 outline-state-accent-solid backdrop-blur-[5px] focus-visible:outline-2 focus-visible:outline-solid',
             resolveClassName(className, state),
           )
         }

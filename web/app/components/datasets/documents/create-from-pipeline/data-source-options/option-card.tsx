@@ -25,7 +25,7 @@ const OptionCard = ({ label, selected, nodeData, onClick }: OptionCardProps) => 
     <button
       type="button"
       className={cn(
-        'flex w-full items-center gap-2 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start shadow-shadow-shadow-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        'flex w-full items-center gap-2 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start shadow-shadow-shadow-3 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         selected
           ? 'border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg shadow-xs inset-ring-[0.5px] inset-ring-components-option-card-option-selected-border'
           : 'hover:border-components-option-card-option-border-hover hover:shadow-xs',

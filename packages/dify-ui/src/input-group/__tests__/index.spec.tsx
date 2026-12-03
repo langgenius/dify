@@ -70,12 +70,14 @@ describe('InputGroup', () => {
     )
     const group = screen.getByTestId('group')
     const input = screen.getByRole('textbox', { name: 'API key' })
-    const restingBoxShadow = getComputedStyle(group.element()).boxShadow
+    const restingOutlineStyle = getComputedStyle(group.element()).outlineStyle
 
     await userEvent.keyboard('{Tab}')
 
     await expect.element(input).toHaveFocus()
-    await expect.poll(() => getComputedStyle(group.element()).boxShadow).not.toBe(restingBoxShadow)
+    await expect
+      .poll(() => getComputedStyle(group.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
   })
 
   it('should preserve an interactive add-on as the focus owner', async () => {
@@ -94,15 +96,19 @@ describe('InputGroup', () => {
     const input = screen.getByRole('textbox', { name: 'API key' })
     const copyButton = screen.getByRole('button', { name: 'Copy' })
     const group = screen.getByTestId('group')
-    const restingBoxShadow = getComputedStyle(group.element()).boxShadow
+    const restingOutlineStyle = getComputedStyle(group.element()).outlineStyle
 
     await input.click()
-    await expect.poll(() => getComputedStyle(group.element()).boxShadow).not.toBe(restingBoxShadow)
+    await expect
+      .poll(() => getComputedStyle(group.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
 
     await copyButton.click()
 
     await expect.element(copyButton).toHaveFocus()
-    await expect.poll(() => getComputedStyle(group.element()).boxShadow).toBe(restingBoxShadow)
+    await expect
+      .poll(() => getComputedStyle(group.element()).outlineStyle)
+      .toBe(restingOutlineStyle)
     expect(onCopy).toHaveBeenCalledTimes(1)
   })
 
@@ -180,13 +186,15 @@ describe('Invalid focus colors', () => {
           return [style.borderTopColor, style.backgroundColor]
         }
         const restingColors = colors()
-        const restingShadow = getComputedStyle(surface).boxShadow
+        const restingOutlineStyle = getComputedStyle(surface).outlineStyle
         await screen.getByRole('button', { name: 'Before' }).click()
         await userEvent.keyboard('{Tab}')
         await expect.element(input).toHaveFocus()
         await expect.element(input).toHaveAttribute('aria-invalid', 'true')
         await expect.poll(colors).toEqual(restingColors)
-        await expect.poll(() => getComputedStyle(surface).boxShadow).not.toBe(restingShadow)
+        await expect
+          .poll(() => getComputedStyle(surface).outlineStyle)
+          .not.toBe(restingOutlineStyle)
         await input.click()
         await expect.poll(colors).toEqual(restingColors)
       } finally {

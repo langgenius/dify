@@ -65,7 +65,7 @@ const ToolCallItem: FC<Props> = ({
         <button
           type="button"
           className={cn(
-            'flex w-full items-center py-3 ps-1.5 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'flex w-full items-center py-3 ps-1.5 pe-3 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             !collapseState && 'pb-2!',
           )}
           onClick={() => setCollapseState(!collapseState)}

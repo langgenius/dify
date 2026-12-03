@@ -779,7 +779,7 @@ function ActivityDrawer({
                     </p>
                     <button
                       type="button"
-                      className="mt-3 system-xs-medium text-text-accent outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                      className="mt-3 system-xs-medium text-text-accent outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={clearFilters}
                     >
                       {tCommon(($) => $['operation.clear'])}

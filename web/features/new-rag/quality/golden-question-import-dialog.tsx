@@ -176,7 +176,7 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
             <label
               htmlFor="golden-question-csv-file"
               aria-label={t(($) => $['qualityPage.chooseCsv'], { ns: 'knowledgeQuality' })}
-              className="flex h-24 cursor-pointer items-center justify-center rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-center outline-hidden focus-within:ring-2 focus-within:ring-state-accent-solid"
+              className="flex h-24 cursor-pointer items-center justify-center rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg text-center outline-hidden focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid"
             >
               <input
                 id="golden-question-csv-file"
