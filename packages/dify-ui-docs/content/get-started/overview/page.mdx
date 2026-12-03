@@ -1,0 +1,20 @@
+---
+title: Overview
+description: What Dify UI is, what it builds on, and how this documentation is organized.
+---
+
+Dify UI is the design system of Dify's frontend: React primitives, design tokens, Tailwind CSS styles and the `cn()` utility. Most interactive primitives are thin, opinionated wrappers around [Base UI](https://base-ui.com/react) headless components. The package lives in the monorepo at `packages/dify-ui` and is consumed from source inside the workspace; it is not published to npm.
+
+## What Dify UI adds
+
+- Dify variants, sizes and tokens on top of the Base UI behavior, so call sites choose an appearance instead of writing one.
+- Convenience parts such as `DialogContent` and `SelectContent` that bundle a portal, positioning and the styled surface.
+- Contracts that span components: accessible names, forms, selection, overlays and styling.
+
+Upstream behavior stays owned by Base UI. Each API reference section links the Base UI part a component inherits its props from.
+
+## How these docs are organized
+
+- [Installation](/get-started/installation) sets up a workspace package to use Dify UI.
+- Components document one primitive per page: usage guidelines, anatomy, examples, keyboard interaction and a generated API reference. Start with [Button](/components/button), [Dialog](/components/dialog) or [Select](/components/select).
+- Every page has a Markdown version at the same path with a `.md` suffix. [llms.txt](/llms.txt) lists all pages and [llms-full.txt](/llms-full.txt) contains all of them in one file.

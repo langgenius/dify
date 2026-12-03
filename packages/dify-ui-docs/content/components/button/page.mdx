@@ -1,0 +1,62 @@
+---
+title: Button
+description: A button that triggers an action, with Dify variants, sizes and a pending state.
+---
+
+<Demo src="./demos/hero.tsx" />
+
+## Usage guidelines
+
+- Use `Button` for an action with a visible text label. An icon-only command uses `IconButton`, a persistent pressed state uses `Toggle`, and navigation uses a native link.
+- Keep one `primary` button per surface for the action the user most likely wants. Supporting actions use `secondary`; low-emphasis actions in toolbars and dense rows use `ghost` or `tertiary`.
+- Mark an action that deletes or discards data with `tone="destructive"`. The accent variants exist for highlighted secondary actions and do not take a destructive tone.
+- `Button` renders `type="button"`. Set `type="submit"` when it submits a form.
+- Do not render a link through `Button`. Reuse the look on a native anchor with `buttonVariants`.
+- Use `loading` for an action that was triggered and is now pending, and `disabled` for an action that is unavailable. They are separate facts and can both apply.
+
+## Anatomy
+
+```tsx
+import { Button } from '@langgenius/dify-ui/button'
+```
+
+```tsx
+<Button>
+  <span aria-hidden="true" className="i-ri-add-line size-4" />
+  Label
+</Button>
+```
+
+`Button` owns the spacing between its children, so call sites do not add icon margins or a `gap-*` class.
+
+## Examples
+
+### Variants and tones
+
+Six variants set the emphasis. `primary`, `secondary`, `tertiary` and `ghost` also take `tone="destructive"`.
+
+<Demo src="./demos/variants.tsx" />
+
+### Sizes
+
+`small`, `medium` (the default) and `large` set the height, padding and gap together.
+
+<Demo src="./demos/sizes.tsx" />
+
+### Loading
+
+`loading` blocks activation while the button keeps focus, and shows a decorative spinner. When the visible label changes during loading, give the label a stable ID and reference it with `aria-labelledby` so screen readers announce the new name.
+
+<Demo src="./demos/loading.tsx" />
+
+## Keyboard
+
+| Key     | Action                                                                                                                                       |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Enter` | Activates the button.                                                                                                                        |
+| `Space` | Activates the button.                                                                                                                        |
+| `Tab`   | Moves focus to the next control. A loading button stays in the tab order; a disabled button leaves it unless `focusableWhenDisabled` is set. |
+
+## API reference
+
+<ApiReference module="button" />

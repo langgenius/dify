@@ -1,0 +1,13 @@
+:root {
+  --docs-syntax-plain: var(--color-text-primary);
+  --docs-syntax-punctuation: var(--color-text-secondary);
+  --docs-syntax-comment: var(--color-text-tertiary);
+  --docs-syntax-keyword: var(--color-util-colors-violet-violet-700);
+  --docs-syntax-string: var(--color-util-colors-green-green-700);
+  --docs-syntax-function: var(--color-util-colors-blue-blue-700);
+  --docs-syntax-tag: var(--color-util-colors-red-red-700);
+  --docs-syntax-attribute: var(--color-util-colors-orange-orange-700);
+  --docs-syntax-constant: var(--color-util-colors-cyan-cyan-700);
+  --docs-syntax-type: var(--color-util-colors-teal-teal-700);
+  --docs-syntax-background: var(--color-background-section);
+}

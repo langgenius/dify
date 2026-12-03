@@ -46,6 +46,12 @@ const config: KnipConfig = {
       // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/plugins/icons.ts`.
       ignoreDependencies: ['@iconify-json/ri'],
     },
+    'packages/dify-ui-docs': {
+      // Demos are imported by the MDX pages that reference them, which knip does not follow.
+      entry: ['content/**/demos/*.tsx'],
+      // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/styles/icons.ts`.
+      ignoreDependencies: ['@iconify-json/ri'],
+    },
     'packages/image-resources': {
       // Paired with `vite-plus` (`vp test`) via catalog override.
       ignoreDependencies: ['vite'],

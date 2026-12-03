@@ -1,0 +1,62 @@
+---
+title: Installation
+description: Add Dify UI to a workspace package and load its styles.
+---
+
+## Add the dependency
+
+Dify UI is a private workspace package. Add it to the consuming package:
+
+```jsonc
+{
+  "dependencies": {
+    "@langgenius/dify-ui": "workspace:*",
+  },
+}
+```
+
+## Import components
+
+Import each component from its public subpath. The package has no root barrel:
+
+```tsx
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
+```
+
+## Load the styles
+
+Import Tailwind CSS and then the Dify UI stylesheet once, from the consumer's root stylesheet:
+
+```css
+@import 'tailwindcss';
+@import '@langgenius/dify-ui/styles.css';
+```
+
+When a workspace consumer scans Dify UI source directly, add an `@source` entry for the package's `src/` directory, resolved from that stylesheet:
+
+```css
+@source '../../packages/dify-ui/src';
+@source not '../../packages/dify-ui/src/**/*.{spec,test}.{ts,tsx}';
+```
+
+Components draw icons with `i-ri-*` classes, so the consumer registers the `@egoist/tailwindcss-icons` plugin with the `ri` collection.
+
+## Set the theme
+
+Tokens and the `dark:` variant read the `data-theme` attribute on `<html>`, set to `light` or `dark`. Tokens have no values without it.
+
+```html
+<html data-theme="light"></html>
+```
+
+## Isolate the application root
+
+Overlays render through a portal into `document.body` and set no z-index. Give the application root its own stacking context so application content cannot rise above them:
+
+```tsx
+<body>
+  <div className="isolate">{children}</div>
+</body>
+```
