@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -377,6 +377,58 @@ def test_a_cache_hit_without_an_expiry_is_admitted(
     ctx = auth.authenticate(token)
 
     assert ctx.expires_at is None
+    _assert_row_still_live(sqlite_session_factory, row_id)
+    assert _cache_entry(redis, token) != "invalid"
+
+
+_CACHED_OFFSETS: list[timezone] = [timezone(timedelta(hours=-8)), timezone(timedelta(hours=5, minutes=30))]
+
+
+@pytest.mark.parametrize("offset", _CACHED_OFFSETS, ids=str)
+def test_an_offset_aware_cache_expiry_in_the_past_is_converted_to_utc_and_refused(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    offset: timezone,
+) -> None:
+    """A cached expiry stamped in a non-UTC offset is refused once its UTC instant has passed:
+    converting (not relabeling) the UTC+05:30 wall time back lands before the frozen `now`,
+    while relabeling it as UTC would land 5.5 hours ahead and admit an expired token.
+    """
+    instant = datetime.now(UTC)
+    expired = (instant - timedelta(seconds=1)).astimezone(offset)
+    auth, redis, token, row_id = _cache_hit_over_a_live_row(sqlite_session_factory, expired)
+    _disable_bearer_rate_limit(monkeypatch)
+    monkeypatch.setattr("libs.oauth_bearer.datetime", _FrozenClock(instant))
+
+    with pytest.raises(InvalidBearerError):
+        auth.authenticate(token)
+
+    _assert_row_hard_expired(sqlite_session_factory, row_id)
+    assert _cache_entry(redis, token) == "invalid"
+
+
+@pytest.mark.parametrize("offset", _CACHED_OFFSETS, ids=str)
+def test_an_offset_aware_cache_expiry_in_the_future_is_converted_to_utc_and_admitted(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    offset: timezone,
+) -> None:
+    """A cached expiry stamped in a non-UTC offset is admitted at its original instant, published
+    as aware UTC: converting (not relabeling) the UTC-08:00 wall time back lands after the frozen
+    `now`, while relabeling it as UTC would land 8 hours earlier and refuse a live token.
+    """
+    instant = datetime.now(UTC)
+    expected = instant + timedelta(seconds=60)
+    future = expected.astimezone(offset)
+    auth, redis, token, row_id = _cache_hit_over_a_live_row(sqlite_session_factory, future)
+    _disable_bearer_rate_limit(monkeypatch)
+    monkeypatch.setattr("libs.oauth_bearer.datetime", _FrozenClock(instant))
+
+    ctx = auth.authenticate(token)
+
+    assert ctx.expires_at == expected
+    assert ctx.expires_at is not None
+    assert ctx.expires_at.tzinfo is UTC
     _assert_row_still_live(sqlite_session_factory, row_id)
     assert _cache_entry(redis, token) != "invalid"
 
