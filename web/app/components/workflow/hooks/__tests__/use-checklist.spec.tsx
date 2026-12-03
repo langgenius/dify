@@ -1153,13 +1153,19 @@ describe('useChecklist', () => {
 
 describe('useChecklistBeforePublish', () => {
   it.each([
-    { edition: 'CLOUD', depthLimit: 2, canPublish: false },
-    { edition: 'CLOUD', depthLimit: 3, canPublish: true },
-    { edition: 'CLOUD', depthLimit: null, canPublish: false },
-    { edition: 'COMMUNITY', depthLimit: null, canPublish: true },
+    {
+      edition: 'CLOUD',
+      depthLimit: 2,
+      expectedError: 'workflow.common.maxTreeDepth:{"depth":2}',
+    },
+    {
+      edition: 'CLOUD',
+      depthLimit: null,
+      expectedError: 'requestErrors.generic.unknown',
+    },
   ] as const)(
-    'checks a three-node branch on $edition against workspace depth $depthLimit',
-    async ({ edition, depthLimit, canPublish }) => {
+    'blocks publishing a three-node branch on $edition when workspace depth is $depthLimit',
+    async ({ edition, depthLimit, expectedError }) => {
       const queryClient = createChecklistQueryClient()
       seedSystemFeatures(queryClient, { deployment_edition: edition })
       seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
@@ -1170,13 +1176,29 @@ describe('useChecklistBeforePublish', () => {
       )
       const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
 
-      await act(async () =>
-        expect(await result.current.handleCheckBeforePublish()).toBe(canPublish),
+      await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(false))
+      expect(screen.getByText(expectedError)).toBeVisible()
+    },
+  )
+
+  it.each([
+    { edition: 'CLOUD', depthLimit: 3 },
+    { edition: 'COMMUNITY', depthLimit: null },
+  ] as const)(
+    'allows publishing a three-node branch on $edition when workspace depth is $depthLimit',
+    async ({ edition, depthLimit }) => {
+      const queryClient = createChecklistQueryClient()
+      seedSystemFeatures(queryClient, { deployment_edition: edition })
+      seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
+      const { nodes, edges } = buildConnectedGraph()
+      const { wrapper } = createChecklistWrapper(
+        { nodes: initialNodes(nodes, edges), edges },
+        { queryClient },
       )
-      if (depthLimit !== null && !canPublish)
-        expect(
-          screen.getByText(`workflow.common.maxTreeDepth:{"depth":${depthLimit}}`),
-        ).toBeVisible()
+      const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+
+      await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(true))
+      expect(screen.queryByText(/workflow\.common\.maxTreeDepth/)).not.toBeInTheDocument()
     },
   )
 
