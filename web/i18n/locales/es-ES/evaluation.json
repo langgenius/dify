@@ -171,6 +171,6 @@
   "results.title": "Detalles de la prueba",
   "title": "Evaluación",
   "unavailableUntilPublished": "Publica primero para configurar la evaluación.",
-  "upgradePreview.description": "Actualiza a un plan Professional o Team para configurar métricas y ejecutar pruebas por lotes con tus propios datos.",
-  "upgradePreview.title": "Estás viendo una vista previa de la evaluación con datos de ejemplo"
+  "upgradePreview.description": "Ejecuta pruebas por lotes con varias métricas para evaluar y mejorar el rendimiento.",
+  "upgradePreview.title": "Actualiza tu plan para evaluar tus aplicaciones, bases de conocimiento y agentes"
 }

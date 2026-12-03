@@ -695,6 +695,8 @@
   "panel.helpLink": "راهنما",
   "panel.locateNodeNotFound": "گره پیدا نشد: {{nodeId}}",
   "panel.locateNodeSuccess": "گره پیدا شد: {{title}}",
+  "panel.longestPath": "طولانی‌ترین مسیر ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "برای انتشار، این مسیر را به {{limit}} گره یا کمتر کوتاه کنید.",
   "panel.nextStep": "مرحله بعدی",
   "panel.nodePanel": "پنل تنظیمات گره",
   "panel.openWorkflow": "باز کردن گردش کار",

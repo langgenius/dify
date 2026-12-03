@@ -1636,6 +1636,11 @@ export type PlaintextSecretNotAllowedError = ErrorResponse & {
   status: 400
 }
 
+export type AgentVersionConflictError = ErrorResponse & {
+  code: 'agent_version_conflict_error'
+  status: 409
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -1648,11 +1653,6 @@ export type WorkflowComposerCopyFromRosterPayload = {
   idempotency_key?: string | null
   source_agent_id: string
   source_snapshot_id?: string | null
-}
-
-export type AgentVersionConflictError = ErrorResponse & {
-  code: 'agent_version_conflict_error'
-  status: 409
 }
 
 export type AgentComposerImpactResponse = {
@@ -9877,7 +9877,7 @@ export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerErrors = {
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9985,7 +9985,7 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterE
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 

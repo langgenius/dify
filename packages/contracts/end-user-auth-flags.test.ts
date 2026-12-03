@@ -3,7 +3,9 @@ import { zGetFeaturesResponse } from './generated/api/console/features/zod.gen.t
 
 describe('Console EndUser auth configuration contract', () => {
   it.each([false, true])('preserves Console configuration availability: %s', (enabled) => {
-    expect(zGetFeaturesResponse.parse({ end_user_auth_enabled: enabled })).toMatchObject({
+    expect(
+      zGetFeaturesResponse.parse({ end_user_auth_enabled: enabled, workflow_max_tree_depth: null }),
+    ).toMatchObject({
       end_user_auth_enabled: enabled,
     })
   })
@@ -11,6 +13,7 @@ describe('Console EndUser auth configuration contract', () => {
   it('does not infer Console availability from WebApp policies or a missing flag', () => {
     expect(
       zGetFeaturesResponse.safeParse({
+        workflow_max_tree_depth: null,
         account_login_enabled: true,
         allow_anonymous_end_user_auth: true,
       }).success,
@@ -18,6 +21,11 @@ describe('Console EndUser auth configuration contract', () => {
   })
 
   it.each([null, 'true', 'false', 0, 1])('rejects a non-boolean Console flag: %j', (value) => {
-    expect(zGetFeaturesResponse.safeParse({ end_user_auth_enabled: value }).success).toBe(false)
+    expect(
+      zGetFeaturesResponse.safeParse({
+        end_user_auth_enabled: value,
+        workflow_max_tree_depth: null,
+      }).success,
+    ).toBe(false)
   })
 })

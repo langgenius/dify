@@ -695,6 +695,8 @@
   "panel.helpLink": "Aide",
   "panel.locateNodeNotFound": "Nœud introuvable : {{nodeId}}",
   "panel.locateNodeSuccess": "Nœud localisé : {{title}}",
+  "panel.longestPath": "Chemin le plus long ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "Pour publier, réduisez ce chemin à {{limit}} nœuds ou moins.",
   "panel.nextStep": "Étape suivante",
   "panel.nodePanel": "Panneau de configuration du nœud",
   "panel.openWorkflow": "Ouvrir le flux de travail",

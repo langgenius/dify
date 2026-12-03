@@ -4371,8 +4371,8 @@ export default interface Resources {
     'results.title': 'Test Details'
     title: 'Evaluation'
     unavailableUntilPublished: 'Publish first to set up evaluation.'
-    'upgradePreview.description': 'Upgrade to a Professional or Team plan to configure metrics and run batch tests on your own data.'
-    'upgradePreview.title': "You're previewing Evaluation with sample data"
+    'upgradePreview.description': 'Run batch tests with multiple metrics to assess and improve performance.'
+    'upgradePreview.title': 'Upgrade to evaluate your apps, knowledge bases, and agents'
   }
   explore: {
     'appCard.try': 'Details'
@@ -8030,6 +8030,8 @@ export default interface Resources {
     'panel.helpLink': 'View Docs'
     'panel.locateNodeNotFound': 'Node not found: {{nodeId}}'
     'panel.locateNodeSuccess': 'Located node: {{title}}'
+    'panel.longestPath': 'Longest path ({{depth}}/{{limit}})'
+    'panel.longestPathOverLimit': 'Shorten this path to {{limit}} nodes or fewer to publish.'
     'panel.nextStep': 'Next Step'
     'panel.nodePanel': 'Node configuration panel'
     'panel.openWorkflow': 'Open Workflow'
@@ -8128,6 +8130,7 @@ export default interface Resources {
     'nodes.agent.outputVars.defaultValueNumberInvalid': 'Enter a valid number.'
     'nodes.agent.outputVars.defaultValueObjectInvalid': 'Enter a JSON object.'
     'nodes.agent.outputVars.defaultValuePlaceholder': 'Default value'
+    'nodes.agent.outputVars.defaultValueTypeMismatch': 'Enter a default value that matches the declared type.'
     'nodes.agent.outputVars.delete': 'Delete {{name}}'
     'nodes.agent.outputVars.descriptionLabel': 'Description'
     'nodes.agent.outputVars.descriptionPlaceholder': 'Add description'

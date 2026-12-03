@@ -35,6 +35,7 @@ from extensions.application_services.agent import (
     build_agent_observability,
     build_agent_resource_collection_service,
     build_agent_version_service,
+    build_workflow_composer,
 )
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
 from extensions.application_services.consumer import build_consumer_service
@@ -125,7 +126,6 @@ from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
-from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -144,14 +144,12 @@ from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
-from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
-from services.agent.workflow_composer_gateway import WorkflowComposerGateway
 from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
@@ -418,8 +416,7 @@ class ApplicationServices:
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
-    workflow_composer_queries: WorkflowComposer
-    workflow_composer: WorkflowComposerGateway
+    workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
@@ -896,7 +893,7 @@ def build_application_services(
     external_agents = build_external_agent_services(
         sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
     )
-    workflow_composer_store = WorkflowComposerRepository(session_factory=database_client)
+    workflow_composer_store, workflow_composer = build_workflow_composer(database_client=database_client)
 
     return ApplicationServices(
         consumer=build_consumer_service(
@@ -974,10 +971,7 @@ def build_application_services(
         ),
         app_generation=app_generation,
         workflow_composer_store=workflow_composer_store,
-        workflow_composer_queries=WorkflowComposer(
-            store=workflow_composer_store, workspace_tools=list_workspace_dify_tools
-        ),
-        workflow_composer=WorkflowComposerGateway(session_factory=database_client),
+        workflow_composer=workflow_composer,
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(

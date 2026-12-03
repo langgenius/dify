@@ -7,7 +7,8 @@ from typing import NamedTuple, Protocol, TypedDict
 
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from services.agent.app_composer_store import AgentComposerDatasetLabel, AgentComposerIdentity, AgentComposerSnapshot
-from services.entities.agent_entities import ComposerSaveStrategy, ComposerVariant
+from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
+from services.entities.app_entities import AppCreationSettings, CreateAppParams
 
 
 class WorkflowComposerTargetKind(StrEnum):
@@ -32,6 +33,14 @@ class WorkflowComposerSnippetMissingError(Exception):
 
 class WorkflowComposerCopyRejectedError(Exception):
     """The draft binding or roster source is ineligible for an inline copy."""
+
+
+class WorkflowComposerBindingChangedError(Exception):
+    """The binding or publication target changed before the prepared save could commit."""
+
+
+class WorkflowComposerRosterNameConflictError(Exception):
+    """The workspace already has a roster Agent with the requested name."""
 
 
 class WorkflowComposerSourceSnapshotChangedError(Exception):
@@ -91,6 +100,29 @@ class WorkflowComposerCandidateSource:
     datasets: Mapping[str, AgentComposerDatasetLabel] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class WorkflowComposerRosterSource:
+    """The draft and optional binding selected for a roster save, with its effective creation values."""
+
+    workflow_id: str
+    binding: WorkflowComposerBinding | None
+    params: CreateAppParams
+    soul: AgentSoulConfig
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowComposerCreatedApp:
+    app_id: str
+    agent_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowComposerRosterSaved:
+    state: WorkflowComposerState
+    created_app: WorkflowComposerCreatedApp
+    displaced_inline_agent_id: str | None
+
+
 class WorkflowComposerStore(Protocol):
     """Resolve tenant-owned targets and return detached Composer state."""
 
@@ -141,6 +173,58 @@ class WorkflowComposerStore(Protocol):
         self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, account_id: str
     ) -> WorkflowComposerCandidateSource:
         """Return detached metadata for an owned target, or empty data when its draft is absent."""
+        ...
+
+    def save_node_job(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+    ) -> WorkflowComposerState:
+        """Recheck ownership and atomically persist the authorized job and graph."""
+        ...
+
+    def version_publication_app_id(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, payload: ComposerSavePayload
+    ) -> str | None:
+        """Validate the selected version and return its roster binding target, if applicable."""
+        ...
+
+    def save_version(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+        expected_publication_app_id: str | None,
+    ) -> WorkflowComposerState:
+        """Recheck the publication scope and commit the version, bindings, Skills, and graph together."""
+        ...
+
+    def roster_save_source(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, payload: ComposerSavePayload
+    ) -> WorkflowComposerRosterSource:
+        """Resolve the owned draft and prepare the effective identity and Soul for roster creation."""
+        ...
+
+    def save_roster(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+        source: WorkflowComposerRosterSource,
+        settings: AppCreationSettings,
+        default_model: tuple[str, str] | None,
+    ) -> WorkflowComposerRosterSaved:
+        """Commit roster creation and node replacement together after rechecking the prepared source."""
         ...
 
 

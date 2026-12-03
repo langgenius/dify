@@ -695,6 +695,8 @@
   "panel.helpLink": "सहायता",
   "panel.locateNodeNotFound": "नोड नहीं मिला: {{nodeId}}",
   "panel.locateNodeSuccess": "नोड मिला: {{title}}",
+  "panel.longestPath": "सबसे लंबा पथ ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "प्रकाशित करने के लिए इस पथ को {{limit}} नोड या उससे कम तक छोटा करें।",
   "panel.nextStep": "अगला कदम",
   "panel.nodePanel": "नोड कॉन्फ़िगरेशन पैनल",
   "panel.openWorkflow": "वर्कफ़्लो खोलें",
