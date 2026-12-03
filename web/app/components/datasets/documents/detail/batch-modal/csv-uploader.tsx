@@ -1,15 +1,15 @@
 'use client'
+import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { FC } from 'react'
-import type { FileDropRejection } from '@/app/components/base/file-drop'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import SimplePieChart from '@/app/components/base/simple-pie-chart'
 import { toast } from '@/app/notifications'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -141,7 +141,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
               <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
               <div className="text-text-secondary">
                 {t(($) => $['list.batchModal.csvUploadTitle'], { ns: 'datasetDocuments' })}
-                <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+                <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent">
                   {t(($) => $['list.batchModal.browse'], { ns: 'datasetDocuments' })}
                 </FileDropTrigger>
               </div>
