@@ -6107,6 +6107,9 @@ export default interface Resources {
     'code.conversation_not_found': 'The conversation was not found.'
     'code.current_password_incorrect': 'The current password is incorrect.'
     'code.current_workspace_archived': 'The current workspace has been archived.'
+    'code.data_source_credential_validation_failed': 'Could not validate the data source credentials.'
+    'code.data_source_credential_validation_rate_limited': 'Too many credential validation requests. Try again shortly.'
+    'code.data_source_credential_validation_unavailable': 'Credential validation is temporarily unavailable. Try again later.'
     'code.dataset_concurrent_update': 'The knowledge base changed during the update. Refresh and try again.'
     'code.dataset_name_duplicate': 'A knowledge base with this name already exists. Choose another name.'
     'code.dataset_not_initialized': 'The knowledge base is still being initialized or indexed. Wait a moment and try again.'
@@ -6233,6 +6236,7 @@ export default interface Resources {
     'code.workflow_paused_in_blocking_mode': "The workflow paused for human input, which the blocking response mode doesn't support."
     'code.workspace_im_override_not_allowed': 'Workspace IM overrides require centrally managed bindings.'
     'code.workspace_member_limit_reached': "The workspace has reached its member limit, so this invitation can't be accepted right now."
+    'detail.requestId': '(Request ID: {{requestId}})'
     'forbidden.endUserLoginDisabled': "End User sign-in isn't enabled."
     'forbidden.executionDetails': "You don't have permission to view this tool's internal execution details."
     'forbidden.invalidOAuthContext': 'The authorization session is invalid. Start the authorization again.'
