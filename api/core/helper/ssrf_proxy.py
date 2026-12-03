@@ -13,7 +13,7 @@ client.
 import logging
 import time
 import urllib.request
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from http.client import HTTPResponse
@@ -359,17 +359,23 @@ def make_request(
     raise error
 
 
-def buffer_response(response: httpx.Response, *, max_response_bytes: int) -> httpx.Response:
-    """Consume one open identity response under a decoded byte limit and close its stream."""
+def buffer_response(
+    response: httpx.Response, *, max_response_bytes: int, check_deadline: Callable[[], object] | None = None
+) -> httpx.Response:
+    """Buffer an open identity response within the byte limit; close it even if the caller's deadline check raises."""
     if max_response_bytes <= 0:
         raise ValueError("max_response_bytes must be positive")
 
     try:
+        if check_deadline is not None:
+            check_deadline()
         content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
         if content_encoding not in {"", "identity"}:
             raise UnsupportedResponseEncodingError(f"content encoding {content_encoding} cannot be safely bounded")
         content = bytearray()
         for chunk in response.iter_bytes():
+            if check_deadline is not None:
+                check_deadline()
             if len(content) + len(chunk) > max_response_bytes:
                 raise ResponseTooLargeError(f"response exceeded {max_response_bytes} bytes")
             content.extend(chunk)

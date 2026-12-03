@@ -491,6 +491,7 @@ def test_input_moderation_direct_reply_completes_without_workflow_events(
         ("output", "", True, InvokeFrom.WEB_APP, True, True, "partial-succeeded"),
     ],
 )
+@pytest.mark.usefixtures("hosted_moderation_quota")
 def test_chatflow_model_failures_do_not_override_graphon_results(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,

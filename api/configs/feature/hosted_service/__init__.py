@@ -390,6 +390,29 @@ class HostedModerationConfig(BaseSettings):
         default=128 * 1024,
     )
 
+    HOSTED_MODERATION_BATCH_CONCURRENCY: PositiveInt = Field(
+        description="Concurrent hosted moderation batches per worker process for multi-batch checks; 1 is serial",
+        default=1,
+        le=16,
+    )
+
+    HOSTED_MODERATION_RPM_LIMIT: PositiveInt = Field(
+        description="Maximum hosted moderation requests per rolling minute across one shared Redis namespace",
+        default=5_000,
+    )
+
+    HOSTED_MODERATION_REQUEST_TIMEOUT_MS: PositiveInt = Field(
+        description="Maximum milliseconds for one admitted hosted moderation HTTP request, including its response body",
+        default=5_000,
+        le=120_000,
+    )
+
+    HOSTED_MODERATION_CHECK_TIMEOUT_MS: PositiveInt = Field(
+        description="Milliseconds shared by all live batches for queueing, RPM admission and HTTP response bodies",
+        default=15_000,
+        le=120_000,
+    )
+
     HOSTED_MODERATION_CACHE_TTL: NonNegativeInt = Field(
         description="TTL in seconds for batch moderation verdicts; 0 disables caching",
         default=600,
