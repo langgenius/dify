@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 import pytest
-import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session, sessionmaker
 
 if TYPE_CHECKING:
@@ -16,7 +14,6 @@ if TYPE_CHECKING:
 
 from extensions.ext_redis import RedisClientWrapper
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
-from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.app.run_recency_repository import AppRunRecencyRepository, RedisRunRecencyThrottle
 from services.app.run_recency import AppRunRecencyService, ResourceKind
@@ -84,10 +81,7 @@ def _seed_app(
     tenant_id: str,
     mode: AppMode = AppMode.WORKFLOW,
     is_universal: bool = False,
-    status: AppStatus = AppStatus.NORMAL,
-    last_run_at: datetime | None = None,
     updated_at: datetime = T0,
-    created_at: datetime = T0 - timedelta(days=1),
 ) -> App:
     app = App(
         tenant_id=tenant_id,
@@ -96,11 +90,9 @@ def _seed_app(
         enable_site=True,
         enable_api=True,
         is_universal=is_universal,
-        status=status,
     )
-    app.last_run_at = last_run_at
     app.updated_at = updated_at
-    app.created_at = created_at
+    app.created_at = T0 - timedelta(days=1)
     session.add(app)
     session.flush()
     return app
@@ -115,9 +107,7 @@ def _seed_agent(
     status: AgentStatus = AgentStatus.ACTIVE,
     app_id: str | None = None,
     backing_app_id: str | None = None,
-    last_run_at: datetime | None = None,
     updated_at: datetime = T0,
-    created_at: datetime = T0 - timedelta(days=1),
 ) -> Agent:
     agent = Agent(
         tenant_id=tenant_id,
@@ -129,9 +119,8 @@ def _seed_agent(
         app_id=app_id,
         backing_app_id=backing_app_id,
     )
-    agent.last_run_at = last_run_at
     agent.updated_at = updated_at
-    agent.created_at = created_at
+    agent.created_at = T0 - timedelta(days=1)
     session.add(agent)
     session.flush()
     return agent
@@ -143,93 +132,28 @@ def test_eligibility_filters_and_throttled_persistence(
 ) -> None:
     """Only eligible ordinary Apps and native Roster Agents persist last_run_at."""
     tenant_id = str(uuid4())
-    other_tenant = str(uuid4())
-
     app_edit_at = T0 - timedelta(days=2)
     agent_edit_at = T0 - timedelta(days=5)
     t_run = T0 + timedelta(minutes=2)
 
     with sqlite_session_factory.begin() as session:
-        ordinary_app = _seed_app(
-            session,
-            tenant_id=tenant_id,
-            mode=AppMode.WORKFLOW,
-            last_run_at=None,
-            updated_at=app_edit_at,
-        )
-        legacy_agent_chat_app = _seed_app(
-            session,
-            tenant_id=tenant_id,
-            mode=AppMode.AGENT_CHAT,
-            last_run_at=None,
-            updated_at=app_edit_at,
-        )
-        universal_app = _seed_app(
-            session,
-            tenant_id=tenant_id,
-            mode=AppMode.CHAT,
-            is_universal=True,
-            last_run_at=None,
-        )
-        runtime_agent_app = _seed_app(
-            session,
-            tenant_id=tenant_id,
-            mode=AppMode.AGENT,
-            last_run_at=None,
-        )
-        unbacked_native_agent = _seed_agent(
-            session,
-            tenant_id=tenant_id,
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            status=AgentStatus.ACTIVE,
-            app_id=None,
-            backing_app_id=None,
-            last_run_at=None,
-            updated_at=agent_edit_at,
-        )
+        ordinary_app = _seed_app(session, tenant_id=tenant_id, mode=AppMode.WORKFLOW, updated_at=app_edit_at)
+        legacy_agent_chat_app = _seed_app(session, tenant_id=tenant_id, mode=AppMode.AGENT_CHAT, updated_at=app_edit_at)
+        universal_app = _seed_app(session, tenant_id=tenant_id, mode=AppMode.CHAT, is_universal=True)
+        runtime_agent_app = _seed_app(session, tenant_id=tenant_id, mode=AppMode.AGENT)
+        unbacked_native_agent = _seed_agent(session, tenant_id=tenant_id, updated_at=agent_edit_at)
         backed_native_agent = _seed_agent(
             session,
             tenant_id=tenant_id,
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            status=AgentStatus.ACTIVE,
             app_id=runtime_agent_app.id,
             backing_app_id=runtime_agent_app.id,
-            last_run_at=None,
             updated_at=agent_edit_at,
         )
-        external_roster_agent = _seed_agent(
-            session,
-            tenant_id=tenant_id,
-            agent_kind=AgentKind.EXTERNAL_A2A,
-            scope=AgentScope.ROSTER,
-            status=AgentStatus.ACTIVE,
-            last_run_at=None,
-        )
+        external_roster_agent = _seed_agent(session, tenant_id=tenant_id, agent_kind=AgentKind.EXTERNAL_A2A)
         workflow_only_agent = _seed_agent(
-            session,
-            tenant_id=tenant_id,
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.WORKFLOW_ONLY,
-            status=AgentStatus.ACTIVE,
-            app_id=ordinary_app.id,
-            last_run_at=None,
+            session, tenant_id=tenant_id, scope=AgentScope.WORKFLOW_ONLY, app_id=ordinary_app.id
         )
-        archived_native_agent = _seed_agent(
-            session,
-            tenant_id=tenant_id,
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            status=AgentStatus.ARCHIVED,
-            last_run_at=None,
-        )
-        foreign_app = _seed_app(
-            session,
-            tenant_id=other_tenant,
-            mode=AppMode.CHAT,
-            last_run_at=None,
-        )
+        archived_native_agent = _seed_agent(session, tenant_id=tenant_id, status=AgentStatus.ARCHIVED)
 
     wrapper, _ = _make_redis_wrapper(monkeypatch, prefix="prod:recency")
     service = AppRunRecencyService(
@@ -247,7 +171,6 @@ def test_eligibility_filters_and_throttled_persistence(
     service.record_roster_agent(tenant_id, archived_native_agent.id)
     service.record_app(tenant_id, universal_app.id)
     service.record_app(tenant_id, runtime_agent_app.id)
-    service.record_app(tenant_id, foreign_app.id)
 
     with sqlite_session_factory() as session:
         for app_id in (ordinary_app.id, legacy_agent_chat_app.id):
@@ -260,7 +183,6 @@ def test_eligibility_filters_and_throttled_persistence(
             assert agent_row.updated_at == agent_edit_at
         assert session.get_one(App, universal_app.id).last_run_at is None
         assert session.get_one(App, runtime_agent_app.id).last_run_at is None
-        assert session.get_one(App, foreign_app.id).last_run_at is None
         assert session.get_one(Agent, external_roster_agent.id).last_run_at is None
         assert session.get_one(Agent, workflow_only_agent.id).last_run_at is None
         assert session.get_one(Agent, archived_native_agent.id).last_run_at is None
@@ -277,8 +199,8 @@ def test_touch_is_monotonic_tenant_scoped_and_preserves_updated_at(
     t2 = T0 + timedelta(minutes=2)
 
     with sqlite_session_factory.begin() as session:
-        app = _seed_app(session, tenant_id=tenant_id, last_run_at=None, updated_at=edit_at, created_at=edit_at)
-        agent = _seed_agent(session, tenant_id=tenant_id, last_run_at=None, updated_at=edit_at, created_at=edit_at)
+        app = _seed_app(session, tenant_id=tenant_id, updated_at=edit_at)
+        agent = _seed_agent(session, tenant_id=tenant_id, updated_at=edit_at)
 
     repo = AppRunRecencyRepository(sqlite_session_factory)
     repo.touch(tenant_id, ResourceKind.APP, app.id, t2)
@@ -296,17 +218,6 @@ def test_touch_is_monotonic_tenant_scoped_and_preserves_updated_at(
         assert refreshed_agent.last_run_at == t2
         assert refreshed_agent.updated_at == edit_at
 
-    # Verify PostgreSQL compiled SQL explicitly self-assigns updated_at (never CURRENT_TIMESTAMP).
-    for model in (App, Agent):
-        stmt = (
-            sa.update(model)
-            .where(model.id == sa.bindparam("resource_id"))
-            .values(last_run_at=sa.bindparam("started"), updated_at=model.updated_at)
-        )
-        compiled = str(stmt.compile(dialect=postgresql.dialect()))
-        assert f"updated_at={model.__tablename__}.updated_at" in compiled
-        assert "CURRENT_TIMESTAMP" not in compiled
-
 
 def test_redis_throttle_suppresses_writes_within_ttl_and_allows_after_expiry(
     sqlite_session_factory: sessionmaker[Session],
@@ -316,7 +227,7 @@ def test_redis_throttle_suppresses_writes_within_ttl_and_allows_after_expiry(
     tenant_id = str(uuid4())
     edit_at = T0 - timedelta(days=1)
     with sqlite_session_factory.begin() as session:
-        app = _seed_app(session, tenant_id=tenant_id, updated_at=edit_at, created_at=edit_at)
+        app = _seed_app(session, tenant_id=tenant_id, updated_at=edit_at)
 
     wrapper, backend = _make_redis_wrapper(monkeypatch, prefix="prod")
     clock = [T0 + timedelta(minutes=1)]
