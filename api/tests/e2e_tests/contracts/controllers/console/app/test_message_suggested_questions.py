@@ -185,6 +185,7 @@ def harness(
     redis = RedisClientWrapper()
     app_services = build_app_services(
         database_client=sqlite_session_factory,
+        redis=redis,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
         tracing_configs=AppTracingConfigService(
