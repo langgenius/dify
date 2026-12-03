@@ -31,7 +31,7 @@ export const DifyBuilderPanelHeader = ({
       <h2
         ref={titleRef}
         tabIndex={-1}
-        className="relative min-w-0 grow rounded-sm py-2 system-sm-semibold-uppercase text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="relative min-w-0 grow rounded-sm py-2 system-sm-semibold-uppercase text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         {t(($) => $.panelTitle, { ns: 'difyBuilder' })}
       </h2>

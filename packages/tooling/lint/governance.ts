@@ -6,6 +6,7 @@ type RuleEntry = NonNullable<OxlintConfig['rules']>[string]
 export const allowedInlineDisableRules = [
   'better-tailwindcss/enforce-logical-properties',
   'dify/no-always-open-overlay',
+  'dify/no-focus-ring',
   'dify/no-query-data-type-parameters',
   'dify/no-raw-reactflow-graph-write',
   'dify/require-i18n-namespace',

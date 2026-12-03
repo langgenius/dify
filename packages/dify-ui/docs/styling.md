@@ -104,10 +104,13 @@ when read-only, and the text cursor on a text entry area.
 
 ## Focus indicator
 
-`src/internal/focus.ts` owns the outer and inset focus-visible rings and the separated indicator
-for checked controls. Both ring constants include `focus-visible:outline-hidden`; do not repeat
-outline handling at their call sites. A package-wide interaction contract can have a shared style
-owner; visual similarity alone is not a reason to share constants. Keep component-specific selectors local.
+`src/internal/focus.ts` owns the outer, inset, and separated focus-visible outlines. All three
+constants set `outline-state-accent-solid` and `outline-offset` at rest so `transition-colors`
+does not animate the color in on focus and callers can switch an outer indicator to inset with
+`-outline-offset-2`, and they set `focus-visible:outline-solid` so `outline-hidden` on a base or
+caller class does not suppress the indicator. A package-wide interaction contract can have a shared
+style owner; visual similarity alone is not a reason to share constants. Keep component-specific
+selectors local.
 
 Controls own their focus indicator, so callers never write one. That includes every trigger that
 opens a surface (Popover, Menu, Collapsible, Combobox, Dialog, AlertDialog, Drawer); they

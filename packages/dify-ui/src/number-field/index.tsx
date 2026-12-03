@@ -26,6 +26,11 @@ const numberFieldGroupVariants = cva(
   [textControlGroupClassName, 'group/number-field items-stretch overflow-hidden'],
   {
     variants: {
+      /**
+       * The corner radius of the group.
+       * Pass the same size to the parts inside it.
+       * @default 'medium'
+       */
       size: {
         medium: 'rounded-lg',
         large: 'rounded-[10px]',
@@ -61,6 +66,11 @@ const numberFieldInputVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The padding and type scale of the input.
+       * Match the size of the surrounding group.
+       * @default 'medium'
+       */
       size: {
         medium: 'px-3 py-1.75 system-sm-regular',
         large: 'px-4 py-1.75 system-md-regular',
@@ -90,6 +100,11 @@ const numberFieldUnitVariants = cva(
   'flex shrink-0 items-center self-stretch system-sm-regular text-text-tertiary',
   {
     variants: {
+      /**
+       * The end padding of the unit.
+       * Match the size of the surrounding group.
+       * @default 'medium'
+       */
       size: {
         medium: 'pe-2',
         large: 'pe-2.5',
@@ -129,6 +144,11 @@ const numberFieldControlButtonVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The size of the button.
+       * Match the size of the surrounding group.
+       * @default 'medium'
+       */
       size: {
         medium: '',
         large: '',

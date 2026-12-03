@@ -151,7 +151,7 @@ export function EvaluationReport({
       <div className="flex h-6 items-center">
         <button
           type="button"
-          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onBack}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-4" />

@@ -40,7 +40,7 @@ export default function Sidebar({ current, categories, onClick, onCreateFromBlan
           <Separator className="my-2 h-[0.5px]" variant="gradient" />
           <button
             type="button"
-            className="flex w-full items-center gap-1 border-none bg-transparent px-3 py-1 text-start text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex w-full items-center gap-1 border-none bg-transparent px-3 py-1 text-start text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={onCreateFromBlank}
           >
             <span aria-hidden className="i-ri-sticky-note-add-line size-3.5" />
@@ -66,7 +66,7 @@ function CategoryItem({ category, active, onClick }: CategoryItemProps) {
         type="button"
         aria-pressed={active}
         className={cn(
-          'group flex h-8 w-full items-center gap-2 rounded-lg border-none bg-transparent p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden [&.active]:bg-state-base-active',
+          'group flex h-8 w-full items-center gap-2 rounded-lg border-none bg-transparent p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid [&.active]:bg-state-base-active',
           active && 'active',
         )}
         onClick={() => {

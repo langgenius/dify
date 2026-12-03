@@ -182,7 +182,7 @@ const Blocks = ({
                     <button
                       type="button"
                       aria-describedby={previewDescriptionId}
-                      className="flex h-8 w-full items-center rounded-lg px-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+                      className="flex h-8 w-full items-center rounded-lg px-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={() => onSelect(block.metaData.type)}
                     >
                       <BlockIcon className="me-2 shrink-0" type={block.metaData.type} />

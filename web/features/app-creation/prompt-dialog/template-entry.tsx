@@ -130,7 +130,7 @@ export function StarterTemplateEntry({
       <button
         type="button"
         disabled={disabled}
-        className="flex min-h-20 w-full items-start rounded-t-xl bg-background-body p-4 text-start transition-colors hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-none disabled:pointer-events-none"
+        className="flex min-h-20 w-full items-start rounded-t-xl bg-background-body p-4 text-start transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:pointer-events-none"
         onClick={onClick}
       >
         <span className="flex flex-col gap-1 md:max-w-70">

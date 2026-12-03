@@ -74,7 +74,7 @@ const ConditionCommonVariableSelector = ({
             <button
               type="button"
               key={v.value}
-              className="flex h-6 w-full items-center rounded-md px-2 text-start system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex h-6 w-full items-center rounded-md px-2 text-start system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => handleChange(v.value)}
             >
               <span

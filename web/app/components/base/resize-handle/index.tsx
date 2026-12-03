@@ -64,7 +64,7 @@ export default function ResizeHandle({
         onResize(next)
       }}
       className={cn(
-        'group/resize rounded-sm focus-visible:bg-state-accent-solid focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        'group/resize rounded-sm focus-visible:bg-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         className,
       )}
     />

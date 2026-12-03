@@ -218,7 +218,7 @@ export function DemoCanvasLayer({
                 name: demoUsers.alex.name,
                 count: visibleMessages - 1,
               })}
-              className="pointer-events-auto flex rounded-[13.5px] rounded-es-[3px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-default"
+              className="pointer-events-auto flex rounded-[13.5px] rounded-es-[3px] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-default"
             >
               <CommentMarker participants={participants} selected={threadShown} />
             </PopoverTrigger>

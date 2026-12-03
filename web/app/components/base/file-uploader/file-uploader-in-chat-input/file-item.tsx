@@ -120,7 +120,7 @@ export function FileItem({
           <button
             type="button"
             aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
-            className="size-4 border-none bg-transparent p-0 text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled"
+            className="size-4 border-none bg-transparent p-0 text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled"
             disabled={disabled || !onReUpload}
             onClick={() => onReUpload?.(id)}
           >

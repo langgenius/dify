@@ -113,10 +113,30 @@ function getPageItems({
 }
 
 type PaginationRootProps = Omit<useRender.ComponentProps<'nav'>, 'onChange'> & {
+  /**
+   * The current page, starting at 1.
+   * Values outside `1` to `totalPages` are clamped.
+   */
   page: number
+  /**
+   * The total number of pages.
+   * When it is 0 or less, the page controls render nothing.
+   */
   totalPages: number
+  /**
+   * Callback fired when the user navigates to a different page.
+   * Receives the clamped target page and is not called when the page does not change.
+   */
   onPageChange: (page: number) => void
+  /**
+   * The number of pages shown on each side of the current page before an ellipsis.
+   * @default 1
+   */
   siblingCount?: number
+  /**
+   * The number of pages always shown at the start and end of the page list.
+   * @default 1
+   */
   boundaryCount?: number
 }
 
@@ -215,10 +235,16 @@ function PaginationNavigation({ render, className, ...props }: PaginationNavigat
 }
 
 type PaginationPreviousProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The button content. Renders a left arrow icon when omitted.
+   */
   children?: React.ReactNode
 }
 
 type PaginationNextProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The button content. Renders a right arrow icon when omitted.
+   */
   children?: React.ReactNode
 }
 
@@ -298,7 +324,14 @@ function PaginationNext({
 }
 
 type PaginationPageJumpProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The accessible name of the page number input shown while editing.
+   * @default 'Page number'
+   */
   inputLabel?: string
+  /**
+   * The button content. Renders the current page and the total pages when omitted.
+   */
   children?: React.ReactNode
 }
 
@@ -435,7 +468,14 @@ function PaginationPageList({ render, className, ...props }: PaginationPageListP
 }
 
 type PaginationPageProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The page this button navigates to.
+   * Marked with `aria-current="page"` when it is the current page.
+   */
   page: number
+  /**
+   * The button content. Renders the page number when omitted.
+   */
   children?: React.ReactNode
 }
 
@@ -495,11 +535,31 @@ function PaginationEllipsis({ render, className, ...props }: PaginationEllipsisP
 }
 
 type PaginationPageSizeProps<Value extends number = number> = {
+  /**
+   * The selected page size.
+   */
   value: Value
+  /**
+   * The page sizes to choose from.
+   */
   options: readonly Value[]
+  /**
+   * Callback fired when a different page size is selected.
+   */
   onValueChange: (value: Value) => void
+  /**
+   * The visible label shown while the selector is hovered or focused.
+   * @default 'Items per page'
+   */
   label?: React.ReactNode
+  /**
+   * The accessible name of the page size options.
+   * @default 'Items per page'
+   */
   'aria-label'?: string
+  /**
+   * CSS class applied to the container element.
+   */
   className?: string
 }
 
@@ -541,22 +601,46 @@ function PaginationPageSize<Value extends number = number>({
 }
 
 type PaginationLabels = {
+  /**
+   * The accessible name of the previous page button.
+   * @default 'Previous page'
+   */
   previous?: string
+  /**
+   * The accessible name of the next page button.
+   * @default 'Next page'
+   */
   next?: string
+  /**
+   * Returns the accessible name of the page summary button that starts page number editing.
+   */
   editPageNumber?: (page: number, totalPages: number) => string
+  /**
+   * The accessible name of the page number input.
+   * @default 'Page number'
+   */
   pageNumberInput?: string
 }
 
-type PaginationPageSizeConfig<Value extends number = number> = {
-  value: Value
-  options: readonly Value[]
-  onValueChange: (value: Value) => void
-  label?: React.ReactNode
+type PaginationPageSizeConfig<Value extends number = number> = Pick<
+  PaginationPageSizeProps<Value>,
+  'value' | 'options' | 'onValueChange' | 'label'
+> & {
+  /**
+   * The accessible name of the page size options.
+   * @default 'Items per page'
+   */
   ariaLabel?: string
 }
 
 type PaginationProps<Value extends number = number> = Omit<PaginationRootProps, 'children'> & {
+  /**
+   * Accessible names for the built-in controls, usually translated strings.
+   */
   labels?: PaginationLabels
+  /**
+   * Renders a page size selector when provided.
+   */
   pageSize?: PaginationPageSizeConfig<Value>
 }
 
