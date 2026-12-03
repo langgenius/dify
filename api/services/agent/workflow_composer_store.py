@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import NamedTuple, Protocol, TypedDict
 
-from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from models.agent_config_entities import AgentCallCandidateRef, AgentSoulConfig, WorkflowNodeJobConfig
 from services.agent.app_composer_store import AgentComposerDatasetLabel, AgentComposerIdentity, AgentComposerSnapshot
 from services.entities.agent_entities import (
     ComposerCandidateReceipt,
@@ -132,6 +132,12 @@ class WorkflowComposerRosterSaved:
 
 class WorkflowComposerStore(Protocol):
     """Resolve tenant-owned targets and return detached Composer state."""
+
+    def call_agent_source(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str
+    ) -> tuple[str | None, tuple[AgentCallCandidateRef, ...]]:
+        """Read the effective parent and saved references without initializing Build state."""
+        ...
 
     def get(
         self,

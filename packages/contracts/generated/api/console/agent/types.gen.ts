@@ -325,6 +325,32 @@ export type AgentAppComposerResponse = {
   variant: 'agent_app'
 }
 
+export type CallTargetListResponse = {
+  can_connect_external: boolean
+  has_more: boolean
+  items: Array<CallTargetListItem>
+}
+
+export type CallTargetReadUnavailableError = ErrorResponse & {
+  code: 'call_target_read_unavailable'
+  status: 503
+}
+
+export type CallTargetReferencesResponse = {
+  items: Array<CallTargetReferenceStatus>
+}
+
+export type CallTargetCardResponse = {
+  can_edit: boolean
+  card: CallTargetCard
+  target: CallTargetIdentity
+}
+
+export type CallTargetNotFoundError = ErrorResponse & {
+  code: 'call_target_not_found'
+  status: 404
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -1159,6 +1185,35 @@ export type ComposerValidationFindingsResponse = {
   warnings?: Array<ComposerValidationWarningResponse>
 }
 
+export type CallTargetListItem = {
+  name: string
+  target: CallTargetIdentity
+  version_id: string
+}
+
+export type CallTargetReferenceStatus = {
+  name?: string | null
+  state: TargetState
+  target: CallTargetIdentity
+  version_id?: string | null
+}
+
+export type CallTargetCard = {
+  description: string
+  input_modes: Array<string>
+  inputs: Array<CallTargetInputResponse>
+  name: string
+  output_modes: Array<string>
+  skills: Array<CallTargetSkillResponse>
+  version?: string | null
+  version_id: string
+}
+
+export type CallTargetIdentity = {
+  id: string
+  kind: AgentCallCandidateKind
+}
+
 export type AgentComposerNodeJobCandidatesResponse = {
   declare_output_types?: Array<DeclaredOutputType>
   human_contacts?: Array<AgentHumanContactConfig>
@@ -1887,6 +1942,32 @@ export type WorkflowPreviousNodeOutputRef = {
   variable?: string | null
   variable_selector?: Array<string | number | number | boolean | null> | null
   [key: string]: unknown
+}
+
+export type TargetState =
+  | 'available'
+  | 'deleted'
+  | 'disabled'
+  | 'forbidden'
+  | 'not_connected'
+  | 'unavailable'
+  | 'unpublished'
+  | 'version_unavailable'
+
+export type CallTargetInputResponse = {
+  label: string
+  name: string
+  required: boolean
+  type: string
+}
+
+export type CallTargetSkillResponse = {
+  description: string
+  examples: Array<string>
+  id: string
+  input_modes: Array<string>
+  name: string
+  output_modes: Array<string>
 }
 
 export type DeclaredOutputType = 'array' | 'boolean' | 'file' | 'number' | 'object' | 'string'
@@ -3517,6 +3598,85 @@ export type PutAgentByAgentIdComposerResponses = {
 
 export type PutAgentByAgentIdComposerResponse =
   PutAgentByAgentIdComposerResponses[keyof PutAgentByAgentIdComposerResponses]
+
+export type GetAgentByAgentIdComposerCallAgentsData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: {
+    keyword?: string
+    kind?: 'dify' | 'external'
+    limit?: number
+    page?: number
+  }
+  url: '/agent/{agent_id}/composer/call-agents'
+}
+
+export type GetAgentByAgentIdComposerCallAgentsErrors = {
+  503: CallTargetReadUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdComposerCallAgentsError =
+  GetAgentByAgentIdComposerCallAgentsErrors[keyof GetAgentByAgentIdComposerCallAgentsErrors]
+
+export type GetAgentByAgentIdComposerCallAgentsResponses = {
+  200: CallTargetListResponse
+}
+
+export type GetAgentByAgentIdComposerCallAgentsResponse =
+  GetAgentByAgentIdComposerCallAgentsResponses[keyof GetAgentByAgentIdComposerCallAgentsResponses]
+
+export type GetAgentByAgentIdComposerCallAgentsReferencesData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/composer/call-agents/references'
+}
+
+export type GetAgentByAgentIdComposerCallAgentsReferencesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdComposerCallAgentsReferencesError =
+  GetAgentByAgentIdComposerCallAgentsReferencesErrors[keyof GetAgentByAgentIdComposerCallAgentsReferencesErrors]
+
+export type GetAgentByAgentIdComposerCallAgentsReferencesResponses = {
+  200: CallTargetReferencesResponse
+}
+
+export type GetAgentByAgentIdComposerCallAgentsReferencesResponse =
+  GetAgentByAgentIdComposerCallAgentsReferencesResponses[keyof GetAgentByAgentIdComposerCallAgentsReferencesResponses]
+
+export type GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardData = {
+  body?: never
+  path: {
+    agent_id: string
+    kind: string
+    target_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/composer/call-agents/{kind}/{target_id}/card'
+}
+
+export type GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardErrors = {
+  404: CallTargetNotFoundError | ErrorResponse
+  503: CallTargetReadUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardError =
+  GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardErrors[keyof GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardErrors]
+
+export type GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardResponses = {
+  200: CallTargetCardResponse
+}
+
+export type GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardResponse =
+  GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardResponses[keyof GetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardResponses]
 
 export type GetAgentByAgentIdComposerCandidatesData = {
   body?: never

@@ -16,6 +16,7 @@ from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_target_access import ConsoleAgentCallTargetAccess
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
@@ -82,6 +83,7 @@ from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -151,6 +153,7 @@ from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
+from services.agent_call_targets.service import CallTargetCatalog
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
@@ -262,6 +265,7 @@ from services.plugin.node_invocation import PluginNodeInvocationService
 from services.plugin.tool_invocation import PluginToolInvocationService
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
+from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.recommended_app_catalog_gateway import (
     BuiltinRecommendedAppCatalogGateway,
     RecommendedAppCatalogRouter,
@@ -417,6 +421,7 @@ class ApplicationServices:
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposer
+    call_target_catalog: CallTargetCatalog
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
@@ -972,6 +977,15 @@ def build_application_services(
         app_generation=app_generation,
         workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
+        call_target_catalog=CallTargetCatalog(
+            store=SQLAlchemyAgentCallTargetStore(session_factory=database_client),
+            access=ConsoleAgentCallTargetAccess(
+                workspaces=workspace_repository,
+                visibility=AgentListVisibilityGateway(members=rbac.members),
+                queries=rbac.queries,
+                external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
+            ),
+        ),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(

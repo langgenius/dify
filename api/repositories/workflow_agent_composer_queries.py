@@ -28,7 +28,12 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, effective_declared_outputs
+from models.agent_config_entities import (
+    AgentCallCandidateRef,
+    AgentSoulConfig,
+    WorkflowNodeJobConfig,
+    effective_declared_outputs,
+)
 from models.agent_soul_state import agent_soul_has_model
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
@@ -442,6 +447,7 @@ class WorkflowComposerRepository:
             version_note=payload.version_note,
             previous_snapshot_id=snapshot.id,
             home_snapshot_id=snapshot.home_snapshot_id,
+            summary=agent.description or None,
         )
         agent.active_config_snapshot_id = version.id
         agent.active_config_has_model = agent_soul_has_model(soul)
@@ -543,6 +549,24 @@ class WorkflowComposerRepository:
         with self._sessions() as session:
             datasets = read_composer_dataset_labels(session, tenant_id=tenant_id, dataset_ids=dataset_ids)
         return [dataset_id for dataset_id in dataset_ids if dataset_id not in datasets]
+
+    def call_agent_source(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str
+    ) -> tuple[str | None, tuple[AgentCallCandidateRef, ...]]:
+        """Read only the current tenant-owned Agent and its effective snapshot references."""
+        with self._sessions() as session:
+            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
+            workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id, for_update=True)
+            binding = find_workflow_composer_binding(
+                session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id
+            )
+            if binding is None:
+                return None, ()
+            agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=True)
+            version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, None)
+            if agent is None or version is None:
+                raise AgentComposerSnapshotMissingError
+            return agent.id, tuple(AgentSoulConfig.model_validate(version.config_snapshot_dict).call_agents)
 
     def candidate_source(
         self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, account_id: str

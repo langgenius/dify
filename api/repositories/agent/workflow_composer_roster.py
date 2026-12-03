@@ -156,6 +156,7 @@ def stage_roster_save(
         version_note=payload.version_note,
         home_snapshot_id=None,
         previous_snapshot_id=agent.active_config_snapshot_id,
+        summary=agent.description or None,
     )
     agent.active_config_snapshot_id = version.id
     agent.active_config_has_model = agent_soul_has_model(source.soul)

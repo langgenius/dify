@@ -955,6 +955,7 @@ class AgentAppRepository:
                 version_note=version_note,
                 previous_snapshot_id=source.active_snapshot_id,
                 home_snapshot_id=source.home_snapshot_id,
+                summary=agent.description or None,
             )
             agent.active_config_snapshot_id = version.id
             agent.active_config_has_model = agent_soul_has_model(soul)

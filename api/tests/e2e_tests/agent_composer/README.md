@@ -68,3 +68,24 @@ by the installation wrapper. The old-payload check omits delegation fields
 on an unmanaged save; it does not by itself prove compatibility with stored
 historical JSON or DSL/template import/export. Neither probe simulates a real
 network packet loss: the P1 case discards a successful committed response.
+
+`call_target_acceptance.py` checks candidate discovery, saved reference states
+and safe published Cards through both Composer owners. Run it as
+`python -m tests.e2e_tests.agent_composer.call_target_acceptance` from `api`.
+Use its `--help` for the three account coordinates, two trusted HTTPS peers,
+public model fixture configuration and output path. Passwords use the two
+variables above plus `COMPOSER_FOREIGN_ACCEPTANCE_PASSWORD`; the third account
+must own a separate workspace. No existing test credentials should be reused.
+
+Its required `--disconnect-helper` is an explicit test-owned Python script
+invoked with the newly created External asset UUID. The script must guard
+the isolated database, tenant and creator before clearing only that asset's
+active connection pointer. This represents preexisting disconnected data,
+and does not claim that a public disconnect mutation endpoint exists. All
+subsequent discovery, Card and saved-reference checks use normal HTTP reads.
+Disabled and deleted states use ordinary product mutation routes. Native
+fine-grained use/edit ACLs and transient repository failures need separate
+policy/controller fixtures when the local deployment has no Enterprise RBAC.
+The probe records these limits and does not claim browser UI or runtime
+dispatch coverage. API, PostgreSQL, Redis and HTTPS peers suffice; no worker
+or Agent backend is required for these reads.

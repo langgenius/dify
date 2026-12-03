@@ -1629,6 +1629,30 @@ export const zAgentVersionConflictError = zErrorResponse.and(
 )
 
 /**
+ * CallTargetReadUnavailableError
+ *
+ * Unable to read Call Agent targets. Try again.
+ */
+export const zCallTargetReadUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('call_target_read_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
+ * CallTargetNotFoundError
+ *
+ * Call Agent target not found.
+ */
+export const zCallTargetNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('call_target_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
  * WorkflowComposerCopyFromRosterPayload
  */
 export const zWorkflowComposerCopyFromRosterPayload = z.object({
@@ -3205,6 +3229,32 @@ export const zComposerSoulLockPayload = z.object({
 export const zComposerVariant = z.enum(['agent_app', 'workflow'])
 
 /**
+ * CallTargetIdentity
+ */
+export const zCallTargetIdentity = z.object({
+  id: z.string(),
+  kind: zAgentCallCandidateKind,
+})
+
+/**
+ * CallTargetListItem
+ */
+export const zCallTargetListItem = z.object({
+  name: z.string(),
+  target: zCallTargetIdentity,
+  version_id: z.string(),
+})
+
+/**
+ * CallTargetListResponse
+ */
+export const zCallTargetListResponse = z.object({
+  can_connect_external: z.boolean(),
+  has_more: z.boolean(),
+  items: z.array(zCallTargetListItem),
+})
+
+/**
  * ComposerCandidateCapabilities
  */
 export const zComposerCandidateCapabilities = z.object({
@@ -4593,6 +4643,82 @@ export const zAgentComposerNodeJobCandidatesResponse = z.object({
   declare_output_types: z.array(zDeclaredOutputType).optional(),
   human_contacts: z.array(zAgentHumanContactConfig).optional(),
   previous_node_outputs: z.array(zWorkflowPreviousNodeOutputRef).optional(),
+})
+
+/**
+ * TargetState
+ */
+export const zTargetState = z.enum([
+  'available',
+  'deleted',
+  'disabled',
+  'forbidden',
+  'not_connected',
+  'unavailable',
+  'unpublished',
+  'version_unavailable',
+])
+
+/**
+ * CallTargetReferenceStatus
+ */
+export const zCallTargetReferenceStatus = z.object({
+  name: z.string().nullish(),
+  state: zTargetState,
+  target: zCallTargetIdentity,
+  version_id: z.string().nullish(),
+})
+
+/**
+ * CallTargetReferencesResponse
+ */
+export const zCallTargetReferencesResponse = z.object({
+  items: z.array(zCallTargetReferenceStatus),
+})
+
+/**
+ * CallTargetInputResponse
+ */
+export const zCallTargetInputResponse = z.object({
+  label: z.string(),
+  name: z.string(),
+  required: z.boolean(),
+  type: z.string(),
+})
+
+/**
+ * CallTargetSkillResponse
+ */
+export const zCallTargetSkillResponse = z.object({
+  description: z.string(),
+  examples: z.array(z.string()),
+  id: z.string(),
+  input_modes: z.array(z.string()),
+  name: z.string(),
+  output_modes: z.array(z.string()),
+})
+
+/**
+ * CallTargetCard
+ */
+export const zCallTargetCard = z.object({
+  description: z.string(),
+  input_modes: z.array(z.string()),
+  inputs: z.array(zCallTargetInputResponse),
+  name: z.string(),
+  output_modes: z.array(z.string()),
+  skills: z.array(zCallTargetSkillResponse),
+  version: z.string().nullish(),
+  version_id: z.string(),
+})
+
+/**
+ * CallTargetCardResponse
+ */
+export const zCallTargetCardResponse = z.object({
+  can_edit: z.boolean(),
+  card: zCallTargetCard,
+  target: zCallTargetIdentity,
 })
 
 /**
@@ -9548,6 +9674,50 @@ export const zPutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerPath = z.obj
  */
 export const zPutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponse =
   zWorkflowAgentComposerResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsPath = z.object({
+  app_id: z.uuid(),
+  node_id: z.string(),
+})
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsQuery = z.object({
+  keyword: z.string().max(100).optional().default(''),
+  kind: z.enum(['dify', 'external']).optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(10000).optional().default(1),
+})
+
+/**
+ * Selectable Call Agents
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponse =
+  zCallTargetListResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesPath =
+  z.object({
+    app_id: z.uuid(),
+    node_id: z.string(),
+  })
+
+/**
+ * Saved Call Agent references
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponse =
+  zCallTargetReferencesResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardPath =
+  z.object({
+    app_id: z.uuid(),
+    kind: z.string(),
+    node_id: z.string(),
+    target_id: z.uuid(),
+  })
+
+/**
+ * Call Agent Card
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponse =
+  zCallTargetCardResponse
 
 export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesPath = z.object({
   app_id: z.uuid(),

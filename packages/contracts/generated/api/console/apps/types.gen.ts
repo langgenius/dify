@@ -1632,6 +1632,32 @@ export type AgentVersionConflictError = ErrorResponse & {
   status: 409
 }
 
+export type CallTargetListResponse = {
+  can_connect_external: boolean
+  has_more: boolean
+  items: Array<CallTargetListItem>
+}
+
+export type CallTargetReadUnavailableError = ErrorResponse & {
+  code: 'call_target_read_unavailable'
+  status: 503
+}
+
+export type CallTargetReferencesResponse = {
+  items: Array<CallTargetReferenceStatus>
+}
+
+export type CallTargetCardResponse = {
+  can_edit: boolean
+  card: CallTargetCard
+  target: CallTargetIdentity
+}
+
+export type CallTargetNotFoundError = ErrorResponse & {
+  code: 'call_target_not_found'
+  status: 404
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -3079,6 +3105,35 @@ export type ComposerSoulLockPayload = {
 
 export type ComposerVariant = 'agent_app' | 'workflow'
 
+export type CallTargetListItem = {
+  name: string
+  target: CallTargetIdentity
+  version_id: string
+}
+
+export type CallTargetReferenceStatus = {
+  name?: string | null
+  state: TargetState
+  target: CallTargetIdentity
+  version_id?: string | null
+}
+
+export type CallTargetCard = {
+  description: string
+  input_modes: Array<string>
+  inputs: Array<CallTargetInputResponse>
+  name: string
+  output_modes: Array<string>
+  skills: Array<CallTargetSkillResponse>
+  version?: string | null
+  version_id: string
+}
+
+export type CallTargetIdentity = {
+  id: string
+  kind: AgentCallCandidateKind
+}
+
 export type AgentComposerNodeJobCandidatesResponse = {
   declare_output_types?: Array<DeclaredOutputType>
   human_contacts?: Array<AgentHumanContactConfig>
@@ -4052,6 +4107,32 @@ export type WorkflowPreviousNodeOutputRef = {
   variable?: string | null
   variable_selector?: Array<string | number | number | boolean | null> | null
   [key: string]: unknown
+}
+
+export type TargetState =
+  | 'available'
+  | 'deleted'
+  | 'disabled'
+  | 'forbidden'
+  | 'not_connected'
+  | 'unavailable'
+  | 'unpublished'
+  | 'version_unavailable'
+
+export type CallTargetInputResponse = {
+  label: string
+  name: string
+  required: boolean
+  type: string
+}
+
+export type CallTargetSkillResponse = {
+  description: string
+  examples: Array<string>
+  id: string
+  input_modes: Array<string>
+  name: string
+  output_modes: Array<string>
 }
 
 export type AgentCliToolConfig = {
@@ -9870,6 +9951,91 @@ export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses = {
 
 export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponse =
   PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses[keyof PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsData = {
+  body?: never
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: {
+    keyword?: string
+    kind?: 'dify' | 'external'
+    limit?: number
+    page?: number
+  }
+  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents'
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsErrors = {
+  503: CallTargetReadUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponses = {
+  200: CallTargetListResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesData = {
+  body?: never
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references'
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponses = {
+  200: CallTargetReferencesResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardData =
+  {
+    body?: never
+    path: {
+      app_id: string
+      kind: string
+      node_id: string
+      target_id: string
+    }
+    query?: never
+    url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/{kind}/{target_id}/card'
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardErrors =
+  {
+    404: CallTargetNotFoundError | ErrorResponse
+    503: CallTargetReadUnavailableError | ErrorResponse
+    default: ErrorResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponses =
+  {
+    200: CallTargetCardResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponses]
 
 export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesData = {
   body?: never

@@ -907,6 +907,63 @@ Stop a running Agent App chat message generation
 | 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /agent/{agent_id}/composer/call-agents
+**List targets for an owned Agent App configuration**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/references
+**Check the saved references independently of the candidate list**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/{kind}/{target_id}/card
+**Read an available candidate's Card and independent edit capability**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [CallTargetNotFoundError](#calltargetnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /agent/{agent_id}/composer/candidates
 **Return mention candidates from tenant-scoped configuration and workspace tools**
 
@@ -5865,6 +5922,66 @@ Submit human input form preview for workflow
 | 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents
+**List targets for an owned Workflow Agent node**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references
+**Check the node's effective saved references exactly**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/{kind}/{target_id}/card
+**Read a safe version Card for the node's admitted target**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [CallTargetNotFoundError](#calltargetnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -26158,6 +26275,101 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | ButtonStyle | string | Button styles for user actions. |  |
 
+#### CallTargetCard
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| inputs | [ [CallTargetInputResponse](#calltargetinputresponse) ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
+| skills | [ [CallTargetSkillResponse](#calltargetskillresponse) ] |  | Yes |
+| version | string |  | No |
+| version_id | string |  | Yes |
+
+#### CallTargetCardResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_edit | boolean |  | Yes |
+| card | [CallTargetCard](#calltargetcard) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+
+#### CallTargetIdentity
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
+
+#### CallTargetInputResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| required | boolean |  | Yes |
+| type | string |  | Yes |
+
+#### CallTargetListItem
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | Yes |
+
+#### CallTargetListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_connect_external | boolean |  | Yes |
+| has_more | boolean |  | Yes |
+| items | [ [CallTargetListItem](#calltargetlistitem) ] |  | Yes |
+
+#### CallTargetNotFoundError
+
+Call Agent target not found.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallTargetNotFoundError |  | Call Agent target not found. |  |
+
+#### CallTargetReadUnavailableError
+
+Unable to read Call Agent targets. Try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallTargetReadUnavailableError |  | Unable to read Call Agent targets. Try again. |  |
+
+#### CallTargetReferenceStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | No |
+| state | [TargetState](#targetstate) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | No |
+
+#### CallTargetReferencesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [CallTargetReferenceStatus](#calltargetreferencestatus) ] |  | Yes |
+
+#### CallTargetSkillResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| examples | [ string ] |  | Yes |
+| id | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
+
 #### CannotOperateSelfError
 
 Cannot operate on yourself.
@@ -40710,6 +40922,12 @@ Tag type
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | name | string | Tag name | Yes |
+
+#### TargetState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TargetState | string |  |  |
 
 #### TenantAccountRole
 
