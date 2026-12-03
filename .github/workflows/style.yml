@@ -242,6 +242,17 @@ jobs:
         working-directory: .
         run: vp run knip:production-unused-check
 
+      - name: Audit newly added inline suppressions
+        if: github.event_name == 'pull_request' && inputs.base-rev != ''
+        working-directory: .
+        env:
+          BASE_REV: ${{ inputs.base-rev }}
+        run: |
+          if ! git merge-base "$BASE_REV" HEAD >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin "$BASE_REV" || true
+          fi
+          node ./packages/tooling/scripts/audit-inline-suppressions.ts --base "$BASE_REV"
+
   # Preserve the existing required check while build and static checks run in parallel.
   web-style:
     name: Web Style
