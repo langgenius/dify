@@ -160,53 +160,54 @@ function renderSnippet({
 const sidebar = () => within(screen.getByRole('complementary', { name: 'Snippet settings' }))
 const publishButton = () => screen.getByRole('button', { name: 'snippet.publishButton' })
 
-it.each([true, false])(
-  'respects edit permission in the canvas, sidebar and save-on-exit: %s',
-  async (canEdit) => {
-    const { unmount } = renderSnippet({ canEdit })
-    expect(screen.getByText('Draft transform')).toBeInTheDocument()
-    expect(sidebar().getByRole('link', { name: 'snippet.sectionOrchestrate' })).toHaveAttribute(
-      'href',
-      '/snippets/snippet-1/orchestrate',
-    )
-    if (canEdit) {
-      expect(publishButton()).toBeEnabled()
-      expect(
-        sidebar().getByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
-      ).toBeEnabled()
-    } else {
-      expect(
-        screen.queryByRole('button', { name: 'snippet.publishButton' }),
-      ).not.toBeInTheDocument()
-      expect(
-        sidebar().queryByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
-      ).not.toBeInTheDocument()
-    }
-    await act(async () => window.dispatchEvent(new Event('beforeunload')))
-    if (canEdit)
-      expect(api.save).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          params: { snippet_id: 'snippet-1' },
-          body: expect.objectContaining({ input_fields: fields }),
-        }),
-        { context: { keepalive: true } },
-      )
-    else expect(api.save).not.toHaveBeenCalled()
-    await act(async () => unmount())
-    if (canEdit) {
-      expect(api.save).toHaveBeenCalledTimes(2)
-      expect(api.save).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          params: { snippet_id: 'snippet-1' },
-          body: expect.objectContaining({
-            graph: expect.objectContaining({ nodes: [expect.objectContaining({ id: 'code' })] }),
-          }),
-        }),
-      )
-    } else expect(api.save).not.toHaveBeenCalled()
-  },
-)
+it('enables edit controls and saves on exit when user has edit permission', async () => {
+  const { unmount } = renderSnippet({ canEdit: true })
+  expect(screen.getByText('Draft transform')).toBeInTheDocument()
+  expect(sidebar().getByRole('link', { name: 'snippet.sectionOrchestrate' })).toHaveAttribute(
+    'href',
+    '/snippets/snippet-1/orchestrate',
+  )
+  expect(publishButton()).toBeEnabled()
+  expect(
+    sidebar().getByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
+  ).toBeEnabled()
+  await act(async () => window.dispatchEvent(new Event('beforeunload')))
+  expect(api.save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      params: { snippet_id: 'snippet-1' },
+      body: expect.objectContaining({ input_fields: fields }),
+    }),
+    { context: { keepalive: true } },
+  )
+  await act(async () => unmount())
+  expect(api.save).toHaveBeenCalledTimes(2)
+  expect(api.save).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      params: { snippet_id: 'snippet-1' },
+      body: expect.objectContaining({
+        graph: expect.objectContaining({ nodes: [expect.objectContaining({ id: 'code' })] }),
+      }),
+    }),
+  )
+})
+
+it('hides edit controls and skips save on exit without edit permission', async () => {
+  const { unmount } = renderSnippet({ canEdit: false })
+  expect(screen.getByText('Draft transform')).toBeInTheDocument()
+  expect(sidebar().getByRole('link', { name: 'snippet.sectionOrchestrate' })).toHaveAttribute(
+    'href',
+    '/snippets/snippet-1/orchestrate',
+  )
+  expect(screen.queryByRole('button', { name: 'snippet.publishButton' })).not.toBeInTheDocument()
+  expect(
+    sidebar().queryByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
+  ).not.toBeInTheDocument()
+  await act(async () => window.dispatchEvent(new Event('beforeunload')))
+  expect(api.save).not.toHaveBeenCalled()
+  await act(async () => unmount())
+  expect(api.save).not.toHaveBeenCalled()
+})
 
 it('edits the draft graph when a published version exists', () => {
   renderSnippet({ published: true })
