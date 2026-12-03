@@ -4129,8 +4129,11 @@ class TestWorkflowServiceCases:
             sqlite_session.add_all([source, edited])
             sqlite_session.commit()
 
+            flask_app = Flask(__name__)
+            flask_app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
+            db.init_app(flask_app)
             with (
-                patch("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine)),
+                flask_app.app_context(),
                 patch("services.workflow_service.enqueue_draft_node_execution_trace") as trace,
             ):
                 execution = service.run_draft_workflow_node(

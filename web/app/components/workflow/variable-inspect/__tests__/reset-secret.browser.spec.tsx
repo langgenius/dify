@@ -17,6 +17,10 @@ import Panel from '../panel'
 vi.unmock('react-i18next')
 
 const variableId = 'd24c8ea4-d9e1-4e47-856e-5d1eaad7a482'
+const refreshMessage = 'The variable type changed while you were editing. Refresh and try again.'
+const rejectEdit = () => {
+  throw apiError({ status: 409, code: 'conflict', message: refreshMessage })
+}
 const rejectReset = () => {
   throw apiError({
     status: 409,
@@ -29,13 +33,17 @@ setupFakeApi({
   console: {
     apps: {
       byAppId: {
-        workflows: { draft: { variables: { byVariableId: { reset: { put: rejectReset } } } } },
+        workflows: {
+          draft: {
+            variables: { byVariableId: { patch: rejectEdit, reset: { put: rejectReset } } },
+          },
+        },
       },
     },
   },
 })
 
-it('shows rerun guidance once and keeps the edited Secret when reset is refused', async () => {
+async function openVariable(edited: boolean) {
   const i18n = createInstance().use(initReactI18next)
   await i18n.init({
     lng: 'en-US',
@@ -74,7 +82,7 @@ it('shows rerun guidance once and keeps the edited Secret when reset is refused'
                 value_type: 'secret',
                 value: 'temporary-debug-value',
                 visible: true,
-                edited: true,
+                edited,
                 is_truncated: false,
               },
             ],
@@ -85,6 +93,10 @@ it('shows rerun guidance once and keeps the edited Secret when reset is refused'
   )
 
   await page.getByRole('button', { name: /credential/ }).click()
+}
+
+it('shows rerun guidance once and keeps the edited Secret when reset is refused', async () => {
+  await openVariable(true)
   await page.getByRole('button', { name: 'Reset to last run value' }).click()
 
   await expect
@@ -97,4 +109,15 @@ it('shows rerun guidance once and keeps the edited Secret when reset is refused'
   expect(page.getByRole('button', { name: 'Close notification' }).elements()).toHaveLength(1)
   await expect.element(page.getByRole('textbox')).toHaveValue('temporary-debug-value')
   await expect.element(page.getByText('Edited')).toBeVisible()
+})
+
+it('shows the refresh message once and keeps the saved value when an edit conflicts', async () => {
+  await openVariable(false)
+  const value = page.getByRole('textbox')
+  await value.fill('stale-edit')
+
+  await expect.element(page.getByRole('dialog', { name: refreshMessage })).toBeVisible()
+  expect(page.getByRole('button', { name: 'Close notification' }).elements()).toHaveLength(1)
+  await expect.element(value).toHaveValue('temporary-debug-value')
+  await expect.element(page.getByText('Edited')).not.toBeInTheDocument()
 })

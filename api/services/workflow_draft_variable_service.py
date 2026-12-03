@@ -92,6 +92,10 @@ class UpdateNotSupportedError(WorkflowDraftVariableError):
     pass
 
 
+class DraftVariableTypeChangedError(WorkflowDraftVariableError):
+    """A concurrent write changed the type used to parse the edit."""
+
+
 class DraftVarLoader(VariableLoader):
     # This implements the VariableLoader interface for loading draft variables.
     #
@@ -377,9 +381,13 @@ class WorkflowDraftVariableService:
         name: str | None = None,
         value: Segment | None = None,
     ) -> WorkflowDraftVariable:
+        """Apply an edit only if its value was parsed for the type of the locked draft."""
+        expected_value_type = variable.value_type
         variable = self._lock_variable_for_update(variable)
         previous_value_type = variable.value_type
         previous_value = variable.value
+        if value is not None and expected_value_type != previous_value_type:
+            raise DraftVariableTypeChangedError
         if not variable.editable:
             raise UpdateNotSupportedError(f"variable not support updating, id={variable.id}")
         if name is not None:

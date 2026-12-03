@@ -8,9 +8,14 @@ from flask_restx.swagger import Swagger
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.common.schema import register_response_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.workflow_draft_variable import VariableResetApi
+from controllers.console.app import workflow_draft_variable
+from controllers.console.app.workflow_draft_variable import (
+    VariableApi,
+    VariableResetApi,
+    WorkflowDraftVariableUpdatePayload,
+)
 from controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable import RagPipelineVariableResetApi
 from controllers.console.snippets.snippet_workflow_draft_variable import SnippetVariableResetApi
 from enums import DeploymentEdition, WorkflowKind
@@ -19,7 +24,7 @@ from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from fields.workflow_draft_variable_fields import WorkflowDraftVariableResponse
 from graphon.enums import WorkflowNodeExecutionStatus
-from graphon.variables.segments import SecretSegment, StringSegment
+from graphon.variables.segments import SecretSegment, Segment, StringSegment
 from graphon.variables.types import SegmentType
 from libs.external_api import ExternalApi
 from models import App, AppMode
@@ -52,8 +57,9 @@ def reset_api(
 
     api = ExternalApi(app, prefix="/console/api")
     register_response_schema_models(api.default_namespace, WorkflowDraftVariableResponse)
+    register_schema_models(api.default_namespace, WorkflowDraftVariableUpdatePayload)
     for route in console_ns.resources:
-        if route.resource in (VariableResetApi, RagPipelineVariableResetApi, SnippetVariableResetApi):
+        if route.resource in (VariableApi, VariableResetApi, RagPipelineVariableResetApi, SnippetVariableResetApi):
             # Flask-RESTX writes its endpoint and media types onto the resource class.
             local_resource = type(route.resource.__name__, (route.resource,), {})
             api.add_resource(local_resource, *route.urls)
@@ -145,11 +151,63 @@ def test_secret_reset_preserves_edited_output(
 def test_reset_routes_document_the_secret_conflict(reset_api: tuple[Flask, ExternalApi]) -> None:
     app, api = reset_api
     with app.test_request_context():
-        paths = Swagger(api).as_dict()["paths"]
-    assert len(paths) == 3
-    for operation in paths.values():
+        reset_operations = [
+            operation for path, operation in Swagger(api).as_dict()["paths"].items() if path.endswith("/reset")
+        ]
+    assert len(reset_operations) == 3
+    for operation in reset_operations:
         schema = operation["put"]["responses"]["409"]["content"]["application/json"]["schema"]
         assert {"$ref": "#/components/schemas/SecretVariableResetUnsupportedError"} in schema.get("anyOf", [schema])
+
+
+def test_stale_edit_preserves_secret_saved_by_concurrent_rerun(
+    reset_api: tuple[Flask, ExternalApi], sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, _ = reset_api
+    owner = make_app(app_id=str(uuid4()), mode=AppMode.WORKFLOW)
+    variable = WorkflowDraftVariable.new_node_variable(
+        app_id=owner.id,
+        user_id="account-1",
+        node_id="aggregate",
+        name="output",
+        value=StringSegment(value="old output"),
+        node_execution_id=str(uuid4()),
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all([owner, variable])
+
+    rerun_id = str(uuid4())
+    secret = SecretSegment(value="new-credential")
+    build_segment = workflow_draft_variable.build_segment_with_type
+
+    def finish_rerun_after_edit_is_parsed(value_type: SegmentType, value: object) -> Segment:
+        edit = build_segment(value_type, value)
+        with sqlite_session_factory.begin() as writer:
+            output = writer.get(WorkflowDraftVariable, variable.id)
+            assert output is not None
+            output.set_value(secret)
+            output.node_execution_id = rerun_id
+        return edit
+
+    monkeypatch.setattr(workflow_draft_variable, "build_segment_with_type", finish_rerun_after_edit_is_parsed)
+    response = app.test_client().patch(
+        f"/console/api/apps/{owner.id}/workflows/draft/variables/{variable.id}",
+        json={"name": "outdated name", "value": "outdated edit"},
+    )
+
+    assert response.status_code == 409
+    assert response.get_json() == {
+        "code": "conflict",
+        "message": "The variable type changed while you were editing. Refresh and try again.",
+        "status": 409,
+    }
+    with sqlite_session_factory() as session:
+        saved = session.get(WorkflowDraftVariable, variable.id)
+        assert saved is not None
+        assert saved.get_value(session=session) == secret
+        assert saved.name == "output"
+        assert saved.node_execution_id == rerun_id
+        assert saved.last_edited_at is None
 
 
 def test_system_variable_reset_reports_its_own_reason(

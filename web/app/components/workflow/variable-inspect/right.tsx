@@ -52,7 +52,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
 
   const handleValueChange = (varId: string, value: any) => {
     if (!currentNodeVar) return
-    editInspectVarValue(currentNodeVar.nodeId, varId, value)
+    void editInspectVarValue(currentNodeVar.nodeId, varId, value).catch(noop)
   }
 
   const resetValue = () => {

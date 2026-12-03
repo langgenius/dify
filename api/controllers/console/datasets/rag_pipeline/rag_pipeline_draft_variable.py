@@ -22,6 +22,7 @@ from controllers.console.app.workflow_draft_variable import (
     EnvironmentVariableListResponse,
     ensure_variable_access,
     reset_draft_variable,
+    update_draft_variable,
 )
 from controllers.console.datasets.wraps import get_rag_pipeline
 from controllers.console.wraps import (
@@ -301,8 +302,8 @@ class RagPipelineVariableApi(Resource):
                 case _:
                     pass
             new_value = build_segment_with_type(variable.value_type, raw_value)
-        draft_var_srv.update_variable(variable, name=new_name, value=new_value)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session))
+        updated = update_draft_variable(draft_var_srv, variable, name=new_name, value=new_value)
+        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(updated, session=session))
 
     @console_ns.response(204, "Variable deleted successfully")
     @_api_prerequisite

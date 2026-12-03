@@ -2932,7 +2932,7 @@
       "count": 2
     },
     "typescript/no-floating-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/workflow/variable-inspect/trigger.tsx": {

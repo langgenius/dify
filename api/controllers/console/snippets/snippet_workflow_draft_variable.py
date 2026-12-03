@@ -30,6 +30,7 @@ from controllers.console.app.workflow_draft_variable import (
     WorkflowDraftVariableUpdatePayload,
     ensure_variable_access,
     reset_draft_variable,
+    update_draft_variable,
     validate_node_id,
 )
 from controllers.console.snippets.snippet_workflow import get_snippet
@@ -263,8 +264,8 @@ class SnippetVariableApi(Resource):
                     access_controller=_file_access_controller,
                 )
             new_value = build_segment_with_type(variable.value_type, raw_value)
-        draft_var_srv.update_variable(variable, name=new_name, value=new_value)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session))
+        updated = update_draft_variable(draft_var_srv, variable, name=new_name, value=new_value)
+        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(updated, session=session))
 
     @console_ns.doc("delete_snippet_workflow_variable")
     @console_ns.doc(description="Delete a draft workflow variable (snippet scope)")

@@ -8,6 +8,7 @@ from flask import Response
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import Conflict
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import SimpleResultResponse
@@ -46,6 +47,7 @@ from fields.workflow_draft_variable_fields import (
     draft_variable_list_response_source,
     draft_variable_response_source,
 )
+from graphon.variables import Segment
 from graphon.variables.types import SegmentType
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -53,6 +55,7 @@ from libs.login import login_required
 from models import Account, App, AppMode
 from models.workflow import Workflow, WorkflowDraftVariable
 from services.workflow_draft_variable_service import (
+    DraftVariableTypeChangedError,
     SecretVariableResetError,
     VariableResetError,
     WorkflowDraftVariableList,
@@ -433,8 +436,8 @@ class VariableApi(Resource):
                 case _:
                     pass
             new_value = build_segment_with_type(variable.value_type, raw_value)
-        draft_var_srv.update_variable(variable, name=new_name, value=new_value)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session))
+        updated = update_draft_variable(draft_var_srv, variable, name=new_name, value=new_value)
+        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(updated, session=session))
 
     @console_ns.doc("delete_variable")
     @console_ns.doc(description="Delete a workflow variable")
@@ -492,6 +495,20 @@ class VariableResetApi(Resource):
         )
 
         return reset_draft_variable(session, draft_var_srv, draft_workflow, variable)
+
+
+def update_draft_variable(
+    service: WorkflowDraftVariableService,
+    variable: WorkflowDraftVariable,
+    *,
+    name: str | None,
+    value: Segment | None,
+) -> WorkflowDraftVariable:
+    """Apply an authorized edit, reporting a conflict if a rerun changed the variable type."""
+    try:
+        return service.update_variable(variable, name=name, value=value)
+    except DraftVariableTypeChangedError as exc:
+        raise Conflict("The variable type changed while you were editing. Refresh and try again.") from exc
 
 
 def reset_draft_variable(
