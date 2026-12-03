@@ -1,13 +1,17 @@
 import type { NavigationEntry } from './navigation'
-import { findNavigationEntry, navigationEntries, pageKey } from './navigation'
+import {
+  defaultEntry,
+  findNavigationEntry,
+  findSectionFirstEntry,
+  navigationEntries,
+  pageKey,
+} from './navigation'
 
-type DocLocation =
-  | { to: '/'; hash: string | undefined }
-  | {
-      to: '/$section/$slug'
-      params: Pick<NavigationEntry, 'section' | 'slug'>
-      hash: string | undefined
-    }
+type DocLocation = {
+  to: '/$section/$slug'
+  params: Pick<NavigationEntry, 'section' | 'slug'>
+  hash: string | undefined
+}
 
 const githubTree = 'https://github.com/langgenius/dify/tree/main/packages/dify-ui'
 
@@ -20,13 +24,18 @@ function isExternalHref(href: string) {
 function resolveDocHref(href: string): DocLocation | null {
   if (!href.startsWith('/')) return null
   const [pathname = '', hash] = href.split('#')
-  if (pathname === '/') return { to: '/', hash }
+  if (pathname === '/') return { ...entryLocation(defaultEntry), hash }
+  const sectionMatch = /^\/([a-z\d-]+)\/?$/.exec(pathname)
+  if (sectionMatch?.[1]) {
+    const first = findSectionFirstEntry(sectionMatch[1])
+    return first ? { ...entryLocation(first), hash } : null
+  }
   const match = /^\/([a-z\d-]+)\/([a-z\d-]+)\/?$/.exec(pathname)
   const section = match?.[1]
   const slug = match?.[2]
   const entry = section && slug ? findNavigationEntry(section, slug) : undefined
   if (!entry) return null
-  return { to: '/$section/$slug', params: { section: entry.section, slug: entry.slug }, hash }
+  return { ...entryLocation(entry), hash }
 }
 
 function entryLocation(entry: Pick<NavigationEntry, 'section' | 'slug'>) {

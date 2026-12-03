@@ -61,6 +61,10 @@
   & > :where([data-block], figure, [data-demo], [data-table], [role='note']) {
     @apply my-6;
   }
+
+  & > header + :where([data-block], figure, [data-demo], [data-table], [role='note'], p) {
+    @apply mt-0;
+  }
 }
 
 @layer base {
@@ -87,7 +91,7 @@
   }
 
   @media print {
-    header,
+    [data-site-header],
     nav {
       display: none;
     }

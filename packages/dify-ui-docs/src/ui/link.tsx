@@ -13,23 +13,11 @@ type TextLinkProps = React.ComponentProps<'a'>
 
 function TextLink({ href = '', className, children, ...props }: TextLinkProps) {
   const location = resolveDocHref(href)
-  if (location?.to === '/$section/$slug') {
+  if (location) {
     return (
       <Link
         to={location.to}
         params={location.params}
-        hash={location.hash}
-        className={cn(textLinkClassName, className)}
-        {...props}
-      >
-        {children}
-      </Link>
-    )
-  }
-  if (location?.to === '/') {
-    return (
-      <Link
-        to={location.to}
         hash={location.hash}
         className={cn(textLinkClassName, className)}
         {...props}

@@ -104,4 +104,51 @@ describe('Demo', () => {
     expect(screen.container.querySelector('[data-docs-demo]')).not.toBeNull()
     await expect.element(screen.getByRole('group', { name: 'broken.tsx' })).toBeVisible()
   })
+
+  it('centers narrow previews on both axes and aligns overflowing previews to the start edge', async () => {
+    const narrow = await render(
+      <div className="w-150">
+        <Demo>
+          <DemoPreview>
+            <div data-testid="narrow" className="h-12 w-40 shrink-0" />
+          </DemoPreview>
+        </Demo>
+      </div>,
+    )
+    const narrowPreview = narrow.container.querySelector<HTMLElement>('[data-docs-demo]')!
+    const narrowChild = narrow.getByTestId('narrow').element()
+    const narrowPreviewRect = narrowPreview.getBoundingClientRect()
+    const narrowChildRect = narrowChild.getBoundingClientRect()
+    expect(
+      Math.abs(
+        narrowChildRect.left -
+          narrowPreviewRect.left -
+          (narrowPreviewRect.right - narrowChildRect.right),
+      ),
+    ).toBeLessThanOrEqual(1)
+    expect(
+      Math.abs(
+        narrowChildRect.top -
+          narrowPreviewRect.top -
+          (narrowPreviewRect.bottom - narrowChildRect.bottom),
+      ),
+    ).toBeLessThanOrEqual(1)
+    await narrow.unmount()
+
+    const wide = await render(
+      <div className="w-72">
+        <Demo>
+          <DemoPreview>
+            <div data-testid="wide" className="h-12 w-120 shrink-0" />
+          </DemoPreview>
+        </Demo>
+      </div>,
+    )
+    const widePreview = wide.container.querySelector<HTMLElement>('[data-docs-demo]')!
+    const wideChild = wide.getByTestId('wide').element()
+    expect(widePreview.scrollWidth).toBeGreaterThan(widePreview.clientWidth)
+    expect(wideChild.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      widePreview.getBoundingClientRect().left,
+    )
+  })
 })

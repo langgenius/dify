@@ -1,8 +1,9 @@
 import type { NavigationEntry } from '../site/navigation'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useRouterState } from '@tanstack/react-router'
-import { navigationEntries } from '../site/navigation'
+import { Link, useRouterState } from '@tanstack/react-router'
+import { entryLocation } from '../site/links'
+import { defaultEntry, navigationEntries } from '../site/navigation'
 import { pagePath } from '../site/paths'
 import { InlineCode } from './inline-code'
 import { DocsMain } from './layout'
@@ -40,10 +41,12 @@ function NotFoundPage() {
   const suggestions = suggestPages(pathname)
   return (
     <DocsMain>
-      <article className="docs-prose pt-8 pb-24 lg:pt-10">
-        <h1 tabIndex={-1} className="docs-title text-text-primary outline-hidden">
-          Page not found
-        </h1>
+      <article className="docs-prose pt-8 pb-24 lg:pt-12">
+        <header className="mb-7">
+          <h1 tabIndex={-1} className="docs-title text-text-primary outline-hidden">
+            Page not found
+          </h1>
+        </header>
         <p>
           The page <InlineCode>{pathname}</InlineCode> doesn&apos;t exist. It may have moved or been
           renamed.
@@ -61,9 +64,9 @@ function NotFoundPage() {
           </p>
         )}
         <div className="mt-8 flex flex-wrap gap-3">
-          <a href="/" className={buttonVariants({ variant: 'primary' })}>
-            Go to introduction
-          </a>
+          <Link {...entryLocation(defaultEntry)} className={buttonVariants({ variant: 'primary' })}>
+            Go to overview
+          </Link>
           <DialogTrigger handle={searchHandle} render={<Button variant="secondary" />}>
             Search docs
           </DialogTrigger>

@@ -14,6 +14,7 @@ import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as SearchIndexDotjsonRouteImport } from './routes/search-index[.]json'
 import { Route as SpaShellRouteImport } from './routes/spa-shell'
+import { Route as SectionIndexRouteImport } from './routes/$section/index'
 import { Route as SectionSlugRouteImport } from './routes/$section/$slug'
 import { Route as SectionChar123slugChar125DotmdRouteImport } from './routes/$section/{$slug}[.]md'
 import { Route as InternalUiRouteImport } from './routes/internal/ui'
@@ -43,6 +44,11 @@ const SpaShellRoute = SpaShellRouteImport.update({
   path: '/spa-shell',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SectionIndexRoute = SectionIndexRouteImport.update({
+  id: '/$section/',
+  path: '/$section/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SectionSlugRoute = SectionSlugRouteImport.update({
   id: '/$section/$slug',
   path: '/$section/$slug',
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
   '/internal/ui': typeof InternalUiRoute
+  '/$section/': typeof SectionIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -79,6 +86,7 @@ export interface FileRoutesByTo {
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
   '/internal/ui': typeof InternalUiRoute
+  '/$section': typeof SectionIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -90,6 +98,7 @@ export interface FileRoutesById {
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
   '/internal/ui': typeof InternalUiRoute
+  '/$section/': typeof SectionIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -102,6 +111,7 @@ export interface FileRouteTypes {
     | '/$section/$slug'
     | '/$section/{$slug}.md'
     | '/internal/ui'
+    | '/$section/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -112,6 +122,7 @@ export interface FileRouteTypes {
     | '/$section/$slug'
     | '/$section/{$slug}.md'
     | '/internal/ui'
+    | '/$section'
   id:
     | '__root__'
     | '/'
@@ -122,6 +133,7 @@ export interface FileRouteTypes {
     | '/$section/$slug'
     | '/$section/{$slug}.md'
     | '/internal/ui'
+    | '/$section/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -133,6 +145,7 @@ export interface RootRouteChildren {
   SectionSlugRoute: typeof SectionSlugRoute
   SectionChar123slugChar125DotmdRoute: typeof SectionChar123slugChar125DotmdRoute
   InternalUiRoute: typeof InternalUiRoute
+  SectionIndexRoute: typeof SectionIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -172,6 +185,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SpaShellRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$section/': {
+      id: '/$section/'
+      path: '/$section'
+      fullPath: '/$section/'
+      preLoaderRoute: typeof SectionIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$section/$slug': {
       id: '/$section/$slug'
       path: '/$section/$slug'
@@ -205,6 +225,7 @@ const rootRouteChildren: RootRouteChildren = {
   SectionSlugRoute: SectionSlugRoute,
   SectionChar123slugChar125DotmdRoute: SectionChar123slugChar125DotmdRoute,
   InternalUiRoute: InternalUiRoute,
+  SectionIndexRoute: SectionIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

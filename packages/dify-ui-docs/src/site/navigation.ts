@@ -142,6 +142,30 @@ function findNavigationEntry(section: string, slug: string) {
   return navigationEntries.find((entry) => entry.section === section && entry.slug === slug)
 }
 
-export { findNavigationEntry, isSectionId, navigation, navigationEntries, pageKey }
+function findSectionFirstEntry(section: string) {
+  return navigationEntries.find((entry) => entry.section === section)
+}
 
-export type { NavigationEntry }
+const sectionFirstEntries: readonly NavigationEntry[] = navigation.flatMap((section) => {
+  const first = findSectionFirstEntry(section.id)
+  return first ? [first] : []
+})
+
+const defaultEntry: NavigationEntry = (() => {
+  const entry = findNavigationEntry('get-started', 'overview') ?? navigationEntries[0]
+  if (!entry) throw new Error('Navigation must define at least one documentation page')
+  return entry
+})()
+
+export {
+  defaultEntry,
+  findNavigationEntry,
+  findSectionFirstEntry,
+  isSectionId,
+  navigation,
+  navigationEntries,
+  pageKey,
+  sectionFirstEntries,
+}
+
+export type { NavigationEntry, SectionId }

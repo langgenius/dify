@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { pageContent } from '../../collections/page-content'
 import { findNavigationEntry, isSectionId } from '../../site/navigation'
-import { contentPath } from '../../site/paths'
+import { contentPath, markdownPath } from '../../site/paths'
 
 export const Route = createFileRoute('/$section/$slug')({
   params: {
@@ -15,6 +15,7 @@ export const Route = createFileRoute('/$section/$slug')({
     const page = await pageContent.preload(contentPath(entry))
     return {
       path: contentPath(entry),
+      markdownHref: markdownPath(entry),
       title: page.frontmatter.title,
       description: page.frontmatter.description,
     }
@@ -25,6 +26,9 @@ export const Route = createFileRoute('/$section/$slug')({
           { title: `${loaderData.title} · Dify UI` },
           { name: 'description', content: loaderData.description },
         ]
+      : [],
+    links: loaderData
+      ? [{ rel: 'alternate', type: 'text/markdown', href: loaderData.markdownHref }]
       : [],
   }),
   component: DocPage,

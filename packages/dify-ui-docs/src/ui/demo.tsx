@@ -58,7 +58,7 @@ function DemoPreview({ className, children, ...props }: React.ComponentProps<'di
     <div
       data-docs-demo=""
       className={cn(
-        'flex min-h-40 flex-wrap items-center justify-[safe_center] gap-4 overflow-x-auto bg-background-default p-6 sm:p-10',
+        'flex min-h-40 flex-wrap content-center items-center-safe justify-center-safe gap-4 overflow-x-auto overscroll-x-contain bg-background-default p-6 sm:p-10',
         className,
       )}
       {...props}

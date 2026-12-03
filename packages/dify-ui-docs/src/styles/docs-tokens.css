@@ -20,22 +20,26 @@
 }
 
 @utility docs-title {
-  font-size: 2rem;
+  font-size: 2.125rem;
   line-height: 2.5rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
 @utility docs-lead {
   font-size: 1.125rem;
   line-height: 1.75rem;
   font-weight: 400;
+  text-wrap: pretty;
 }
 
 @utility docs-h2 {
   font-size: 1.5rem;
   line-height: 2rem;
   font-weight: 600;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 @utility docs-h3 {

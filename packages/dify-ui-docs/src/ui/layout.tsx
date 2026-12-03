@@ -23,12 +23,12 @@ import {
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import * as React from 'react'
-import { githubTree } from '../site/links'
-import { findNavigationEntry, navigation } from '../site/navigation'
+import { entryLocation, githubTree } from '../site/links'
+import { defaultEntry, findNavigationEntry, navigation } from '../site/navigation'
 import { pagePath } from '../site/paths'
 import { CopyToastProvider } from './copy-button'
 import { focusRingClassName } from './focus'
-import { PageHeaderBar, PageNav } from './page-chrome'
+import { PageActions, PageNav } from './page-chrome'
 import { SearchDialog, SearchTrigger } from './search'
 import { SideNav, SideNavItem, SideNavLabel, SideNavList, SideNavSection } from './side-nav'
 import { ThemeToggle } from './theme-toggle'
@@ -51,23 +51,53 @@ function DifyLogo({ className }: { className?: string }) {
   )
 }
 
-function SiteLogo() {
-  const isHome = useRouterState({ select: (state) => state.location.pathname === '/' })
+function DifyWordmark() {
   return (
-    <Link
-      to="/"
-      aria-current={isHome ? 'page' : undefined}
-      aria-label="Dify UI home"
-      className={cn('-mx-1.5 flex h-8 items-center rounded-lg px-1.5', focusRingClassName)}
+    <span
+      aria-hidden="true"
+      className="inline-flex -translate-y-0.5 items-baseline gap-1.75 whitespace-nowrap"
     >
-      <span
+      <DifyLogo className="h-5.25 w-auto shrink-0 translate-y-[4.45px]" />
+      <svg
         aria-hidden="true"
-        className="text-[1.0625rem] leading-none font-medium whitespace-nowrap text-text-secondary"
+        viewBox="0 0 10 18"
+        className="h-[16.5px] w-[9px] shrink-0 text-text-quaternary"
       >
-        <DifyLogo className="inline-block h-5.5 w-12 align-[-0.292rem]" />
-        <span className="mx-2.5 inline-block h-4 w-px bg-divider-deep align-[0.042rem]" />
+        <line
+          x1="7.8"
+          y1="1.2"
+          x2="2.2"
+          y2="16.8"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+        />
+      </svg>
+      <span className="font-mono text-[1.09375rem] leading-none font-medium tracking-[0.02em] text-text-logo-text [font-variation-settings:'wght'_520]">
         UI
       </span>
+    </span>
+  )
+}
+
+const defaultPath = pagePath(defaultEntry)
+
+function SiteLogo() {
+  const isHome = useRouterState({ select: (state) => state.location.pathname === defaultPath })
+  return (
+    <Link
+      {...entryLocation(defaultEntry)}
+      aria-current={isHome ? 'page' : undefined}
+      aria-label="Dify UI home"
+      onClick={(event) => {
+        if (!isHome || event.defaultPrevented || event.metaKey || event.ctrlKey) return
+        event.preventDefault()
+        const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+        window.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' })
+      }}
+      className={cn('-mx-1.5 flex h-8 items-center rounded-lg px-1.5', focusRingClassName)}
+    >
+      <DifyWordmark />
     </Link>
   )
 }
@@ -142,7 +172,10 @@ function MobileNav() {
             finalFocus={() => !closedByNavigation.current}
           >
             <div className="flex h-14 shrink-0 items-center justify-between ps-5 pe-3">
-              <DrawerTitle className="system-md-semibold text-text-primary">Dify UI</DrawerTitle>
+              <DrawerTitle className="flex items-center">
+                <DifyWordmark />
+                <span className="sr-only">Dify UI</span>
+              </DrawerTitle>
               <DrawerClose
                 render={
                   <IconButton size="lg" aria-label="Close navigation">
@@ -170,7 +203,10 @@ function MobileNav() {
 
 function SiteHeader() {
   return (
-    <header className="fixed inset-x-0 top-0 z-1 flex h-14 items-center gap-2 border-b border-divider-subtle bg-background-default/90 px-4 backdrop-blur-sm lg:px-6">
+    <header
+      data-site-header=""
+      className="fixed inset-x-0 top-0 z-1 flex h-14 items-center gap-2 border-b border-divider-subtle bg-background-default/90 px-4 backdrop-blur-sm lg:px-6"
+    >
       <div className="lg:hidden">
         <MobileNav />
       </div>
@@ -297,12 +333,14 @@ function DocsArticle({ title, description, toc = [], children }: DocsArticleProp
   const entry = useCurrentEntry()
   return (
     <DocsMain toc={tocEntries(toc)}>
-      <article className="docs-prose pt-8 pb-24 lg:pt-10">
-        {entry && <PageHeaderBar entry={entry} />}
-        <h1 tabIndex={-1} className="docs-title text-text-primary outline-hidden">
-          {title}
-        </h1>
-        {description && <p className="docs-lead mt-2 mb-8 text-text-tertiary">{description}</p>}
+      <article className="docs-prose pt-8 pb-24 lg:pt-12">
+        <header className="mb-7">
+          <h1 tabIndex={-1} className="docs-title text-text-primary outline-hidden">
+            {title}
+          </h1>
+          {description && <p className="docs-lead mt-3 text-text-tertiary">{description}</p>}
+          {entry && <PageActions entry={entry} />}
+        </header>
         {children}
         {entry && <PageNav entry={entry} />}
       </article>
