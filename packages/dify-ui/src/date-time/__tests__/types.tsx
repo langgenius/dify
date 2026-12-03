@@ -135,7 +135,7 @@ export function pickerTypeContracts(
       onOpenChange={(_open, details) => {
         details.cancel()
         // @ts-expect-error The picker owns its animation lifecycle and exposes no unmount action.
-        details.preventUnmountOnClose()
+        void details.preventUnmountOnClose
       }}
     >
       {null}

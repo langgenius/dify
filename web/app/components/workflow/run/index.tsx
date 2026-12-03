@@ -11,7 +11,7 @@ import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { fetchRunDetail, fetchTracingList, getRunOwnerId } from '@/service/log'
 import { getExternalAgentInvocationId } from '../nodes/agent-v2/execution'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import OutputPanel from './output-panel'
 import ResultPanel from './result-panel'
 import StatusPanel from './status'
@@ -44,12 +44,13 @@ const RunPanel: FC<RunProps> = ({
   runOwner,
   runId,
 }) => {
-  const [currentTab, setCurrentTab] = useState<RunTab>(activeTab)
   const isListening = useStore((s) => s.isListening)
-
-  useEffect(() => {
+  const [currentTab, setCurrentTab] = useState<RunTab>(() => (isListening ? 'DETAIL' : activeTab))
+  const [prevIsListening, setPrevIsListening] = useState(isListening)
+  if (prevIsListening !== isListening) {
+    setPrevIsListening(isListening)
     if (isListening) setCurrentTab('DETAIL')
-  }, [isListening])
+  }
 
   return (
     <RunSession

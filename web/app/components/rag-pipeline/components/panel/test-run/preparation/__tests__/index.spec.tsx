@@ -12,6 +12,7 @@ import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType, PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -30,7 +31,7 @@ vi.mock('@/service/event-stream', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/event-stream')>()),
   streamEvents: api.stream,
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // Virtualizer measurement is supplied by the browser in production.
 vi.mock('@tanstack/react-virtual')
 
@@ -229,14 +230,14 @@ const setup = async () => {
   }
   const rendered = renderWorkflowFlowComponent(
     <NuqsTestingAdapter>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-      <DatasetDetailContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
         value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-1' }) }}
       >
         <DataSourceContext value={sourceStore}>
           <Preparation />
         </DataSourceContext>
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </NuqsTestingAdapter>,
     {
       nodes,

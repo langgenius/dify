@@ -96,24 +96,23 @@ describe('Configure page loading and access', () => {
     expect(view.onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('source')).toBe('shared-link')
   })
 
-  it.each([false, true])(
-    'gates Preview on the agent preview capability (enabled: %s)',
-    async (previewEnabled) => {
-      createEnvironment({ previewEnabled }).render('?mode=preview')
-      await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })
-      if (!previewEnabled) {
-        expect(modeButton('preview')).toBeDisabled()
-        expect(modeButton('build')).toBeChecked()
-        expect(
-          await screen.findByRole('textbox', { name: `${prefix}.build.inputPlaceholder` }),
-        ).toBeVisible()
-      } else {
-        expect(modeButton('preview')).toBeEnabled()
-        expect(modeButton('preview')).toBeChecked()
-        expect(chatInput('preview')).toBeVisible()
-      }
-    },
-  )
+  it('falls back to Build when the agent preview capability is disabled', async () => {
+    createEnvironment({ previewEnabled: false }).render('?mode=preview')
+    await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })
+    expect(modeButton('preview')).toBeDisabled()
+    expect(modeButton('build')).toBeChecked()
+    expect(
+      await screen.findByRole('textbox', { name: `${prefix}.build.inputPlaceholder` }),
+    ).toBeVisible()
+  })
+
+  it('opens Preview when the agent preview capability is enabled', async () => {
+    createEnvironment({ previewEnabled: true }).render('?mode=preview')
+    await screen.findByRole('textbox', { name: `${prefix}.prompt.label` })
+    expect(modeButton('preview')).toBeEnabled()
+    expect(modeButton('preview')).toBeChecked()
+    expect(chatInput('preview')).toBeVisible()
+  })
 
   it.each([
     [AgentPermission.Edit, true, false, false],

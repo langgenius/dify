@@ -1,21 +1,19 @@
-"""Connect Console workflow and snippet Composer routes to the remaining legacy operations."""
+"""Connect Workflow and Snippet Composer saves to legacy persistence."""
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
 from repositories.workflow_agent_composer_queries import require_workflow_composer_target
 from services.agent.composer_service import AgentComposerService
-from services.agent.composer_tools import list_workspace_dify_tools
-from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.workflow_composer_store import WorkflowComposerTarget
-from services.entities.agent_entities import ComposerCandidatesResponse, ComposerSavePayload
+from services.entities.agent_entities import ComposerSavePayload
 
 
 class WorkflowComposerGateway:
-    """Own sessions around the remaining legacy operations.
+    """Own sessions around the remaining legacy save operation.
 
     TODO: Replace the legacy command paths once binding and snapshot writes,
-    KnowledgeFS authorization, tool discovery and retirement have explicit owners.
+    KnowledgeFS authorization and retirement have explicit owners.
     """
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
@@ -37,29 +35,3 @@ class WorkflowComposerGateway:
                 account_id=context.account_id,
                 payload=payload,
             )
-
-    def validate(
-        self, context: RequestContext, target: WorkflowComposerTarget, *, payload: ComposerSavePayload
-    ) -> dict[str, object]:
-        """Validate publish rules and dataset ownership without changing the draft."""
-        tenant_id = context.active_workspace_id
-        with self._sessions() as session:
-            require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
-            ComposerConfigValidator.validate_publish_payload(payload)
-            AgentComposerService.validate_knowledge_datasets(
-                session=session, tenant_id=tenant_id, agent_soul=payload.agent_soul
-            )
-        return {"result": "success", "errors": [], **AgentComposerService.collect_validation_findings(payload=payload)}
-
-    def candidates(
-        self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str
-    ) -> ComposerCandidatesResponse:
-        """Materialize workflow candidates before calling the workspace plugin discovery API."""
-        tenant_id = context.active_workspace_id
-        with self._sessions() as session:
-            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
-            response = AgentComposerService.prepare_workflow_candidates(
-                session=session, tenant_id=tenant_id, app_id=app_id, node_id=node_id, user_id=context.account_id
-            )
-        tools = list_workspace_dify_tools(tenant_id=tenant_id, user_id=context.account_id)
-        return AgentComposerService.attach_workflow_candidate_tools(response, tools)

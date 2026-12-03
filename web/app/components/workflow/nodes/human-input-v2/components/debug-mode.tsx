@@ -15,7 +15,7 @@ import {
 } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ContactChannelIcon } from '@/features/contacts/management/channel-icon'
 import { isHumanInputV2DebugChannel } from '../types'
@@ -32,7 +32,6 @@ const DebugMode = ({ value, onChange, readonly, email }: DebugModeProps) => {
   const { t } = useTranslation(['workflow', 'contacts', 'common'])
   const errorId = useId()
   const cardRef = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
   const configured = useConfiguredChannels()
   const channels = value.channels as string[]
   const unsupported = channels.filter((channel) => !isHumanInputV2DebugChannel(channel))
@@ -79,12 +78,12 @@ const DebugMode = ({ value, onChange, readonly, email }: DebugModeProps) => {
             </InfotipContent>
           </Infotip>
         </div>
-        <Popover open={open} onOpenChange={(nextOpen) => !readonly && setOpen(nextOpen)}>
+        <Popover>
           <PopoverTrigger
+            disabled={readonly}
             render={
               <IconButton
                 aria-describedby={selected.length ? `${errorId}-selected` : undefined}
-                disabled={readonly}
                 aria-label={t(($) => $['nodes.humanInputV2.debug.configure'], { ns: 'workflow' })}
                 className="relative h-6 w-auto shrink-0 gap-1 rounded-lg px-1 data-popup-open:bg-state-base-hover"
               >

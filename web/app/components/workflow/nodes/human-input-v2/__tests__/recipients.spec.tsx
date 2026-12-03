@@ -404,6 +404,14 @@ describe('recipient selection through generated queries', () => {
     expect(await screen.findByText('7')).toBeVisible()
   })
 
+  it('shows the workspace recipient count in the picker to a directory manager', async () => {
+    const user = userEvent.setup()
+    renderContactOwner(<Harness />, ['contact.manage'])
+    await openPicker(user)
+    const workspace = await screen.findByRole('gridcell', { name: 'QA workspace' })
+    expect(await within(workspace).findByText('7')).toBeVisible()
+  })
+
   it('selects all workspace contacts without reading the directory for a count', async () => {
     const user = userEvent.setup()
     const observe = vi.fn()

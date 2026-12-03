@@ -1,11 +1,11 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import * as React from 'react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { readString } from 'react-papaparse'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 
 type Props = Readonly<{
   onParsed: (data: string[][]) => void
@@ -46,7 +46,7 @@ const CSVReader: FC<Props> = ({ onParsed }) => {
     activeReaderRef.current = reader
     reader.addEventListener('load', () => {
       activeReaderRef.current = null
-      readString<string[]>(String(reader.result), {
+      readString<string[]>(typeof reader.result === 'string' ? reader.result : '', {
         complete: (results) => onParsed(results.data),
       })
     })
@@ -80,7 +80,7 @@ const CSVReader: FC<Props> = ({ onParsed }) => {
         {acceptedFile ? (
           <FileDropTrigger
             aria-describedby={error ? errorId : undefined}
-            className="flex size-full items-center space-x-2 rounded-xl px-6 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex size-full items-center space-x-2 rounded-xl px-6 text-start"
           >
             <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
             <span className="flex w-0 grow">
@@ -94,7 +94,7 @@ const CSVReader: FC<Props> = ({ onParsed }) => {
         ) : (
           <FileDropTrigger
             aria-describedby={error ? errorId : undefined}
-            className="flex size-full items-center justify-center space-x-2 rounded-xl focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex size-full items-center justify-center space-x-2 rounded-xl"
           >
             <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
             <span className="text-text-tertiary">

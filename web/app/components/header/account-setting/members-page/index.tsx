@@ -16,6 +16,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -383,7 +384,10 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     {canManageMembers && <td />}
                   </tr>
                 </thead>
-                <tbody aria-busy={isPaging || undefined}>
+                <tbody
+                  aria-busy={isPaging || undefined}
+                  className={cn(isPaging && 'opacity-60 transition-opacity')}
+                >
                   {joinedAccounts.map((account) => (
                     <MemberRow
                       key={account.id}

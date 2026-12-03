@@ -126,11 +126,11 @@ describe('pluginManifestInMarketToPluginProps', () => {
     name: 'market-plugin',
     org: 'market-org',
     icon: '/market-icon.png',
-    label: { 'en-US': 'Market Plugin' } as Record<string, string>,
+    label: { 'en-US': 'Market Plugin' },
     category: PluginCategoryEnum.tool,
     version: '1.0.0',
     latest_version: '1.2.0',
-    brief: { 'en-US': 'Market plugin description' } as Record<string, string>,
+    brief: { 'en-US': 'Market plugin description' },
     introduction: 'Full introduction text',
     verified: true,
     install_count: 5000,
@@ -138,6 +138,16 @@ describe('pluginManifestInMarketToPluginProps', () => {
     verification: { authorized_category: 'langgenius' },
     from: 'marketplace',
     ...overrides,
+  })
+
+  it('preserves a declared marketplace dark asset when previewing a GitHub-sourced plugin', () => {
+    const manifest = createMockPluginManifestInMarket({
+      from: 'github',
+      icon_dark: '_assets/night/logo.svg',
+    })
+    expect(pluginManifestInMarketToPluginProps(manifest).icon_dark).toMatch(
+      /\/plugins\/market-org\/market-plugin\/_assets\/night\/logo.svg$/,
+    )
   })
 
   it('uses the latest marketplace version and marketplace metadata for the card', () => {

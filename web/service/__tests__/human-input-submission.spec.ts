@@ -15,9 +15,10 @@ it('reports a disposed or failed reconnect instead of treating it as a successfu
 it('times out when workflow readiness never arrives', async () => {
   vi.useFakeTimers()
   const pending = prepareHumanInputFormSubmission(() => new Promise<boolean>(() => {}))
-  const assertion = expect(pending).rejects.toBeInstanceOf(HumanInputSubmissionPreparationError)
-  await vi.advanceTimersByTimeAsync(15_000)
-  await assertion
+  await Promise.all([
+    expect(pending).rejects.toBeInstanceOf(HumanInputSubmissionPreparationError),
+    vi.advanceTimersByTimeAsync(15_000),
+  ])
 })
 
 it('clears its timeout after readiness succeeds', async () => {

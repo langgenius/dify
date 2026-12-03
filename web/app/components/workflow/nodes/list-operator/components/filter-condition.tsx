@@ -185,7 +185,7 @@ const ValueInput = ({
         onFocusChange={handleFocusChange}
         placeholder={
           !readOnly
-            ? t(($) => $['nodes.http.insertVarPlaceholder'], { ns: 'workflowIntegrations' })!
+            ? t(($) => $['nodes.http.insertVarPlaceholder'], { ns: 'workflowIntegrations' })
             : ''
         }
         placeholderClassName="truncate leading-[21px]!"

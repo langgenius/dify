@@ -1,16 +1,16 @@
 'use client'
 
-import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { AppListCreationDialog } from './app-list-creation-modals'
+import type { AppListQuery } from './queries'
 import type { AppListUrlQuery } from './query-params'
+import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { CheckResultToast } from '@/hooks/use-pay'
@@ -20,6 +20,7 @@ import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
+import { buildAppListQueryInput } from './queries'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
 
 const TagManagementDialog = dynamic(
@@ -37,7 +38,6 @@ const isPushedCreationEntry = () => window.history.state?.[PUSHED_CREATION_ENTRY
 const markPushedCreationEntry = () =>
   window.history.replaceState({ ...window.history.state, [PUSHED_CREATION_ENTRY]: true }, '')
 
-type AppListQuery = NonNullable<GetAppsData['query']>
 type AppListSortBy = NonNullable<AppListQuery['sort_by']>
 type AppListCategory = AppListUrlQuery['category']
 
@@ -71,15 +71,14 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     creatorIDs.length > 0
 
   const appListQuery = useMemo<AppListQuery>(
-    () => ({
-      page: 1,
-      limit: 30,
-      name: debouncedKeywords,
-      sort_by: sortBy,
-      ...(tagIDs.length ? { tag_ids: tagIDs } : {}),
-      ...(creatorIDs.length ? { creator_ids: creatorIDs } : {}),
-      ...(category !== 'all' ? { mode: category } : {}),
-    }),
+    () =>
+      buildAppListQueryInput({
+        category,
+        creatorIDs,
+        keywords: debouncedKeywords,
+        sort_by: sortBy,
+        tagIDs,
+      }),
     [category, creatorIDs, debouncedKeywords, sortBy, tagIDs],
   )
 

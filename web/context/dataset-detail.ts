@@ -7,7 +7,7 @@ type DatasetDetailContextValue = {
   indexingTechnique?: IndexingType
   dataset?: DatasetDetailWithPartialMembersResponse
   mutateDatasetRes?: (
-    options?: RefetchOptions | undefined,
+    options?: RefetchOptions,
   ) => Promise<QueryObserverResult<DatasetDetailWithPartialMembersResponse, Error>>
 }
 const DatasetDetailContext = createContext<DatasetDetailContextValue>({})

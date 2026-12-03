@@ -448,16 +448,11 @@ function CreateKnowledgeSession() {
             deploymentEdition === 'CLOUD' &&
             validUploads.some(({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed')
           )
-            void Promise.allSettled([
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.get.key() },
-                { cancelRefetch: false },
-              ),
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.vectorSpace.get.key() },
-                { cancelRefetch: false },
-              ),
-            ])
+            void invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+              { cancelRefetch: false },
+            ).catch(() => undefined)
         }
       }
 
@@ -485,6 +480,7 @@ function CreateKnowledgeSession() {
 
   return (
     <Dialog
+      // oxlint-disable-next-line dify/no-always-open-overlay -- Route-owned dialog stays open while mounted on the creation route and dismisses by navigating away.
       open
       disablePointerDismissal
       onOpenChange={(open) => {

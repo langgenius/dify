@@ -13,7 +13,7 @@ describe('SimplePromptInput accessibility', () => {
     (mode) => {
       render(<Prompt mode={mode} promptTemplate="" promptVariables={[]} noResize />)
       const heading = screen.getByRole('heading', { level: 2 })
-      expect(screen.getByRole('textbox', { name: heading.textContent! })).toHaveAttribute(
+      expect(screen.getByRole('textbox', { name: heading.textContent })).toHaveAttribute(
         'aria-labelledby',
         heading.id,
       )

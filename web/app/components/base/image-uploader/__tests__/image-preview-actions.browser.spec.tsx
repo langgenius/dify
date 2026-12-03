@@ -28,7 +28,7 @@ beforeEach(async () => {
   png = await createImageFile()
   dataImage = await new Promise<string>((resolve) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
     reader.readAsDataURL(png)
   })
   copied = undefined

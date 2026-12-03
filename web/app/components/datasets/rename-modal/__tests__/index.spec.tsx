@@ -1,8 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
-import { ChunkingMode, DataSourceType } from '@/models/datasets'
+import { ChunkingMode, DataSourceType, IndexingType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { createDeferred } from '@/test/deferred'
 import { mockEmojiData, renderWithEmoji as render } from '@/test/emoji-picker'
@@ -432,7 +431,7 @@ describe('RenameDatasetModal', () => {
       })
 
       render(<RenameDatasetModal {...defaultProps} dataset={dataset} />)
-      expect(screen.getByDisplayValue('Test Dataset'))!.toBeInTheDocument()
+      expect(screen.getByDisplayValue('Test Dataset')).toBeInTheDocument()
 
       // Save and verify the icon_url is handled correctly
       const saveButton = screen.getByRole('button', { name: 'common.operation.save' })

@@ -1093,7 +1093,7 @@ describe('usePluginTaskList', () => {
           icon: 'gitlab.png',
           labels: {
             en_US: 'GitLab',
-          } as PluginInstallTask['plugins'][number]['labels'],
+          },
           source: PluginSource.marketplace,
         },
       ],
@@ -1239,7 +1239,7 @@ describe('usePluginTaskList', () => {
           icon: 'gitlab.png',
           labels: {
             en_US: 'GitLab',
-          } as PluginInstallTask['plugins'][number]['labels'],
+          },
           source: PluginSource.marketplace,
         },
       ],

@@ -7,7 +7,7 @@
     "check:fix": "vp run lint:eslint:fix && vp check --fix",
     "dev": "concurrently -k -n vinext,proxy \"vp run dify-web#dev\" \"vp run dify-web#dev:proxy\"",
     "knip": "knip --workspace web --workspace './packages/*' --workspace '!packages/contracts' --workspace '!packages/migrate-no-unchecked-indexed-access' --treat-config-hints-as-errors --treat-tag-hints-as-errors",
-    "knip:cycles": "knip --workspace './packages/*' --workspace '!packages/contracts' --workspace '!packages/migrate-no-unchecked-indexed-access' --cycles --reporter cycles",
+    "knip:cycles": "knip --workspace web --workspace './packages/*' --workspace '!packages/contracts' --workspace '!packages/migrate-no-unchecked-indexed-access' --cycles --reporter cycles",
     "knip:production": "knip --workspace web --production --include files",
     "knip:production-unused-check": "node ./packages/tooling/scripts/check-web-production-unused-after-knip-fix.ts",
     "prepare": "vp config",

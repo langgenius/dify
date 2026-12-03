@@ -17,7 +17,9 @@ import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import VectorSpaceInfo from '../usage-info/vector-space-info'
-import { Professional, Sandbox, Team } from './assets'
+import Professional from './assets/professional'
+import Sandbox from './assets/sandbox'
+import Team from './assets/team'
 
 type Props = Readonly<{
   loc: string

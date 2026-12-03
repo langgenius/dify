@@ -6,9 +6,9 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge/index'
 import Card from '@/app/components/plugins/card'
-import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import useGetIcon from '../../base/use-get-icon'
 import Version from '../../base/version'
+import { getMarketplaceReleaseIcons } from '../../utils'
 
 type Props = Readonly<{
   list: Plugin[]
@@ -39,9 +39,9 @@ const Installed: FC<Props> = ({ list, installStatus, versionInfo, onCancel, isHi
                 className="w-full"
                 payload={{
                   ...plugin,
-                  icon: installStatus[index]!.isFromMarketPlace
-                    ? getMarketplacePluginIconUrl(`${plugin.org}/${plugin.name}`)
-                    : getIconUrl(plugin.icon),
+                  ...(installStatus[index]!.isFromMarketPlace
+                    ? getMarketplaceReleaseIcons(plugin)
+                    : { icon: getIconUrl(plugin.icon) }),
                 }}
                 installed={installStatus[index]!.success}
                 installFailed={!installStatus[index]!.success}

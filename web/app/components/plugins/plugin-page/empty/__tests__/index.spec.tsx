@@ -128,11 +128,12 @@ it.each([
   'offers $methods with marketplace=$marketplace and restricted=$restricted',
   ({ marketplace, restricted, methods }) => {
     renderEmpty({ marketplace, restricted })
-    for (const method of ['marketplace', 'github', 'local']) {
-      const button = screen.queryByRole('button', { name: `plugin.source.${method}` })
-      if (methods.includes(method)) expect(button).toBeInTheDocument()
-      else expect(button).not.toBeInTheDocument()
-    }
+    for (const method of methods)
+      expect(screen.getByRole('button', { name: `plugin.source.${method}` })).toBeInTheDocument()
+    for (const method of ['marketplace', 'github', 'local'].filter((m) => !methods.includes(m)))
+      expect(
+        screen.queryByRole('button', { name: `plugin.source.${method}` }),
+      ).not.toBeInTheDocument()
   },
 )
 

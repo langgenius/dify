@@ -41,7 +41,7 @@ const NotionIcon = ({
       <div
         aria-hidden={decorative || undefined}
         className={cn(
-          'flex size-5 items-center justify-center rounded-sm bg-gray-200 text-xs font-medium text-gray-500',
+          'flex size-5 items-center justify-center rounded-sm bg-background-default-dimmed text-xs font-medium text-text-secondary',
           className,
         )}
       >

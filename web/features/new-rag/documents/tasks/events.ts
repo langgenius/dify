@@ -40,7 +40,7 @@ type TaskSubscription = {
   abortListener?: () => void
   closed: boolean
   failed: boolean
-  failure?: unknown
+  failure?: Error
   hub: TaskPollingHub
   input: StreamProcessingTaskEventsInput
   lastEventId?: string
@@ -51,8 +51,14 @@ type TaskSubscription = {
 const POLL_INTERVAL_MS = 5000
 const taskPollingHubs = new Map<string, TaskPollingHub>()
 
-function abortError(signal: AbortSignal) {
-  return signal.reason ?? new DOMException('Aborted', 'AbortError')
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason
+  if (reason instanceof Error) return reason
+  return new DOMException(typeof reason === 'string' && reason ? reason : 'Aborted', 'AbortError')
 }
 
 async function waitForNextPoll(hub: TaskPollingHub) {
@@ -75,7 +81,7 @@ async function waitForNextPoll(hub: TaskPollingHub) {
       clearTimeout(timeout)
       signal.removeEventListener('abort', onAbort)
       if (hub.wake === wake) hub.wake = undefined
-      if (rejected) reject(error)
+      if (rejected) reject(toError(error))
       else resolve()
     }
   })
@@ -137,11 +143,12 @@ function closeSubscription(subscription: TaskSubscription) {
 
 function failSubscription(subscription: TaskSubscription, error: unknown) {
   if (subscription.closed) return
+  const failure = toError(error)
   subscription.closed = true
   subscription.failed = true
-  subscription.failure = error
+  subscription.failure = failure
   removeSubscription(subscription)
-  subscription.pendingRead?.reject(error)
+  subscription.pendingRead?.reject(failure)
   subscription.pendingRead = undefined
 }
 
@@ -161,7 +168,8 @@ function readSubscriptionEvent(
 ): Promise<IteratorResult<ProcessingTaskEvent>> {
   const queued = subscription.queuedEvents.shift()
   if (queued) return Promise.resolve({ done: false, value: queued })
-  if (subscription.failed) return Promise.reject(subscription.failure)
+  if (subscription.failed)
+    return Promise.reject(subscription.failure ?? new Error('Task subscription failed'))
   if (subscription.closed) return Promise.resolve({ done: true, value: undefined })
   if (subscription.pendingRead)
     return Promise.reject(

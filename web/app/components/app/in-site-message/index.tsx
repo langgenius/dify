@@ -3,7 +3,7 @@
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useMemo, useState } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { MarkdownWithDirective } from '@/app/components/base/markdown-with-directive'
 
 type InSiteMessageAction = 'link' | 'close'

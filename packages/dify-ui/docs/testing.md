@@ -8,8 +8,11 @@ diagnostics. Run the remaining commands from `packages/dify-ui/`:
   and uncommitted changes. Pull request CI runs this selection without coverage; the merge queue
   runs the full project with coverage.
 - `vp run storybook` starts Storybook.
-- `vp test --project storybook --run` runs Storybook component tests in browser mode.
-- `vp test` runs both test projects.
+- `vp test --project storybook --run` (or `vp run test:storybook`) runs Storybook component tests in browser mode (light theme).
+- `vp test --project storybook-dark --run` (or `vp run test:storybook:dark`) runs Storybook component tests in browser mode (dark theme).
+- `vp run test:visual` runs visual regression tests (`*.visual.spec.{ts,tsx}`).
+- `vp run test:visual:update` updates visual regression baseline screenshots.
+- `vp test` runs all test projects.
 
 ## Test boundary
 
@@ -18,11 +21,14 @@ integration behavior or a reproducible regression, not merely because a componen
 Check existing stories and tests before adding coverage. Browser execution alone does not justify
 a new case; review incidental visual adjustments in Storybook without adding a permanent test.
 
-The package has two [Vitest projects]. Both run in Playwright Chromium [Browser Mode]; the project
+The package has four [Vitest projects]. All run in Playwright Chromium [Browser Mode]; the project
 name identifies the behavior owner, not a different runtime.
 
 Primitive unit-test Playwright traces are disabled locally to avoid large disk usage. CI retains
-traces on failure under `.vitest-browser/traces/`.
+traces on failure under `.vitest-browser/traces/`. Storybook failure screenshots are isolated by
+theme project (`storybook` or `storybook-dark`) and package-relative story path under
+`.vitest/attachments/failure-screenshots/` across both `vp test` and standalone `--project
+storybook*` / `test:storybook*` runs.
 
 Use Storybook for a documented component example. Every story is a render contract and runs the
 configured accessibility checks through the [Storybook Vitest addon]. Add `play` when the example
@@ -32,15 +38,19 @@ loading behavior, or controlled-state coordination.
 Use regular Vitest tests for Dify integration behavior that does not need a documented example,
 such as submitted values, store behavior, or a known regression reached through a public API.
 Prop passthrough alone does not justify a test. Assert the resulting behavior instead of CSS class
-names or private structure, and do not duplicate behavior already owned by Base UI or the browser.
+names (`toHaveClass` is forbidden by lint in package tests) or private structure, and do not
+duplicate behavior already owned by Base UI or the browser.
 Vitest 5 browser locators match string names exactly by default. Assert a control's accessible name
 or description when that is the contract. `toHaveTextContent` also checks the full text exactly;
 use `toMatchTextContent` only when the complete text is intentionally outside the test's scope.
 
-Storybook [accessibility testing] uses `a11y.test = 'error'`, so enabled violations fail the test.
-Color contrast is the only globally disabled rule because it is a known design-token gap. Do not
-add another global exception. Keep a temporary exception local to the affected story, and do not
-use a `play` test in place of an accessibility fix.
+Storybook [accessibility testing] uses `a11y.test = 'error'`, so enabled violations fail both light
+and dark runs, including `color-contrast`. Do not add global rule exceptions in
+`.storybook/preview.tsx`. When a known design-token gap cannot be fixed without diverging from the
+package tokens, keep the exception local to the affected story and scope the `color-contrast`
+`selector` to the affected theme (`html[data-theme="light"]` or `html[data-theme="dark"]`) and
+offending elements (for example, `*:not(html[data-theme="dark"] ...)`), rather than setting
+`enabled: false`. Do not use a `play` test in place of an accessibility fix.
 
 ## Type contracts
 
@@ -63,8 +73,41 @@ that assert final DOM state. Storybook uses its preview setup and retains real a
 A unit test that intentionally asserts animation behavior may set the flag to `false` locally,
 but must restore the previous value during cleanup.
 
+## Visual regression
+
+Use `src/**/__tests__/**/*.visual.spec.{ts,tsx}` (typically `src/<component>/__tests__/index.visual.spec.tsx`)
+for primitives whose visual appearance, light/dark token parity, focus indicators, or overlay layout
+warrant pixel-level regression coverage without duplicating unit behavior assertions or Storybook
+`play` tests.
+
+- **Declarative helper**: Author matrices with `describeVisual` or `expectVisualThemes` from
+  [`src/internal/visual-test.tsx`]. Each scenario renders synchronously into both `light` and
+  `dark` themes inside a deterministic `bg-components-panel-bg text-text-primary` surface canvas,
+  waits for `document.fonts.ready` and two animation frames, defaults baseline names to Vitest's
+  fully qualified test name (`expect.getState().currentTestName`) unless `name` is set explicitly,
+  and asserts `toMatchScreenshot` (`pixelmatch`, `threshold: 0.1`,
+  `allowedMismatchedPixelRatio: 0.002`, `allowedMismatchedPixels: 120` — Vitest enforces the
+  stricter limit so small icons and focus rings cannot slip past full-page captures).
+- **Deterministic runtime**: [`vitest.visual.setup.ts`] and [`vitest.visual.css`] lock the viewport
+  to `1280x720`, bundle `@fontsource-variable/inter` (`Inter Variable`), disable CSS animations,
+  transitions, and caret blink, and disable Base UI animations.
+- **Linux Chromium single source of truth**: Reference PNGs live beside each spec directory under
+  `src/**/__tests__/**/__screenshots__/` (with non-`index` spec files nested under
+  `__screenshots__/<spec-name>/`) without OS or browser suffixes (`-darwin`/`-linux`) because CI
+  (`depot-ubuntu-24.04-4` Linux Chromium) is the sole source of truth for font rasterization and
+  subpixel anti-aliasing. Do not commit macOS-generated baselines.
+- **Generating or updating baselines**: Add the `update-visual-baselines` label to the pull
+  request. The [autofix.ci workflow] runs `vp run test:visual:update` in `packages/dify-ui` on
+  `depot-ubuntu-24.04-4`, and autofix.ci commits the updated screenshots to the PR branch, which
+  starts the PR checks again. Only the labeling event runs the update, so later pushes keep
+  comparing against the committed baselines; remove and re-add the label to regenerate them.
+
 [Browser Mode]: https://vitest.dev/guide/browser
 [Storybook Vitest addon]: https://storybook.js.org/docs/writing-tests/integrations/vitest-addon/index
 [Vitest projects]: https://vitest.dev/guide/projects.html
+[`src/internal/visual-test.tsx`]: ../src/internal/visual-test.tsx
 [`vitest.setup.ts`]: ../vitest.setup.ts
+[`vitest.visual.css`]: ../vitest.visual.css
+[`vitest.visual.setup.ts`]: ../vitest.visual.setup.ts
 [accessibility testing]: https://storybook.js.org/docs/writing-tests/accessibility-testing
+[autofix.ci workflow]: ../../../.github/workflows/autofix.yml

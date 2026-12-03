@@ -3,20 +3,15 @@ import type { OnMount } from '@monaco-editor/react'
 import type { FC } from 'react'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import Editor, { loader } from '@monaco-editor/react'
 import { noop } from 'es-toolkit/function'
 import * as React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { basePath } from '@/utils/var'
 import Base from '../base'
+import LazyMonacoEditor from './lazy-monaco-editor'
 import { languageMap, serializeCodeEditorValue } from './utils'
 import './style.css'
-
-// load file from local instead of cdn https://github.com/suren-atoyan/monaco-react/issues/482
-if (typeof window !== 'undefined')
-  loader.config({ paths: { vs: `${window.location.origin}${basePath}/vs` } })
 
 const CODE_EDITOR_LINE_HEIGHT = 18
 
@@ -80,7 +75,7 @@ const CodeEditor: FC<Props> = ({
     return []
   }, [value])
 
-  const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
+  const editorRef = useRef<{ getContentHeight: () => number } | null>(null)
   const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
     return () => {
@@ -133,13 +128,12 @@ const CodeEditor: FC<Props> = ({
   const main = (
     <>
       {/* https://www.npmjs.com/package/@monaco-editor/react */}
-      <Editor
+      <LazyMonacoEditor
         // className='min-h-full' // h-full
         // language={language === CodeLanguage.javascript ? 'javascript' : 'python'}
         language={languageMap[language] || 'javascript'}
         theme={isMounted ? theme : 'default-theme'} // sometimes not load the default theme
         value={outPutValue}
-        loading={<span className="text-text-primary">Loading...</span>}
         onChange={handleEditorChange}
         // https://microsoft.github.io/monaco-editor/typedoc/interfaces/editor.IEditorOptions.html
         options={{

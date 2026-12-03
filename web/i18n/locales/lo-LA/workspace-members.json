@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "ພວກເຮົາຈະສົ່ງລະຫັດຢືນຢັນຊົ່ວຄາວໄປທີ່ອີເມວນີ້ເພື່ອຢືນຢັນຕົວຕົນຄືນໃໝ່.",
   "members.transferModal.verifyEmail": "ຢືນຢັນອີເມວປັດຈຸບັນຂອງທ່ານ",
   "members.transferModal.warning": "ທ່ານກຳລັງຈະໂອນກຳມະສິດຂອງ “{{workspace}}”. ສິ່ງນີ້ຈະມີຜົນທັນທີ ແລະ ບໍ່ສາມາດຍົກເລີກໄດ້.",
-  "members.transferModal.warningTip": "ທ່ານຈະກາຍເປັນສະມາຊິກລະດັບຜູ້ດູແລ (Admin), ແລະ ເຈົ້າຂອງໃໝ່ຈະມີອຳນາດຄວບຄຸມທັງໝົດ.",
+  "members.transferModal.warningTip": "ຫຼັງຈາກໂອນກຳມະສິດແລ້ວ, ທ່ານຈະບໍ່ມີສິດເຈົ້າຂອງພື້ນທີ່ເຮັດວຽກນີ້ອີກຕໍ່ໄປ. ຜູ້ຮັບໂອນຈະກາຍເປັນເຈົ້າຂອງໃໝ່.",
   "members.transferOwnership": "ໂອນກຳມະສິດ",
   "members.you": "(ທ່ານ)"
 }
