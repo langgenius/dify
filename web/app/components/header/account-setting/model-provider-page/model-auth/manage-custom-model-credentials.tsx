@@ -12,7 +12,7 @@ import {
   ModelModalModeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import Authorized from './authorized'
-import { getCustomModels } from './hooks'
+import { getCustomModels } from './hooks/get-custom-models'
 
 type ManageCustomModelCredentialsProps = {
   provider: ModelProvider

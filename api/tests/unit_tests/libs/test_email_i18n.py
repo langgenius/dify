@@ -1,22 +1,19 @@
-"""
-Unit tests for EmailI18nService
+"""Coverage for the bundled email catalogs and Flask templates."""
 
-Tests the email internationalization service with mocked dependencies
-following Domain-Driven Design principles.
-"""
-
+import re
+from collections import Counter
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock
+from string import Formatter
 
 import pytest
 from flask import Flask
+from jinja2 import StrictUndefined
 
+from constants.languages import languages
+from extensions.ext_mail import mail
 from libs.email_i18n import (
     EmailI18nConfig,
     EmailI18nService,
-    EmailLanguage,
-    EmailTemplate,
     EmailType,
     FlaskEmailRenderer,
     FlaskMailSender,
@@ -24,18 +21,7 @@ from libs.email_i18n import (
     get_email_i18n_service,
 )
 from services.entities.feature_entities import BrandingModel
-
-
-class MockEmailRenderer:
-    """Mock implementation of EmailRenderer protocol"""
-
-    def __init__(self) -> None:
-        self.rendered_templates: list[tuple[str, dict[str, Any]]] = []
-
-    def render_template(self, template_path: str, **context: Any) -> str:
-        """Mock render_template that returns a formatted string"""
-        self.rendered_templates.append((template_path, context))
-        return f"<html>Rendered {template_path} with {context}</html>"
+from tasks import mail_email_code_login, mail_invite_member_task
 
 
 class MockBrandingService:
@@ -67,537 +53,320 @@ class MockEmailSender:
         )
 
 
-class TestEmailI18nService:
-    """Test cases for EmailI18nService"""
+_RECIPIENT = "recipient@example.com"
+_CODE = "123456"
+_URL = "https://console.example.com/action?a=1&b=2"
+_URL_HTML = "https://console.example.com/action?a=1&amp;b=2"
+_DOCUMENT_COUNT = 2467
+_DEFERRED_PLACEHOLDER = re.compile(r"\{\{([a-zA-Z_]\w*)\}\}")
 
-    @pytest.fixture
-    def email_config(self) -> EmailI18nConfig:
-        """Create test email configuration"""
-        return EmailI18nConfig(
-            templates={
-                EmailType.RESET_PASSWORD: {
-                    EmailLanguage.EN_US: EmailTemplate(
-                        subject="Reset Your {application_title} Password",
-                        template_path="reset_password_en.html",
-                        branded_template_path="branded/reset_password_en.html",
-                    ),
-                    EmailLanguage.ZH_HANS: EmailTemplate(
-                        subject="重置您的 {application_title} 密码",
-                        template_path="reset_password_zh.html",
-                        branded_template_path="branded/reset_password_zh.html",
-                    ),
-                },
-                EmailType.INVITE_MEMBER: {
-                    EmailLanguage.EN_US: EmailTemplate(
-                        subject="Join {application_title} Workspace",
-                        template_path="invite_member_en.html",
-                        branded_template_path="branded/invite_member_en.html",
-                    ),
-                },
-            }
-        )
-
-    @pytest.fixture
-    def mock_renderer(self) -> MockEmailRenderer:
-        """Create mock email renderer"""
-        return MockEmailRenderer()
-
-    @pytest.fixture
-    def mock_branding_service(self) -> MockBrandingService:
-        """Create mock branding service"""
-        return MockBrandingService()
-
-    @pytest.fixture
-    def mock_sender(self) -> MockEmailSender:
-        """Create mock email sender"""
-        return MockEmailSender()
-
-    @pytest.fixture
-    def email_service(
-        self,
-        email_config: EmailI18nConfig,
-        mock_renderer: MockEmailRenderer,
-        mock_branding_service: MockBrandingService,
-        mock_sender: MockEmailSender,
-    ) -> EmailI18nService:
-        """Create EmailI18nService with mocked dependencies"""
-        return EmailI18nService(
-            config=email_config,
-            renderer=mock_renderer,
-            branding_service=mock_branding_service,
-            sender=mock_sender,
-        )
-
-    def test_send_email_with_english_language(
-        self,
-        email_service: EmailI18nService,
-        mock_renderer: MockEmailRenderer,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Test sending email with English language"""
-        email_service.send_email(
-            email_type=EmailType.RESET_PASSWORD,
-            language_code="en-US",
-            to="test@example.com",
-            template_context={"reset_link": "https://example.com/reset"},
-        )
-
-        # Verify renderer was called with correct template
-        assert len(mock_renderer.rendered_templates) == 1
-        template_path, context = mock_renderer.rendered_templates[0]
-        assert template_path == "reset_password_en.html"
-        assert context["reset_link"] == "https://example.com/reset"
-        assert context["branding_enabled"] is False
-        assert context["application_title"] == "Dify"
-
-        # Verify email was sent
-        assert len(mock_sender.sent_emails) == 1
-        sent_email = mock_sender.sent_emails[0]
-        assert sent_email["to"] == "test@example.com"
-        assert sent_email["subject"] == "Reset Your Dify Password"
-        assert "reset_password_en.html" in sent_email["html_content"]
-
-    def test_send_email_with_chinese_language(
-        self,
-        email_service: EmailI18nService,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Test sending email with Chinese language"""
-        email_service.send_email(
-            email_type=EmailType.RESET_PASSWORD,
-            language_code="zh-Hans",
-            to="test@example.com",
-            template_context={"reset_link": "https://example.com/reset"},
-        )
-
-        # Verify email was sent with Chinese subject
-        assert len(mock_sender.sent_emails) == 1
-        sent_email = mock_sender.sent_emails[0]
-        assert sent_email["subject"] == "重置您的 Dify 密码"
-
-    def test_send_email_with_branding_enabled(
-        self,
-        email_config: EmailI18nConfig,
-        mock_renderer: MockEmailRenderer,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Test sending email with branding enabled"""
-        # Create branding service with branding enabled
-        branding_service = MockBrandingService(enabled=True, application_title="MyApp")
-
-        email_service = EmailI18nService(
-            config=email_config,
-            renderer=mock_renderer,
-            branding_service=branding_service,
-            sender=mock_sender,
-        )
-
-        email_service.send_email(
-            email_type=EmailType.RESET_PASSWORD,
-            language_code="en-US",
-            to="test@example.com",
-        )
-
-        # Verify branded template was used
-        assert len(mock_renderer.rendered_templates) == 1
-        template_path, context = mock_renderer.rendered_templates[0]
-        assert template_path == "branded/reset_password_en.html"
-        assert context["branding_enabled"] is True
-        assert context["application_title"] == "MyApp"
-
-        # Verify subject includes custom application title
-        assert len(mock_sender.sent_emails) == 1
-        sent_email = mock_sender.sent_emails[0]
-        assert sent_email["subject"] == "Reset Your MyApp Password"
-
-    def test_send_email_with_language_fallback(
-        self,
-        email_service: EmailI18nService,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Test language fallback to English when requested language not available"""
-        # Request invite member in Chinese (not configured)
-        email_service.send_email(
-            email_type=EmailType.INVITE_MEMBER,
-            language_code="zh-Hans",
-            to="test@example.com",
-        )
-
-        # Should fall back to English
-        assert len(mock_sender.sent_emails) == 1
-        sent_email = mock_sender.sent_emails[0]
-        assert sent_email["subject"] == "Join Dify Workspace"
-
-    def test_send_email_with_unknown_language_code(
-        self,
-        email_service: EmailI18nService,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Test unknown language code falls back to English"""
-        email_service.send_email(
-            email_type=EmailType.RESET_PASSWORD,
-            language_code="fr-FR",  # French not configured
-            to="test@example.com",
-        )
-
-        # Should use English
-        assert len(mock_sender.sent_emails) == 1
-        sent_email = mock_sender.sent_emails[0]
-        assert sent_email["subject"] == "Reset Your Dify Password"
-
-    def test_subject_format_keyerror_fallback_path(
-        self,
-        mock_renderer: MockEmailRenderer,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Trigger subject KeyError and cover except branch."""
-        # Config with subject that references an unknown key (no {application_title} to avoid second format)
-        config = EmailI18nConfig(
-            templates={
-                EmailType.INVITE_MEMBER: {
-                    EmailLanguage.EN_US: EmailTemplate(
-                        subject="Invite: {unknown_placeholder}",
-                        template_path="invite_member_en.html",
-                        branded_template_path="branded/invite_member_en.html",
-                    ),
-                }
-            }
-        )
-        branding_service = MockBrandingService(enabled=False)
-        service = EmailI18nService(
-            config=config,
-            renderer=mock_renderer,
-            branding_service=branding_service,
-            sender=mock_sender,
-        )
-
-        # Will raise KeyError on subject.format(**full_context), then hit except branch and skip fallback
-        service.send_email(
-            email_type=EmailType.INVITE_MEMBER,
-            language_code="en-US",
-            to="test@example.com",
-        )
-
-        assert len(mock_sender.sent_emails) == 1
-        # Subject is left unformatted due to KeyError fallback path without application_title
-        assert mock_sender.sent_emails[0]["subject"] == "Invite: {unknown_placeholder}"
-
-    def test_send_change_email_old_phase(
-        self,
-        email_config: EmailI18nConfig,
-        mock_renderer: MockEmailRenderer,
-        mock_sender: MockEmailSender,
-        mock_branding_service: MockBrandingService,
-    ) -> None:
-        """Test sending change email for old email verification"""
-        # Add change email templates to config
-        email_config.templates[EmailType.CHANGE_EMAIL_OLD] = {
-            EmailLanguage.EN_US: EmailTemplate(
-                subject="Verify your current email",
-                template_path="change_email_old_en.html",
-                branded_template_path="branded/change_email_old_en.html",
-            ),
-        }
-
-        email_service = EmailI18nService(
-            config=email_config,
-            renderer=mock_renderer,
-            branding_service=mock_branding_service,
-            sender=mock_sender,
-        )
-
-        email_service.send_change_email(
-            language_code="en-US",
-            to="old@example.com",
-            code="123456",
-            phase="old_email",
-        )
-
-        # Verify correct template and context
-        assert len(mock_renderer.rendered_templates) == 1
-        template_path, context = mock_renderer.rendered_templates[0]
-        assert template_path == "change_email_old_en.html"
-        assert context["to"] == "old@example.com"
-        assert context["code"] == "123456"
-
-    def test_send_change_email_new_phase(
-        self,
-        email_config: EmailI18nConfig,
-        mock_renderer: MockEmailRenderer,
-        mock_sender: MockEmailSender,
-        mock_branding_service: MockBrandingService,
-    ) -> None:
-        """Test sending change email for new email verification"""
-        # Add change email templates to config
-        email_config.templates[EmailType.CHANGE_EMAIL_NEW] = {
-            EmailLanguage.EN_US: EmailTemplate(
-                subject="Verify your new email",
-                template_path="change_email_new_en.html",
-                branded_template_path="branded/change_email_new_en.html",
-            ),
-        }
-
-        email_service = EmailI18nService(
-            config=email_config,
-            renderer=mock_renderer,
-            branding_service=mock_branding_service,
-            sender=mock_sender,
-        )
-
-        email_service.send_change_email(
-            language_code="en-US",
-            to="new@example.com",
-            code="654321",
-            phase="new_email",
-        )
-
-        # Verify correct template and context
-        assert len(mock_renderer.rendered_templates) == 1
-        template_path, context = mock_renderer.rendered_templates[0]
-        assert template_path == "change_email_new_en.html"
-        assert context["to"] == "new@example.com"
-        assert context["code"] == "654321"
-
-    def test_send_change_email_invalid_phase(
-        self,
-        email_service: EmailI18nService,
-    ) -> None:
-        """Test sending change email with invalid phase raises error"""
-        with pytest.raises(ValueError, match="Invalid phase: invalid_phase"):
-            email_service.send_change_email(
-                language_code="en-US",
-                to="test@example.com",
-                code="123456",
-                phase="invalid_phase",
-            )
-
-    def test_send_raw_email_single_recipient(
-        self,
-        email_service: EmailI18nService,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Test sending raw email to single recipient"""
-        email_service.send_raw_email(
-            to="test@example.com",
-            subject="Test Subject",
-            html_content="<html>Test Content</html>",
-        )
-
-        assert len(mock_sender.sent_emails) == 1
-        sent_email = mock_sender.sent_emails[0]
-        assert sent_email["to"] == "test@example.com"
-        assert sent_email["subject"] == "Test Subject"
-        assert sent_email["html_content"] == "<html>Test Content</html>"
-
-    def test_send_raw_email_multiple_recipients(
-        self,
-        email_service: EmailI18nService,
-        mock_sender: MockEmailSender,
-    ) -> None:
-        """Test sending raw email to multiple recipients"""
-        recipients = ["user1@example.com", "user2@example.com", "user3@example.com"]
-
-        email_service.send_raw_email(
-            to=recipients,
-            subject="Test Subject",
-            html_content="<html>Test Content</html>",
-        )
-
-        # Should send individual emails to each recipient
-        assert len(mock_sender.sent_emails) == 3
-        for i, recipient in enumerate(recipients):
-            sent_email = mock_sender.sent_emails[i]
-            assert sent_email["to"] == recipient
-            assert sent_email["subject"] == "Test Subject"
-            assert sent_email["html_content"] == "<html>Test Content</html>"
-
-    def test_get_template_missing_email_type(
-        self,
-        email_config: EmailI18nConfig,
-    ) -> None:
-        """Test getting template for missing email type raises error"""
-        with pytest.raises(ValueError, match="No templates configured for email type"):
-            email_config.get_template(EmailType.EMAIL_CODE_LOGIN, EmailLanguage.EN_US)
-
-    def test_get_template_missing_language_and_english(
-        self,
-        email_config: EmailI18nConfig,
-    ) -> None:
-        """Test error when neither requested language nor English fallback exists"""
-        # Add template without English fallback
-        email_config.templates[EmailType.EMAIL_CODE_LOGIN] = {
-            EmailLanguage.ZH_HANS: EmailTemplate(
-                subject="Test",
-                template_path="test.html",
-                branded_template_path="branded/test.html",
-            ),
-        }
-
-        with pytest.raises(ValueError, match="No template found for"):
-            # Request a language that doesn't exist and no English fallback
-            email_config.get_template(EmailType.EMAIL_CODE_LOGIN, EmailLanguage.EN_US)
-
-    def test_subject_templating_with_variables(
-        self,
-        email_config: EmailI18nConfig,
-        mock_renderer: MockEmailRenderer,
-        mock_sender: MockEmailSender,
-        mock_branding_service: MockBrandingService,
-    ) -> None:
-        """Test subject templating with custom variables"""
-        # Add template with variable in subject
-        email_config.templates[EmailType.OWNER_TRANSFER_NEW_NOTIFY] = {
-            EmailLanguage.EN_US: EmailTemplate(
-                subject="You are now the owner of {WorkspaceName}",
-                template_path="owner_transfer_en.html",
-                branded_template_path="branded/owner_transfer_en.html",
-            ),
-        }
-
-        email_service = EmailI18nService(
-            config=email_config,
-            renderer=mock_renderer,
-            branding_service=mock_branding_service,
-            sender=mock_sender,
-        )
-
-        email_service.send_email(
-            email_type=EmailType.OWNER_TRANSFER_NEW_NOTIFY,
-            language_code="en-US",
-            to="test@example.com",
-            template_context={"WorkspaceName": "My Workspace"},
-        )
-
-        # Verify subject was templated correctly
-        assert len(mock_sender.sent_emails) == 1
-        sent_email = mock_sender.sent_emails[0]
-        assert sent_email["subject"] == "You are now the owner of My Workspace"
-
-    def test_email_language_from_language_code(self) -> None:
-        """Test EmailLanguage.from_language_code method"""
-        assert EmailLanguage.from_language_code("zh-Hans") == EmailLanguage.ZH_HANS
-        assert EmailLanguage.from_language_code("en-US") == EmailLanguage.EN_US
-        assert EmailLanguage.from_language_code("fr-FR") == EmailLanguage.EN_US  # Fallback
-        assert EmailLanguage.from_language_code("unknown") == EmailLanguage.EN_US  # Fallback
+# Variables match what the mail tasks and the direct Human Input sender supply.
+_EMAIL_CONTEXTS: dict[EmailType, tuple[dict[str, object], tuple[str, ...]]] = {
+    EmailType.RESET_PASSWORD: ({"to": _RECIPIENT, "code": _CODE}, (_CODE,)),
+    EmailType.RESET_PASSWORD_WHEN_ACCOUNT_NOT_EXIST: ({"to": _RECIPIENT, "sign_up_url": _URL}, (_URL_HTML,)),
+    EmailType.RESET_PASSWORD_WHEN_ACCOUNT_NOT_EXIST_NO_REGISTER: ({}, ()),
+    EmailType.INVITE_MEMBER: (
+        {"to": _RECIPIENT, "inviter_name": "Sam <Admin>", "workspace_name": "My & Workspace", "url": _URL},
+        ("Sam &lt;Admin&gt;", _URL_HTML),
+    ),
+    EmailType.EMAIL_CODE_LOGIN: ({"to": _RECIPIENT, "code": _CODE}, (_CODE,)),
+    EmailType.CHANGE_EMAIL_OLD: ({"to": _RECIPIENT, "code": _CODE}, (_CODE,)),
+    EmailType.CHANGE_EMAIL_NEW: ({"to": _RECIPIENT, "code": _CODE}, (_CODE,)),
+    EmailType.CHANGE_EMAIL_COMPLETED: ({"to": _RECIPIENT, "email": _RECIPIENT}, (_RECIPIENT,)),
+    EmailType.OWNER_TRANSFER_CONFIRM: (
+        {"WorkspaceName": "My & Workspace", "code": _CODE},
+        ("My &amp; Workspace", _CODE),
+    ),
+    EmailType.OWNER_TRANSFER_OLD_NOTIFY: (
+        {"WorkspaceName": "My & Workspace", "NewOwnerEmail": _RECIPIENT},
+        ("My &amp; Workspace", _RECIPIENT),
+    ),
+    EmailType.OWNER_TRANSFER_NEW_NOTIFY: ({"WorkspaceName": "My & Workspace"}, ("My &amp; Workspace",)),
+    EmailType.ACCOUNT_DELETION_SUCCESS: ({"to": _RECIPIENT, "email": _RECIPIENT}, ()),
+    EmailType.ACCOUNT_DELETION_VERIFICATION: ({"to": _RECIPIENT, "code": _CODE}, (_CODE,)),
+    EmailType.QUEUE_MONITOR_ALERT: (
+        {"queue_name": "Example <Queue>", "queue_length": 12, "threshold": 10, "alert_time": "2026-11-30 12:00"},
+        ("Example &lt;Queue&gt;", "12", "10", "2026-11-30 12:00"),
+    ),
+    EmailType.DOCUMENT_CLEAN_NOTIFY: (
+        {"userName": _RECIPIENT, "knowledge_details": [("Knowledge <Base>", _DOCUMENT_COUNT)], "url": _URL},
+        ("Knowledge &lt;Base&gt;", str(_DOCUMENT_COUNT), _URL_HTML, _RECIPIENT),
+    ),
+    EmailType.WORKFLOW_COMMENT_MENTION: (
+        {
+            "to": _RECIPIENT,
+            "mentioned_name": "Sam",
+            "commenter_name": "Taylor",
+            "app_name": "My App",
+            "comment_content": "This <example>",
+            "app_url": _URL,
+        },
+        ("Sam", "Taylor", "My App", "This &lt;example&gt;", _URL_HTML),
+    ),
+    EmailType.EMAIL_REGISTER: ({"to": _RECIPIENT, "code": _CODE}, (_CODE,)),
+    EmailType.EMAIL_REGISTER_WHEN_ACCOUNT_EXIST: (
+        {"to": _RECIPIENT, "account_name": "Sam <Admin>", "login_url": _URL, "reset_password_url": _URL},
+        ("Sam &lt;Admin&gt;", _URL_HTML),
+    ),
+    EmailType.HUMAN_INPUT_APPROVAL_CODE: ({"code": _CODE}, (_CODE,)),
+}
 
 
-class TestEmailI18nIntegration:
-    """Integration tests for email i18n components"""
+def _flask_app() -> Flask:
+    app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[3] / "templates"))
+    app.jinja_env.undefined = StrictUndefined
+    return app
 
-    def test_create_default_email_config(self) -> None:
-        """Test creating default email configuration"""
-        config = create_default_email_config()
 
-        # Verify key email types have at least English template
-        expected_types = [
-            EmailType.RESET_PASSWORD,
-            EmailType.INVITE_MEMBER,
-            EmailType.EMAIL_CODE_LOGIN,
-            EmailType.CHANGE_EMAIL_OLD,
-            EmailType.CHANGE_EMAIL_NEW,
-            EmailType.OWNER_TRANSFER_CONFIRM,
-            EmailType.OWNER_TRANSFER_OLD_NOTIFY,
-            EmailType.OWNER_TRANSFER_NEW_NOTIFY,
-            EmailType.ACCOUNT_DELETION_SUCCESS,
-            EmailType.ACCOUNT_DELETION_VERIFICATION,
-            EmailType.QUEUE_MONITOR_ALERT,
-            EmailType.DOCUMENT_CLEAN_NOTIFY,
-            EmailType.WORKFLOW_COMMENT_MENTION,
-        ]
+@pytest.fixture(scope="module")
+def email_config() -> EmailI18nConfig:
+    return create_default_email_config()
 
-        for email_type in expected_types:
-            assert email_type in config.templates
-            assert EmailLanguage.EN_US in config.templates[email_type]
 
-        # Verify some have Chinese translations
-        assert EmailLanguage.ZH_HANS in config.templates[EmailType.RESET_PASSWORD]
-        assert EmailLanguage.ZH_HANS in config.templates[EmailType.INVITE_MEMBER]
+@pytest.fixture(scope="module")
+def email_app() -> Flask:
+    return _flask_app()
 
-    def test_get_email_i18n_service(self) -> None:
-        """Test getting global email i18n service instance"""
-        service1 = get_email_i18n_service()
-        service2 = get_email_i18n_service()
 
-        # Should return the same instance
-        assert service1 is service2
+def test_localized_email_catalogs_keep_keys_and_placeholders(email_config: EmailI18nConfig) -> None:
+    formatter = Formatter()
+    assert set(email_config) == set(EmailType) == set(_EMAIL_CONTEXTS)
+    for email_type, template in email_config.items():
+        english = template.messages["en-US"]
+        assert template.messages.keys() == set(languages), template.template_path
+        for locale, messages in template.messages.items():
+            assert messages.keys() == english.keys(), (template.template_path, locale)
+            for key, message in messages.items():
+                source = english[key]
+                context = (template.template_path, locale, key)
+                expected = Counter(field for _, field, _, _ in formatter.parse(source) if field is not None)
+                actual = Counter(field for _, field, _, _ in formatter.parse(message) if field is not None)
+                if (email_type, locale, key) == (EmailType.EMAIL_REGISTER, "zh-Hans", "branded_description"):
+                    # The existing Chinese white-label copy names the product here.
+                    expected["application_title"] = 1
+                assert message.strip(), context
+                assert actual == expected, context
+                assert sorted(_DEFERRED_PLACEHOLDER.findall(message)) == sorted(
+                    _DEFERRED_PLACEHOLDER.findall(source)
+                ), context
+                assert message.count("[link]") == source.count("[link]"), context
+                assert message.count("[/link]") == source.count("[/link]"), context
+                if "[link]" in source:
+                    label, closing, _ = message.partition("[link]")[2].partition("[/link]")
+                    assert closing, context
+                    assert label.strip(), context
 
-    def test_flask_email_renderer(self) -> None:
-        """Test FlaskEmailRenderer implementation"""
-        renderer = FlaskEmailRenderer()
 
-        # Should raise TemplateNotFound when template doesn't exist
-        from jinja2.exceptions import TemplateNotFound
+_FIXED_LOGO_EMAILS = frozenset(
+    {
+        EmailType.ACCOUNT_DELETION_SUCCESS,
+        EmailType.ACCOUNT_DELETION_VERIFICATION,
+        EmailType.QUEUE_MONITOR_ALERT,
+        EmailType.DOCUMENT_CLEAN_NOTIFY,
+    }
+)
+_NO_LOGO_EMAILS = frozenset({EmailType.HUMAN_INPUT_APPROVAL_CODE})
+_DIFY_LOGO_URL = "https://assets.dify.ai/images/logo.png"
 
-        with pytest.raises(TemplateNotFound):
-            renderer.render_template("test.html", foo="bar")
 
-    def test_flask_mail_sender_not_initialized(self) -> None:
-        """Test FlaskMailSender when mail is not initialized"""
-        sender = FlaskMailSender()
+@pytest.mark.parametrize("email_type", list(EmailType))
+@pytest.mark.parametrize("locale", languages)
+@pytest.mark.parametrize("branding_enabled", [False, True])
+def test_all_builtin_emails_render(
+    email_app: Flask, email_config: EmailI18nConfig, email_type: EmailType, locale: str, branding_enabled: bool
+) -> None:
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(enabled=branding_enabled, application_title="Acme & Co"),
+        sender=MockEmailSender(),
+    )
+    variables, expected_html_fragments = _EMAIL_CONTEXTS[email_type]
+    with email_app.app_context():
+        content = service.render_email(email_type, locale, variables)
+    direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
+    assert content.subject
+    assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
+    assert '<meta charset="UTF-8"' in content.html_content
+    assert f'<body dir="{direction}">' in content.html_content
+    assert "font-family: Inter, -apple-system" in content.html_content
+    assert "max-width: 600px;" in content.html_content
+    assert "<br" not in content.html_content.lower()
+    if email_type in _NO_LOGO_EMAILS:
+        assert _DIFY_LOGO_URL not in content.html_content
+    elif email_type in _FIXED_LOGO_EMAILS:
+        assert _DIFY_LOGO_URL in content.html_content
+    else:
+        assert (_DIFY_LOGO_URL in content.html_content) is not branding_enabled
+    for fragment in expected_html_fragments:
+        assert fragment in content.html_content
+    if _URL_HTML in expected_html_fragments:
+        assert f'href="{_URL_HTML}"' in content.html_content
+    if _CODE in expected_html_fragments:
+        assert f'dir="ltr">{_CODE}' in content.html_content
 
-        # Mock mail.is_inited() to return False
-        import libs.email_i18n
 
-        original_mail = libs.email_i18n.mail
-        mock_mail = MagicMock()
-        mock_mail.is_inited.return_value = False
-        libs.email_i18n.mail = mock_mail
+@pytest.mark.parametrize(
+    ("phase", "subject"),
+    [("old_email", "Check your current email"), ("new_email", "Confirm your new email address")],
+)
+def test_change_email_verification_uses_corresponding_message(
+    email_config: EmailI18nConfig, phase: str, subject: str
+) -> None:
+    sender = MockEmailSender()
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=sender,
+    )
+    with _flask_app().app_context():
+        service.send_change_email("en-US", _RECIPIENT, _CODE, phase)
+    [message] = sender.sent_emails
+    assert message["to"] == _RECIPIENT
+    assert message["subject"] == subject
+    assert _CODE in message["html_content"]
 
-        try:
-            # Should not send email when mail is not initialized
-            sender.send_email("test@example.com", "Subject", "<html>Content</html>")
-            mock_mail.send.assert_not_called()
-        finally:
-            # Restore original mail
-            libs.email_i18n.mail = original_mail
 
-    def test_flask_mail_sender_initialized(self) -> None:
-        """Test FlaskMailSender when mail is initialized"""
-        sender = FlaskMailSender()
+@pytest.mark.parametrize("initialized", [False, True])
+def test_default_sender_uses_initialized_mail(monkeypatch: pytest.MonkeyPatch, initialized: bool) -> None:
+    sent: list[dict[str, str]] = []
+    monkeypatch.setattr(mail, "is_inited", lambda: initialized)
+    monkeypatch.setattr(mail, "send", lambda **message: sent.append(message))
+    FlaskMailSender().send_email(_RECIPIENT, "Subject", "<p>Body</p>")
+    assert sent == ([{"to": _RECIPIENT, "subject": "Subject", "html": "<p>Body</p>"}] if initialized else [])
 
-        # Mock mail.is_inited() to return True
-        import libs.email_i18n
 
-        original_mail = libs.email_i18n.mail
-        mock_mail = MagicMock()
-        mock_mail.is_inited.return_value = True
-        libs.email_i18n.mail = mock_mail
-
-        try:
-            # Should send email when mail is initialized
-            sender.send_email("test@example.com", "Subject", "<html>Content</html>")
-            mock_mail.send.assert_called_once_with(
-                to="test@example.com",
-                subject="Subject",
-                html="<html>Content</html>",
-            )
-        finally:
-            # Restore original mail
-            libs.email_i18n.mail = original_mail
+def test_default_service_is_reused() -> None:
+    assert get_email_i18n_service() is get_email_i18n_service()
 
 
 @pytest.mark.parametrize("branding_enabled", [False, True])
-def test_account_deletion_success_email_renders_chinese_template(branding_enabled: bool) -> None:
-    app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[3] / "templates"))
+@pytest.mark.parametrize(
+    ("language", "resolved_locale", "login_subject", "login_body", "invite_subject", "invite_button"),
+    [
+        ("en-US", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
+        ("zh-Hans", "zh-Hans", "{brand} 登录验证码", "登录验证码", "立即加入 {brand} 工作空间", "在此登录"),
+        (
+            "ja-JP",
+            "ja-JP",
+            "{brand} のログイン認証コード",
+            "ログイン認証コード",
+            "{brand} のワークスペースへのご招待",
+            "ログインする",
+        ),
+        ("zh-Hant", "zh-Hant", "{brand} 登入驗證碼", "登入驗證碼", "加入 {brand} 工作區", "前往登入"),
+        ("en-GB", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
+    ],
+)
+def test_pilot_tasks_render_localized_subject_and_html(
+    monkeypatch: pytest.MonkeyPatch,
+    branding_enabled: bool,
+    language: str,
+    resolved_locale: str,
+    login_subject: str,
+    login_body: str,
+    invite_subject: str,
+    invite_button: str,
+) -> None:
+    app = _flask_app()
     sender = MockEmailSender()
     service = EmailI18nService(
         config=create_default_email_config(),
         renderer=FlaskEmailRenderer(),
-        branding_service=MockBrandingService(enabled=branding_enabled),
+        branding_service=MockBrandingService(enabled=branding_enabled, application_title="Acme & Co"),
         sender=sender,
     )
+    monkeypatch.setattr(mail, "is_inited", lambda: True)
+    monkeypatch.setattr(mail_email_code_login, "get_email_i18n_service", lambda: service)
+    monkeypatch.setattr(mail_invite_member_task, "get_email_i18n_service", lambda: service)
 
     with app.app_context():
-        service.send_email(
-            email_type=EmailType.ACCOUNT_DELETION_SUCCESS,
-            language_code="zh-Hans",
-            to="recipient@example.com",
-            template_context={"to": "recipient@example.com", "email": "recipient@example.com"},
+        mail_email_code_login.send_email_code_login_mail_task(language, "recipient@example.com", "123456")
+        mail_invite_member_task.send_invite_member_mail_task(
+            language, "recipient@example.com", "invite-token", "A & B <C>", "My Workspace"
         )
 
-    assert len(sender.sent_emails) == 1
-    sent_email = sender.sent_emails[0]
-    assert sent_email["to"] == "recipient@example.com"
-    assert sent_email["subject"] == "您的 Dify.AI 账户已成功删除"
-    assert "您的 Dify.AI 账户已成功删除" in sent_email["html_content"]
-    assert "30 天后" in sent_email["html_content"]
+    login, invite = sender.sent_emails
+    brand = "Acme & Co" if branding_enabled else "Dify"
+    assert login["subject"] == login_subject.format(brand=brand)
+    assert invite["subject"] == invite_subject.format(brand=brand)
+    assert login_body in login["html_content"]
+    assert "123456" in login["html_content"]
+    assert invite_button in invite["html_content"]
+    assert "/activate?token=invite-token" in invite["html_content"]
+    assert "A &amp; B &lt;C&gt;" in invite["html_content"]
+    for sent in (login, invite):
+        assert sent["to"] == "recipient@example.com"
+        assert f'<html lang="{resolved_locale}" dir="ltr">' in sent["html_content"]
+        assert ("https://assets.dify.ai/images/logo.png" in sent["html_content"]) is not branding_enabled
+        if branding_enabled:
+            assert "Acme &amp; Co" in sent["html_content"]
+
+
+def test_localized_template_falls_back_as_a_bundle_and_uses_catalog_locales(email_app: Flask) -> None:
+    config = create_default_email_config()
+    template = config[EmailType.INVITE_MEMBER]
+    assert template.resolve(None)[0] == "en-US"
+    assert template.resolve("zh-CN")[0] == "zh-Hans"
+    assert template.resolve("zh-TW")[0] == "zh-Hant"
+    assert template.resolve("zh_HK")[0] == "zh-Hant"
+    assert template.resolve("ja_JP")[0] == "ja-JP"
+
+    template.messages["ar-TN"].pop("button")
+    service = EmailI18nService(
+        config=config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+    )
+    variables, _ = _EMAIL_CONTEXTS[EmailType.INVITE_MEMBER]
+    with email_app.app_context():
+        content = service.render_email(EmailType.INVITE_MEMBER, "ar-TN", variables)
+
+    assert content.subject == "Join Dify Workspace Now"
+    assert '<html lang="en-US" dir="ltr">' in content.html_content
+    assert "Login Here" in content.html_content
+
+
+def test_send_change_email_rejects_invalid_phase(email_config: EmailI18nConfig) -> None:
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+    )
+    with pytest.raises(ValueError, match="Invalid phase: invalid_phase"):
+        service.send_change_email("en-US", _RECIPIENT, _CODE, "invalid_phase")
+
+
+def test_render_email_rejects_unconfigured_email_type() -> None:
+    service = EmailI18nService(
+        config={},
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+    )
+    with pytest.raises(ValueError, match="No template configured for email type"):
+        service.render_email(EmailType.EMAIL_CODE_LOGIN, "en-US")
+
+
+def test_send_email_raises_before_delivery_when_copy_placeholder_is_missing(
+    email_app: Flask, email_config: EmailI18nConfig
+) -> None:
+    sender = MockEmailSender()
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=sender,
+    )
+    with email_app.app_context(), pytest.raises(KeyError, match="WorkspaceName"):
+        service.send_email(EmailType.OWNER_TRANSFER_NEW_NOTIFY, "en-US", _RECIPIENT, template_context={})
+    assert sender.sent_emails == []
+
+
+def test_create_default_email_config_requires_english_subject(tmp_path: Path) -> None:
+    (tmp_path / "en-US.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing English email copy for:"):
+        create_default_email_config(locales_dir=tmp_path)

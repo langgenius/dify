@@ -2,14 +2,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from unittest.mock import Mock, patch
 
+import httpx
 import pytest
 from pytest_mock import MockerFixture
 
 from enums import CloudPlan, DeploymentEdition, HostedTrialProvider
 from services import feature_service as feature_service_module
 from services.account_education_service import EDUCATION_EDITIONS
-from services.billing_client import billing
-from services.entities.feature_entities import FeatureModel, LimitationModel
+from services.billing_client import billing, transport
+from services.entities.feature_entities import FeatureModel, LimitationModel, Quota
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
 from services.feature_service import FeatureService, ProviderCatalogBilling, WorkflowPublishEntitlement
 from services.system_feature_service import SystemFeatureService
@@ -481,6 +482,7 @@ def test_site_import_entitlement(
 def test_get_features_reports_plan_quotas_as_unlimited_outside_cloud(
     monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], edition: DeploymentEdition
 ) -> None:
+    """Non-Cloud editions report unlimited quotas without a Billing subscription."""
     config_overrides(DEPLOYMENT_EDITION=edition)
     monkeypatch.setattr(feature_service_module.EnterpriseService, "get_workspace_info", lambda _tenant_id: {})
 
@@ -492,6 +494,7 @@ def test_get_features_reports_plan_quotas_as_unlimited_outside_cloud(
     assert features.vector_space.limit == -1
     assert (features.trigger_event.limit, features.trigger_event.reset_date) == (-1, -1)
     assert (features.api_rate_limit.limit, features.api_rate_limit.reset_date) == (-1, -1)
+    assert features.app_runs == Quota(usage=0, limit=-1, reset_date=-1)
 
 
 @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
@@ -615,6 +618,68 @@ def test_trial_models_hide_hosted_credits_when_billing_is_unavailable(config_ove
         billing, "subscription_get_subscription_info", side_effect=billing.BillingSubscriptionUpstreamUnavailableError()
     ):
         assert FeatureService.get_trial_models("tenant-1") == []
+
+
+@pytest.mark.parametrize(
+    ("quota_fields", "expected"),
+    [
+        pytest.param({}, None, id="older-billing"),
+        pytest.param({"app_runs": None}, None, id="unconfigured"),
+        pytest.param(
+            {"app_runs": {"usage": "42", "limit": "500", "reset_date": "1798761600"}},
+            Quota(usage=42, limit=500, reset_date=1798761600),
+            id="monthly",
+        ),
+        pytest.param(
+            {"app_runs": {"usage": "0", "limit": "0", "reset_date": "1798761600"}},
+            Quota(usage=0, limit=0, reset_date=1798761600),
+            id="zero-capacity",
+        ),
+        pytest.param(
+            {"app_runs": {"usage": "42", "limit": "-1", "reset_date": "-1"}},
+            Quota(usage=42, limit=-1, reset_date=-1),
+            id="unlimited",
+        ),
+    ],
+)
+def test_get_features_reads_app_runs_from_the_workspace_quota_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    quota_fields: dict[str, object],
+    expected: Quota | None,
+) -> None:
+    """Cloud preserves each Billing quota independently without an extra read or charge."""
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        BILLING_API_URL="http://billing/v1",
+        BILLING_QUOTA_API_URL="http://quota/v1",
+    )
+    replies = {
+        "/v1/subscription/info": builders.subscription_info().model_dump(mode="json"),
+        "/v1/quota/info": {
+            "trigger_event": {"usage": "1", "limit": "3000", "reset_date": "-1"},
+            "api_rate_limit": {"usage": "2", "limit": "5000", "reset_date": "1798675200"},
+            **quota_fields,
+        },
+    }
+    paths: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        """Serve only the snapshots for the requested workspace."""
+        assert request.method == "GET"
+        assert request.url.params["tenant_id"] == "tenant-1"
+        paths.append(request.url.path)
+        return httpx.Response(200, json=replies[request.url.path])
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(transport, "_http_client", client)
+        features = FeatureService.get_features("tenant-1", exclude_vector_space=True)
+
+    assert sorted(paths) == sorted(replies)
+    assert features.trigger_event == Quota(usage=1, limit=3000, reset_date=-1)
+    assert features.api_rate_limit == Quota(usage=2, limit=5000, reset_date=1798675200)
+    assert features.app_runs == expected
+    assert ("app_runs" in features.model_dump()) is (expected is not None)
 
 
 def test_get_features_exclude_vector_space_sets_vector_space_to_none(config_overrides: Callable[..., None]) -> None:

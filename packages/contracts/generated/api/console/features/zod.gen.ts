@@ -111,6 +111,7 @@ export const zConsoleFeatureResponse = z.object({
     reset_date: 0,
     usage: 0,
   }),
+  app_runs: zQuota.optional(),
   apps: zLimitationModel.default({ limit: 10, size: 0 }),
   billing: zBillingModel.default({ subscription: { interval: '', plan: 'sandbox' } }),
   can_replace_logo: z.boolean().default(false),

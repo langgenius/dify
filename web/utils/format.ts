@@ -1,5 +1,5 @@
 import type { Dayjs } from 'dayjs'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { localeMap } from '@/i18n/language'
 import 'dayjs/locale/ar'
 import 'dayjs/locale/az'

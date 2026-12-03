@@ -20,7 +20,7 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.file_access import get_current_file_access_scope, grant_upload_file_access
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.entities.base_node_data import BaseNodeData
-from graphon.entities.pause_reason import ExternalWaitReason
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -39,7 +39,7 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment
 from models.external_agent import ExternalAgentCommand
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.workflow import WorkflowNodeExecutionModel, WorkflowPause, WorkflowRun
-from services.external_agents.contracts import ExternalOrigin
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
 from services.external_agents.file_profile import render_task_value
 from services.external_agents.invocation_service import ExternalInvocationService
@@ -406,11 +406,12 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
             self._enqueue()
             if result.state in {LocalState.WAITING, LocalState.RETRY_PENDING}:
                 yield PauseRequestedEvent(
-                    reason=ExternalWaitReason(
+                    reason=ExternalWait(
+                        wait_type=EXTERNAL_AGENT_WAIT_TYPE,
                         wait_id=result.invocation_id,
                         node_id=self.id,
                         node_title=self.node_data.title,
-                        execution_id=self.execution_id,
+                        node_execution_id=identity.execution_id,
                         frame_id=identity.frame_id,
                     )
                 )

@@ -1,4 +1,4 @@
-import type { Decorator, Preview, StoryContext } from '@storybook/react-vite'
+import type { Decorator, Preview, ReactRenderer, StoryContext } from '@storybook/react-vite'
 import { withThemeByDataAttribute } from '@storybook/addon-themes'
 import './storybook.css'
 
@@ -31,7 +31,7 @@ function applyThemeAttribute(
   document.documentElement.dataset.theme = resolveThemeAttribute(context)
 }
 
-const withThemeAttribute = withThemeByDataAttribute({
+const withThemeAttribute = withThemeByDataAttribute<ReactRenderer>({
   themes: THEME_ATTRIBUTES,
   defaultTheme: DEFAULT_THEME,
   attributeName: 'data-theme',

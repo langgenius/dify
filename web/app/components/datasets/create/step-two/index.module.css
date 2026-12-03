@@ -7,11 +7,11 @@
   left: 0;
   padding-top: 42px;
   padding-bottom: 12px;
-  background-color: #fff;
+  background-color: var(--color-components-panel-bg);
   font-weight: 600;
   font-size: 18px;
   line-height: 28px;
-  color: #101828;
+  color: var(--color-text-primary);
   z-index: 10;
 }
 
@@ -29,7 +29,7 @@
   left: 0;
   width: 100%;
   height: 100%;
-  background-color: rgba(255, 255, 255, 0.5);
+  background-color: var(--color-background-default-lighter);
   border-radius: 12px;
   z-index: 2;
 }
@@ -40,12 +40,12 @@
   left: 0;
   width: 100%;
   padding: 8px 20px 8px 40px;
-  background: #fffaeb;
-  border-top: 0.5px solid #fef0c7;
+  background: var(--color-state-warning-hover);
+  border-top: 0.5px solid var(--color-state-warning-hover-alt);
   border-radius: 12px;
   font-size: 12px;
   line-height: 18px;
-  color: #344054;
+  color: var(--color-text-secondary);
   z-index: 3;
 }
 
@@ -61,7 +61,7 @@
 }
 
 .indexItem .warningTip .click {
-  color: #155eef;
+  color: var(--color-text-accent);
   cursor: pointer;
 }
 
@@ -70,14 +70,14 @@
 }
 
 .indexItem.disabled:hover {
-  background-color: #fcfcfd;
-  border-color: #f2f4f7;
+  background-color: var(--color-background-default-subtle);
+  border-color: var(--color-divider-subtle);
   box-shadow: none;
   cursor: default;
 }
 
 .indexItem.disabled:hover .radio {
-  @apply h-4 w-4 rounded-full border-[2px] border-gray-200;
+  @apply h-4 w-4 rounded-full border-[2px] border-divider-solid;
 }
 
 .radioItem {
@@ -120,12 +120,12 @@
   left: 20px;
   width: 32px;
   height: 32px;
-  background: #eef4ff center no-repeat;
+  background: var(--color-components-icon-bg-indigo-soft) center no-repeat;
   border-radius: 8px;
 }
 
 .typeIcon.auto {
-  background-color: #f5f3ff;
+  background-color: var(--color-components-icon-bg-violet-soft);
   background-image: url(../assets/zap-fast.svg);
 }
 
@@ -134,7 +134,7 @@
 }
 
 .typeIcon.qualified {
-  background-color: #fff6ed;
+  background-color: var(--color-components-icon-bg-orange-dark-soft);
   background-image: url(../assets/star-07.svg);
 }
 
@@ -143,27 +143,27 @@
 }
 
 .radioItem .radio {
-  @apply h-4 w-4 rounded-full border-[2px] border-gray-200;
+  @apply h-4 w-4 rounded-full border-[2px] border-divider-solid;
   position: absolute;
   top: 26px;
   right: 20px;
 }
 
 .radioItem:hover {
-  background-color: #ffffff;
-  border-color: #b2ccff;
+  background-color: var(--color-components-option-card-option-bg-hover);
+  border-color: var(--color-components-option-card-option-border-hover);
   box-shadow:
     0px 12px 16px -4px rgba(16, 24, 40, 0.08),
     0px 4px 6px -2px rgba(16, 24, 40, 0.03);
 }
 
 .radioItem:hover .radio {
-  border-color: #155eef;
+  border-color: var(--color-components-radio-border-checked-hover);
 }
 
 .radioItem.active {
   border-width: 1.5px;
-  border-color: #528bff;
+  border-color: var(--color-components-option-card-option-selected-border);
   box-shadow:
     0px 1px 3px rgba(16, 24, 40, 0.1),
     0px 1px 2px rgba(16, 24, 40, 0.06);
@@ -173,12 +173,12 @@
   top: 25.5px;
   right: 19.5px;
   border-width: 5px;
-  border-color: #155eef;
+  border-color: var(--color-components-radio-border-checked);
 }
 
 .radioItem.active:hover {
   border-width: 1.5px;
-  border-color: #528bff;
+  border-color: var(--color-components-option-card-option-selected-border);
   box-shadow:
     0px 1px 3px rgba(16, 24, 40, 0.1),
     0px 1px 2px rgba(16, 24, 40, 0.06);
@@ -204,14 +204,14 @@
   font-weight: 500;
   font-size: 16px;
   line-height: 24px;
-  color: #101828;
+  color: var(--color-text-primary);
 }
 
 .typeHeader .tip {
   font-weight: 400;
   font-size: 13px;
   line-height: 18px;
-  color: #667085;
+  color: var(--color-text-tertiary);
 }
 
 .recommendTag {
@@ -220,17 +220,17 @@
   align-items: center;
   padding: 0 6px;
   margin-left: 4px;
-  border: 1px solid #e0eaff;
+  border: 1px solid var(--color-divider-accent);
   border-radius: 6px;
   font-weight: 500;
   font-size: 12px;
   line-height: 20px;
-  color: #444ce7;
+  color: var(--color-util-colors-indigo-indigo-600);
 }
 
 .typeFormBody {
   @apply px-16;
-  border-top: 1px solid #f2f4f7;
+  border-top: 1px solid var(--color-divider-subtle);
 }
 
 .formRow {
@@ -242,7 +242,7 @@
   font-weight: 500;
   font-size: 14px;
   line-height: 20px;
-  color: #101828;
+  color: var(--color-text-primary);
 }
 
 .ruleItem {
@@ -260,15 +260,15 @@
 
 .input {
   @apply inline-flex h-9 w-full rounded-lg px-2 py-1 pr-14 text-xs leading-normal;
-  @apply bg-gray-100 caret-primary-600 placeholder:text-gray-400 hover:bg-gray-100 focus:bg-white focus:inset-ring-1 focus:inset-ring-gray-200 focus-visible:outline-hidden;
+  @apply bg-components-input-bg-normal text-components-input-text-filled caret-text-accent placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active focus:inset-ring-1 focus:inset-ring-components-input-border-active focus-visible:outline-hidden;
 }
 
 .source {
-  @apply mt-8 flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50 px-6 py-4;
+  @apply mt-8 flex items-center justify-between rounded-xl border border-divider-subtle bg-background-section px-6 py-4;
 }
 
 .source .divider {
-  @apply mx-4 w-px shrink-0 bg-gray-200;
+  @apply mx-4 w-px shrink-0 bg-divider-regular;
   height: 42px;
 }
 
@@ -327,7 +327,7 @@
   font-weight: 500;
   font-size: 13px;
   line-height: 18px;
-  color: #667085;
+  color: var(--color-text-tertiary);
 }
 
 .segmentCount {
@@ -336,11 +336,11 @@
 }
 
 .divider {
-  @apply mx-3 h-4 w-px bg-gray-200;
+  @apply mx-3 h-4 w-px bg-divider-regular;
 }
 
 .calculating {
-  color: #98a2b3;
+  color: var(--color-text-placeholder);
   font-size: 12px;
   line-height: 18px;
 }
@@ -349,13 +349,13 @@
   @apply flex shrink-0 flex-col items-center;
   padding-top: 108px;
   width: 524px;
-  border-left: 0.5px solid #f2f4f7;
+  border-left: 0.5px solid var(--color-divider-subtle);
 }
 
 .tipCard {
   @apply flex flex-col items-start p-6;
   width: 320px;
-  background-color: #f9fafb;
+  background-color: var(--color-background-section);
   box-shadow: 0px 1px 2px rgba(16, 24, 40, 0.05);
   border-radius: 12px;
 }
@@ -363,7 +363,7 @@
 .tipCard .icon {
   width: 32px;
   height: 32px;
-  border: 1px solid #eaecf0;
+  border: 1px solid var(--color-divider-regular);
   border-radius: 6px;
   background: center no-repeat url(../assets/book-open-01.svg);
   background-size: 16px;
@@ -374,14 +374,14 @@
   font-weight: 500;
   font-size: 16px;
   line-height: 24px;
-  color: #344054;
+  color: var(--color-text-secondary);
 }
 
 .tipCard .content {
   font-weight: 400;
   font-size: 14px;
   line-height: 20px;
-  color: #344054;
+  color: var(--color-text-secondary);
 }
 
 /*
@@ -391,8 +391,8 @@
   padding-top: 12px;
   font-size: 12px;
   line-height: 18px;
-  background: rgba(255, 255, 255, 0.9);
-  border-bottom: 0.5px solid #eaecf0;
+  background: var(--color-components-panel-bg-blur-burn);
+  border-bottom: 0.5px solid var(--color-divider-regular);
   backdrop-filter: blur(4px);
   animation: fix 0.5s;
 }

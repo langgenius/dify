@@ -32,14 +32,14 @@ import { toCommentCollaborator } from './participants'
 type MentionInputProps = {
   value: string
   onChange: (value: string) => void
-  onSubmit: (content: string, mentionedUserIds: string[]) => void
+  onSubmit: (content: string, mentionedUserIds: string[]) => Promise<void> | void
   onCancel?: () => void
   placeholder?: string
   disabled?: boolean
   loading?: boolean
   className?: string
   isEditing?: boolean
-  autoFocus?: boolean
+  focusOnMount?: boolean
 }
 
 const EMPTY_USERS: UserProfile[] = []
@@ -56,7 +56,7 @@ const MentionInputInner = forwardRef<HTMLTextAreaElement, MentionInputProps>(
       loading = false,
       className,
       isEditing = false,
-      autoFocus = false,
+      focusOnMount = false,
     },
     forwardedRef,
   ) => {
@@ -312,7 +312,7 @@ const MentionInputInner = forwardRef<HTMLTextAreaElement, MentionInputProps>(
     }, [value, resetMentionState])
 
     useEffect(() => {
-      if (!autoFocus || !textareaRef.current) return
+      if (!focusOnMount || !textareaRef.current) return
 
       const textarea = textareaRef.current
       const timeout = window.setTimeout(() => {
@@ -322,7 +322,7 @@ const MentionInputInner = forwardRef<HTMLTextAreaElement, MentionInputProps>(
       }, 0)
 
       return () => window.clearTimeout(timeout)
-    }, [autoFocus])
+    }, [focusOnMount])
 
     return (
       <>
@@ -335,7 +335,6 @@ const MentionInputInner = forwardRef<HTMLTextAreaElement, MentionInputProps>(
           editing={isEditing}
           placeholder={resolvedPlaceholder}
           aria-label={resolvedPlaceholder}
-          autoFocus={autoFocus}
           disabled={disabled}
           readOnly={locked}
           aria-busy={loading || undefined}
@@ -419,6 +418,12 @@ const MentionInputInner = forwardRef<HTMLTextAreaElement, MentionInputProps>(
                     className="flex cursor-pointer items-center gap-2 rounded-lg py-1 ps-2 pe-3 hover:bg-state-base-hover aria-selected:bg-state-base-hover"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => insertMention(user)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        insertMention(user)
+                      }
+                    }}
                   >
                     <CollaboratorAvatar
                       size="sm"

@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { useCSVDownloader } from 'react-papaparse'
+import { downloadCsv } from '@/utils/csv'
 
 type ICSVDownloadProps = {
   vars: { name: string }[]
@@ -10,7 +10,6 @@ type ICSVDownloadProps = {
 
 const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
   const { t } = useTranslation(['share'])
-  const { CSVDownloader, Type } = useCSVDownloader()
   const addQueryContentVars = [...vars]
   const template = (() => {
     const res: Record<string, string> = {}
@@ -47,21 +46,14 @@ const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
           </tbody>
         </table>
       </div>
-      <CSVDownloader
-        className="mt-2 block cursor-pointer"
-        type={Type.Link}
-        filename="template"
-        bom={true}
-        config={{
-          // delimiter: ';',
-        }}
-        data={[template]}
+      <button
+        type="button"
+        className="mt-2 flex h-4.5 items-center space-x-1 system-xs-medium text-text-accent"
+        onClick={() => downloadCsv({ data: [template], fileName: 'template' })}
       >
-        <div className="flex h-4.5 items-center space-x-1 system-xs-medium text-text-accent">
-          <span aria-hidden className="i-custom-vender-solid-general-download-02 size-3" />
-          <span>{t(($) => $['generation.downloadTemplate'], { ns: 'share' })}</span>
-        </div>
-      </CSVDownloader>
+        <span aria-hidden className="i-custom-vender-solid-general-download-02 size-3" />
+        <span>{t(($) => $['generation.downloadTemplate'], { ns: 'share' })}</span>
+      </button>
     </div>
   )
 }

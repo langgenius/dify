@@ -38,7 +38,8 @@ loading behavior, or controlled-state coordination.
 Use regular Vitest tests for Dify integration behavior that does not need a documented example,
 such as submitted values, store behavior, or a known regression reached through a public API.
 Prop passthrough alone does not justify a test. Assert the resulting behavior instead of CSS class
-names or private structure, and do not duplicate behavior already owned by Base UI or the browser.
+names (`toHaveClass` is forbidden by lint in package tests) or private structure, and do not
+duplicate behavior already owned by Base UI or the browser.
 Vitest 5 browser locators match string names exactly by default. Assert a control's accessible name
 or description when that is the contract. `toHaveTextContent` also checks the full text exactly;
 use `toMatchTextContent` only when the complete text is intentionally outside the test's scope.

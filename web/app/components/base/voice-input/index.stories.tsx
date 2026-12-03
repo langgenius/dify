@@ -54,21 +54,27 @@ const VoiceInputMock = ({ onConverted, onCancel }: any) => {
         </div>
 
         {state === 'recording' && (
-          <div
-            className="me-1 flex size-8 cursor-pointer items-center justify-center rounded-lg hover:bg-primary-100"
+          <button
+            type="button"
+            aria-label="Stop recording"
+            className="me-1 flex size-8 items-center justify-center rounded-lg border-0 bg-transparent p-0 hover:bg-primary-100 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
             onClick={handleStop}
           >
-            <div className="size-5 rounded-sm bg-primary-600" />
-          </div>
+            <span aria-hidden className="size-5 rounded-sm bg-primary-600" />
+          </button>
         )}
 
         {state === 'converting' && (
-          <div
-            className="me-1 flex size-8 cursor-pointer items-center justify-center rounded-lg hover:bg-gray-200"
+          <button
+            type="button"
+            aria-label="Cancel conversion"
+            className="me-1 flex size-8 items-center justify-center rounded-lg border-0 bg-transparent p-0 hover:bg-gray-200 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
             onClick={onCancel}
           >
-            <span className="text-lg text-gray-500">×</span>
-          </div>
+            <span aria-hidden className="text-lg text-gray-500">
+              ×
+            </span>
+          </button>
         )}
 
         <div

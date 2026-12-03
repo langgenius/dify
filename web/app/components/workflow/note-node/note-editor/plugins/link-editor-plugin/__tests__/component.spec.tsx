@@ -89,3 +89,9 @@ it.each(['button', 'Enter'])(
     await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
   },
 )
+
+it('focuses the URL input once the floating portal mounts for a new link', async () => {
+  setup('')
+  const input = await screen.findByRole('textbox')
+  expect(input).toHaveFocus()
+})

@@ -113,7 +113,7 @@ const VarList: FC<Props> = ({
               const variables = draft.map((v) => v.variable)
               let newVarName = value[value.length - 1]!
               let count = 1
-              while (variables.includes(newVarName!)) {
+              while (variables.includes(newVarName)) {
                 newVarName = `${value[value.length - 1]}_${count}`
                 count++
               }

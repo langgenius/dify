@@ -6,11 +6,12 @@ import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 
 type Props = {
+  open?: boolean
   onClose: () => void
   email: string
 }
 
-export default function EmailChangeModal({ email, onClose }: Props) {
+export default function EmailChangeModal({ open = true, email, onClose }: Props) {
   const { mutateAsync: logout } = useMutation({
     ...logoutMutationOptions(),
     meta: { errorToast: false },
@@ -32,6 +33,7 @@ export default function EmailChangeModal({ email, onClose }: Props) {
   )
   return (
     <ChangeEmailDialog
+      open={open}
       email={email}
       onClose={onClose}
       actions={{

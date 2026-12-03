@@ -105,7 +105,7 @@ from graphon.engine_events import (
 )
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowType
 from graphon.graph import Graph
 from graphon.graph.scoping import resolve_container_id
@@ -567,6 +567,7 @@ class WorkflowBasedAppRunner:
     def publish_human_input_results(
         self,
         workflow_entry: WorkflowEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],
@@ -626,6 +627,9 @@ class WorkflowBasedAppRunner:
     ) -> None:
         """
         Project ordered engine events without reinterpreting Graphon's failure strategy or terminal cause.
+
+        Reply text is published from stream chunks; node completion publishes execution results.
+        The input events must have passed through Graphon's response stream filter.
         :param workflow_entry: workflow entry
         :param event: event
         """
@@ -773,17 +777,6 @@ class WorkflowBasedAppRunner:
                     outputs=node_run_result.outputs,
                 )
                 execution_metadata = node_run_result.metadata
-                if event.node_type == BuiltinNodeTypes.ANSWER and (iteration_id or loop_id):
-                    answer = outputs.get("answer")
-                    if isinstance(answer, str) and answer:
-                        self._publish_event(
-                            QueueTextChunkEvent(
-                                text=answer,
-                                from_variable_selector=[event.node_id, "answer"],
-                                in_iteration_id=iteration_id,
-                                in_loop_id=loop_id,
-                            )
-                        )
                 self._publish_event(
                     QueueNodeSucceededEvent(
                         node_execution_id=event.id,

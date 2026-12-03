@@ -10,7 +10,9 @@ import NodeResizer from '../nodes/_base/components/node-resizer'
 import { useStore } from '../store/workflow'
 import { THEME_MAP } from './constants'
 import { useNote } from './hooks'
-import { NoteEditor, NoteEditorContextProvider, NoteEditorToolbar } from './note-editor'
+import { NoteEditorContextProvider } from './note-editor/context'
+import NoteEditor from './note-editor/editor'
+import NoteEditorToolbar from './note-editor/toolbar'
 
 const Icon = () => {
   return (

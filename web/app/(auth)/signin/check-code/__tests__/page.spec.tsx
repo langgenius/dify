@@ -41,7 +41,7 @@ const turnstileMocks = vi.hoisted(() => ({
 }))
 const turnstileWidgets = new Map<string, HTMLElement>()
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -651,7 +651,7 @@ describe('CheckCode', () => {
         ...window.location,
         origin: 'https://saas.dify.dev',
         replace: locationReplace,
-      } as unknown as Location)
+      })
 
       render(
         <QueryClientProvider client={queryClient}>

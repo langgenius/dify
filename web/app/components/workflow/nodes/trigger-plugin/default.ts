@@ -1,10 +1,10 @@
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import type { TFunction } from 'i18next'
 import type { NodeDefault, Var } from '../../types'
-import type { Field, StructuredOutput } from '../llm/types'
+import type { Field } from '../llm/types'
 import type { PluginTriggerNodeType } from './types'
 import { BlockEnum, VarType } from '../../types'
-import { genNodeMetaData } from '../../utils'
+import { genNodeMetaData } from '../../utils/gen-node-meta-data'
 import { VarKindType } from '../_base/types'
 import { Type } from '../llm/types'
 
@@ -217,7 +217,7 @@ const buildOutputVars = (
           required: required && required.length > 0 ? required : undefined,
           additionalProperties: false,
         },
-      } as StructuredOutput
+      }
     }
 
     return varItem
@@ -266,8 +266,7 @@ const nodeDefault: NodeDefault<PluginTriggerNodeType> = {
           if (errorMessage) return
 
           const rawParam =
-            payload.event_parameters?.[field.variable] ??
-            (payload.config as Record<string, any> | undefined)?.[field.variable]
+            payload.event_parameters?.[field.variable] ?? payload.config?.[field.variable]
           if (!rawParam) {
             errorMessage = t(($) => $['errorMsg.fieldRequired'], {
               ns: 'workflow',

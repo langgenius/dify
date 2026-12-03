@@ -1,42 +1,22 @@
-import { dehydrate, HydrationBoundary, noop } from '@tanstack/react-query'
+import { dehydrate, HydrationBoundary } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { getQueryClient } from '@/app/get-query-client'
 import { getOptionalSystemFeatures } from '@/features/system-features/server'
 import { getLocaleOnServer } from '@/i18n/server'
-import { consoleQuery } from '@/service/console'
 import { HomeContent } from './home-content/home-content'
 import { HomeShell } from './home-shell'
 import { HomeSkeleton } from './home-skeleton'
+import { prefetchHomeRouteQueries } from './queries'
 
 export async function HomePage() {
   const homeQueryClient = getQueryClient()
-  const locale = await getLocaleOnServer()
+  const [locale, systemFeatures] = await Promise.all([
+    getLocaleOnServer(),
+    getOptionalSystemFeatures(),
+  ])
+  const enableExploreBanner = systemFeatures?.enable_explore_banner ?? false
 
-  void homeQueryClient
-    .query(
-      consoleQuery.explore.apps.get.queryOptions({
-        input: { query: { language: locale } },
-      }),
-    )
-    .catch(noop)
-  void homeQueryClient
-    .query(
-      consoleQuery.apps.recent.get.queryOptions({
-        input: { query: { limit: 8 } },
-      }),
-    )
-    .catch(noop)
-
-  const enableExploreBanner = (await getOptionalSystemFeatures())?.enable_explore_banner ?? false
-  if (enableExploreBanner) {
-    void homeQueryClient
-      .query(
-        consoleQuery.explore.banners.get.queryOptions({
-          input: { query: { language: locale } },
-        }),
-      )
-      .catch(noop)
-  }
+  prefetchHomeRouteQueries(homeQueryClient, { locale, enableExploreBanner })
 
   const dehydratedState = dehydrate(homeQueryClient)
 

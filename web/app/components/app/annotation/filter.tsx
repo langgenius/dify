@@ -30,7 +30,7 @@ const Filter: FC<IFilterProps> = ({ appId, queryParams, setQueryParams, children
       <SearchInput
         className="w-50"
         value={queryParams.keyword ?? ''}
-        placeholder={t(($) => $['operation.search'], { ns: 'common' })!}
+        placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(value) => {
           setQueryParams({ ...queryParams, keyword: value })
         }}

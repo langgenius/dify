@@ -23,7 +23,11 @@ const Citation: FC<CitationProps> = ({
 }) => {
   const { t } = useTranslation(['common', 'share'])
   const elesRef = useRef<HTMLDivElement[]>([])
-  const [limitNumberInOneLine, setLimitNumberInOneLine] = useState(0)
+  const [measuredLimit, setMeasuredLimit] = useState<{
+    resources: Resources[]
+    containerClassName: string
+    limit: number
+  } | null>(null)
   const [showMore, setShowMore] = useState(false)
   const resources = useMemo(
     () =>
@@ -57,18 +61,15 @@ const Citation: FC<CitationProps> = ({
 
   useEffect(() => {
     const container = document.querySelector(`.${containerClassName}`)
-    if (!container) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Citation capacity depends on mounted element widths and must be measured again when the container resizes.
-      setLimitNumberInOneLine(resources.length)
-      return
-    }
+    if (!container) return
+
     const updateLimit = () => {
       const containerWidth = Math.max(0, container.clientWidth - 40)
       const widths = resources.map((_, index) => elesRef.current[index]?.clientWidth ?? 0)
       const fullWidth =
         widths.reduce((total, width) => total + width, 0) + Math.max(0, widths.length - 1) * 4
       if (fullWidth <= containerWidth) {
-        setLimitNumberInOneLine(resources.length)
+        setMeasuredLimit({ resources, containerClassName, limit: resources.length })
         return
       }
       let totalWidth = 0
@@ -79,16 +80,20 @@ const Citation: FC<CitationProps> = ({
         if (totalWidth + 4 + 34 > containerWidth) break
         limit += 1
       }
-      setLimitNumberInOneLine(limit)
+      setMeasuredLimit({ resources, containerClassName, limit })
     }
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Citation capacity depends on mounted element widths and must be measured again when the container resizes.
-    updateLimit()
     const observer = new ResizeObserver(updateLimit)
     observer.observe(container)
     return () => observer.disconnect()
   }, [containerClassName, resources])
 
   const resourcesLength = resources.length
+  const limitNumberInOneLine =
+    measuredLimit &&
+    measuredLimit.resources === resources &&
+    measuredLimit.containerClassName === containerClassName
+      ? measuredLimit.limit
+      : resourcesLength
   const citationTitle = t(($) => $['chat.citation.title'], { ns: 'common' })
   const citationToggleLabel = `${
     showMore
