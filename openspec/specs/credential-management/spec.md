@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how workspace and user credentials are configured, selected, shared, and used across Dify plugin categories, and how Enterprise deployments extend these rules with RBAC and credential policy enforcement. All editions validate, protect, and select credentials identically; Enterprise deployments add RBAC permission checks when enabled and enforce deployment credential policies on model and workspace tool credentials when used and when publishing workflows. Provider names and identifiers in examples are synthetic.
+Define how workspace and user credentials are configured, selected, shared, and used across Dify plugin categories, and how Enterprise deployments extend these rules with RBAC and credential policy enforcement. All editions validate, protect, and select credentials identically; Enterprise deployments add RBAC permission checks when enabled and enforce deployment credential policies on model and workspace tool credentials when used and when publishing workflows. Note: update and delete paths currently do not enforce creator ownership on private tool credentials, and agent nodes currently skip load-balancing checks during Enterprise workflow publish (known gaps tracked separately). Provider names and identifiers in examples are synthetic.
 
 ## Requirements
 
@@ -49,7 +49,13 @@ Model credentials, API-key tool and datasource credentials, and trigger subscrip
 
 ### Requirement: Gate credential configuration and selection by role or RBAC
 
-When RBAC is disabled, reading, configuring, and selecting model, tool, and endpoint credentials or trigger OAuth clients SHALL require the owner or admin role, while configuring datasource credentials and trigger subscriptions SHALL also allow editors. When RBAC is enabled, role gates SHALL be replaced by Enterprise RBAC permission checks for creating, managing, or using credentials and preferences.
+When RBAC is disabled, reading model credentials and configuring or deleting model, tool, and endpoint credentials or trigger OAuth clients SHALL require owner or admin, while datasource credentials and trigger subscriptions SHALL also allow editors; listing masked tool credentials SHALL be open to workspace members. When RBAC is enabled, role gates SHALL be replaced by Enterprise RBAC permissions.
+
+#### Scenario: Workspace member can read masked tool credentials
+
+- **GIVEN** RBAC is disabled and a user holds a non-admin workspace role
+- **WHEN** the member lists credentials for a tool provider
+- **THEN** the masked credential list is returned
 
 #### Scenario: Editor can configure datasource credentials when RBAC is disabled
 
@@ -57,7 +63,7 @@ When RBAC is disabled, reading, configuring, and selecting model, tool, and endp
 - **WHEN** the editor creates or updates a datasource credential
 - **THEN** the workspace role check allows the request, whereas creating a model or tool credential fails
 
-#### Scenario: Normal member is blocked when RBAC is disabled
+#### Scenario: Normal member is blocked from modifying credentials when RBAC is disabled
 
 - **GIVEN** RBAC is disabled
 - **WHEN** a normal member attempts to delete a model or tool credential
@@ -77,7 +83,7 @@ When RBAC is disabled, reading, configuring, and selecting model, tool, and endp
 
 ### Requirement: Scope credential visibility across workspace members
 
-Tool and datasource credentials SHALL support creator-only or workspace-wide visibility, defaulting to creator-only for OAuth and workspace-wide for API keys. Members SHALL see only workspace-wide credentials and their own, except when an existing workflow or agent node references another member's private tool credential as read-only. Model credentials and trigger subscriptions SHALL default to workspace-wide visibility.
+Tool and datasource credentials SHALL support creator-only or workspace-wide visibility (defaulting to creator-only for OAuth and workspace-wide for API keys). Listings SHALL expose only workspace-wide and own credentials, except pickers SHALL display another member's private tool credential referenced by a node as borrowed and read-only. Model and trigger credentials SHALL default to workspace-wide.
 
 #### Scenario: OAuth credential defaults to creator-only visibility
 
@@ -85,17 +91,23 @@ Tool and datasource credentials SHALL support creator-only or workspace-wide vis
 - **WHEN** another member lists credentials for that provider
 - **THEN** the new credential is hidden from the other member
 
-#### Scenario: Referenced private tool credential appears read-only to other members
+#### Scenario: Referenced private tool credential appears read-only in the picker
 
 - **GIVEN** an existing workflow node references member A's private tool credential
-- **WHEN** member B inspects that node's credential options
-- **THEN** the credential is shown as borrowed from another member and cannot be edited or deleted by member B
+- **WHEN** member B inspects that node's credential picker
+- **THEN** the picker marks the credential as borrowed from another member and read-only
 
 ### Requirement: Select active, default, and fallback credentials
 
-The first credential saved for a model provider SHALL become active and switch the provider to custom; members MAY switch the active credential or enable load balancing. Deleting a model credential SHALL remove dependent load-balancing entries, clear the active selection if active, and revert to system when none remain. Tool and datasource providers SHALL fall back to a workspace default credential when none is selected, while triggers SHALL bind directly to a subscription.
+The first saved model provider credential SHALL become active and switch the provider to custom; members MAY switch it or enable load balancing. Deleting a model credential SHALL remove dependent load-balancing entries, and deleting the active provider credential SHALL revert the preferred provider to system even when others remain. Tool and datasource runs omitting a credential SHALL pick the default or oldest stored credential; triggers SHALL bind to a subscription.
 
-#### Scenario: Deleting the last model credential reverts to system provider
+#### Scenario: Deleting the active model credential reverts to system even with remaining credentials
+
+- **GIVEN** model provider `acme` has two saved credentials and one is active
+- **WHEN** a member deletes the active credential
+- **THEN** the active selection is cleared and the preferred provider reverts to system
+
+#### Scenario: Deleting the last model credential removes custom configuration
 
 - **GIVEN** model provider `acme` has a single custom credential
 - **WHEN** a member deletes it
@@ -107,15 +119,15 @@ The first credential saved for a model provider SHALL become active and switch t
 - **WHEN** a member deletes it
 - **THEN** both load-balancing entries are removed with it
 
-#### Scenario: Tool or datasource execution falls back to the workspace default
+#### Scenario: Tool or datasource execution falls back to default or oldest credential
 
-- **GIVEN** a tool or datasource provider with multiple credentials and one marked as default
-- **WHEN** an execution omits an explicit credential
-- **THEN** the default credential is selected
+- **GIVEN** a tool or datasource provider with stored credentials and no explicit credential selected
+- **WHEN** an execution runs
+- **THEN** the credential marked default is selected, or the oldest stored credential if none is marked default
 
 ### Requirement: Refresh and resolve credentials when used
 
-When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility, and end-user tool OAuth connections SHALL resolve per end user.
+When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility.
 
 #### Scenario: Expiring OAuth credential refreshes automatically on use
 
@@ -129,11 +141,27 @@ When invoked, expired or expiring OAuth tool and datasource credentials SHALL re
 - **WHEN** the document is synced or re-read
 - **THEN** credential resolution fails rather than falling back to another workspace credential
 
-#### Scenario: End-user tool OAuth resolves separately from workspace credentials
+### Requirement: Validate and resolve end-user tool authentication
 
-- **GIVEN** a web app configured to authenticate end users against a tool provider
+Tool nodes MAY configure per-end-user authentication (supporting API keys, OAuth, or both) or explicitly reuse another tool node's authentication for the same provider in the workflow. When invoked by an end user, tool execution SHALL resolve that end user's own connection rather than workspace credentials. In all editions, publishing a workflow SHALL reject incomplete end-user or reuse configurations and SHALL reject combining end-user tool authentication with trigger nodes.
+
+#### Scenario: End-user tool authentication supports API keys and OAuth per end user
+
+- **GIVEN** a web app configured to authenticate end users via API key or OAuth against a tool provider
 - **WHEN** two end users invoke the tool
-- **THEN** each invocation uses that end user's own OAuth connection rather than a shared workspace credential
+- **THEN** each invocation uses that end user's own stored connection rather than a shared workspace credential
+
+#### Scenario: Tool node reuses another same-provider node's authentication
+
+- **GIVEN** a workflow with two tool nodes for the same provider where the second is configured to reuse the first node's authentication
+- **WHEN** the workflow is published and executed
+- **THEN** publish accepts the configuration and the second node uses the first node's authentication root
+
+#### Scenario: Workflow publish rejects end-user tool authentication with triggers in all editions
+
+- **GIVEN** a Community or Enterprise workflow containing both a trigger node and a tool node configured for end-user authentication
+- **WHEN** a member publishes the workflow
+- **THEN** publish fails before creating a workflow version
 
 ### Requirement: Do not check Enterprise credential policy when saving
 
@@ -202,11 +230,23 @@ On Enterprise deployments, disabling runtime credential policy checks SHALL skip
 
 ### Requirement: Validate workflow credentials on publish in Enterprise
 
-On Enterprise deployments, publishing a workflow SHALL check the credentials of every model, agent, and tool node: explicit credentials SHALL exist and pass the Enterprise credential policy, tool nodes without an explicit credential SHALL check the provider's default credential if present, and every load-balancing entry of a node's model SHALL pass. Any failure SHALL reject publish before creating a workflow version.
+On Enterprise deployments, publishing a workflow SHALL validate credentials on model, agent, and tool nodes: explicit credentials SHALL exist and pass Enterprise policy, tool nodes without one SHALL check the provider's default or oldest credential if present, and non-agent model nodes SHALL also validate every load-balancing entry. Any failure SHALL reject publish before creating a workflow version.
 
 #### Scenario: EE - Deleted tool credential blocks publish
 
 - **GIVEN** an Enterprise deployment and a tool node whose selected credential has been deleted
+- **WHEN** a member publishes the workflow
+- **THEN** publish fails before creating a workflow version
+
+#### Scenario: EE - Disallowed load-balancing entry blocks publish on model nodes
+
+- **GIVEN** an Enterprise deployment and an LLM node whose model has a disallowed load-balancing entry while its active credential is permitted
+- **WHEN** a member publishes the workflow
+- **THEN** publish fails before creating a workflow version
+
+#### Scenario: EE - Agent node checks active model and tool credentials on publish
+
+- **GIVEN** an Enterprise deployment and an agent node whose active model credential or selected tool credential is disallowed by policy
 - **WHEN** a member publishes the workflow
 - **THEN** publish fails before creating a workflow version
 

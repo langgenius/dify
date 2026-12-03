@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how a workspace installs, upgrades, and uninstalls plugins, who may perform each operation, and how the Enterprise edition extends those rules. Community and Cloud deployments enforce only workspace-level plugin permissions. Enterprise deployments add RBAC authorization when enabled, a deployment-wide installation policy resolved from the Enterprise control plane, and a pre-uninstall retention notification to the Enterprise plugin manager. Plugin identifiers and package names in examples are synthetic.
+Define how a workspace installs, upgrades, and uninstalls plugins, who may perform each operation, and how the Enterprise edition extends those rules. Community and Cloud deployments enforce only workspace-level plugin permissions. Enterprise deployments add RBAC authorization when enabled, a deployment-wide installation policy resolved from the Enterprise control plane, and a pre-uninstall retention notification to the Enterprise plugin manager. Note: install-task listing and deletion routes currently lack an RBAC permission check when RBAC is enabled, and cached Marketplace fetches, GitHub upgrades, and bundle uploads currently skip verification-category rechecks (known gaps tracked separately). Plugin identifiers and package names in examples are synthetic.
 
 ## Requirements
 
@@ -50,7 +50,7 @@ When `RBAC_ENABLED` is off, install, upgrade, upload, and uninstall requests SHA
 
 ### Requirement: Replace workspace plugin gates with RBAC when enabled
 
-When `RBAC_ENABLED` is on, workspace plugin permission checks SHALL be bypassed, and protected plugin routes SHALL be admitted only if the Enterprise RBAC service grants their declared permission: `plugin_install` for install and upload, `plugin_model_config` for upgrade and dynamic parameter options, `plugin_delete` for uninstall, and `plugin_debug` for the debugging key. Install-task routes SHALL declare no RBAC permission.
+When `RBAC_ENABLED` is on, workspace plugin permission checks SHALL be bypassed, and protected plugin routes SHALL require Enterprise RBAC permission: `plugin_install` for install and upload, `plugin_model_config` for upgrade and stored dynamic options, `credential_manage` for credential-supplied dynamic options, `plugin_delete` for uninstall, and `plugin_debug` for the debugging key.
 
 #### Scenario: EE - RBAC overrides workspace plugin permission
 
@@ -85,7 +85,7 @@ The deployment-wide plugin installation policy SHALL consist of an installation 
 
 ### Requirement: Enforce installation scope before side effects
 
-Every install, upload, Marketplace fetch, and Marketplace upgrade SHALL reject scope `none` before performing any side effect, and SHALL verify the package against the active scope: `official_only` admits only Langgenius-verified packages, `official_and_specific_partners` also admits Partner-verified packages, and `all` admits any package. Packages already cached by the daemon SHALL be checked as well. Rejections SHALL raise a plugin-installation-forbidden error naming the restriction.
+Install, upload, Marketplace fetch, and Marketplace upgrade SHALL reject scope `none` before side effects. Scope verification (`official_only`, `official_and_specific_partners`, `all`) SHALL apply to package installs, uploads, uncached Marketplace fetches, and Marketplace upgrades, including cached packages on Marketplace install and upgrade.
 
 #### Scenario: EE - Official-only rejects a community package
 
@@ -99,10 +99,10 @@ Every install, upload, Marketplace fetch, and Marketplace upgrade SHALL reject s
 - **WHEN** a member installs a Partner-verified Marketplace plugin
 - **THEN** the install task is created
 
-#### Scenario: EE - Cached packages are still checked
+#### Scenario: EE - Cached packages are checked on install and upgrade
 
 - **GIVEN** an Enterprise policy with scope `official_only` and a non-official package already cached by the daemon from an earlier upload
-- **WHEN** a member installs it from the Marketplace or the local package
+- **WHEN** a member installs or upgrades it from the Marketplace or installs the local package
 - **THEN** the request is rejected before an install task is created
 
 #### Scenario: EE - Deny-all blocks upgrades too
@@ -151,25 +151,37 @@ On Enterprise deployments, uninstalling a plugin or upgrading it from the Market
 
 ### Requirement: Clean up model-provider credentials on uninstall
 
-Uninstalling a plugin SHALL delete the workspace's model-provider credentials and preferred-provider settings belonging to that plugin's providers and clear provider references to them, unless the caller sets `preserve_credentials`. Preserved credentials SHALL remain usable by a replacement plugin with matching provider names.
+Uninstalling a plugin SHALL delete the workspace's provider-level model credentials and preferred-provider settings for that plugin's providers and clear provider references to them, unless `preserve_credentials` is set. Custom-model credentials, load-balancing entries, and tool, datasource, or trigger credentials are not removed on uninstall. Preserved credentials SHALL remain usable by a replacement plugin.
 
-#### Scenario: Default uninstall removes credentials
+#### Scenario: Default uninstall removes provider-level model credentials
 
-- **GIVEN** a workspace with saved credentials for providers of plugin `acme/llm`
+- **GIVEN** a workspace with saved provider-level model credentials for plugin `acme/llm`
 - **WHEN** a member uninstalls the plugin without preserving credentials
-- **THEN** those credentials and the plugin's preferred-provider settings are deleted
+- **THEN** those provider-level credentials and preferred-provider settings are deleted
 
 #### Scenario: Replacement keeps credentials
 
 - **WHEN** a member uninstalls the plugin with `preserve_credentials` enabled
-- **THEN** its model-provider credentials remain stored
+- **THEN** its provider-level model credentials remain stored
+
+#### Scenario: Uninstall keeps custom-model and tool credentials
+
+- **GIVEN** a workspace with custom-model credentials, load-balancing entries, or tool credentials belonging to an uninstalled plugin
+- **WHEN** a member uninstalls the plugin
+- **THEN** those records remain stored
 
 ### Requirement: Apply installation policy to automatic upgrades
 
-Automatic plugin upgrades SHALL use the same Marketplace upgrade path as member-initiated upgrades, inheriting both the deployment installation policy and the Enterprise pre-uninstall notification. Policy rejections SHALL be logged and SHALL leave the installed version unchanged.
+Automatic plugin upgrades SHALL evaluate only Marketplace-sourced installations eligible under the workspace's category and selection strategy, using the same Marketplace upgrade path as member-initiated upgrades. They SHALL inherit the deployment installation policy and Enterprise pre-uninstall notification, logging rejections without changing the installed version.
 
 #### Scenario: EE - Policy blocks an automatic upgrade
 
-- **GIVEN** an Enterprise policy with scope `official_only` and an installed non-official plugin that has a newer Marketplace version
+- **GIVEN** an Enterprise policy with scope `official_only` and an installed non-official Marketplace plugin that has a newer version
 - **WHEN** the automatic upgrade check runs for the workspace
 - **THEN** the upgrade is rejected, the error is logged, and the installed version remains unchanged
+
+#### Scenario: Non-Marketplace plugins are skipped by automatic upgrades
+
+- **GIVEN** a plugin installed from GitHub or a local package
+- **WHEN** the automatic upgrade check runs for the workspace
+- **THEN** that plugin is not evaluated for automatic upgrade
