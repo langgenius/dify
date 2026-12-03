@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.dify_builder.models import Actor, Graph
-from core.workflow.graph_topology import WorkflowGraphTopology
+from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from models.agent import (
@@ -284,7 +284,10 @@ class AgentBindingService:
         nodes[:] = [item for item in nodes if item.get("id") != node_id]
         nodes.append({"id": node_id, "data": data})
         WorkflowAgentNodeValidator.validate_node_job(
-            session=self.session, binding=binding, node_job=node_job, topology=WorkflowGraphTopology.from_graph(graph)
+            session=self.session,
+            binding=binding,
+            node_job=node_job,
+            topology=WorkflowGraphTopology.from_graph(parse_workflow_graph(graph)),
         )
         self._prepared[(workflow.id, node_id)] = (selection, deepcopy(data), node_job.model_copy(deep=True))
         return data

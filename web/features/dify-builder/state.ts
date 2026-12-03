@@ -618,14 +618,6 @@ export const difyBuilderMarkChecklistEvaluatedAtom = atom(null, (get, set, gener
     set(difyBuilderChecklistEvaluatedGenerationAtom, generation)
 })
 
-export const difyBuilderRegisterChecklistErrorsAtom = atom(
-  null,
-  (_get, set, { errors, generation }: { errors: ChecklistErrorPayload[]; generation: number }) => {
-    set(difyBuilderChecklistOverrideErrorsAtom, errors)
-    set(difyBuilderChecklistEvaluatedGenerationAtom, generation)
-  },
-)
-
 const difyBuilderResetAtom = atom(null, (get, set) => {
   get(difyBuilderRuntimeAtom)?.session.reset()
   set(difyBuilderSelectedModelAtom, null)

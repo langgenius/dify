@@ -20,8 +20,8 @@ import {
   difyBuilderCanvasRefreshingAtom,
   difyBuilderDraftAtom,
   difyBuilderErrorAtom,
+  difyBuilderMarkChecklistEvaluatedAtom,
   difyBuilderRecheckReadyAtom,
-  difyBuilderRegisterChecklistErrorsAtom,
   difyBuilderRetryCanvasRefreshAtom,
   difyBuilderSendDraftAtom,
   difyBuilderStartRunFixAtom,
@@ -119,7 +119,7 @@ const Probe = () => {
   const canvasRefreshing = useAtomValue(difyBuilderCanvasRefreshingAtom)
   const localError = useAtomValue(difyBuilderErrorAtom)
   const recheckReady = useAtomValue(difyBuilderRecheckReadyAtom)
-  const registerChecklistErrors = useSetAtom(difyBuilderRegisterChecklistErrorsAtom)
+  const markChecklistEvaluated = useSetAtom(difyBuilderMarkChecklistEvaluatedAtom)
   const retryCanvasRefresh = useSetAtom(difyBuilderRetryCanvasRefreshAtom)
   const setActiveSessionId = useSetAtom(difyBuilderActiveSessionIdAtom)
   const setBusy = useSetAtom(difyBuilderSessionBusyAtom)
@@ -205,11 +205,8 @@ const Probe = () => {
       >
         Refresh update
       </button>
-      <button
-        type="button"
-        onClick={() => registerChecklistErrors({ errors: [], generation: canvasRefreshGeneration })}
-      >
-        Register checklist
+      <button type="button" onClick={() => markChecklistEvaluated(canvasRefreshGeneration)}>
+        Evaluate checklist
       </button>
       <button type="button" onClick={() => retryCanvasRefresh()}>
         Retry canvas refresh
@@ -415,7 +412,7 @@ describe('DifyBuilderProvider', () => {
     expect(screen.getByRole('status', { name: 'Canvas refreshing' })).toHaveTextContent('false')
     expect(screen.getByRole('status', { name: 'Recheck ready' })).toHaveTextContent('false')
 
-    await user.click(screen.getByRole('button', { name: 'Register checklist' }))
+    await user.click(screen.getByRole('button', { name: 'Evaluate checklist' }))
 
     expect(screen.getByRole('status', { name: 'Recheck ready' })).toHaveTextContent('true')
   })
@@ -458,7 +455,7 @@ describe('DifyBuilderProvider', () => {
     expect(screen.getByRole('status', { name: 'Canvas refresh failed' })).toHaveTextContent('false')
     expect(screen.getByRole('status', { name: 'Recheck ready' })).toHaveTextContent('false')
 
-    await user.click(screen.getByRole('button', { name: 'Register checklist' }))
+    await user.click(screen.getByRole('button', { name: 'Evaluate checklist' }))
 
     expect(screen.getByRole('status', { name: 'Recheck ready' })).toHaveTextContent('true')
   })
