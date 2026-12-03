@@ -36,11 +36,25 @@ type DatePickerChangeEventDetails = PickerChangeEventDetails
 
 type DatePickerProps = PickerFieldProps &
   Pick<CalendarPanelProps, 'locale' | 'minDate' | 'maxDate' | 'isDateUnavailable'> & {
-    /** A Gregorian YYYY-MM-DD civil date; null represents an empty field. */
+    /**
+     * The controlled value, a Gregorian `YYYY-MM-DD` civil date; `null` represents an empty field.
+     *
+     * To render an uncontrolled date picker, use the `defaultValue` prop instead.
+     */
     value?: string | null
+    /**
+     * The uncontrolled value when the picker is initially rendered.
+     *
+     * To render a controlled date picker, use the `value` prop instead.
+     * @default null
+     */
     defaultValue?: string | null
     /** Called on day confirmation, clearing or form reset. */
     onValueChange?: (value: string | null, details: DatePickerChangeEventDetails) => void
+    /**
+     * Text for the built-in controls and messages, usually translated strings.
+     * Missing entries fall back to English.
+     */
     labels?: Partial<DatePickerLabels>
   }
 type ContextValue = Omit<

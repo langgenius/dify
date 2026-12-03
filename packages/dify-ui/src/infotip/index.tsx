@@ -39,14 +39,52 @@ type InfotipTitleProps = BasePopover.Title.Props
 
 type InfotipTriggerProps<Payload = unknown> = Omit<
   BasePopover.Trigger.Props<Payload>,
-  'children' | 'render' | 'nativeButton' | 'aria-label' | 'aria-labelledby'
+  | 'children'
+  | 'render'
+  | 'nativeButton'
+  | 'aria-label'
+  | 'aria-labelledby'
+  | 'openOnHover'
+  | 'closeDelay'
 > &
   (
-    | { 'aria-label': string; 'aria-labelledby'?: never }
-    | { 'aria-label'?: never; 'aria-labelledby': string }
+    | {
+        /**
+         * Names the trigger for assistive technology.
+         * Pass either this or `aria-labelledby`.
+         */
+        'aria-label': string
+        'aria-labelledby'?: never
+      }
+    | {
+        'aria-label'?: never
+        /**
+         * Identifies the element that names the trigger.
+         * Pass either this or `aria-label`.
+         */
+        'aria-labelledby': string
+      }
   ) & {
+    /**
+     * The icon shown in the trigger.
+     * @default 'question'
+     */
     iconVariant?: keyof typeof iconClassNames
+    /**
+     * The size of the trigger and its icon.
+     * @default 'md'
+     */
     size?: keyof typeof sizeClassNames
+    /**
+     * Whether the infotip also opens when the trigger is hovered.
+     * @default true
+     */
+    openOnHover?: BasePopover.Trigger.Props<Payload>['openOnHover']
+    /**
+     * How long to wait before closing an infotip that was opened on hover, in milliseconds.
+     * @default 200
+     */
+    closeDelay?: BasePopover.Trigger.Props<Payload>['closeDelay']
   }
 
 /**
@@ -89,7 +127,22 @@ function InfotipTrigger<Payload = unknown>({
 }
 
 type InfotipContentProps = Omit<BasePopover.Popup.Props, 'children'> &
-  Pick<BasePopover.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'alignOffset'> & {
+  Pick<BasePopover.Positioner.Props, 'align' | 'alignOffset'> & {
+    /**
+     * Which side of the trigger to place the popup against.
+     * May automatically change to avoid collisions.
+     * @default 'top'
+     */
+    side?: BasePopover.Positioner.Props['side']
+    /**
+     * Distance between the anchor and the popup in pixels.
+     * Also accepts a function that returns the distance.
+     * @default 8
+     */
+    sideOffset?: BasePopover.Positioner.Props['sideOffset']
+    /**
+     * The explanation content.
+     */
     children: React.ReactNode
   }
 

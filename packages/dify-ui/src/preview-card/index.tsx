@@ -32,7 +32,14 @@ type PreviewCardTriggerProps<Payload = unknown> = BasePreviewCard.Trigger.Props<
 type PreviewCardPortalProps = BasePreviewCard.Portal.Props
 type PreviewCardViewportProps = BasePreviewCard.Viewport.Props
 
-type PreviewCardPositionerProps = BasePreviewCard.Positioner.Props
+type PreviewCardPositionerProps = Omit<BasePreviewCard.Positioner.Props, 'sideOffset'> & {
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 8
+   */
+  sideOffset?: BasePreviewCard.Positioner.Props['sideOffset']
+}
 
 function PreviewCardPositioner({
   className,
@@ -61,6 +68,9 @@ function PreviewCardPopup({ className, ...props }: PreviewCardPopupProps) {
 
 type PreviewCardContentProps = Omit<PreviewCardPopupProps, 'children'> &
   Pick<PreviewCardPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The preview card content.
+     */
     children: React.ReactNode
   }
 

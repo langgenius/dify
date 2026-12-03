@@ -56,11 +56,19 @@ const progressCircleSizeValues = {
 
 type ProgressCircleAccessibleNameProps =
   | {
+      /**
+       * Names the indicator for assistive technology.
+       * Pass either this or `aria-labelledby`.
+       */
       'aria-label': string
       'aria-labelledby'?: never
     }
   | {
       'aria-label'?: never
+      /**
+       * Identifies the element that names the indicator.
+       * Pass either this or `aria-label`.
+       */
       'aria-labelledby': string
     }
 
@@ -69,8 +77,20 @@ type ProgressCircleProps = Omit<
   'children' | 'aria-label' | 'aria-labelledby'
 > &
   ProgressCircleAccessibleNameProps & {
+    /**
+     * The color scheme of the indicator.
+     * @default 'blue'
+     */
     color?: ProgressCircleColor
+    /**
+     * The diameter of the indicator.
+     * @default 'small'
+     */
     size?: ProgressCircleSize
+    /**
+     * The width of the outer ring in pixels.
+     * @default 1
+     */
     circleStrokeWidth?: number
   }
 

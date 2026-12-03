@@ -49,6 +49,10 @@ const buttonVariants = cva(
           'data-disabled:text-components-button-secondary-accent-text-disabled',
         ],
       },
+      /**
+       * The height, padding, and type scale of the button.
+       * @default 'medium'
+       */
       size: {
         small: 'h-6 gap-1 rounded-md px-2.25 text-xs font-medium',
         medium: 'h-8 gap-1 rounded-lg px-3.5 text-[13px] leading-4 font-medium',
@@ -122,7 +126,16 @@ type DestructiveCapableButtonVariant = Exclude<
 
 type ButtonAppearanceProps =
   | {
+      /**
+       * The visual emphasis of the button.
+       * The accent variants cannot be combined with `tone="destructive"`.
+       * @default 'secondary'
+       */
       variant?: DestructiveCapableButtonVariant | undefined
+      /**
+       * Whether the button represents a destructive action.
+       * @default 'default'
+       */
       tone?: NonNullable<ButtonVariantProps['tone']> | undefined
     }
   | {
@@ -145,8 +158,7 @@ type ButtonProps = BaseButton.Props &
  * A styled button that triggers an action.
  * Renders a `<button>` element.
  *
- * Defaults to `type="button"`, `variant="secondary"`, and `size="medium"`. Setting `loading`
- * disables activation and keeps the button focusable by default.
+ * Setting `loading` disables activation and keeps the button focusable by default.
  *
  * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
  */

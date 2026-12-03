@@ -17,7 +17,14 @@ const spinnerVariants = cva('inline-flex shrink-0 text-[#1c64f2]', {
 })
 
 type SpinnerAppearanceProps = {
+  /**
+   * The size of the spinner.
+   * @default 'medium'
+   */
   size?: 'small' | 'medium' | 'large'
+  /**
+   * CSS class applied to the element.
+   */
   className?: string
 }
 
@@ -26,8 +33,22 @@ type SpinnerIconProps = SpinnerAppearanceProps
 type SpinnerProps = SpinnerAppearanceProps &
   Pick<React.ComponentProps<'div'>, 'id' | 'aria-describedby'> &
   (
-    | { 'aria-label': string; 'aria-labelledby'?: never }
-    | { 'aria-label'?: never; 'aria-labelledby': string }
+    | {
+        /**
+         * Names the spinner for assistive technology.
+         * Pass either this or `aria-labelledby`.
+         */
+        'aria-label': string
+        'aria-labelledby'?: never
+      }
+    | {
+        'aria-label'?: never
+        /**
+         * Identifies the element that names the spinner.
+         * Pass either this or `aria-label`.
+         */
+        'aria-labelledby': string
+      }
   )
 
 /**

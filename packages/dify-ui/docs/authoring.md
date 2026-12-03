@@ -90,6 +90,13 @@ part's state before merging default classes with `cn()`, including through compo
 Forward `style` unchanged unless the wrapper needs to merge styles; then resolve its callback first.
 Do not add state callbacks to native DOM props or unrelated custom APIs. See [Styling].
 
+## JSDoc
+
+Document every prop the package declares, or whose upstream default it changes, with a short
+statement and an `@default` that matches the runtime value. Keep upstream documentation for
+passthrough props by deriving their types with `Pick` or a direct alias instead of copying text.
+Write only what stays true while the API is unchanged.
+
 ## Evidence
 
 Use local public-subpath type tests to protect generic inference, required relationships, and

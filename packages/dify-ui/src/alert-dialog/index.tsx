@@ -2,6 +2,7 @@
 
 import type * as React from 'react'
 import type { ButtonProps } from '../button'
+import type { DistributiveOmit } from '../internal/distributive-omit'
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog'
 import { Button } from '../button'
 import { cn } from '../cn'
@@ -58,7 +59,13 @@ function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) 
 }
 
 type AlertDialogContentProps = Omit<BaseAlertDialog.Popup.Props, 'children'> & {
+  /**
+   * The dialog content, rendered inside the popup.
+   */
   children: React.ReactNode
+  /**
+   * Props for the backdrop rendered behind the popup.
+   */
   backdropProps?: AlertDialogBackdropProps
 }
 
@@ -133,6 +140,10 @@ function AlertDialogBody({ className, ...props }: AlertDialogBodyProps) {
 }
 
 type AlertDialogFooterProps = React.ComponentProps<'div'> & {
+  /**
+   * The vertical padding of the footer; `'compact'` uses less.
+   * @default 'default'
+   */
   spacing?: 'default' | 'compact'
 }
 
@@ -174,7 +185,28 @@ function AlertDialogCancelButton({
   )
 }
 
-type AlertDialogConfirmButtonProps = ButtonProps
+type AccentButtonVariant = 'secondary-accent' | 'ghost-accent'
+
+type AlertDialogConfirmButtonProps = DistributiveOmit<ButtonProps, 'variant' | 'tone'> &
+  (
+    | {
+        /**
+         * The visual emphasis of the button.
+         * The accent variants cannot be combined with `tone="destructive"`.
+         * @default 'primary'
+         */
+        variant?: Exclude<ButtonProps['variant'], AccentButtonVariant>
+        /**
+         * Whether the button represents a destructive action.
+         * @default 'destructive'
+         */
+        tone?: ButtonProps['tone']
+      }
+    | {
+        variant: AccentButtonVariant
+        tone?: 'default' | undefined
+      }
+  )
 
 /**
  * A confirmation button defaulting to `variant="primary"` and `tone="destructive"` unless an
