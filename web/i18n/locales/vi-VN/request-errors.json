@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Mật khẩu mới không khớp.",
   "code.roster_agent_package_import_failed": "Không thể nhập gói Agent.",
   "code.roster_agent_package_resource_unavailable": "Không thể lưu trữ tài nguyên của gói Agent. Hãy thử lại sau.",
+  "code.secret_variable_reset_unsupported": "Không thể khôi phục giá trị của biến bí mật này từ lần chạy gần nhất. Hãy chạy lại nút đã tạo biến để nhận giá trị mới.",
   "code.speech_to_text_disabled": "Chuyển giọng nói thành văn bản đã bị tắt.",
   "code.trace_config_already_exists": "Đã có cấu hình theo dõi cho nhà cung cấp này.",
   "code.trace_config_not_found": "Không tìm thấy cấu hình theo dõi.",

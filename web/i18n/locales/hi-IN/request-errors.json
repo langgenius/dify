@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "नए पासवर्ड मेल नहीं खाते।",
   "code.roster_agent_package_import_failed": "एजेंट पैकेज आयात नहीं किया जा सका।",
   "code.roster_agent_package_resource_unavailable": "एजेंट पैकेज के संसाधन संग्रहीत नहीं किए जा सके। बाद में फिर से प्रयास करें।",
+  "code.secret_variable_reset_unsupported": "इस गुप्त वेरिएबल का पिछला मान बहाल नहीं किया जा सकता। नया मान पाने के लिए उस नोड को फिर से चलाएँ जिसने इसे बनाया था।",
   "code.speech_to_text_disabled": "वाक् से पाठ बंद है।",
   "code.trace_config_already_exists": "इस प्रदाता के लिए ट्रेसिंग कॉन्फ़िगरेशन पहले से मौजूद है।",
   "code.trace_config_not_found": "ट्रेसिंग कॉन्फ़िगरेशन नहीं मिला।",

@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Les nouveaux mots de passe ne correspondent pas.",
   "code.roster_agent_package_import_failed": "Le package d'Agent n'a pas pu être importé.",
   "code.roster_agent_package_resource_unavailable": "Les ressources du package d'Agent n'ont pas pu être stockées. Réessayez plus tard.",
+  "code.secret_variable_reset_unsupported": "La valeur de cette variable secrète ne peut pas être restaurée à partir de la dernière exécution. Relancez le nœud qui l’a produite pour obtenir une nouvelle valeur.",
   "code.speech_to_text_disabled": "La reconnaissance vocale est désactivée.",
   "code.trace_config_already_exists": "Une configuration de traçage existe déjà pour ce fournisseur.",
   "code.trace_config_not_found": "La configuration de traçage est introuvable.",

@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "새 비밀번호가 일치하지 않습니다.",
   "code.roster_agent_package_import_failed": "에이전트 패키지를 가져오지 못했습니다.",
   "code.roster_agent_package_resource_unavailable": "에이전트 패키지의 리소스를 저장하지 못했습니다. 나중에 다시 시도하세요.",
+  "code.secret_variable_reset_unsupported": "이 비밀 변수를 마지막 실행 시의 값으로 복원할 수 없습니다. 새 값을 생성하려면 이 변수를 출력한 노드를 다시 실행하세요.",
   "code.speech_to_text_disabled": "음성에서 텍스트로 변환 기능이 꺼져 있습니다.",
   "code.trace_config_already_exists": "이 제공자에 대한 추적 구성이 이미 있습니다.",
   "code.trace_config_not_found": "추적 구성을 찾을 수 없습니다.",

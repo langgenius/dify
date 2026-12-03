@@ -16,10 +16,12 @@ from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.app.error import (
     DraftWorkflowNotExist,
+    SecretVariableResetUnsupportedHTTPError,
 )
 from controllers.console.app.workflow_draft_variable import (
     EnvironmentVariableListResponse,
     ensure_variable_access,
+    reset_draft_variable,
 )
 from controllers.console.datasets.wraps import get_rag_pipeline
 from controllers.console.wraps import (
@@ -322,6 +324,7 @@ class RagPipelineVariableApi(Resource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/variables/<uuid:variable_id>/reset")
 class RagPipelineVariableResetApi(Resource):
+    @error_responses(SecretVariableResetUnsupportedHTTPError)
     @console_ns.response(
         200,
         "Variable reset successfully",
@@ -349,10 +352,7 @@ class RagPipelineVariableResetApi(Resource):
             current_user_id=current_user.id,
         )
 
-        resetted = draft_var_srv.reset_variable(draft_workflow, variable)
-        if resetted is None:
-            return Response("", 204)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(resetted, session=session))
+        return reset_draft_variable(session, draft_var_srv, draft_workflow, variable)
 
 
 def _get_variable_list(

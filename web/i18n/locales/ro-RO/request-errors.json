@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Parolele noi nu se potrivesc.",
   "code.roster_agent_package_import_failed": "Pachetul Agentului nu a putut fi importat.",
   "code.roster_agent_package_resource_unavailable": "Resursele pachetului Agentului nu au putut fi stocate. Încercați din nou mai târziu.",
+  "code.secret_variable_reset_unsupported": "Valoarea acestei variabile secrete din ultima rulare nu poate fi restaurată. Rulează din nou nodul care a generat-o pentru a obține o valoare nouă.",
   "code.speech_to_text_disabled": "Conversia vorbire în text este dezactivată.",
   "code.trace_config_already_exists": "Există deja o configurație de urmărire pentru acest furnizor.",
   "code.trace_config_not_found": "Configurația de urmărire nu a fost găsită.",

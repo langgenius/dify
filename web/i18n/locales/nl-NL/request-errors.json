@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "De nieuwe wachtwoorden komen niet overeen.",
   "code.roster_agent_package_import_failed": "Het Agent-pakket kon niet worden geïmporteerd.",
   "code.roster_agent_package_resource_unavailable": "De resources van het Agent-pakket konden niet worden opgeslagen. Probeer het later opnieuw.",
+  "code.secret_variable_reset_unsupported": "De waarde van deze geheime variabele uit de vorige uitvoering kan niet worden hersteld. Voer het knooppunt dat de variabele heeft aangemaakt opnieuw uit om een nieuwe waarde te krijgen.",
   "code.speech_to_text_disabled": "Spraak-naar-tekst is uitgeschakeld.",
   "code.trace_config_already_exists": "Er bestaat al een tracingconfiguratie voor deze provider.",
   "code.trace_config_not_found": "De tracingconfiguratie is niet gevonden.",

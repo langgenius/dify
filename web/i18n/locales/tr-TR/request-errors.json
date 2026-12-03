@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Yeni parolalar eşleşmiyor.",
   "code.roster_agent_package_import_failed": "Agent paketi içe aktarılamadı.",
   "code.roster_agent_package_resource_unavailable": "Agent paketinin kaynakları depolanamadı. Daha sonra tekrar deneyin.",
+  "code.secret_variable_reset_unsupported": "Bu gizli değişkenin son çalıştırmadaki değeri geri yüklenemez. Yeni bir değer almak için değişkeni üreten düğümü yeniden çalıştırın.",
   "code.speech_to_text_disabled": "Sesten metne dönüştürme kapalı.",
   "code.trace_config_already_exists": "Bu sağlayıcı için zaten bir izleme yapılandırması mevcut.",
   "code.trace_config_not_found": "İzleme yapılandırması bulunamadı.",

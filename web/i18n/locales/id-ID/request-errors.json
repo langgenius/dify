@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Kata sandi baru tidak cocok.",
   "code.roster_agent_package_import_failed": "Paket Agen tidak dapat diimpor.",
   "code.roster_agent_package_resource_unavailable": "Sumber daya paket Agen tidak dapat disimpan. Coba lagi nanti.",
+  "code.secret_variable_reset_unsupported": "Nilai variabel rahasia ini dari proses terakhir tidak dapat dipulihkan. Jalankan ulang node yang menghasilkannya untuk mendapatkan nilai baru.",
   "code.speech_to_text_disabled": "Ucapan ke teks dinonaktifkan.",
   "code.trace_config_already_exists": "Konfigurasi pelacakan untuk penyedia ini sudah ada.",
   "code.trace_config_not_found": "Konfigurasi pelacakan tidak ditemukan.",

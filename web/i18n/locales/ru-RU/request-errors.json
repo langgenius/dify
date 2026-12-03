@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Новые пароли не совпадают.",
   "code.roster_agent_package_import_failed": "Не удалось импортировать пакет Агента.",
   "code.roster_agent_package_resource_unavailable": "Не удалось сохранить ресурсы пакета Агента. Повторите попытку позже.",
+  "code.secret_variable_reset_unsupported": "Не удалось восстановить значение секретной переменной из последнего запуска. Чтобы получить новое значение, повторно запустите узел, который создал переменную.",
   "code.speech_to_text_disabled": "Преобразование речи в текст отключено.",
   "code.trace_config_already_exists": "Конфигурация трассировки для этого поставщика уже существует.",
   "code.trace_config_not_found": "Конфигурация трассировки не найдена.",

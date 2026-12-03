@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "The new passwords don't match.",
   "code.roster_agent_package_import_failed": "The Agent package couldn't be imported.",
   "code.roster_agent_package_resource_unavailable": "The Agent package's resources couldn't be stored. Try again later.",
+  "code.secret_variable_reset_unsupported": "This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.",
   "code.speech_to_text_disabled": "Speech to text is turned off.",
   "code.trace_config_already_exists": "A tracing configuration already exists for this provider.",
   "code.trace_config_not_found": "The tracing configuration was not found.",

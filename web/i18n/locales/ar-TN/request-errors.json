@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "كلمتا المرور الجديدتان غير متطابقتين.",
   "code.roster_agent_package_import_failed": "تعذر استيراد حزمة Agent.",
   "code.roster_agent_package_resource_unavailable": "تعذر تخزين موارد حزمة Agent. حاول مرة أخرى لاحقًا.",
+  "code.secret_variable_reset_unsupported": "يتعذّر استعادة قيمة هذا المتغيّر السرّي من آخر تشغيل. أعِد تشغيل العقدة التي أنتجته لتوليد قيمة جديدة.",
   "code.speech_to_text_disabled": "تحويل الكلام إلى نص متوقف.",
   "code.trace_config_already_exists": "يوجد بالفعل تكوين تتبع لهذا المزود.",
   "code.trace_config_not_found": "لم يتم العثور على تكوين التتبع.",

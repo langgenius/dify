@@ -3,6 +3,7 @@ import type { GenRes } from '@/service/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { noop } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -56,7 +57,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
 
   const resetValue = () => {
     if (!currentNodeVar) return
-    resetToLastRunVar(currentNodeVar.nodeId, currentNodeVar.var.id)
+    void resetToLastRunVar(currentNodeVar.nodeId, currentNodeVar.var.id).catch(noop)
   }
 
   const handleClose = () => {

@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Нові паролі не збігаються.",
   "code.roster_agent_package_import_failed": "Не вдалося імпортувати пакет агента.",
   "code.roster_agent_package_resource_unavailable": "Не вдалося зберегти ресурси пакета агента. Спробуйте пізніше.",
+  "code.secret_variable_reset_unsupported": "Неможливо відновити значення цієї секретної змінної з останнього запуску. Щоб отримати нове значення, повторно запустіть вузол, який її створив.",
   "code.speech_to_text_disabled": "Перетворення мовлення в текст вимкнено.",
   "code.trace_config_already_exists": "Конфігурація відстеження для цього постачальника вже існує.",
   "code.trace_config_not_found": "Конфігурацію відстеження не знайдено.",

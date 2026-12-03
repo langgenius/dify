@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "ລະຫັດຜ່ານໃໝ່ບໍ່ກົງກັນ.",
   "code.roster_agent_package_import_failed": "ບໍ່ສາມາດນຳເຂົ້າແພັກເກດເອເຈນໄດ້.",
   "code.roster_agent_package_resource_unavailable": "ບໍ່ສາມາດເກັບຊັບພະຍາກອນຂອງແພັກເກດເອເຈນໄດ້. ກະລຸນາລອງໃໝ່ພາຍຫຼັງ.",
+  "code.secret_variable_reset_unsupported": "ບໍ່ສາມາດກູ້ຄືນຄ່າຂອງຕົວແປລັບນີ້ຈາກການລັນຄັ້ງຫຼ້າສຸດໄດ້. ໃຫ້ລັນໂນດທີ່ສ້າງຕົວແປນີ້ອີກຄັ້ງເພື່ອສ້າງຄ່າໃໝ່.",
   "code.speech_to_text_disabled": "ການປ່ຽນສຽງເປັນຂໍ້ຄວາມຖືກປິດຢູ່.",
   "code.trace_config_already_exists": "ມີການຕັ້ງຄ່າການຕິດຕາມສຳລັບຜູ້ໃຫ້ບໍລິການນີ້ຢູ່ແລ້ວ.",
   "code.trace_config_not_found": "ບໍ່ພົບການຕັ້ງຄ່າການຕິດຕາມ.",

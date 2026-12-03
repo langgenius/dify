@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Nowe hasła nie są zgodne.",
   "code.roster_agent_package_import_failed": "Nie udało się zaimportować pakietu Agenta.",
   "code.roster_agent_package_resource_unavailable": "Nie udało się zapisać zasobów pakietu Agenta. Spróbuj ponownie później.",
+  "code.secret_variable_reset_unsupported": "Nie można przywrócić wartości tej tajnej zmiennej z ostatniego uruchomienia. Uruchom ponownie węzeł, który ją utworzył, aby uzyskać nową wartość.",
   "code.speech_to_text_disabled": "Zamiana mowy na tekst jest wyłączona.",
   "code.trace_config_already_exists": "Konfiguracja śledzenia dla tego dostawcy już istnieje.",
   "code.trace_config_not_found": "Nie znaleziono konfiguracji śledzenia.",

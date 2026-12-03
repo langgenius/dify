@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "兩次輸入的新密碼不一致。",
   "code.roster_agent_package_import_failed": "無法匯入此 Agent 套件。",
   "code.roster_agent_package_resource_unavailable": "無法儲存 Agent 套件的資源，請稍後再試。",
+  "code.secret_variable_reset_unsupported": "無法將此機密變數還原為上次執行時的值。請重新執行輸出此變數的節點，以產生新值。",
   "code.speech_to_text_disabled": "語音轉文字已關閉。",
   "code.trace_config_already_exists": "此提供者已有追蹤設定。",
   "code.trace_config_not_found": "找不到此追蹤設定。",

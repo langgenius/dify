@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "As novas senhas não coincidem.",
   "code.roster_agent_package_import_failed": "Não foi possível importar o pacote do Agente.",
   "code.roster_agent_package_resource_unavailable": "Não foi possível armazenar os recursos do pacote do Agente. Tente novamente mais tarde.",
+  "code.secret_variable_reset_unsupported": "Não é possível restaurar o valor desta variável secreta da última execução. Execute novamente o nó que a gerou para obter um novo valor.",
   "code.speech_to_text_disabled": "A conversão de fala para texto está desativada.",
   "code.trace_config_already_exists": "Já existe uma configuração de rastreamento para este provedor.",
   "code.trace_config_not_found": "A configuração de rastreamento não foi encontrada.",

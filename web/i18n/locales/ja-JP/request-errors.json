@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "新しいパスワードが一致しません。",
   "code.roster_agent_package_import_failed": "エージェントパッケージをインポートできませんでした。",
   "code.roster_agent_package_resource_unavailable": "エージェントパッケージのリソースを保存できませんでした。しばらくしてから再試行してください。",
+  "code.secret_variable_reset_unsupported": "このシークレット変数を前回の実行時の値に戻すことはできません。新しい値を生成するには、この変数を出力したノードを再実行してください。",
   "code.speech_to_text_disabled": "音声からテキストへの変換はオフになっています。",
   "code.trace_config_already_exists": "このプロバイダーのトレース設定はすでに存在します。",
   "code.trace_config_not_found": "トレース設定が見つかりません。",

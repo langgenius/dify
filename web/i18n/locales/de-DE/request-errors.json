@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Die neuen Passwörter stimmen nicht überein.",
   "code.roster_agent_package_import_failed": "Das Agent-Paket konnte nicht importiert werden.",
   "code.roster_agent_package_resource_unavailable": "Die Ressourcen des Agent-Pakets konnten nicht gespeichert werden. Versuchen Sie es später erneut.",
+  "code.secret_variable_reset_unsupported": "Der Wert dieser geheimen Variablen aus dem letzten Lauf lässt sich nicht wiederherstellen. Führen Sie den Knoten, der die Variable erzeugt hat, erneut aus, um einen neuen Wert zu erhalten.",
   "code.speech_to_text_disabled": "Sprache zu Text ist deaktiviert.",
   "code.trace_config_already_exists": "Für diesen Anbieter existiert bereits eine Tracing-Konfiguration.",
   "code.trace_config_not_found": "Die Tracing-Konfiguration wurde nicht gefunden.",

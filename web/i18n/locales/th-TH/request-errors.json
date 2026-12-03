@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "รหัสผ่านใหม่ไม่ตรงกัน",
   "code.roster_agent_package_import_failed": "ไม่สามารถนำเข้าแพ็กเกจเอเจนต์ได้",
   "code.roster_agent_package_resource_unavailable": "ไม่สามารถจัดเก็บทรัพยากรของแพ็กเกจเอเจนต์ได้ โปรดลองอีกครั้งในภายหลัง",
+  "code.secret_variable_reset_unsupported": "ไม่สามารถคืนค่าตัวแปร Secret นี้เป็นค่าจากการรันครั้งล่าสุดได้ หากต้องการค่าใหม่ ให้รันโหนดที่สร้างตัวแปรนี้อีกครั้ง",
   "code.speech_to_text_disabled": "การแปลงคำพูดเป็นข้อความถูกปิดอยู่",
   "code.trace_config_already_exists": "มีการกำหนดค่าการติดตามสำหรับผู้ให้บริการนี้อยู่แล้ว",
   "code.trace_config_not_found": "ไม่พบการกำหนดค่าการติดตาม",

@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "两次输入的新密码不一致。",
   "code.roster_agent_package_import_failed": "无法导入该 Agent 包。",
   "code.roster_agent_package_resource_unavailable": "无法存储 Agent 包的资源，请稍后重试。",
+  "code.secret_variable_reset_unsupported": "无法将此 Secret 变量恢复为上次运行时的值。请重新运行输出该变量的节点，以生成新值。",
   "code.speech_to_text_disabled": "语音转文字已关闭。",
   "code.trace_config_already_exists": "该提供方已存在追踪配置。",
   "code.trace_config_not_found": "未找到该追踪配置。",

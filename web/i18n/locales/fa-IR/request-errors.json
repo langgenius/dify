@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "گذرواژه‌های جدید مطابقت ندارند.",
   "code.roster_agent_package_import_failed": "وارد کردن بسته نماینده ممکن نشد.",
   "code.roster_agent_package_resource_unavailable": "ذخیره منابع بسته نماینده ممکن نشد. بعداً دوباره امتحان کنید.",
+  "code.secret_variable_reset_unsupported": "مقدار این متغیر محرمانه در اجرای قبلی قابل بازیابی نیست. برای تولید مقدار جدید، گره‌ای را که آن را ایجاد کرده است دوباره اجرا کنید.",
   "code.speech_to_text_disabled": "تبدیل گفتار به متن غیرفعال است.",
   "code.trace_config_already_exists": "پیکربندی ردیابی برای این ارائه‌دهنده از قبل وجود دارد.",
   "code.trace_config_not_found": "پیکربندی ردیابی پیدا نشد.",

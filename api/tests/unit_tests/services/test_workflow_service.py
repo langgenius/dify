@@ -62,7 +62,7 @@ from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpReque
 from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import StringVariable
+from graphon.variables import ObjectSegment, SecretSegment, StringVariable
 from graphon.variables.input_entities import VariableEntityType
 from libs.datetime_utils import naive_utc_now
 from models import Account as _workflow_human_input_delivery_Account
@@ -86,7 +86,13 @@ from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
-from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowType
+from models.workflow import (
+    Workflow,
+    WorkflowDraftVariable,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowType,
+)
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
 from services.agent.retirement_service import WorkflowAgentRetirementService
@@ -4079,6 +4085,74 @@ class TestWorkflowServiceCases:
                 mock_add_variables_to_pool.assert_called_once_with(
                     mock_pool_cls.return_value, mock_build_bootstrap_variables.return_value
                 )
+
+        @pytest.mark.parametrize("grouped", [False, True], ids=["secret-output", "secret-inside-object"])
+        def test_single_step_rerun_preserves_secret_type_for_top_level_outputs(
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            sqlite_session: Session,
+            grouped: bool,
+        ) -> None:
+            app = make_app(mode=AppMode.WORKFLOW)
+            account = make_account()
+            selectors = [["loop", "credential"]]
+            aggregate = {
+                "type": BuiltinNodeTypes.VARIABLE_AGGREGATOR,
+                "title": "Credential",
+                "output_type": "string",
+                "variables": selectors,
+                "advanced_settings": {
+                    "group_enabled": grouped,
+                    "groups": [{"group_name": "output", "output_type": "string", "variables": selectors}],
+                },
+            }
+            workflow = make_workflow(graph={"nodes": [{"id": "aggregate", "data": aggregate}], "edges": []})
+            credential = SecretSegment(value="example-credential-123456")
+            source = WorkflowDraftVariable.new_node_variable(
+                app_id=app.id,
+                user_id=account.id,
+                node_id="loop",
+                name="credential",
+                value=credential,
+                node_execution_id=str(uuid4()),
+            )
+            edited = WorkflowDraftVariable.new_node_variable(
+                app_id=app.id,
+                user_id=account.id,
+                node_id="aggregate",
+                name="output",
+                value=SecretSegment(value="temporary-debug-value"),
+                node_execution_id=str(uuid4()),
+            )
+            edited.last_edited_at = naive_utc_now()
+            sqlite_session.add_all([source, edited])
+            sqlite_session.commit()
+
+            with (
+                patch("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine)),
+                patch("services.workflow_service.enqueue_draft_node_execution_trace") as trace,
+            ):
+                execution = service.run_draft_workflow_node(
+                    app_model=app,
+                    draft_workflow=workflow,
+                    node_id="aggregate",
+                    user_inputs={},
+                    account=account,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
+
+            sqlite_session.expunge_all()
+            saved = sqlite_session.get(WorkflowDraftVariable, edited.id)
+            assert saved is not None
+            masked_group = {"output": credential.log}
+            expected_draft = ObjectSegment(value=masked_group) if grouped else credential
+            assert saved.get_value(session=sqlite_session) == expected_draft
+            assert saved.node_execution_id == execution.id
+            assert not saved.edited
+            assert execution.outputs_dict == {"output": masked_group if grouped else credential.log}
+            assert credential.value not in json.dumps(execution.outputs_dict)
+            assert trace.call_args.kwargs["outputs"] == execution.outputs_dict
 
         @pytest.mark.parametrize(
             "repository_type",

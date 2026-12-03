@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Novi gesli se ne ujemata.",
   "code.roster_agent_package_import_failed": "Paketa Agenta ni bilo mogoče uvoziti.",
   "code.roster_agent_package_resource_unavailable": "Virov paketa Agenta ni bilo mogoče shraniti. Poskusite znova pozneje.",
+  "code.secret_variable_reset_unsupported": "Vrednosti te skrivne spremenljivke iz zadnjega zagona ni mogoče obnoviti. Za novo vrednost znova zaženite vozlišče, ki jo je ustvarilo.",
   "code.speech_to_text_disabled": "Pretvorba govora v besedilo je izklopljena.",
   "code.trace_config_already_exists": "Konfiguracija sledenja za tega ponudnika že obstaja.",
   "code.trace_config_not_found": "Konfiguracije sledenja ni bilo mogoče najti.",

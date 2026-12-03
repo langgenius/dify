@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Yeni parollar uyğun gəlmir.",
   "code.roster_agent_package_import_failed": "Agent paketini idxal etmək mümkün olmadı.",
   "code.roster_agent_package_resource_unavailable": "Agent paketinin resurslarını saxlamaq mümkün olmadı. Bir az sonra yenidən cəhd edin.",
+  "code.secret_variable_reset_unsupported": "Bu məxfi dəyişənin son icradakı dəyərini bərpa etmək mümkün deyil. Yeni dəyər yaratmaq üçün onu yaradan qovşağı yenidən işə salın.",
   "code.speech_to_text_disabled": "Səsin mətnə çevrilməsi söndürülüb.",
   "code.trace_config_already_exists": "Bu provayder üçün izləmə konfiqurasiyası artıq mövcuddur.",
   "code.trace_config_not_found": "İzləmə konfiqurasiyası tapılmadı.",

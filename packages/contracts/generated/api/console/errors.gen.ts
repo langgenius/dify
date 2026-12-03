@@ -638,6 +638,7 @@ export { put2Errors as 'PUT /agent/{agent_id}/composer' } from './agent/errors.g
 export { put2Errors as 'PUT /apps/{app_id}/network-access-group' } from './apps/errors.gen.ts'
 export { put2Errors as 'PUT /datasets/{dataset_id}/evaluation' } from './datasets/errors.gen.ts'
 export { put2Errors as 'PUT /knowledge-fs/spaces/{control_space_id}/external-access' } from './knowledge-fs/errors.gen.ts'
+export { put2Errors as 'PUT /snippets/{snippet_id}/workflows/draft/variables/{variable_id}/reset' } from './snippets/errors.gen.ts'
 export { put2Errors as 'PUT /workspaces/current/dify-builder/policy' } from './workspaces/errors.gen.ts'
 export { put3Errors as 'PUT /agent/{agent_id}/log-exports/{task_id}' } from './agent/errors.gen.ts'
 export { put3Errors as 'PUT /apps/{app_id}/server' } from './apps/errors.gen.ts'

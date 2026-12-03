@@ -136,6 +136,7 @@
   "code.repeat_password_not_match": "Le nuove password non corrispondono.",
   "code.roster_agent_package_import_failed": "Impossibile importare il pacchetto dell'Agente.",
   "code.roster_agent_package_resource_unavailable": "Impossibile archiviare le risorse del pacchetto dell'Agente. Riprova più tardi.",
+  "code.secret_variable_reset_unsupported": "Non è possibile ripristinare il valore di questa variabile segreta dall’ultima esecuzione. Esegui di nuovo il nodo che l’ha generata per ottenere un nuovo valore.",
   "code.speech_to_text_disabled": "La conversione da voce a testo è disattivata.",
   "code.trace_config_already_exists": "Esiste già una configurazione di tracciamento per questo provider.",
   "code.trace_config_not_found": "Configurazione del tracciamento non trovata.",

@@ -634,6 +634,14 @@ const zNodeOutputNotDeclaredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('secret_variable_reset_unsupported'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zWebhookTriggerNotFoundError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -1477,7 +1485,10 @@ export const post71Errors = {
   rate_limit_error: { status: 429, data: zRateLimitError },
 }
 
-export const put8Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const put8Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+}
 
 export const delete12Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 

@@ -17,6 +17,7 @@ from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.app.error import (
     DraftWorkflowNotExist,
+    SecretVariableResetUnsupportedHTTPError,
 )
 from controllers.console.app.wraps import get_app_model
 from controllers.console.wraps import (
@@ -50,8 +51,13 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account, App, AppMode
-from models.workflow import WorkflowDraftVariable
-from services.workflow_draft_variable_service import WorkflowDraftVariableList, WorkflowDraftVariableService
+from models.workflow import Workflow, WorkflowDraftVariable
+from services.workflow_draft_variable_service import (
+    SecretVariableResetError,
+    VariableResetError,
+    WorkflowDraftVariableList,
+    WorkflowDraftVariableService,
+)
 from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -453,6 +459,7 @@ class VariableApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/variables/<uuid:variable_id>/reset")
 class VariableResetApi(Resource):
+    @error_responses(SecretVariableResetUnsupportedHTTPError)
     @console_ns.doc("reset_variable")
     @console_ns.doc(description="Reset a workflow variable to its default value")
     @console_ns.doc(params={"app_id": "Application ID", "variable_id": "Variable ID"})
@@ -484,10 +491,25 @@ class VariableResetApi(Resource):
             current_user_id=current_user.id,
         )
 
-        resetted = draft_var_srv.reset_variable(draft_workflow, variable)
-        if resetted is None:
-            return Response("", 204)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(resetted, session=session))
+        return reset_draft_variable(session, draft_var_srv, draft_workflow, variable)
+
+
+def reset_draft_variable(
+    session: Session, service: WorkflowDraftVariableService, workflow: Workflow, variable: WorkflowDraftVariable
+) -> Response | dict[str, Any]:
+    """Reset an authorized draft variable and serialize its current value, or return 204 if removed.
+
+    A rejected reset raises a client error so the request session rolls back.
+    """
+    try:
+        result = service.reset_variable(workflow, variable)
+    except SecretVariableResetError as exc:
+        raise SecretVariableResetUnsupportedHTTPError() from exc
+    except VariableResetError as exc:
+        raise InvalidArgumentError(str(exc)) from exc
+    if result is None:
+        return Response("", 204)
+    return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(result, session=session))
 
 
 def _get_variable_list(
