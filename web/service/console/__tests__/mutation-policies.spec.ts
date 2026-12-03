@@ -151,7 +151,7 @@ describe('composeMutationOptions', () => {
       },
     )
 
-    const result = await composed.onMutate('variables')
+    const result = await Promise.resolve(composed.onMutate('variables'))
     await composed.onError('error', 'variables', result, 'context')
 
     expect(policyError).toHaveBeenCalledWith('error', 'variables', 'policy-snapshot', 'context')
@@ -236,7 +236,7 @@ describe('consoleQuery mutation policies', () => {
     await options.onSettled!(
       undefined,
       new Error('failed'),
-      { params: { year: 2026, month: 1 } } as Parameters<NonNullable<typeof options.onSettled>>[2],
+      { params: { year: 2026, month: 1 } },
       undefined,
       mutationContext(queryClient),
     )

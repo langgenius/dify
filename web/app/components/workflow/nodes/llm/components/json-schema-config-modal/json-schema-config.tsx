@@ -1,8 +1,12 @@
 import type { SchemaRoot } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  DialogClose,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useState } from 'react'
@@ -22,7 +26,8 @@ import JsonImporter from './json-importer'
 import { JsonSchemaGenerator } from './json-schema-generator'
 import SchemaEditor from './schema-editor'
 import VisualEditor from './visual-editor'
-import { MittProvider, useMittContext, VisualEditorContextProvider } from './visual-editor/context'
+import { MittProvider, VisualEditorContextProvider } from './visual-editor/context'
+import { useMittContext } from './visual-editor/mitt-context'
 import { useVisualEditorStore } from './visual-editor/store'
 
 type JsonSchemaConfigProps = {
@@ -198,25 +203,12 @@ function JsonSchemaConfigContent({ defaultSchema, onSave }: JsonSchemaConfigProp
       className="flex h-full flex-col"
     >
       {/* Header */}
-      <div className="relative flex p-6 pe-14 pb-3">
-        <DialogTitle
-          // oxlint-disable-next-line shadcn/no-restyle -- Title shares the editor's header row with its actions.
-          className="grow"
-        >
+      <DialogHeader>
+        <DialogTitle>
           {t(($) => $['nodes.llm.jsonSchema.title'], { ns: 'workflowModels' })}
         </DialogTitle>
-        <DialogClose
-          render={
-            <IconButton
-              size="lg"
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              className="absolute inset-e-5 top-5"
-            >
-              <span aria-hidden className="i-ri-close-line h-4.5 w-4.5" />
-            </IconButton>
-          }
-        />
-      </div>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
       <div className="flex items-center justify-between px-6 py-2">
         <TabsList
           aria-label={t(($) => $['nodes.llm.jsonSchema.title'], { ns: 'workflowModels' })}

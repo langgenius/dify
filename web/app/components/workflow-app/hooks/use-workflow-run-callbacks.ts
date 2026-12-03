@@ -188,7 +188,7 @@ export const createBaseWorkflowRunCallbacks = ({
     clearAbortController()
     clearListeningState()
     if (!hasError && isExternalRunWaiting(getWorkflowRunningData())) return
-    if (onCompleted) onCompleted(hasError, errorMessage)
+    if (onCompleted) return onCompleted(hasError, errorMessage)
   }
 
   const baseSseOptions: StreamCallbacks = {

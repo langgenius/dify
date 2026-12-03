@@ -98,8 +98,8 @@ export const ContentGroups: Story = {
   ),
   play: async ({ canvasElement }) => {
     const separator = within(canvasElement).getByRole('separator')
-    expect(separator).toHaveAttribute('aria-orientation', 'horizontal')
-    expect(separator).not.toHaveAttribute('tabindex')
+    await expect(separator).toHaveAttribute('aria-orientation', 'horizontal')
+    await expect(separator).not.toHaveAttribute('tabindex')
   },
 }
 
@@ -140,8 +140,8 @@ export const InlineActions: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    expect(canvas.queryByRole('separator')).not.toBeInTheDocument()
-    expect(canvasElement.querySelector('[data-orientation="vertical"]')).not.toHaveAttribute(
+    await expect(canvas.queryByRole('separator')).not.toBeInTheDocument()
+    await expect(canvasElement.querySelector('[data-orientation="vertical"]')).not.toHaveAttribute(
       'aria-orientation',
     )
   },
@@ -184,8 +184,8 @@ export const LabelComposition: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    expect(canvas.getByRole('heading', { name: 'Section title' })).toBeVisible()
-    expect(canvas.getByRole('heading', { name: 'Related content' })).toBeVisible()
-    expect(canvas.queryByRole('separator')).not.toBeInTheDocument()
+    await expect(canvas.getByRole('heading', { name: 'Section title' })).toBeVisible()
+    await expect(canvas.getByRole('heading', { name: 'Related content' })).toBeVisible()
+    await expect(canvas.queryByRole('separator')).not.toBeInTheDocument()
   },
 }

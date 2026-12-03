@@ -11,6 +11,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ConnectionsContext } from '@/app/components/share/connections/use-connections'
 import { WebAppEntryContext } from '@/app/components/share/webapp-entry'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { useWebAppStore } from '@/context/web-app-context'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
@@ -139,10 +140,12 @@ export function setupSidebarBrowser() {
     function InstalledOwner({ children, displayProps }: Parameters<typeof Owner>[0]) {
       const value = useChatWithHistory(installedAppInfo)
       return (
-        // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector exposes a Provider component, not a renderable React 19 Context.
-        <ChatWithHistoryContext.Provider value={{ ...value, isBelowSm: false, ...displayProps }}>
+        <ContextSelectorProvider
+          context={ChatWithHistoryContext}
+          value={{ ...value, isBelowSm: false, ...displayProps }}
+        >
           {children}
-        </ChatWithHistoryContext.Provider>
+        </ContextSelectorProvider>
       )
     }
     const HistoryOwner = installedAppInfo ? InstalledOwner : Owner

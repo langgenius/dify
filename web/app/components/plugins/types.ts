@@ -2,6 +2,7 @@ import type {
   AgentStrategyProviderEntity,
   DatasourceProviderEntity,
   EndpointProviderDeclarationResponse,
+  PluginDeclarationResponse,
   PluginInstallTask,
   PluginInstallTaskPluginStatus,
 } from '@dify/contracts/api/console/workspaces/types.gen'
@@ -167,6 +168,7 @@ export type PluginManifestInMarket = {
   name: string
   org: string
   icon: string
+  icon_dark?: string
   label: Record<string, string>
   category: PluginCategoryEnum
   version: string // combine the other place to it
@@ -214,6 +216,8 @@ export type PluginDetail = {
 }
 
 export type Plugin = {
+  /** Selected release when the Marketplace lookup requested a specific package. */
+  plugin_unique_identifier?: string
   type:
     | 'plugin'
     | 'bundle'
@@ -365,9 +369,12 @@ export const TaskStatus = {
 
 export type TaskStatus = (typeof TaskStatus)[keyof typeof TaskStatus]
 
+export type PluginTaskIcon = Pick<PluginDeclarationResponse, 'category' | 'icon' | 'icon_dark'>
+
 export type PluginStatus = PluginInstallTaskPluginStatus & {
   // The task the status belongs to, added when the task list is read.
   taskId: string
+  catalogIcon?: PluginTaskIcon
 }
 
 export type PluginTask = Omit<PluginInstallTask, 'plugins'> & { plugins: PluginStatus[] }

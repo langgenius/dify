@@ -12,7 +12,7 @@ import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PickerStructurePanel from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import { VarType } from '@/app/components/workflow/types'
 import { Type } from '../../../llm/types'
 import ManageInputField from './manage-input-field'
@@ -177,7 +177,7 @@ const Item: FC<ItemProps> = ({
     return objStructuredOutput
   })()
 
-  const itemRef = useRef<HTMLDivElement>(null)
+  const itemRef = useRef<HTMLButtonElement>(null)
   const [isItemHovering, setIsItemHovering] = useState(false)
   useHover(itemRef, {
     onChange: (hovering) => {
@@ -220,15 +220,17 @@ const Item: FC<ItemProps> = ({
   )
 
   const itemTrigger = (
-    <div
+    <button
+      type="button"
       ref={itemRef}
       className={cn(
         isObj || isStructureOutput ? 'pe-1' : 'pe-4.5',
-        (isHovering || isSelected) &&
-          (isObj || isStructureOutput
+        isHovering || isSelected
+          ? isObj || isStructureOutput
             ? 'bg-components-panel-on-panel-item-bg-hover'
-            : 'bg-state-base-hover'),
-        'relative flex h-6 w-full items-center rounded-md ps-3 outline-hidden focus:outline-hidden focus-visible:outline-hidden',
+            : 'bg-state-base-hover'
+          : 'bg-transparent',
+        'relative flex h-6 w-full items-center rounded-md border-0 ps-3 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
         className,
       )}
       data-selected={isSelected ? 'true' : 'false'}
@@ -240,7 +242,7 @@ const Item: FC<ItemProps> = ({
         e.nativeEvent.stopImmediatePropagation()
       }}
     >
-      <div className="flex w-0 grow items-center">
+      <span className="flex w-0 grow items-center">
         {!isFlat && (
           <VariableIconWithColor
             variables={itemData.variable.split('.')}
@@ -251,41 +253,41 @@ const Item: FC<ItemProps> = ({
         {isFlat && flatVarIcon}
 
         {!isEnv && !isChatVar && !isRagVariable && (
-          <div
+          <span
             title={itemData.variable}
-            className="ms-1 w-0 grow truncate system-sm-medium text-text-secondary"
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
           >
             {varName}
-          </div>
+          </span>
         )}
         {isEnv && (
-          <div
+          <span
             title={itemData.variable}
-            className="ms-1 w-0 grow truncate system-sm-medium text-text-secondary"
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
           >
             {itemData.variable.replace('env.', '')}
-          </div>
+          </span>
         )}
         {isChatVar && (
-          <div
+          <span
             title={itemData.des}
-            className="ms-1 w-0 grow truncate system-sm-medium text-text-secondary"
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
           >
             {itemData.variable.replace('conversation.', '')}
-          </div>
+          </span>
         )}
         {isRagVariable && (
-          <div
+          <span
             title={itemData.des}
-            className="ms-1 w-0 grow truncate system-sm-medium text-text-secondary"
+            className="ms-1 block w-0 grow truncate system-sm-medium text-text-secondary"
           >
             {itemData.variable.split('.').slice(-1)[0]}
-          </div>
+          </span>
         )}
-      </div>
-      <div className="ms-1 shrink-0 text-xs font-normal text-text-tertiary capitalize">
+      </span>
+      <span className="ms-1 shrink-0 text-xs font-normal text-text-tertiary capitalize">
         {preferSchemaType && itemData.schemaType ? itemData.schemaType : itemData.type}
-      </div>
+      </span>
       {(isObj || isStructureOutput) && (
         <span
           aria-hidden
@@ -295,12 +297,12 @@ const Item: FC<ItemProps> = ({
           )}
         />
       )}
-    </div>
+    </button>
   )
 
   return (
     <Popover open={open} onOpenChange={noop}>
-      <PopoverTrigger nativeButton={false} render={itemTrigger} />
+      <PopoverTrigger render={itemTrigger} />
       <PopoverContent
         side="left"
         align="start"
@@ -622,7 +624,7 @@ const VarReferenceVars: FC<Props> = ({
           ))}
         </div>
       ) : (
-        <div className="mt-2 ps-3 text-xs leading-4.5 font-medium text-gray-500 uppercase">
+        <div className="mt-2 ps-3 text-xs leading-4.5 font-medium text-text-tertiary uppercase">
           {t(($) => $['common.noVar'], { ns: 'workflow' })}
         </div>
       )}

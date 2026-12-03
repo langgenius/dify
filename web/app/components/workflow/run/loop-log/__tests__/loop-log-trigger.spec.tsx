@@ -34,27 +34,26 @@ describe('LoopLogTrigger', () => {
       const loopDurationMap: LoopDurationMap = { 0: 1.2, 1: 2.5 }
       const loopVariableMap: LoopVariableMap = { 1: { item: 'alpha' } }
 
-      render(
-        <div onClick={onParentClick}>
-          <LoopLogTrigger
-            nodeInfo={createNodeTracing({
-              details: detailList,
-              loopDurationMap,
-              execution_metadata: {
-                total_tokens: 0,
-                total_price: 0,
-                currency: 'USD',
-                loop_duration_map: loopDurationMap,
-                loop_variable_map: loopVariableMap,
-              },
-            })}
-            onShowLoopResultList={onShowLoopResultList}
-          />
-        </div>,
+      const { container } = render(
+        <LoopLogTrigger
+          nodeInfo={createNodeTracing({
+            details: detailList,
+            loopDurationMap,
+            execution_metadata: {
+              total_tokens: 0,
+              total_price: 0,
+              currency: 'USD',
+              loop_duration_map: loopDurationMap,
+              loop_variable_map: loopVariableMap,
+            },
+          })}
+          onShowLoopResultList={onShowLoopResultList}
+        />,
       )
+      container.addEventListener('click', onParentClick)
 
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/))!.toBeInTheDocument()
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/))!.toBeInTheDocument()
+      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/)).toBeInTheDocument()
+      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/)).toBeInTheDocument()
 
       await user.click(screen.getByRole('button'))
 

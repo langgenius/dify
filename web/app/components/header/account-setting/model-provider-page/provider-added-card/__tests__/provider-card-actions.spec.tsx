@@ -149,8 +149,9 @@ beforeEach(() => {
     },
   })
   api.releases.mockReset().mockImplementation(async (url) => {
-    if (url !== 'https://ungh.cc/repos/owner/repo/releases')
-      throw new Error(`Unexpected request: ${url}`)
+    const requestUrl = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+    if (requestUrl !== 'https://ungh.cc/repos/owner/repo/releases')
+      throw new Error(`Unexpected request: ${requestUrl}`)
     return Response.json({ releases: [{ tag: 'v1.0.0', assets: [] }] })
   })
   vi.stubGlobal('fetch', api.releases)

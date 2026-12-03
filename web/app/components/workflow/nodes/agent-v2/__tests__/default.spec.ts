@@ -6,7 +6,13 @@ import { isAgentV2NodeData } from '../types'
 
 const t = withSelectorKey(
   vi.fn((key: string, options?: Record<string, unknown>) => {
-    if (key === 'errorMsg.fieldRequired') return `required:${options?.field}`
+    if (key === 'errorMsg.fieldRequired') {
+      const field =
+        typeof options?.field === 'string' || typeof options?.field === 'number'
+          ? options.field
+          : ''
+      return `required:${field}`
+    }
 
     if (key === 'nodes.agent.roster.label') return 'Agent'
 

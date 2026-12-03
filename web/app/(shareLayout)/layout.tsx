@@ -1,5 +1,5 @@
 import type { FC, PropsWithChildren } from 'react'
-import WebAppStoreProvider from '@/context/web-app-context'
+import WebAppStoreProvider from '@/context/web-app-provider'
 import AuthSessionBoundary from './components/auth-session-boundary'
 import Splash from './components/splash'
 

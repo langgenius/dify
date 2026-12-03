@@ -26,6 +26,7 @@ from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from core.agent.workspace import WorkspaceOwnerScope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
@@ -67,7 +68,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.model import load_annotation_reply_config
-from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from services.conversation_service import ConversationService
 
 logger = logging.getLogger(__name__)
@@ -482,7 +483,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             session=session,
         )
         if conversation_binding is not None:
-            AgentWorkspaceService.validate_binding_generation(
+            validate_binding_generation(
                 conversation_binding,
                 base_home_snapshot_id=snapshot.home_snapshot_id,
                 agent_config_version_id=snapshot.id,
@@ -503,8 +504,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
         if conversation is None or conversation.agent_workspace_binding_id is None:
             return None
-        binding = AgentWorkspaceService.get_active_binding(
-            session=session,
+        binding = AgentWorkspaceRepository(session=session).get_active_binding(
             tenant_id=tenant_id,
             binding_id=conversation.agent_workspace_binding_id,
             expected_owner_scope=WorkspaceOwnerScope(

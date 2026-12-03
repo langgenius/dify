@@ -21,12 +21,13 @@ import LazyCustomModelActions from './lazy-custom-model-actions'
 import ModelListItem from './model-list-item'
 
 const ModelLoadBalancingLoadingDialog = ({
+  open = true,
   onClose,
-}: Pick<ModelLoadBalancingModalProps, 'onClose'>) => {
+}: Pick<ModelLoadBalancingModalProps, 'open' | 'onClose'>) => {
   const { t } = useTranslation(['common', 'modelProvider'])
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose?.()}>
+    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose?.()}>
       <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>
@@ -170,9 +171,10 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
           ))}
         </div>
       </div>
-      {isModelLoadBalancingModalLoading && modelLoadBalancingModalProps && (
-        <ModelLoadBalancingLoadingDialog onClose={() => setModelLoadBalancingModalProps(null)} />
-      )}
+      <ModelLoadBalancingLoadingDialog
+        open={isModelLoadBalancingModalLoading && Boolean(modelLoadBalancingModalProps)}
+        onClose={() => setModelLoadBalancingModalProps(null)}
+      />
       {ModelLoadBalancingModal && modelLoadBalancingModalProps && (
         <ModelLoadBalancingModal
           {...modelLoadBalancingModalProps}

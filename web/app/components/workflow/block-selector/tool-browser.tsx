@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import type { Plugin } from '../../plugins/types'
 import type { BlockEnum, ToolWithProvider } from '../types'
 import type { ToolDefaultValue, ToolValue } from './types'
@@ -347,7 +347,7 @@ function ToolBrowser({
               <PluginList
                 marketplace={marketplace}
                 ref={pluginRef}
-                wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                wrapElemRef={wrapElemRef}
                 list={notInstalledPlugins}
                 searchText={trimmedSearchText}
                 category={PluginCategoryEnum.tool}

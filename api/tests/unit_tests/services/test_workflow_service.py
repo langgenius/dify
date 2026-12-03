@@ -41,7 +41,14 @@ from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
     LogstoreWorkflowNodeExecutionRepository,
 )
-from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent, NodeRunSucceededEvent
+from graphon.engine_events import (
+    NodeEvent,
+    NodeRunFailedEvent,
+    NodeRunPauseRequestedEvent,
+    NodeRunStartedEvent,
+    NodeRunSucceededEvent,
+)
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -52,6 +59,8 @@ from graphon.errors import WorkflowNodeRunFailedError
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.node_events import NodeRunResult
 from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpRequestNode, HttpRequestNodeConfig
+from graphon.nodes.start.entities import StartNodeData
+from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import StringVariable
 from graphon.variables.input_entities import VariableEntityType
@@ -3416,6 +3425,34 @@ class TestWorkflowServiceCases:
             # Act + Assert
             with pytest.raises(ValueError, match="no result returned"):
                 service._execute_node_safely(invoke_fn)
+
+        def test_execute_node_safely_ignores_other_external_wait_types(self, service: WorkflowService) -> None:
+            state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
+            node = StartNode(
+                "start",
+                StartNodeData(title="Start", variables=[]),
+                init_params=build_test_graph_init_params(),
+                runtime_state=state,
+            )
+            reason = ExternalWait(
+                wait_type="other.approval",
+                wait_id="approval",
+                node_id=node.id,
+                node_title=node.title,
+                node_execution_id="execution",
+                frame_id="root",
+            )
+
+            def events() -> Generator[NodeEvent]:
+                yield NodeRunPauseRequestedEvent(
+                    id=reason.node_execution_id,
+                    node_id=node.id,
+                    node_type=node.node_type,
+                    reason=reason,
+                )
+
+            with pytest.raises(ValueError, match="no result returned"):
+                service._execute_node_safely(lambda: (node, events()))
 
         # --- _apply_error_strategy with FAIL_BRANCH strategy ---
 

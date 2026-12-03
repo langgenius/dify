@@ -15,8 +15,8 @@ import type {
   Node,
   ValueSelector,
 } from '../types'
+import type { ToolIconSources } from './use-tool-icon'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import type { Emoji } from '@/app/components/tools/types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -48,6 +48,7 @@ import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/mode
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
 import { deploymentEditionAtom } from '@/features/system-features/state'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { fetchDatasets } from '@/service/datasets'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
@@ -58,7 +59,6 @@ import { hasValidInlineAgentBinding, isAgentV2NodeData } from '../nodes/agent-v2
 import AgentDefault from '../nodes/agent/default'
 import { getContactRecipientQueryOptions } from '../nodes/human-input-v2/contact-queries'
 import { isHumanInputV2NodeData } from '../nodes/human-input-v2/types'
-import { IndexMethodEnum } from '../nodes/knowledge-base/types'
 import {
   getLLMModelIssue,
   isLLMModelProviderInstalled,
@@ -67,32 +67,29 @@ import {
 } from '../nodes/llm/utils'
 import { resolveToolAuthorization } from '../nodes/tool/authorization'
 import { getToolAuthorizationTab } from '../nodes/tool/authorization-config'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { BlockEnum, isTriggerNode } from '../types'
-import {
-  getDataSourceCheckParams,
-  getNodeCatalogType,
-  getToolCheckParams,
-  getValidTreeNodes,
-} from '../utils'
+import { getDataSourceCheckParams } from '../utils/data-source'
+import { getNodeCatalogType } from '../utils/node'
 import { extractPluginId } from '../utils/plugin'
 import { isNodePluginMissing } from '../utils/plugin-install-check'
+import { getToolCheckParams } from '../utils/tool'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
+import { getValidTreeNodes } from '../utils/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,
 } from './use-nodes-available-var-list'
 import { useNodesMetaData } from './use-nodes-meta-data'
-import { useGetToolIcon } from './use-tool-icon'
+import { useGetToolIconSources } from './use-tool-icon'
 
 const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryResponse[] = []
 
-export type ChecklistItem = {
+export type ChecklistItem = ToolIconSources & {
   id: string
-  type: BlockEnum | string
+  type: string
   title: string
-  toolIcon?: string | Emoji
   unConnected?: boolean
   errorMessages: string[]
   canNavigate: boolean
@@ -280,7 +277,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
   )
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
-  const getToolIcon = useGetToolIcon()
+  const getToolIconSources = useGetToolIconSources()
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
   const { data: modelProviders = EMPTY_MODEL_PROVIDERS } = useQuery(
@@ -466,7 +463,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
   })
 
   const getCheckData = useCallback(
-    (data: CommonNodeType<{}>) => {
+    (data: CommonNodeType) => {
       let checkData = data
       if (data.type === BlockEnum.KnowledgeRetrieval) {
         const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
@@ -567,7 +564,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           language,
         )
 
-      const toolIcon = getToolIcon(node!.data)
+      const toolIcons = getToolIconSources(node!.data)
       if (
         node!.data.type === BlockEnum.Agent &&
         !isAgentV2NodeData(node!.data) &&
@@ -699,8 +696,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           errorMessages.push(...(duplicateEndOutputMessages.get(node!.id) || []))
         }
 
-        const isStartNodeMeta =
-          nodesExtraData?.[node!.data.type as BlockEnum]?.metaData.isStart ?? false
+        const isStartNodeMeta = nodesExtraData?.[node!.data.type]?.metaData.isStart ?? false
         const isStartPlaceholderNode = node!.data.type === BlockEnum.StartPlaceholder
         const canSkipConnectionCheck = shouldCheckStartNode
           ? isStartNodeMeta || isStartPlaceholderNode
@@ -715,7 +711,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
             id: node!.id,
             type: node!.data.type,
             title: node!.data.title,
-            toolIcon,
+            ...toolIcons,
             unConnected: isUnconnected && !canSkipConnectionCheck,
             errorMessages,
             canNavigate: !isPluginMissing,
@@ -786,7 +782,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     dataSourceList,
     environmentVariables,
     triggerPlugins,
-    getToolIcon,
+    getToolIconSources,
     strategyProviders,
     getCheckData,
     t,

@@ -4,7 +4,7 @@
  * Handles special rendering for "abbr:" type links for interactive chat actions.
  */
 import * as React from 'react'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
 import { isValidUrl } from './utils'
 
 const filePreviewPathPattern = /\/files\/[^/?#]+\/file-preview(?:[?#]|$)/
@@ -20,7 +20,7 @@ const withFilePreviewAttachment = (href: string) => {
 }
 
 const Link = ({ node, children, ...props }: any) => {
-  const { onSend } = useChatContext()
+  const onSend = useChatContextSelector((value) => value.onSend)
   const commonClassName = 'underline decoration-primary-700! decoration-dashed'
   if (node.properties?.href && node.properties.href?.toString().startsWith('abbr')) {
     const hidden_text = decodeURIComponent(node.properties.href.toString().split('abbr:')[1])
@@ -29,7 +29,9 @@ const Link = ({ node, children, ...props }: any) => {
       <button
         type="button"
         className={`${commonClassName} inline appearance-none border-0 bg-transparent p-0 text-inherit`}
-        onClick={() => onSend?.(hidden_text)}
+        onClick={() => {
+          void onSend?.(hidden_text)
+        }}
         title={node.children[0]?.value || ''}
       >
         {node.children[0]?.value || ''}

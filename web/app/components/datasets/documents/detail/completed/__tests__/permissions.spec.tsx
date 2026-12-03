@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
@@ -103,10 +104,12 @@ let serverSegments: SegmentResponse[]
 async function renderChunks(canEdit: boolean, docForm: ChunkingMode = ChunkingMode.text) {
   const view = render(
     <EventEmitterContextProvider>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- Dataset detail uses use-context-selector. */}
-      <DatasetDetailContext.Provider value={{ dataset: createDatasetFixture({ id: 'dataset-1' }) }}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- Document context uses use-context-selector. */}
-        <DocumentContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
+        value={{ dataset: createDatasetFixture({ id: 'dataset-1' }) }}
+      >
+        <ContextSelectorProvider
+          context={DocumentContext}
           value={{ datasetId: 'dataset-1', documentId: 'document-1', docForm, parentMode, canEdit }}
         >
           <Completed
@@ -115,8 +118,8 @@ async function renderChunks(canEdit: boolean, docForm: ChunkingMode = ChunkingMo
             onNewSegmentModalChange={vi.fn()}
             importStatus={undefined}
           />
-        </DocumentContext.Provider>
-      </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
+      </ContextSelectorProvider>
     </EventEmitterContextProvider>,
     // Like the app, refresh a mutation's domain after it succeeds.
     { queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }) },

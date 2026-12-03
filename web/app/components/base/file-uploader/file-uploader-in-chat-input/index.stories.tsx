@@ -7,7 +7,7 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { TransferMethod } from '@/types/app'
 import FileUploaderInChatInput from '.'
 import { FileList } from '../file-uploader-in-chat-input/file-list'
-import { FileContextProvider } from '../store'
+import { FileContextProvider } from '../provider'
 
 const mockFiles: FileEntity[] = [
   {

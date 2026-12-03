@@ -39,7 +39,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
 
   return (
     <div
-      className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent bg-[#F4F3FF] ps-1 pe-0.5 text-[#6938EF] hover:bg-[#EBE9FE] ${open ? 'bg-[#EBE9FE]' : ''} ${isSelected && 'border-[#9B8AFB]!'} `}
+      className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent bg-util-colors-purple-purple-50 ps-1 pe-0.5 text-util-colors-purple-purple-700 hover:bg-util-colors-purple-purple-100 ${open ? 'bg-util-colors-purple-purple-100' : ''} ${isSelected && 'border-util-colors-purple-purple-400!'} `}
       ref={ref}
     >
       <span
@@ -56,7 +56,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
               <button
                 type="button"
                 aria-label={t(($) => $['promptEditor.context.item.title'], { ns: 'common' })}
-                className={`flex h-4.5 w-4.5 items-center justify-center rounded border-none p-0 text-[11px] font-semibold ${open ? 'bg-[#6938EF] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
+                className={`flex h-4.5 w-4.5 items-center justify-center rounded border-none p-0 text-[11px] font-semibold ${open ? 'bg-[#6938EF] text-text-primary-on-surface' : 'bg-background-default-lighter group-hover:bg-components-panel-bg group-hover:shadow-xs'} `}
                 ref={triggerRef}
                 onClick={(e) => e.preventDefault()}
               >
@@ -70,9 +70,9 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
             alignOffset={-147}
             className="border-none bg-transparent shadow-none"
           >
-            <div className="w-90 rounded-xl bg-white shadow-lg">
+            <div className="w-90 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
               <div className="p-4">
-                <div className="mb-2 text-xs font-medium text-gray-500">
+                <div className="mb-2 text-xs font-medium text-text-tertiary">
                   {t(($) => $['promptEditor.context.modal.title'], {
                     ns: 'common',
                     num: localDatasets.length,
@@ -81,13 +81,13 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
                 <div className="max-h-67.5 overflow-y-auto">
                   {localDatasets.map((dataset) => (
                     <div key={dataset.id} className="flex h-8 items-center">
-                      <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-[#EAECF5] bg-[#F5F8FF]">
+                      <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-util-colors-indigo-indigo-50">
                         <span
-                          className="i-custom-vender-solid-files-folder h-4 w-4 text-indigo-600"
+                          className="i-custom-vender-solid-files-folder h-4 w-4 text-util-colors-indigo-indigo-600"
                           data-testid="folder-icon"
                         />
                       </div>
-                      <div className="truncate text-sm text-gray-800" title="">
+                      <div className="truncate text-sm text-text-primary" title="">
                         {dataset.name}
                       </div>
                     </div>
@@ -95,10 +95,10 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
                 </div>
                 <button
                   type="button"
-                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-primary-600 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={onAddContext}
                 >
-                  <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-gray-100">
+                  <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-divider-regular">
                     <span className="i-ri-add-line h-3.5 w-3.5" aria-hidden="true" />
                   </div>
                   <div className="text-[13px] font-medium" title="">
@@ -106,7 +106,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
                   </div>
                 </button>
               </div>
-              <div className="rounded-b-xl border-t-[0.5px] border-gray-50 bg-gray-50 px-4 py-3 text-xs text-gray-500">
+              <div className="rounded-b-xl border-t-[0.5px] border-divider-subtle bg-background-section px-4 py-3 text-xs text-text-tertiary">
                 {t(($) => $['promptEditor.context.modal.footer'], { ns: 'common' })}
               </div>
             </div>

@@ -25,6 +25,7 @@ import { triggerEventParametersToFormSchemas } from '@/app/components/tools/util
 import Field from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show/field'
 
 type EventDetailDrawerProps = {
+  open?: boolean
   eventInfo: TriggerEvent
   providerInfo: TriggerProviderApiEntity
   onClose: () => void
@@ -66,7 +67,7 @@ const convertSchemaToField = (schema: any): any => {
 }
 
 export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
-  const { eventInfo, providerInfo, onClose } = props
+  const { open = true, eventInfo, providerInfo, onClose } = props
   const language = useLanguage()
   const { t } = useTranslation(['tools', 'common', 'plugin', 'pluginTrigger'])
   const parametersSchemas = triggerEventParametersToFormSchemas(eventInfo.parameters)
@@ -82,11 +83,11 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
 
   return (
     <Drawer
-      open
+      open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
       }}
     >
       <DrawerPortal>
@@ -116,7 +117,12 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
                 </button>
                 <div className="flex items-center gap-1">
-                  <Icon size="tiny" className="size-6" src={providerInfo.icon!} />
+                  <Icon
+                    size="tiny"
+                    src={providerInfo.icon}
+                    darkSrc={providerInfo.icon_dark}
+                    category="trigger"
+                  />
                   <OrgInfo
                     packageNameClassName="w-auto"
                     orgName={providerInfo.author}

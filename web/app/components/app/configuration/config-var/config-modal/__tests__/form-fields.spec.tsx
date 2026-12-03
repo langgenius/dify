@@ -102,7 +102,7 @@ function ControlledFields({
   const [tempPayload, setTempPayload] = useState(initialPayload)
 
   const setPayloadValue = (key: string) => (value: unknown) => {
-    setTempPayload((payload) => ({ ...payload, [key]: value }) as InputVar)
+    setTempPayload((payload) => ({ ...payload, [key]: value }))
   }
 
   return (
@@ -367,5 +367,15 @@ describe('ConfigModalFormFields', () => {
       'true',
     )
     expect(screen.getByRole('checkbox', { name: 'variableConfig.hidden' })).toBeChecked()
+  })
+
+  it('should render retained boolean defaults in paragraph inputs', () => {
+    render(
+      <ControlledFields
+        initialPayload={{ ...basePayload, type: InputVarType.paragraph, default: true }}
+      />,
+    )
+
+    expect(screen.getByLabelText('variableConfig.defaultValue')).toHaveValue('true')
   })
 })

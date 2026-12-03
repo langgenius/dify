@@ -12,33 +12,35 @@ const users = [
 
 let setOffset: (offset: number) => void = () => {}
 
-function Draft({ initialOffset = 0, onClose }: { initialOffset?: number; onClose?: () => void }) {
+function Draft({ initialOffset = 0 }: { initialOffset?: number }) {
   const [value, setValue] = useState('')
   const [offset, setOffsetState] = useState(initialOffset)
   setOffset = setOffsetState
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Stands in for the thread's bubbling Escape handler.
-    <div
-      style={{ width: 320, marginTop: offset }}
-      onKeyDown={(event) => {
-        if (!event.defaultPrevented && event.key === 'Escape') onClose?.()
-      }}
-    >
+    <div style={{ width: 320, marginTop: offset }}>
       <MentionInput value={value} onChange={setValue} onSubmit={() => {}} placeholder="Draft" />
     </div>
   )
 }
 
-async function renderDraft(props: Parameters<typeof Draft>[0] = {}) {
+async function renderDraft({
+  initialOffset,
+  onClose,
+}: { initialOffset?: number; onClose?: () => void } = {}) {
   await page.viewport(800, 600)
   const { queryClient } = createConsoleQueryWrapper({
     accountProfile: { id: 'author', name: 'Alice', avatar_url: null },
   })
   seedMentionableUsers(queryClient, users)
-  const screen = await render(<Draft {...props} />, {
+  const screen = await render(<Draft initialOffset={initialOffset} />, {
     queryClient,
     resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
   })
+  if (onClose) {
+    screen.container.addEventListener('keydown', (event) => {
+      if (!event.defaultPrevented && event.key === 'Escape') onClose()
+    })
+  }
   const textarea = screen.getByPlaceholder('Draft')
   await textarea.click()
   return { screen, textarea }

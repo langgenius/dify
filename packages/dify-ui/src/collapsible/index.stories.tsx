@@ -11,11 +11,16 @@ const meta = {
   title: 'Base/UI/Collapsible',
   component: Collapsible,
   decorators: [
-    (Story, { parameters }) => (
-      <div className="p-4" style={{ height: parameters.docs.story.height }}>
-        <Story />
-      </div>
-    ),
+    (Story, { parameters }) => {
+      const docs = parameters.docs as
+        | { story?: { height?: React.CSSProperties['height'] } }
+        | undefined
+      return (
+        <div className="p-4" style={{ height: docs?.story?.height }}>
+          <Story />
+        </div>
+      )
+    },
   ],
   parameters: {
     layout: 'centered',

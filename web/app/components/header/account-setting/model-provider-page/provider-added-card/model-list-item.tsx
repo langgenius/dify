@@ -13,7 +13,7 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { canConfigureModelsAtom } from '../atoms'
 import { ModelStatusEnum } from '../declarations'
-import { ConfigModel } from '../model-auth'
+import ConfigModel from '../model-auth/config-model'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 
