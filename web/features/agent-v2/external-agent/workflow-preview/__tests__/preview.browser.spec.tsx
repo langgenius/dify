@@ -419,6 +419,54 @@ it('rejects an array default with the wrong item type and persists the corrected
     .toHaveValue('[0,1]')
 })
 
+it('keeps the child editor open when changing its type would invalidate the parent default', async () => {
+  const graph = createExternalAgentWorkflowGraph({
+    nodeData: {
+      agent_declared_outputs: [
+        {
+          name: 'scores',
+          type: 'array',
+          array_item: {
+            type: 'object',
+            children: [{ name: 'score', type: 'number', required: true }],
+          },
+          failure_strategy: { on_failure: 'default_value', default_value: [{ score: 1 }] },
+        },
+      ],
+    },
+  })
+  const { panel } = await setup({ graph })
+  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
+  await panel.getByText('score', { exact: true }).hover()
+  await panel.getByRole('button', { name: 'Edit score', exact: true }).click()
+
+  const editor = panel.getByRole('form', { name: 'Output variable editor', exact: true })
+  const type = editor.getByRole('combobox', { name: 'Output type', exact: true })
+  const confirm = editor.getByRole('button', { name: 'Confirm', exact: true })
+  await type.click()
+  await page.getByRole('option', { name: 'string', exact: true }).click()
+  await confirm.click()
+  await expect.element(type).toHaveTextContent('string')
+  await expect
+    .element(editor.getByRole('alert'))
+    .toHaveTextContent('Enter a default value that matches the declared type.')
+
+  await editor.getByRole('button', { name: 'Edit scores', exact: true }).click()
+  await editor.getByRole('button', { name: 'Show advanced options', exact: true }).click()
+  const fallback = editor.getByRole('textbox', { name: 'Default', exact: true })
+  await expect.element(fallback).toHaveValue('[{"score":1}]')
+  await fallback.fill('')
+  await confirm.click()
+
+  await panel.getByText('score', { exact: true }).hover()
+  await panel.getByRole('button', { name: 'Edit score', exact: true }).click()
+  await expect.element(type).toHaveTextContent('number')
+  await type.click()
+  await page.getByRole('option', { name: 'string', exact: true }).click()
+  await confirm.click()
+  await expect.element(editor).not.toBeInTheDocument()
+})
+
 it('lets a read-only workflow expand output variables with edits disabled', async () => {
   const { panel } = await setup({ initialStoreState: { canvasReadOnly: true } })
   await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()

@@ -52,6 +52,7 @@ export function OutputEditCard({
   editingIndex,
   allowDefaultValue = true,
   isOutputDefaultValid,
+  parentOutput,
   reservedNames,
   state,
   onCancel,
@@ -61,14 +62,16 @@ export function OutputEditCard({
   editingIndex?: number
   allowDefaultValue?: boolean
   isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid']
+  parentOutput?: { name: string; onEdit: () => void }
   reservedNames?: ReadonlySet<string>
   state: EditingState
   onCancel: () => void
-  onConfirm: (output: DeclaredOutputConfig, state: EditingState) => void
+  onConfirm: (output: DeclaredOutputConfig, state: EditingState) => false | void
 }) {
   const { t } = useTranslation(['common', 'workflowAgent'])
   const editorRef = useRef<HTMLFormElement>(null)
   const [draft, setDraft] = useState(state.draft)
+  const [hasParentDefaultError, setHasParentDefaultError] = useState(false)
   const trimmedName = draft.name.trim()
   const duplicateName = existingOutputs.some(
     (output, index) => output.name === trimmedName && index !== editingIndex,
@@ -83,10 +86,12 @@ export function OutputEditCard({
     !trimmedName || nameInvalid || duplicateName || reservedName || !!defaultValueErrorKey
   function updateDraft(next: Partial<OutputDraft>) {
     setDraft((prev) => ({ ...prev, ...next }))
+    setHasParentDefaultError(false)
   }
   function handleConfirm() {
     if (confirmDisabled) return
-    onConfirm(createOutputFromDraft(draft, { includeDefaultValue: allowDefaultValue }), state)
+    const output = createOutputFromDraft(draft, { includeDefaultValue: allowDefaultValue })
+    if (onConfirm(output, state) === false) setHasParentDefaultError(true)
   }
   useHotkey(
     CONFIRM_HOTKEY,
@@ -217,6 +222,23 @@ export function OutputEditCard({
             </div>
           </CollapsiblePanel>
         </Collapsible>
+      )}
+      {hasParentDefaultError && (
+        <div className="flex flex-wrap items-center justify-between gap-1 px-3 pt-2">
+          <p role="alert" className="system-xs-regular text-text-destructive">
+            {t(($) => $['nodes.agent.outputVars.defaultValueTypeMismatch'], {
+              ns: 'workflowAgent',
+            })}
+          </p>
+          {parentOutput && (
+            <Button type="button" size="small" variant="tertiary" onClick={parentOutput.onEdit}>
+              {t(($) => $['nodes.agent.outputVars.edit'], {
+                ns: 'workflowAgent',
+                name: parentOutput.name,
+              })}
+            </Button>
+          )}
+        </div>
       )}
       <div className="flex h-12 items-center justify-end gap-x-2 px-3">
         <Button type="button" size="small" variant="secondary" onClick={onCancel}>
