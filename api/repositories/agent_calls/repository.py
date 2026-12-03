@@ -1,0 +1,931 @@
+"""Tenant- and Parent-scoped transactions for durable Agent Calls.
+
+Writes first lock the actual Parent run. Under that exclusive owner mutex,
+existing Call rows use current reads before locking their shared child context;
+this avoids stale MySQL repeatable-read discovery without introducing competing
+writers for the same Call. The mutex also serializes admission and message sequencing. A
+context's active Call and monotonically increasing generation fence continuation
+writers across Parent runs. No lease expiration automatically transfers a claim.
+Policy decisions are trusted application-port inputs; this adapter does not
+replace the current target/material authorization policy or execute dispatches.
+"""
+
+import json
+from collections.abc import Callable
+from copy import deepcopy
+from datetime import UTC, datetime
+from hashlib import sha256
+
+from pydantic import JsonValue
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.sql.elements import ColumnElement
+
+from libs.datetime_utils import naive_utc_now
+from libs.uuid_utils import uuidv7
+from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
+from services.agent_calls.contracts import (
+    AdmissionDeniedError,
+    AdmissionReceipt,
+    AdmissionRequest,
+    CallMessage,
+    CallNotFoundError,
+    CallStatus,
+    CallView,
+    ContextBusyError,
+    DispatchPermit,
+    IdempotencyConflictError,
+    InvalidAgentCallError,
+    InvalidCallStateError,
+    MessageKind,
+    ParentNotActiveError,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    ResultOffer,
+    Target,
+    TargetKind,
+    TerminalResult,
+)
+
+_KNOWN_TERMINAL = frozenset({CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED, CallStatus.NOT_EXECUTED})
+_ACTIVE = frozenset({CallStatus.QUEUED, CallStatus.DISPATCHING, CallStatus.RUNNING})
+
+
+def _time(value: datetime) -> datetime:
+    """Store/return UTC-naive times, accepting already-normalized application values."""
+    return value if value.tzinfo is None else value.astimezone(UTC).replace(tzinfo=None)
+
+
+def _digest(value: str) -> str:
+    return sha256(value.encode()).hexdigest()
+
+
+def _fingerprint(value: object) -> str:
+    """Reject non-JSON input before writing rather than persisting unstable digests."""
+    try:
+        canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise InvalidAgentCallError("invalid_json_payload") from exc
+    return _digest(canonical)
+
+
+def _request_fingerprint(request: AdmissionRequest) -> str:
+    return _fingerprint(
+        {
+            "target_kind": request.target.kind.value,
+            "target_id": request.target.id,
+            "input": request.input_data,
+            "materials": request.material_ids,
+            "previous_call_id": request.previous_call_id,
+        }
+    )
+
+
+def _scope_filters(scope: ParentScope) -> tuple[ColumnElement[bool], ...]:
+    return (
+        AgentCallParentRun.id == scope.parent_run_id,
+        AgentCallParentRun.tenant_id == scope.tenant_id,
+        AgentCallParentRun.app_id == scope.app_id,
+        AgentCallParentRun.root_run_id == scope.root_run_id,
+        AgentCallParentRun.parent_agent_id == scope.parent_agent_id,
+        AgentCallParentRun.principal_kind == scope.principal_kind.value,
+        AgentCallParentRun.principal_id == scope.principal_id,
+        AgentCallParentRun.surface == scope.surface.value,
+        AgentCallParentRun.conversation_id == scope.conversation_id,
+        AgentCallParentRun.workflow_run_id == scope.workflow_run_id,
+        AgentCallParentRun.parent_node_execution_id == scope.parent_node_execution_id,
+        AgentCallParentRun.parent_call_id == scope.parent_call_id,
+    )
+
+
+def _context_filters(scope: ParentScope) -> tuple[ColumnElement[bool], ...]:
+    return (
+        AgentCallContext.tenant_id == scope.tenant_id,
+        AgentCallContext.app_id == scope.app_id,
+        AgentCallContext.parent_agent_id == scope.parent_agent_id,
+        AgentCallContext.principal_kind == scope.principal_kind.value,
+        AgentCallContext.principal_id == scope.principal_id,
+        AgentCallContext.surface == scope.surface.value,
+        AgentCallContext.conversation_id == scope.conversation_id,
+        AgentCallContext.workflow_run_id == scope.workflow_run_id,
+        AgentCallContext.parent_node_execution_id == scope.parent_node_execution_id,
+    )
+
+
+def _parent(session: Session, scope: ParentScope, *, lock: bool) -> AgentCallParentRun:
+    statement = select(AgentCallParentRun).where(*_scope_filters(scope))
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    parent = session.scalar(statement)
+    if parent is None:
+        raise CallNotFoundError("parent_unavailable")
+    return parent
+
+
+def _require_active(parent: AgentCallParentRun, now: datetime) -> None:
+    if parent.closed_at is not None or _time(now) >= parent.deadline_at:
+        raise ParentNotActiveError("parent_not_active")
+
+
+def _receipt(call: AgentCall, request: AdmissionRequest) -> AdmissionReceipt:
+    if call.request_fingerprint != _request_fingerprint(request):
+        raise IdempotencyConflictError("admission_changed")
+    return AdmissionReceipt(call.id, call.context_id)
+
+
+def _find_admission(session: Session, scope: ParentScope, request: AdmissionRequest) -> AgentCall | None:
+    return session.scalar(
+        select(AgentCall).where(
+            AgentCall.tenant_id == scope.tenant_id,
+            AgentCall.parent_run_id == scope.parent_run_id,
+            AgentCall.root_run_id == scope.root_run_id,
+            AgentCall.idempotency_digest == _digest(request.idempotency_key),
+        )
+    )
+
+
+def _call(
+    session: Session, scope: ParentScope, call_id: str, *, lock: bool
+) -> tuple[AgentCallParentRun, AgentCall, AgentCallContext | None]:
+    """Authorize/lock the actual Parent, then current-read its Call before the shared context."""
+    parent = _parent(session, scope, lock=lock)
+    statement = select(AgentCall).where(
+        AgentCall.id == call_id,
+        AgentCall.tenant_id == scope.tenant_id,
+        AgentCall.parent_run_id == scope.parent_run_id,
+        AgentCall.root_run_id == scope.root_run_id,
+    )
+    call = session.scalar(statement.with_for_update().execution_options(populate_existing=True) if lock else statement)
+    if call is None:
+        raise CallNotFoundError("call_unavailable")
+    if call.target_kind == TargetKind.EXTERNAL:
+        if call.context_id is not None:
+            raise InvalidCallStateError("external_native_context")
+        return parent, call, None
+    context_query = select(AgentCallContext).where(AgentCallContext.id == call.context_id, *_context_filters(scope))
+    if lock:
+        context_query = context_query.with_for_update().execution_options(populate_existing=True)
+    context = session.scalar(context_query)
+    if context is None:
+        raise CallNotFoundError("context_unavailable")
+    return parent, call, context
+
+
+def _require_claim(call: AgentCall, context: AgentCallContext | None) -> None:
+    if context is None:
+        if call.target_kind != TargetKind.EXTERNAL or call.context_id is not None:
+            raise InvalidCallStateError("context_claim_lost")
+        return
+    if context.active_call_id != call.id or context.generation != call.context_generation:
+        raise InvalidCallStateError("context_claim_lost")
+
+
+def _require_dispatch(call: AgentCall, dispatch_token: str) -> None:
+    if call.dispatch_token is None or call.dispatch_token != dispatch_token:
+        raise InvalidCallStateError("dispatch_claim_lost")
+
+
+def _release_context(session: Session, call: AgentCall, context: AgentCallContext | None) -> None:
+    """Release only this exact active generation; stale callbacks cannot release a successor."""
+    _require_claim(call, context)
+    if context is None:
+        return
+    result = session.connection().execute(
+        update(AgentCallContext)
+        .where(
+            AgentCallContext.id == context.id,
+            AgentCallContext.tenant_id == call.tenant_id,
+            AgentCallContext.active_call_id == call.id,
+            AgentCallContext.generation == call.context_generation,
+        )
+        .values(active_call_id=None)
+    )
+    if result.rowcount != 1:
+        raise InvalidCallStateError("context_claim_lost")
+
+
+def _not_executed(
+    session: Session, call: AgentCall, context: AgentCallContext | None, reason: str, now: datetime
+) -> None:
+    terminal = TerminalResult("not-executed", CallStatus.NOT_EXECUTED, reason=reason)
+    call.status = terminal.status.value
+    call.terminal_key = terminal.key
+    call.terminal_fingerprint = _fingerprint(
+        {"key": terminal.key, "status": terminal.status.value, "output": None, "reason": reason}
+    )
+    call.terminal_reason = reason
+    call.terminal_at = _time(now)
+    _release_context(session, call, context)
+
+
+def _view(parent: AgentCallParentRun, call: AgentCall) -> CallView:
+    return CallView(
+        call.id,
+        call.context_id,
+        call.previous_call_id,
+        Target(TargetKind(call.target_kind), call.target_id),
+        call.snapshot_id,
+        CallStatus(call.status),
+        deepcopy(call.input_data),
+        deepcopy(call.output_data),
+        call.execution_ref,
+        call.stop_requested_at,
+        call.stop_confirmed_at,
+        call.terminal_at,
+        call.terminal_reason,
+        call.delivery_offered_at,
+        call.delivery_consumed_at,
+        parent.closed_at,
+    )
+
+
+def _message(row: AgentCallMessage) -> CallMessage:
+    return CallMessage(row.sequence, row.message_key, MessageKind(row.kind), deepcopy(row.payload), row.created_at)
+
+
+def _message_replay(
+    session: Session, call: AgentCall, message_key: str, kind: MessageKind, payload: JsonValue
+) -> CallMessage | None:
+    previous = session.scalar(
+        select(AgentCallMessage).where(
+            AgentCallMessage.tenant_id == call.tenant_id,
+            AgentCallMessage.call_id == call.id,
+            AgentCallMessage.message_key_digest == _digest(message_key),
+        )
+    )
+    if previous is not None:
+        fingerprint = _fingerprint({"kind": kind.value, "payload": payload})
+        if previous.message_key != message_key or previous.fingerprint != fingerprint:
+            raise IdempotencyConflictError("message_changed")
+        return _message(previous)
+    return None
+
+
+def _append_message(
+    session: Session, call: AgentCall, message_key: str, kind: MessageKind, payload: JsonValue, now: datetime
+) -> CallMessage:
+    """Append once under the owning Parent/Call locks; keys are opaque even on MySQL."""
+    digest = _digest(message_key)
+    fingerprint = _fingerprint({"kind": kind.value, "payload": payload})
+    replay = _message_replay(session, call, message_key, kind, payload)
+    if replay is not None:
+        return replay
+    last_sequence = session.scalar(
+        select(func.max(AgentCallMessage.sequence)).where(
+            AgentCallMessage.tenant_id == call.tenant_id, AgentCallMessage.call_id == call.id
+        )
+    )
+    row = AgentCallMessage(
+        id=str(uuidv7()),
+        tenant_id=call.tenant_id,
+        call_id=call.id,
+        sequence=(last_sequence or 0) + 1,
+        message_key=message_key,
+        message_key_digest=digest,
+        fingerprint=fingerprint,
+        kind=kind.value,
+        payload=deepcopy(payload),
+        created_at=_time(now),
+    )
+    session.add(row)
+    session.flush()
+    return _message(row)
+
+
+def _scope_from_row(parent: AgentCallParentRun) -> ParentScope:
+    """Reconstruct descendant authority only from the locked, validated stored tree."""
+    return ParentScope(
+        tenant_id=parent.tenant_id,
+        app_id=parent.app_id,
+        root_run_id=parent.root_run_id,
+        parent_run_id=parent.id,
+        parent_agent_id=parent.parent_agent_id,
+        principal_kind=PrincipalKind(parent.principal_kind),
+        principal_id=parent.principal_id,
+        surface=ParentSurface(parent.surface),
+        conversation_id=parent.conversation_id,
+        workflow_run_id=parent.workflow_run_id,
+        parent_node_execution_id=parent.parent_node_execution_id,
+        parent_call_id=parent.parent_call_id,
+    )
+
+
+class SqlAlchemyAgentCallRepository:
+    """Implement the Call application port with one bounded transaction per operation."""
+
+    def __init__(
+        self, session_factory: sessionmaker[Session], *, clock: Callable[[], datetime] = naive_utc_now
+    ) -> None:
+        self._sessions = session_factory
+        self._clock = clock
+
+    def _now(self, sampled: datetime) -> datetime:
+        """Recheck real time after lock waits; deterministic adapters may inject the same clock."""
+        return max(_time(sampled), _time(self._clock()))
+
+    def register_parent(self, registration: ParentRegistration) -> None:
+        """Register admitted raw authority once; replay never reopens or extends a Parent.
+
+        The trusted application supplies the validated identity and deadline.
+        A primary-key/savepoint fence resolves simultaneous first registration;
+        a reused run ID with different authority remains inaccessible.
+        """
+        scope = registration.scope
+        deadline = _time(registration.deadline_at)
+        with self._sessions.begin() as session:
+            existing = session.scalar(select(AgentCallParentRun).where(*_scope_filters(scope)))
+            if existing is not None:
+                if existing.deadline_at != deadline:
+                    raise IdempotencyConflictError("parent_registration_changed")
+                return
+            self._check_parent_link(session, registration)
+            try:
+                with session.begin_nested():
+                    session.add(
+                        AgentCallParentRun(
+                            id=scope.parent_run_id,
+                            tenant_id=scope.tenant_id,
+                            app_id=scope.app_id,
+                            root_run_id=scope.root_run_id,
+                            parent_agent_id=scope.parent_agent_id,
+                            principal_kind=scope.principal_kind.value,
+                            principal_id=scope.principal_id,
+                            surface=scope.surface.value,
+                            conversation_id=scope.conversation_id,
+                            workflow_run_id=scope.workflow_run_id,
+                            parent_node_execution_id=scope.parent_node_execution_id,
+                            parent_call_id=scope.parent_call_id,
+                            deadline_at=deadline,
+                        )
+                    )
+                    session.flush()
+            except IntegrityError:
+                existing = _parent(session, scope, lock=True)
+                if existing.deadline_at != deadline:
+                    raise IdempotencyConflictError("parent_registration_changed") from None
+
+    def _check_parent_link(self, session: Session, registration: ParentRegistration) -> None:
+        """Bind a new child Parent only to its exact live execution, under ancestor-first locks.
+
+        Registration and subtree stop lock the same immediate ancestor Parent
+        before its context/Call. A child cannot escape a concurrent ancestor stop,
+        change the principal/root, claim an unrelated execution or extend the
+        inherited deadline. Cross-App native targets remain possible.
+        """
+        scope = registration.scope
+        if scope.parent_call_id is not None:
+            call = session.scalar(
+                select(AgentCall).where(
+                    AgentCall.id == scope.parent_call_id,
+                    AgentCall.tenant_id == scope.tenant_id,
+                    AgentCall.root_run_id == scope.root_run_id,
+                )
+            )
+            if call is None:
+                raise CallNotFoundError("parent_call_unavailable")
+            ancestor = session.scalar(
+                select(AgentCallParentRun)
+                .where(
+                    AgentCallParentRun.id == call.parent_run_id,
+                    AgentCallParentRun.tenant_id == scope.tenant_id,
+                    AgentCallParentRun.root_run_id == scope.root_run_id,
+                    AgentCallParentRun.principal_kind == scope.principal_kind.value,
+                    AgentCallParentRun.principal_id == scope.principal_id,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if ancestor is None:
+                raise CallNotFoundError("parent_call_unavailable")
+            context = session.scalar(
+                select(AgentCallContext)
+                .where(AgentCallContext.id == call.context_id, AgentCallContext.tenant_id == scope.tenant_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            call = session.scalar(
+                select(AgentCall)
+                .where(
+                    AgentCall.id == scope.parent_call_id,
+                    AgentCall.tenant_id == scope.tenant_id,
+                    AgentCall.root_run_id == scope.root_run_id,
+                    AgentCall.parent_run_id == ancestor.id,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            _require_active(ancestor, self._now(self._clock()))
+            if (
+                call is None
+                or context is None
+                or call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY)
+                or call.target_id != scope.parent_agent_id
+                or call.execution_ref != scope.parent_run_id
+            ):
+                raise CallNotFoundError("parent_call_unavailable")
+            _require_claim(call, context)
+            if (
+                call.terminal_at is not None
+                or call.stop_requested_at is not None
+                or CallStatus(call.status) not in _ACTIVE
+            ):
+                raise ParentNotActiveError("parent_call_not_active")
+            if _time(registration.deadline_at) > ancestor.deadline_at:
+                raise InvalidAgentCallError("parent_deadline_extended")
+
+    def find_admission(self, scope: ParentScope, request: AdmissionRequest, now: datetime) -> AdmissionReceipt | None:
+        """Read an exact scoped replay before policy; unseen work requires an active Parent."""
+        with self._sessions() as session:
+            parent = _parent(session, scope, lock=False)
+            existing = _find_admission(session, scope, request)
+            if existing is not None:
+                return _receipt(existing, request)
+            _require_active(parent, self._now(now))
+            return None
+
+    @staticmethod
+    def _previous_context(
+        session: Session, scope: ParentScope, request: AdmissionRequest, *, lock: bool
+    ) -> AgentCallContext:
+        """Authorize stable ownership across App rounds without granting current-run controls."""
+        previous = session.scalar(
+            select(AgentCall).where(AgentCall.id == request.previous_call_id, AgentCall.tenant_id == scope.tenant_id)
+        )
+        if previous is None:
+            raise CallNotFoundError("previous_call_unavailable")
+        query = select(AgentCallContext).where(
+            AgentCallContext.id == previous.context_id,
+            AgentCallContext.target_kind == request.target.kind.value,
+            AgentCallContext.target_id == request.target.id,
+            *_context_filters(scope),
+        )
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        context = session.scalar(query)
+        if (
+            context is None
+            or previous.target_kind != request.target.kind.value
+            or previous.target_id != request.target.id
+        ):
+            raise CallNotFoundError("previous_call_unavailable")
+        if previous.terminal_at is None:
+            raise InvalidCallStateError("previous_call_not_finished")
+        if (
+            previous.execution_ref is None
+            or previous.snapshot_id is None
+            or context.snapshot_id != previous.snapshot_id
+        ):
+            raise AdmissionDeniedError("snapshot_unavailable")
+        return context
+
+    def continuation_snapshot(self, scope: ParentScope, request: AdmissionRequest, now: datetime) -> str:
+        """Return an owned viable previous snapshot without claiming or creating any Call."""
+        if request.previous_call_id is None:
+            raise InvalidAgentCallError("previous_call_required")
+        if request.target.kind == TargetKind.EXTERNAL:
+            raise InvalidAgentCallError("external_continuation_not_supported")
+        with self._sessions() as session:
+            _require_active(_parent(session, scope, lock=False), self._now(now))
+            context = self._previous_context(session, scope, request, lock=False)
+            if context.snapshot_id is None:
+                raise AdmissionDeniedError("snapshot_unavailable")
+            return context.snapshot_id
+
+    def admit(
+        self, scope: ParentScope, request: AdmissionRequest, decision: PolicyDecision, now: datetime
+    ) -> AdmissionReceipt:
+        """Atomically accept one keyed Call and claim its child context or accept nothing.
+
+        The service supplies a current allowed policy decision with an exact
+        snapshot. Parent lifecycle, replay fingerprint, stable owner, snapshot
+        and idle context are rechecked under locks. Busy/rejected admission
+        creates neither a second Call nor any message.
+        """
+        with self._sessions.begin() as session:
+            parent = _parent(session, scope, lock=True)
+            existing = _find_admission(session, scope, request)
+            if existing is not None:
+                return _receipt(existing, request)
+            now = self._now(now)
+            _require_active(parent, now)
+            if not decision.allowed or not decision.snapshot_id:
+                raise AdmissionDeniedError(decision.reason or "snapshot_unavailable")
+            call_id = str(uuidv7())
+            context: AgentCallContext | None = None
+            claim_generation: int | None = None
+            if request.target.kind == TargetKind.EXTERNAL:
+                if request.previous_call_id is not None:
+                    raise InvalidAgentCallError("external_continuation_not_supported")
+            elif request.previous_call_id is None:
+                context = AgentCallContext(
+                    id=str(uuidv7()),
+                    tenant_id=scope.tenant_id,
+                    app_id=scope.app_id,
+                    parent_agent_id=scope.parent_agent_id,
+                    principal_kind=scope.principal_kind.value,
+                    principal_id=scope.principal_id,
+                    surface=scope.surface.value,
+                    conversation_id=scope.conversation_id,
+                    workflow_run_id=scope.workflow_run_id,
+                    parent_node_execution_id=scope.parent_node_execution_id,
+                    target_kind=request.target.kind.value,
+                    target_id=request.target.id,
+                    snapshot_id=decision.snapshot_id,
+                    active_call_id=call_id,
+                    generation=1,
+                )
+                session.add(context)
+                claim_generation = 1
+            else:
+                context = self._previous_context(session, scope, request, lock=True)
+                now = self._now(now)
+                _require_active(parent, now)
+                if decision.snapshot_id != context.snapshot_id:
+                    raise AdmissionDeniedError("snapshot_unavailable")
+                if context.active_call_id is not None:
+                    raise ContextBusyError("context_busy")
+                generation = context.generation
+                changed = session.connection().execute(
+                    update(AgentCallContext)
+                    .where(
+                        AgentCallContext.id == context.id,
+                        AgentCallContext.tenant_id == scope.tenant_id,
+                        AgentCallContext.active_call_id.is_(None),
+                        AgentCallContext.generation == generation,
+                    )
+                    .values(active_call_id=call_id, generation=generation + 1)
+                )
+                if changed.rowcount != 1:
+                    raise ContextBusyError("context_busy")
+                claim_generation = generation + 1
+            session.add(
+                AgentCall(
+                    id=call_id,
+                    tenant_id=scope.tenant_id,
+                    parent_run_id=scope.parent_run_id,
+                    root_run_id=scope.root_run_id,
+                    context_id=context.id if context is not None else None,
+                    context_generation=claim_generation,
+                    previous_call_id=request.previous_call_id,
+                    target_kind=request.target.kind.value,
+                    target_id=request.target.id,
+                    snapshot_id=decision.snapshot_id,
+                    idempotency_digest=_digest(request.idempotency_key),
+                    request_fingerprint=_request_fingerprint(request),
+                    input_data=deepcopy(request.input_data),
+                    material_ids=list(request.material_ids),
+                    status=CallStatus.QUEUED.value,
+                    created_at=_time(now),
+                )
+            )
+            session.flush()
+            return AdmissionReceipt(call_id, context.id if context is not None else None)
+
+    def get_call(self, scope: ParentScope, call_id: str) -> CallView:
+        """Return a detached Call only to its exact actual Parent authority, including after close."""
+        with self._sessions() as session:
+            parent, call, _ = _call(session, scope, call_id, lock=False)
+            return _view(parent, call)
+
+    def inspect_queued(self, scope: ParentScope, call_id: str, now: datetime) -> QueuedCall | None:
+        """Read policy inputs, settling expired/closed queued work before any policy I/O."""
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            if call.status != CallStatus.QUEUED:
+                return None
+            now = self._now(now)
+            if parent.closed_at is not None or now >= parent.deadline_at or call.stop_requested_at is not None:
+                _not_executed(session, call, context, "parent_not_active", now)
+                return None
+            return QueuedCall(
+                call.id,
+                Target(TargetKind(call.target_kind), call.target_id),
+                tuple(call.material_ids),
+                call.snapshot_id,
+            )
+
+    def claim_dispatch(
+        self, scope: ParentScope, queued: QueuedCall, decision: PolicyDecision, now: datetime
+    ) -> DispatchPermit | None:
+        """Issue one fenced dispatch permit, or persist Not executed before any transport.
+
+        Policy inputs must still equal the immutable accepted Call. Parent close,
+        deadline, stop, revocation or an unavailable pinned snapshot prevent a
+        permit. No repeated/uncertain dispatch can return to queued admission.
+        """
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, queued.call_id, lock=True)
+            if call.status != CallStatus.QUEUED:
+                return None
+            now = self._now(now)
+            _require_claim(call, context)
+            expected = QueuedCall(
+                call.id,
+                Target(TargetKind(call.target_kind), call.target_id),
+                tuple(call.material_ids),
+                call.snapshot_id,
+            )
+            if queued != expected:
+                raise InvalidCallStateError("queued_call_changed")
+            reason = (
+                "parent_not_active"
+                if parent.closed_at is not None or _time(now) >= parent.deadline_at
+                else "stop_requested"
+                if call.stop_requested_at is not None
+                else decision.reason or "policy_denied"
+                if not decision.allowed
+                else "snapshot_unavailable"
+                if decision.snapshot_id != call.snapshot_id
+                or (context is not None and context.snapshot_id != call.snapshot_id)
+                else None
+            )
+            if reason is not None:
+                _not_executed(session, call, context, reason, now)
+                return None
+            if call.snapshot_id is None:
+                raise InvalidCallStateError("snapshot_unavailable")
+            token = str(uuidv7())
+            call.dispatch_token = token
+            call.status = CallStatus.DISPATCHING.value
+            return DispatchPermit(call.id, token, queued.target, call.snapshot_id, call.context_id)
+
+    def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]:
+        """Return ordered detached exchanges only after exact actual-Parent authorization."""
+        with self._sessions() as session:
+            _, call, _ = _call(session, scope, call_id, lock=False)
+            rows = session.scalars(
+                select(AgentCallMessage)
+                .where(AgentCallMessage.tenant_id == scope.tenant_id, AgentCallMessage.call_id == call.id)
+                .order_by(AgentCallMessage.sequence)
+            )
+            return tuple(_message(row) for row in rows)
+
+    def append_supplement(
+        self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue, now: datetime
+    ) -> CallMessage:
+        """Append to the original active Call without changing immutable Input or claiming a new Call.
+
+        Parent closure, deadline and terminal facts win atomically before the
+        append. A racing finish cannot leave accepted input on a successor Call.
+        """
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            replay = _message_replay(session, call, message_key, MessageKind.SUPPLEMENT, payload)
+            if replay is not None:
+                return replay
+            now = self._now(now)
+            _require_active(parent, now)
+            if (
+                CallStatus(call.status) not in _ACTIVE
+                or call.terminal_at is not None
+                or call.stop_requested_at is not None
+            ):
+                raise InvalidCallStateError("call_no_longer_active")
+            _require_claim(call, context)
+            return _append_message(session, call, message_key, MessageKind.SUPPLEMENT, payload, now)
+
+    def append_child_message(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        message_key: str,
+        kind: MessageKind,
+        payload: JsonValue,
+        now: datetime,
+    ) -> CallMessage:
+        """Record fenced progress/input requests, preserving late history without waking a closed Parent."""
+        if kind not in (MessageKind.PROGRESS, MessageKind.NEEDS_INPUT):
+            raise InvalidAgentCallError("invalid_child_message_kind")
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.terminal_at is None:
+                _require_claim(call, context)
+            return _append_message(session, call, message_key, kind, payload, now)
+
+    def record_started(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime
+    ) -> None:
+        """Bind the actual run/Invocation once; a late matching start never reactivates terminal work."""
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.execution_ref is not None and call.execution_ref != execution_ref:
+                raise IdempotencyConflictError("execution_changed")
+            if call.terminal_at is None:
+                _require_claim(call, context)
+            call.execution_ref = execution_ref
+            if call.status == CallStatus.DISPATCHING:
+                call.status = CallStatus.RUNNING.value
+
+    def record_uncertain(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+    ) -> None:
+        """Keep the original dispatch/context fenced; uncertainty is not authoritative completion."""
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.terminal_at is None:
+                _require_claim(call, context)
+                call.status = (
+                    CallStatus.STOP_UNCONFIRMED.value
+                    if call.stop_requested_at is not None
+                    else CallStatus.OUTCOME_UNKNOWN.value
+                )
+                call.terminal_reason = reason
+
+    def finish_call(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, terminal: TerminalResult, now: datetime
+    ) -> None:
+        """Record the first authoritative terminal and release only its exact context generation.
+
+        Exact replay is harmless even after a successor claims the context.
+        Conflicting terminals fail without rewriting output/history or releasing
+        another owner. A closed Parent still retains the late terminal fact.
+        """
+        fingerprint = _fingerprint(
+            {
+                "key": terminal.key,
+                "status": terminal.status.value,
+                "output": terminal.output_data,
+                "reason": terminal.reason,
+            }
+        )
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.terminal_at is not None:
+                if call.terminal_key == terminal.key and call.terminal_fingerprint == fingerprint:
+                    return
+                raise IdempotencyConflictError("terminal_changed")
+            if terminal.status not in (CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED):
+                raise InvalidAgentCallError("invalid_terminal_status")
+            _require_claim(call, context)
+            call.status = terminal.status.value
+            call.terminal_key = terminal.key
+            call.terminal_fingerprint = fingerprint
+            call.terminal_reason = terminal.reason
+            call.output_data = deepcopy(terminal.output_data)
+            call.terminal_at = _time(now)
+            if terminal.status == CallStatus.STOPPED:
+                call.stop_confirmed_at = _time(now)
+            _release_context(session, call, context)
+
+    def offer_result(self, scope: ParentScope, call_id: str, now: datetime) -> ResultOffer | None:
+        """Offer a saved terminal at most once; selection does not acknowledge checkpoint consumption."""
+        with self._sessions.begin() as session:
+            parent, call, _ = _call(session, scope, call_id, lock=True)
+            now = self._now(now)
+            if parent.closed_at is not None or now >= parent.deadline_at:
+                return None
+            if call.terminal_at is None or call.delivery_token is not None:
+                return None
+            if call.terminal_key is None:
+                raise InvalidCallStateError("terminal_identity_missing")
+            token = str(uuidv7())
+            call.delivery_token = token
+            call.delivery_offered_at = now
+            return ResultOffer(
+                call.id,
+                token,
+                TerminalResult(
+                    call.terminal_key, CallStatus(call.status), deepcopy(call.output_data), call.terminal_reason
+                ),
+            )
+
+    def ack_result(self, scope: ParentScope, call_id: str, delivery_token: str, checkpoint: str, now: datetime) -> None:
+        """Acknowledge only the original offer after a trusted Parent checkpoint has persisted.
+
+        Identical acknowledgement safely replays, including after Parent close.
+        A changed checkpoint, foreign token or new uncheckpointed model request
+        cannot mark the retained result consumed.
+        """
+        with self._sessions.begin() as session:
+            parent, call, _ = _call(session, scope, call_id, lock=True)
+            if call.delivery_token is None or call.delivery_token != delivery_token:
+                raise InvalidCallStateError("delivery_claim_lost")
+            if call.delivery_consumed_at is not None:
+                if call.delivery_checkpoint != checkpoint:
+                    raise IdempotencyConflictError("checkpoint_changed")
+                return
+            now = self._now(now)
+            _require_active(parent, now)
+            if call.terminal_at is None or call.delivery_offered_at is None:
+                raise InvalidCallStateError("result_not_offered")
+            call.delivery_checkpoint = checkpoint
+            call.delivery_consumed_at = now
+
+    def _stop_tree(
+        self, session: Session, scope: ParentScope, calls: tuple[AgentCall, ...], now: datetime
+    ) -> tuple[str, ...]:
+        """Fence a validated subtree, closing each descendant Parent before inspecting its Calls.
+
+        Each child registration/admission must first lock its own ancestor
+        Parent. Closing that row before reading the next level prevents a new
+        grandchild from escaping after this stop commits. Independent branches
+        are never selected merely because they share the root run/principal.
+        """
+        frontier = calls
+        visited: set[str] = set()
+        affected: list[str] = []
+        while frontier:
+            next_calls: list[AgentCall] = []
+            frontier_ids: list[str] = []
+            for candidate in frontier:
+                if candidate.id not in visited:
+                    visited.add(candidate.id)
+                    frontier_ids.append(candidate.id)
+                    parent = session.scalar(
+                        select(AgentCallParentRun)
+                        .where(
+                            AgentCallParentRun.id == candidate.parent_run_id,
+                            AgentCallParentRun.tenant_id == scope.tenant_id,
+                            AgentCallParentRun.root_run_id == scope.root_run_id,
+                            AgentCallParentRun.principal_kind == scope.principal_kind.value,
+                            AgentCallParentRun.principal_id == scope.principal_id,
+                        )
+                        .with_for_update()
+                        .execution_options(populate_existing=True)
+                    )
+                    if parent is None:
+                        raise CallNotFoundError("descendant_unavailable")
+                    _, call, context = _call(session, _scope_from_row(parent), candidate.id, lock=True)
+                    if call.terminal_at is None:
+                        call.stop_requested_at = call.stop_requested_at or now
+                        if call.status == CallStatus.QUEUED:
+                            _not_executed(session, call, context, "stop_requested", now)
+                        affected.append(call.id)
+            if frontier_ids:
+                descendants = session.scalars(
+                    select(AgentCallParentRun)
+                    .where(
+                        AgentCallParentRun.tenant_id == scope.tenant_id,
+                        AgentCallParentRun.root_run_id == scope.root_run_id,
+                        AgentCallParentRun.principal_kind == scope.principal_kind.value,
+                        AgentCallParentRun.principal_id == scope.principal_id,
+                        AgentCallParentRun.parent_call_id.in_(frontier_ids),
+                    )
+                    .order_by(AgentCallParentRun.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).all()
+                for parent in descendants:
+                    parent.closed_at = parent.closed_at or now
+                    next_calls.extend(
+                        session.scalars(
+                            select(AgentCall)
+                            .where(
+                                AgentCall.tenant_id == scope.tenant_id,
+                                AgentCall.root_run_id == scope.root_run_id,
+                                AgentCall.parent_run_id == parent.id,
+                            )
+                            .order_by(AgentCall.id)
+                            .with_for_update()
+                            .execution_options(populate_existing=True)
+                        )
+                    )
+            frontier = tuple(next_calls)
+        return tuple(affected)
+
+    def request_stop(self, scope: ParentScope, call_id: str, now: datetime) -> tuple[str, ...]:
+        """Request stop for one owned Call and descendants without touching independent branches.
+
+        The operation persists intent only. Queued work becomes Not executed;
+        admitted executions keep their dispatch/context fences until actual
+        terminal evidence. Returned IDs are the nonterminal stop range, not
+        acknowledgements that an external/native execution has stopped.
+        """
+        with self._sessions.begin() as session:
+            _, call, _ = _call(session, scope, call_id, lock=True)
+            return self._stop_tree(session, scope, (call,), self._now(now))
+
+    def close_parent(self, scope: ParentScope, now: datetime) -> None:
+        """Close admission/delivery and persist descendant stop intents atomically.
+
+        Repetition cannot reopen the Parent or rewrite its close time. Actual
+        executions and late result history remain independently observable.
+        """
+        with self._sessions.begin() as session:
+            parent = _parent(session, scope, lock=True)
+            now = self._now(now)
+            parent.closed_at = parent.closed_at or now
+            calls = tuple(
+                session.scalars(
+                    select(AgentCall)
+                    .where(
+                        AgentCall.tenant_id == scope.tenant_id,
+                        AgentCall.root_run_id == scope.root_run_id,
+                        AgentCall.parent_run_id == parent.id,
+                    )
+                    .order_by(AgentCall.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            )
+            self._stop_tree(session, scope, calls, now)

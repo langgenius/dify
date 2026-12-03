@@ -1,0 +1,188 @@
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import JsonValue
+
+
+class ParentSurface(StrEnum):
+    AGENT_APP = "agent_app"
+    WORKFLOW = "workflow"
+
+
+class PrincipalKind(StrEnum):
+    ACCOUNT = "account"
+    END_USER = "end_user"
+
+
+class TargetKind(StrEnum):
+    DIFY = "dify"
+    TEMPORARY = "temporary"
+    EXTERNAL = "external"
+
+
+class CallStatus(StrEnum):
+    QUEUED = "queued"
+    DISPATCHING = "dispatching"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    STOPPED = "stopped"
+    NOT_EXECUTED = "not_executed"
+    OUTCOME_UNKNOWN = "outcome_unknown"
+    STOP_UNCONFIRMED = "stop_unconfirmed"
+
+
+class MessageKind(StrEnum):
+    SUPPLEMENT = "supplement"
+    PROGRESS = "progress"
+    NEEDS_INPUT = "needs_input"
+
+
+@dataclass(frozen=True, slots=True)
+class ParentScope:
+    """Authority derived from the authenticated runtime and its actual Parent execution."""
+
+    tenant_id: str
+    app_id: str
+    root_run_id: str
+    parent_run_id: str
+    parent_agent_id: str
+    principal_kind: PrincipalKind
+    principal_id: str
+    surface: ParentSurface
+    conversation_id: str | None = None
+    workflow_run_id: str | None = None
+    parent_node_execution_id: str | None = None
+    parent_call_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ParentRegistration:
+    scope: ParentScope
+    deadline_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    kind: TargetKind
+    id: str
+
+
+@dataclass(frozen=True, slots=True)
+class AdmissionRequest:
+    idempotency_key: str
+    target: Target
+    input_data: JsonValue
+    material_ids: tuple[str, ...] = ()
+    previous_call_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AdmissionReceipt:
+    call_id: str
+    context_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyDecision:
+    allowed: bool
+    snapshot_id: str | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class QueuedCall:
+    call_id: str
+    target: Target
+    material_ids: tuple[str, ...]
+    pinned_snapshot_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchPermit:
+    """A single durable claim. No second permit is issued for the same Call."""
+
+    call_id: str
+    dispatch_token: str
+    target: Target
+    snapshot_id: str
+    context_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalResult:
+    key: str
+    status: CallStatus
+    output_data: JsonValue = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CallView:
+    call_id: str
+    context_id: str | None
+    previous_call_id: str | None
+    target: Target
+    snapshot_id: str | None
+    status: CallStatus
+    input_data: JsonValue
+    output_data: JsonValue
+    execution_ref: str | None
+    stop_requested_at: datetime | None
+    stop_confirmed_at: datetime | None
+    terminal_at: datetime | None
+    terminal_reason: str | None
+    delivery_offered_at: datetime | None
+    delivery_consumed_at: datetime | None
+    parent_closed_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class CallMessage:
+    sequence: int
+    message_key: str
+    kind: MessageKind
+    payload: JsonValue
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ResultOffer:
+    call_id: str
+    delivery_token: str
+    result: TerminalResult
+
+
+class AgentCallError(Exception):
+    pass
+
+
+class InvalidAgentCallError(AgentCallError):
+    pass
+
+
+class CallNotFoundError(AgentCallError):
+    """The Call or its Parent scope is inaccessible to the caller."""
+
+
+class ParentNotActiveError(AgentCallError):
+    pass
+
+
+class IdempotencyConflictError(AgentCallError):
+    pass
+
+
+class ContextBusyError(AgentCallError):
+    pass
+
+
+class InvalidCallStateError(AgentCallError):
+    pass
+
+
+class AdmissionDeniedError(AgentCallError):
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason

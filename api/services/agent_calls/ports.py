@@ -1,0 +1,81 @@
+from datetime import datetime
+from typing import Protocol
+
+from pydantic import JsonValue
+
+from .contracts import (
+    AdmissionReceipt,
+    AdmissionRequest,
+    CallMessage,
+    CallView,
+    DispatchPermit,
+    MessageKind,
+    ParentRegistration,
+    ParentScope,
+    PolicyDecision,
+    QueuedCall,
+    ResultOffer,
+    TerminalResult,
+)
+
+
+class AgentCallPolicy(Protocol):
+    """Read the current runtime policy for this Parent and target on every check.
+
+    Admission and dispatch both verify the saved candidate or temporary creation grant,
+    caller and target authorization, material access, and applicable runtime guards.
+    An allowed admission identifies the exact authorized snapshot. Continuation
+    admission and every dispatch must reauthorize the snapshot already pinned by the
+    originating admission. The executor must use the snapshot in its dispatch permit.
+    """
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision: ...
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision: ...
+
+
+class AgentCallRepository(Protocol):
+    def register_parent(self, registration: ParentRegistration) -> None: ...
+    def close_parent(self, scope: ParentScope, now: datetime) -> None: ...
+    def find_admission(
+        self, scope: ParentScope, request: AdmissionRequest, now: datetime
+    ) -> AdmissionReceipt | None: ...
+    def continuation_snapshot(self, scope: ParentScope, request: AdmissionRequest, now: datetime) -> str: ...
+    def admit(
+        self, scope: ParentScope, request: AdmissionRequest, decision: PolicyDecision, now: datetime
+    ) -> AdmissionReceipt: ...
+    def inspect_queued(self, scope: ParentScope, call_id: str, now: datetime) -> QueuedCall | None: ...
+    def claim_dispatch(
+        self, scope: ParentScope, queued: QueuedCall, decision: PolicyDecision, now: datetime
+    ) -> DispatchPermit | None: ...
+    def get_call(self, scope: ParentScope, call_id: str) -> CallView: ...
+    def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]: ...
+    def append_supplement(
+        self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue, now: datetime
+    ) -> CallMessage: ...
+    def append_child_message(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        message_key: str,
+        kind: MessageKind,
+        payload: JsonValue,
+        now: datetime,
+    ) -> CallMessage: ...
+    def record_started(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime
+    ) -> None: ...
+    def record_uncertain(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+    ) -> None: ...
+    def finish_call(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, terminal: TerminalResult, now: datetime
+    ) -> None: ...
+    def offer_result(self, scope: ParentScope, call_id: str, now: datetime) -> ResultOffer | None: ...
+    def ack_result(
+        self, scope: ParentScope, call_id: str, delivery_token: str, checkpoint: str, now: datetime
+    ) -> None: ...
+    def request_stop(self, scope: ParentScope, call_id: str, now: datetime) -> tuple[str, ...]: ...

@@ -1,0 +1,235 @@
+from collections.abc import Callable
+from datetime import UTC, datetime
+from uuid import UUID
+
+from pydantic import JsonValue
+
+from libs.datetime_utils import naive_utc_now
+
+from .contracts import (
+    AdmissionDeniedError,
+    AdmissionReceipt,
+    AdmissionRequest,
+    CallMessage,
+    CallStatus,
+    CallView,
+    DispatchPermit,
+    InvalidAgentCallError,
+    MessageKind,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    ResultOffer,
+    TargetKind,
+    TerminalResult,
+)
+from .ports import AgentCallPolicy, AgentCallRepository
+
+
+class AgentCallService:
+    """Application entry point for trusted Agent and Workflow execution adapters."""
+
+    def __init__(
+        self,
+        repository: AgentCallRepository,
+        policy: AgentCallPolicy,
+        *,
+        clock: Callable[[], datetime] = naive_utc_now,
+    ) -> None:
+        """Require a durable repository and a live authorizer for both phase gates."""
+        self._repository = repository
+        self._policy = policy
+        self._clock = clock
+
+    def register_parent(self, registration: ParentRegistration) -> None:
+        """Bind a trusted Parent identity and its future deadline to the persisted run."""
+        scope = registration.scope
+        required_ids = (
+            scope.tenant_id,
+            scope.app_id,
+            scope.root_run_id,
+            scope.parent_run_id,
+            scope.parent_agent_id,
+            scope.principal_id,
+        )
+        for value in required_ids:
+            _validate_id(value)
+        if not isinstance(scope.principal_kind, PrincipalKind):
+            raise InvalidAgentCallError("invalid_principal_kind")
+        if scope.parent_call_id is not None:
+            _validate_id(scope.parent_call_id)
+        if not isinstance(scope.surface, ParentSurface):
+            raise InvalidAgentCallError("invalid_parent_surface")
+        match scope.surface:
+            case ParentSurface.AGENT_APP if scope.workflow_run_id is None and scope.parent_node_execution_id is None:
+                _validate_id(scope.conversation_id)
+            case ParentSurface.WORKFLOW if scope.conversation_id is None:
+                _validate_id(scope.workflow_run_id)
+                _validate_id(scope.parent_node_execution_id)
+            case _:
+                raise InvalidAgentCallError("invalid_parent_surface")
+        deadline_at = _as_naive_utc(registration.deadline_at)
+        if deadline_at <= self._now():
+            raise InvalidAgentCallError("invalid_parent_deadline")
+        self._repository.register_parent(ParentRegistration(scope, deadline_at))
+
+    def admit(self, scope: ParentScope, request: AdmissionRequest) -> AdmissionReceipt:
+        """Return one receipt for an authorized operation or reject before creating a Call."""
+        _validate_text(request.idempotency_key)
+        _validate_id(request.target.id)
+        if not isinstance(request.target.kind, TargetKind):
+            raise InvalidAgentCallError("invalid_target_kind")
+        if request.previous_call_id is not None:
+            _validate_id(request.previous_call_id)
+        now = self._now()
+        receipt = self._repository.find_admission(scope, request, now)
+        if receipt is not None:
+            return receipt
+        pinned_snapshot = (
+            self._repository.continuation_snapshot(scope, request, now)
+            if request.previous_call_id is not None
+            else None
+        )
+        decision = self._policy.check_admission(scope, request, pinned_snapshot)
+        snapshot_matches = pinned_snapshot is None or decision.snapshot_id == pinned_snapshot
+        if not (decision.allowed and _valid_text(decision.snapshot_id) and snapshot_matches):
+            # A concurrent request may have already accepted this operation during the policy read.
+            receipt = self._repository.find_admission(scope, request, self._now())
+            if receipt is not None:
+                return receipt
+            raise AdmissionDeniedError(
+                decision.reason or ("snapshot_unavailable" if decision.allowed else "policy_denied")
+            )
+        return self._repository.admit(scope, request, decision, self._now())
+
+    def dispatch(self, scope: ParentScope, call_id: str) -> DispatchPermit | None:
+        """Reauthorize the pinned snapshot immediately before claiming a single submission."""
+        _validate_id(call_id)
+        queued = self._repository.inspect_queued(scope, call_id, self._now())
+        if queued is None:
+            return None
+        decision = self._policy.check_dispatch(scope, queued)
+        if decision.allowed and decision.snapshot_id != queued.pinned_snapshot_id:
+            decision = PolicyDecision(False, reason="snapshot_unavailable")
+        if not decision.allowed and not _valid_text(decision.reason, limit=96):
+            decision = PolicyDecision(False, reason="policy_denied")
+        return self._repository.claim_dispatch(scope, queued, decision, self._now())
+
+    def get_call(self, scope: ParentScope, call_id: str) -> CallView:
+        """Return durable Call facts only to the actual owning Parent."""
+        _validate_id(call_id)
+        return self._repository.get_call(scope, call_id)
+
+    def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]:
+        """Return the owning Parent's ordered history, including after its run ends."""
+        _validate_id(call_id)
+        return self._repository.list_messages(scope, call_id)
+
+    def append_supplement(self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue) -> CallMessage:
+        """Append or replay supplement input while the owning Parent and Call can accept it."""
+        _validate_id(call_id)
+        _validate_text(message_key)
+        return self._repository.append_supplement(scope, call_id, message_key, payload, self._now())
+
+    def append_child_message(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        message_key: str,
+        kind: MessageKind,
+        payload: JsonValue,
+    ) -> CallMessage:
+        """Append or replay a child event authenticated by the Call's dispatch token."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_text(message_key)
+        if not isinstance(kind, MessageKind) or kind not in (MessageKind.PROGRESS, MessageKind.NEEDS_INPUT):
+            raise InvalidAgentCallError("invalid_child_message_kind")
+        return self._repository.append_child_message(
+            scope, call_id, dispatch_token, message_key, kind, payload, self._now()
+        )
+
+    def record_started(self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str) -> None:
+        """Bind the trusted dispatch to its downstream execution identity."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_text(execution_ref)
+        self._repository.record_started(scope, call_id, dispatch_token, execution_ref, self._now())
+
+    def record_uncertain(self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str) -> None:
+        """Record uncertainty for the fenced attempt without issuing a new dispatch permit."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_text(reason, limit=96)
+        self._repository.record_uncertain(scope, call_id, dispatch_token, reason, self._now())
+
+    def finish_call(self, scope: ParentScope, call_id: str, dispatch_token: str, terminal: TerminalResult) -> None:
+        """Save one authoritative terminal, retaining it even when the Parent has ended."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_text(terminal.key)
+        if not isinstance(terminal.status, CallStatus) or terminal.status not in (
+            CallStatus.SUCCEEDED,
+            CallStatus.FAILED,
+            CallStatus.STOPPED,
+        ):
+            raise InvalidAgentCallError("invalid_terminal_status")
+        if terminal.reason is not None:
+            _validate_text(terminal.reason, limit=96)
+        self._repository.finish_call(scope, call_id, dispatch_token, terminal, self._now())
+
+    def offer_result(self, scope: ParentScope, call_id: str) -> ResultOffer | None:
+        """Reserve an available terminal once for delivery to the active owning Parent."""
+        _validate_id(call_id)
+        return self._repository.offer_result(scope, call_id, self._now())
+
+    def ack_result(self, scope: ParentScope, call_id: str, delivery_token: str, checkpoint: str) -> None:
+        """Acknowledge a matching offer after the Parent has durably saved its checkpoint."""
+        _validate_id(call_id)
+        _validate_id(delivery_token)
+        _validate_text(checkpoint)
+        self._repository.ack_result(scope, call_id, delivery_token, checkpoint, self._now())
+
+    def request_stop(self, scope: ParentScope, call_id: str) -> tuple[str, ...]:
+        """Record stop intent for the owning Parent's authorized Call subtree."""
+        _validate_id(call_id)
+        return self._repository.request_stop(scope, call_id, self._now())
+
+    def close_parent(self, scope: ParentScope) -> None:
+        """End the scoped Parent and stop subsequent offers and supplements."""
+        self._repository.close_parent(scope, self._now())
+
+    def _now(self) -> datetime:
+        """Read the application clock in the persistence layer's UTC representation."""
+        return _as_naive_utc(self._clock())
+
+
+def _as_naive_utc(value: datetime) -> datetime:
+    """Normalize an aware timestamp and interpret a naive timestamp as UTC."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+def _validate_id(value: str | None) -> None:
+    """Reject missing and noncanonical UUIDs before querying durable identities."""
+    try:
+        if value is not None and str(UUID(value)) == value:
+            return
+    except ValueError:
+        pass
+    raise InvalidAgentCallError("invalid_uuid")
+
+
+def _valid_text(value: str | None, *, limit: int = 255) -> bool:
+    """Check that a value fits the storage column and has meaningful text."""
+    return bool(value and len(value) <= limit and "\x00" not in value and value.strip())
+
+
+def _validate_text(value: str, *, limit: int = 255) -> None:
+    """Reject invalid text before reading or writing durable state."""
+    if not _valid_text(value, limit=limit):
+        raise InvalidAgentCallError("invalid_text")

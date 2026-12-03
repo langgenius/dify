@@ -31,6 +31,7 @@ from .agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from .agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from .agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun
@@ -286,6 +287,10 @@ __all__ = [
     "AccountTrialAppRecord",
     "AccountWebApp",
     "Agent",
+    "AgentCall",
+    "AgentCallContext",
+    "AgentCallMessage",
+    "AgentCallParentRun",
     "AgentConfigDraft",
     "AgentConfigDraftType",
     "AgentConfigRevision",
