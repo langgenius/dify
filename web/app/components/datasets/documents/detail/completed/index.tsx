@@ -12,14 +12,14 @@ import BatchAction from './common/batch-action'
 import { DrawerGroup } from './components/drawer-group'
 import MenuBar from './components/menu-bar'
 import { FullDocModeContent, GeneralModeContent } from './components/segment-list-content'
+import { useChildSegmentData } from './hooks/use-child-segment-data'
+import { useModalState } from './hooks/use-modal-state'
+import { useSearchFilter } from './hooks/use-search-filter'
+import { useSegmentListData } from './hooks/use-segment-list-data'
 import {
   mergeCurrentPageSelectedSegmentIds,
-  useChildSegmentData,
-  useModalState,
-  useSearchFilter,
-  useSegmentListData,
   useSegmentSelection,
-} from './hooks'
+} from './hooks/use-segment-selection'
 import { SegmentListContext } from './segment-list-context'
 
 const DEFAULT_LIMIT = 10
@@ -81,22 +81,21 @@ const Completed: FC<ICompletedProps> = ({
     [segmentListDataHook.segments],
   )
   const currentPageSegmentIdSet = useMemo(() => new Set(segmentIds), [segmentIds])
+  const { selectedSegmentIds, onSelectedSegmentIdsChange } = selectionState
   const currentPageSelectedSegmentIds = useMemo(() => {
-    return selectionState.selectedSegmentIds.filter((segmentId) =>
-      currentPageSegmentIdSet.has(segmentId),
-    )
-  }, [currentPageSegmentIdSet, selectionState.selectedSegmentIds])
+    return selectedSegmentIds.filter((segmentId) => currentPageSegmentIdSet.has(segmentId))
+  }, [currentPageSegmentIdSet, selectedSegmentIds])
   const handleCurrentPageSelectedSegmentIdsChange = useCallback(
     (nextCurrentPageSelectedSegmentIds: string[]) => {
-      selectionState.onSelectedSegmentIdsChange(
+      onSelectedSegmentIdsChange(
         mergeCurrentPageSelectedSegmentIds({
-          selectedSegmentIds: selectionState.selectedSegmentIds,
+          selectedSegmentIds,
           currentPageSegmentIds: segmentIds,
           nextCurrentPageSelectedSegmentIds,
         }),
       )
     },
-    [segmentIds, selectionState.selectedSegmentIds, selectionState.onSelectedSegmentIdsChange],
+    [segmentIds, selectedSegmentIds, onSelectedSegmentIdsChange],
   )
 
   // Child segment data

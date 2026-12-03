@@ -8,14 +8,14 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks/use-input-field-panel'
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
 import { ControlMode, WorkflowRunningStatus } from '../types'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { formatWorkflowRunIdentifier } from '../utils/common'
 
 // Only chatflow runs carry a conversation id.
 const getRunConversationId = (run: { id: string; conversation_id?: string | null }) =>

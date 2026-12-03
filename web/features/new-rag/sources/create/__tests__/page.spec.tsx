@@ -79,25 +79,25 @@ vi.mock('@/app/notifications', () => ({
   toast: { error: toastErrorMock, info: toastInfoMock },
 }))
 
-type ServerResource<T> = { data: T; error: unknown; pending: boolean }
+type ServerResource<T> = { data: T; error: Error | null | undefined; pending: boolean }
 
 // Server-side state behind the real Query observers; each test edits it before or between fetches.
 const server = vi.hoisted(() => ({
   connections: {
     data: [{ items: [] }] as GetKnowledgeSpacesByIdSourceConnectionsResponse[],
-    error: null as unknown,
-    nextPageError: null as unknown,
+    error: null as Error | null,
+    nextPageError: null as Error | null,
     pending: false,
   },
   datasourceAuth: {
-    data: { result: [] } as DatasourceProviderAuthListResponse,
-    error: null as unknown,
+    data: { result: [] as DatasourceProviderAuthListResponse['result'] },
+    error: null as Error | null,
     pending: false,
   },
-  datasourcePlugins: { data: [] as DataSourceItem[], error: null as unknown, pending: false },
+  datasourcePlugins: { data: [] as DataSourceItem[], error: null as Error | null, pending: false },
   providers: {
-    data: { items: [] } as GetSourceProvidersResponse,
-    error: null as unknown,
+    data: { items: [] as GetSourceProvidersResponse['items'] },
+    error: null as Error | null,
     pending: false,
   },
   listConnections: vi.fn(),
@@ -474,7 +474,7 @@ const connectedProviders: SourceProvider[] = connectedPlugins.map((plugin) => ({
   configuration: ['credentialId', 'pluginId', 'provider', 'datasource', 'providerKind'].map(
     (name) => ({ name, required: true, secret: false, type: 'string' }),
   ),
-  displayName: plugin.declaration.identity.label.en_US!,
+  displayName: plugin.declaration.identity.label.en_US,
   id: plugin.provider,
 }))
 function enableConnectedSources() {

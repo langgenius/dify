@@ -75,7 +75,7 @@ const CodeEditor: FC<Props> = ({
     return []
   }, [value])
 
-  const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
+  const editorRef = useRef<{ getContentHeight: () => number } | null>(null)
   const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
     return () => {

@@ -89,4 +89,36 @@ describe('StreamdownWrapper Markdown form field names', () => {
     const italic = await screen.findByText('italic')
     expect(italic.tagName).toBe('EM')
   })
+
+  it('should preserve label associations for HTML forms parsed into HAST token arrays', async () => {
+    const user = userEvent.setup()
+    const [{ default: StreamdownWrapper }, { ChatContextProvider }] = await Promise.all([
+      import('../streamdown-wrapper'),
+      import('@/app/components/base/chat/chat/context-provider'),
+    ])
+    const content = `
+<form data-format="json">
+  <label for="email">Email</label>
+  <input type="email" name="email" />
+  <label for="agree">Agree</label>
+  <input type="checkbox" name="agree" />
+  <button>Submit</button>
+</form>
+`
+
+    render(
+      <ChatContextProvider chatList={[]} onSend={mockOnSend}>
+        <StreamdownWrapper latexContent={content} mode="static" />
+      </ChatContextProvider>,
+    )
+    await act(() => vi.dynamicImportSettled())
+
+    await user.type(screen.getByLabelText('Email'), 'user@example.com')
+    await user.click(screen.getByText('Agree'))
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    await waitFor(() => {
+      expect(mockOnSend).toHaveBeenCalledWith('{"email":"user@example.com","agree":true}')
+    })
+  })
 })

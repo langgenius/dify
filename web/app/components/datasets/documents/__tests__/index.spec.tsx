@@ -5,7 +5,9 @@ import { zDocumentWithSegmentsListResponse } from '@dify/contracts/api/console/d
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -16,6 +18,7 @@ const api = vi.hoisted(() => ({
   push: vi.fn(),
   documents: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.get>(),
   rename: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.byDocumentId.rename.post>(),
+  status: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.status.byAction.batch.patch>(),
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
@@ -39,6 +42,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'datasets.byDatasetId.autoDisableLogs.get': async () => ({ document_ids: [] }),
       'datasets.byDatasetId.errorDocs.get': async () => ({ data: [], total: 0 }),
       'datasets.byDatasetId.documents.byDocumentId.rename.post': api.rename,
+      'datasets.byDatasetId.documents.status.byAction.batch.patch': api.status,
     }),
   }
 })
@@ -103,10 +107,9 @@ async function setup({
   await act(async () => {
     rendered = renderWithConsoleQuery(
       <NuqsTestingAdapter hasMemory searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <DatasetDetailContext.Provider value={{ dataset: currentDataset }}>
+        <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: currentDataset }}>
           <Documents datasetId="dataset-1" />
-        </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>,
       { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
     )
@@ -126,6 +129,7 @@ beforeEach(() => {
   api.rename
     .mockReset()
     .mockImplementation(async ({ body }) => ({ ...documentList().data[1]!, name: body.name }))
+  api.status.mockReset().mockResolvedValue({ result: 'success' })
   api.push.mockReset()
 })
 afterEach(() => vi.useRealTimers())
@@ -439,12 +443,12 @@ it('does not retain previous dataset documents when datasetId changes', async ()
   await act(async () => {
     rerender(
       <NuqsTestingAdapter hasMemory searchParams="" onUrlUpdate={onUrlUpdate}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <DatasetDetailContext.Provider
+        <ContextSelectorProvider
+          context={DatasetDetailContext}
           value={{ dataset: createDatasetFixture({ id: 'dataset-2' }) }}
         >
           <Documents datasetId="dataset-2" />
-        </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>,
     )
   })
@@ -461,4 +465,206 @@ it('does not retain previous dataset documents when datasetId changes', async ()
 
   await waitFor(() => expect(screen.queryByText('Guide')).not.toBeInTheDocument())
   expect(screen.getByRole('progressbar')).toBeInTheDocument()
+})
+
+it('optimistically toggles document enable switch across row status and rolls back on failure', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const initial = documentList({
+      data: documentList().data.map((doc, idx) =>
+        idx === 0 ? { ...doc, enabled: false, display_status: 'disabled' } : doc,
+      ),
+    })
+    api.documents.mockResolvedValue(initial)
+    const pendingStatus = createDeferred<{ result: 'success' }>()
+    api.status.mockReturnValueOnce(pendingStatus.promise)
+
+    const { user } = await setup()
+    const guideRow = screen.getByText('Guide').closest('tr')!
+    const toggle = within(guideRow).getByRole('switch')
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+
+    await user.click(toggle)
+
+    await waitFor(() => {
+      expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+      expect(
+        within(guideRow).getByText('datasetDocuments.list.status.available'),
+      ).toBeInTheDocument()
+    })
+    expect(api.status).toHaveBeenCalledWith({
+      params: { dataset_id: 'dataset-1', action: 'enable' },
+      query: { document_id: ['doc-0'] },
+    })
+
+    await act(async () => {
+      pendingStatus.reject(new Error('Enable failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Enable failed'))
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('optimistically archives and unarchives a row across status badge and switch and rolls back on error', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const pendingArchive = createDeferred<{ result: 'success' }>()
+    api.status.mockReturnValueOnce(pendingArchive.promise)
+
+    const { user } = await setup()
+    const guideRow = screen.getByText('Guide').closest('tr')!
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+
+    await user.click(within(guideRow).getByRole('button', { name: 'common.operation.more' }))
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'datasetDocuments.list.action.archive' }),
+    )
+
+    await waitFor(() => {
+      expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-disabled', 'true')
+      expect(
+        within(guideRow).getByText('datasetDocuments.list.status.archived'),
+      ).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      pendingArchive.reject(new Error('Archive failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Archive failed'))
+    expect(within(guideRow).getByRole('switch')).not.toHaveAttribute('aria-disabled', 'true')
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('optimistically updates all selected rows during batch disable and rolls back all on rejection', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const pendingBatch = createDeferred<{ result: 'success' }>()
+    api.status.mockReturnValueOnce(pendingBatch.promise)
+
+    const { user } = await setup()
+    const guideRow = screen.getByText('Guide').closest('tr')!
+    const refRow = screen.getByText('Reference').closest('tr')!
+
+    await user.click(screen.getByRole('checkbox', { name: 'common.operation.selectAll' }))
+    await user.click(screen.getByRole('button', { name: 'dataset.batchAction.disable' }))
+
+    await waitFor(() => {
+      expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+      expect(within(refRow).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+      expect(
+        within(guideRow).getByText('datasetDocuments.list.status.disabled'),
+      ).toBeInTheDocument()
+      expect(within(refRow).getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+    })
+    expect(api.status).toHaveBeenCalledWith({
+      params: { dataset_id: 'dataset-1', action: 'disable' },
+      query: { document_id: ['doc-0', 'doc-1'] },
+    })
+
+    await act(async () => {
+      pendingBatch.reject(new Error('Batch disable failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Batch disable failed'))
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+    expect(within(refRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+    expect(within(refRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('restores committed enabled state when batch disable and overlapping row enable both fail', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const pendingBatch = createDeferred<{ result: 'success' }>()
+    const pendingRow = createDeferred<{ result: 'success' }>()
+    api.status.mockReturnValueOnce(pendingBatch.promise).mockReturnValueOnce(pendingRow.promise)
+
+    const { user } = await setup()
+    const guideRow = screen.getByText('Guide').closest('tr')!
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(screen.getByRole('checkbox', { name: 'Guide' }))
+    await user.click(screen.getByRole('button', { name: 'dataset.batchAction.disable' }))
+
+    await waitFor(() => {
+      expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+      expect(
+        within(guideRow).getByText('datasetDocuments.list.status.disabled'),
+      ).toBeInTheDocument()
+    })
+
+    await user.click(within(guideRow).getByRole('switch'))
+    await waitFor(() => {
+      expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+      expect(
+        within(guideRow).getByText('datasetDocuments.list.status.available'),
+      ).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      pendingBatch.reject(new Error('Batch failed'))
+    })
+    await act(async () => {
+      pendingRow.reject(new Error('Row failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Row failed'))
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('lets a newer batch enable supersede a still-pending row disable on both row switch and status', async () => {
+  const pendingRowDisable = createDeferred<{ result: 'success' }>()
+  const pendingBatchEnable = createDeferred<{ result: 'success' }>()
+  api.status
+    .mockReturnValueOnce(pendingRowDisable.promise)
+    .mockReturnValueOnce(pendingBatchEnable.promise)
+
+  const { user } = await setup()
+  const guideRow = screen.getByText('Guide').closest('tr')!
+  expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+  expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+
+  await user.click(within(guideRow).getByRole('switch'))
+  await waitFor(() => {
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+  })
+
+  await user.click(screen.getByRole('checkbox', { name: 'Guide' }))
+  await user.click(screen.getByRole('button', { name: 'dataset.batchAction.enable' }))
+
+  await waitFor(() => {
+    expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+  })
+
+  await act(async () => {
+    pendingBatchEnable.resolve({ result: 'success' })
+  })
+  expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+  expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+
+  await act(async () => {
+    pendingRowDisable.resolve({ result: 'success' })
+  })
+  expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+  expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
 })

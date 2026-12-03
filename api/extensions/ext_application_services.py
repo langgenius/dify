@@ -2,10 +2,11 @@
 
 import json
 import logging
+import secrets
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import uuid4
 
@@ -101,12 +102,15 @@ from repositories.explore_banner_query_repository import ExploreBannerQueryRepos
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from repositories.run_job_result_repository import SQLAlchemyRunResultReader
+from repositories.run_job_store import RedisRunJobStore
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
@@ -204,6 +208,14 @@ from services.file_adapters import build_file_service
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
+from services.file_transfer import (
+    BUSY_RETRY_AFTER,
+    DOWNLOAD_LINK_LIFE,
+    MAX_UNPACKED_FILES,
+    UPLOAD_LINK_LIFE,
+    FileTransferService,
+    TransferLimits,
+)
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InitValidationService
 from services.inner_mail_service import InnerMailService
@@ -265,6 +277,7 @@ from services.retention.workflow_run.archive_download_adapters import (
 )
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
+from services.run_job import RunJobService
 from services.saved_message_service import SavedMessageService
 from services.schema_definition_service import SchemaDefinitionService
 from services.setup_adapters import RedisSetupLock
@@ -322,6 +335,7 @@ from tasks.mail_inner_task import enqueue_inner_mail
 logger = logging.getLogger(__name__)
 
 _EXTENSION_KEY = "application_services"
+_TRANSFER_TOKEN_BYTES = 32
 
 
 # TODO: Normalize EnterpriseService.WebAppAuth result/error contracts in the SDK,
@@ -448,6 +462,8 @@ class ApplicationServices:
     remote_files: RemoteFileService
     saved_messages: SavedMessageService
     app_tasks: AppTaskControlService
+    run_jobs: RunJobService
+    file_transfers: FileTransferService
     app_audio: AppAudio
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
@@ -511,6 +527,26 @@ def _build_oauth_device_service(
     )
 
 
+def _build_file_transfer_service(*, database_client: sessionmaker[Session]) -> FileTransferService:
+    return FileTransferService(
+        transfers=SQLAlchemyFileTransferRepository(session_factory=database_client),
+        blobs=storage,
+        limits=TransferLimits(
+            ttl=timedelta(seconds=dify_config.FILE_TRANSFER_TTL_SECONDS),
+            upload_link_life=UPLOAD_LINK_LIFE,
+            download_link_life=DOWNLOAD_LINK_LIFE,
+            max_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
+            max_unpacked_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
+            max_unpacked_files=MAX_UNPACKED_FILES,
+            max_per_owner=dify_config.FILE_TRANSFER_MAX_PER_OWNER,
+            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
+            busy_retry_after=BUSY_RETRY_AFTER,
+        ),
+        now=naive_utc_now,
+        new_token=lambda: secrets.token_urlsafe(_TRANSFER_TOKEN_BYTES),
+    )
+
+
 def _build_file_grant_service(*, repository: FileGrantRepository, files: FileService) -> FileGrantService:
     """Wire the file grant service to the shared file metadata repository."""
     return FileGrantService(
@@ -561,6 +597,7 @@ def build_application_services(
     initialization_password: str,
     redis: RedisClientWrapper,
 ) -> ApplicationServices:
+    app_tasks = AppTaskControlService(redis_client=redis)
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     app_definitions = AppDefinitionQueryService(
@@ -1094,7 +1131,15 @@ def build_application_services(
         saved_messages=SavedMessageService(
             saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
         ),
-        app_tasks=AppTaskControlService(redis_client=redis),
+        app_tasks=app_tasks,
+        run_jobs=RunJobService(
+            store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
+            results=SQLAlchemyRunResultReader(session_factory=database_client),
+            tasks=app_tasks,
+            run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
+            paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
+        ),
+        file_transfers=_build_file_transfer_service(database_client=database_client),
         app_audio=AppAudioRuntime(session_factory=database_client, agent_audio=agent_app_repository),
         trial_apps=build_trial_app_services(
             database_client=database_client,

@@ -103,28 +103,31 @@ vi.mock('@/hooks/use-timestamp', () => ({
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
   default: ({
+    open = true,
     manifest,
     uniqueIdentifier,
     onClose,
   }: {
+    open?: boolean
     manifest: { from: string; icon: string; name: string; org: string }
     uniqueIdentifier: string
     onClose: () => void
-  }) => (
-    <div
-      data-icon={manifest.icon}
-      data-from={manifest.from}
-      data-name={manifest.name}
-      data-org={manifest.org}
-      data-unique-identifier={uniqueIdentifier}
-      data-testid="install-modal"
-    >
-      <span>install modal</span>
-      <button type="button" onClick={onClose}>
-        close install
-      </button>
-    </div>
-  ),
+  }) =>
+    !open ? null : (
+      <div
+        data-icon={manifest.icon}
+        data-from={manifest.from}
+        data-name={manifest.name}
+        data-org={manifest.org}
+        data-unique-identifier={uniqueIdentifier}
+        data-testid="install-modal"
+      >
+        <span>install modal</span>
+        <button type="button" onClick={onClose}>
+          close install
+        </button>
+      </div>
+    ),
 }))
 
 describe('QuotaPanel', () => {

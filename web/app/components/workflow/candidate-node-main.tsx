@@ -16,9 +16,9 @@ import { useCreateInlineAgentBinding } from './nodes/agent-v2/hooks'
 import { isAgentV2NodeData, needsInlineAgentBindingCreation } from './nodes/agent-v2/types'
 import CustomNoteNode from './note-node'
 import { CUSTOM_NOTE_NODE } from './note-node/constants'
-import { useStore, useWorkflowStore } from './store'
+import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
-import { getIterationStartNode, getLoopStartNode } from './utils'
+import { getIterationStartNode, getLoopStartNode } from './utils/node'
 
 type Props = Readonly<{
   candidateNode: Node

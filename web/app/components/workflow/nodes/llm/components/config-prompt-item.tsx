@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
 import { PromptRole } from '@/models/debug'
-import { useWorkflowStore } from '../../../store'
+import { useWorkflowStore } from '../../../store/workflow'
 import { EditionType } from '../../../types'
 
 const roleDescriptionSelectors: Record<PromptRole, SelectorParam<'workflowModels'>> = {

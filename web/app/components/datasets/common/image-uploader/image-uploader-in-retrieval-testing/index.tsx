@@ -7,7 +7,8 @@ import { FileDrop } from '@/app/components/base/file-drop'
 import ImagePreviewer from '@/app/components/datasets/common/image-previewer'
 import { ACCEPT_TYPES } from '../constants'
 import { useUpload } from '../hooks/use-upload'
-import { FileContextProvider, useFileStoreWithSelector } from '../store'
+import { FileContextProvider } from '../provider'
+import { useFileStoreWithSelector } from '../store'
 import ImageInput from './image-input'
 import ImageItem from './image-item'
 
@@ -89,13 +90,12 @@ const ImageUploaderInRetrievalTesting = ({
         {showUploader && <ImageInput />}
         {actionButton}
       </div>
-      {previewImages.length > 0 && (
-        <ImagePreviewer
-          images={previewImages}
-          initialIndex={previewIndex}
-          onClose={handleClosePreview}
-        />
-      )}
+      <ImagePreviewer
+        open={previewImages.length > 0}
+        images={previewImages}
+        initialIndex={previewIndex}
+        onClose={handleClosePreview}
+      />
     </FileDrop>
   )
 }

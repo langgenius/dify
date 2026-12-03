@@ -92,13 +92,11 @@ export function ImportSkillDialogForm({
               />
             </p>
           )}
-          <DialogDescription
-            id={descriptionId}
-            // oxlint-disable-next-line shadcn/no-restyle -- Description is centred under the upload drop zone.
-            className="text-center"
-          >
-            {t(($) => $['skillManagement.importDialog.description'])}
-          </DialogDescription>
+          <div className="text-center">
+            <DialogDescription id={descriptionId}>
+              {t(($) => $['skillManagement.importDialog.description'])}
+            </DialogDescription>
+          </div>
         </FileDrop>
         {invalidFile && (
           <p id={errorId} role="alert" className="mt-2 system-xs-regular text-text-destructive">

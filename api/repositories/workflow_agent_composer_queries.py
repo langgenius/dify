@@ -8,7 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
-from core.workflow.graph_topology import WorkflowGraphTopology
+from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from domain.workflow.agent_node import is_dify_agent_node_data
 from models.agent import (
@@ -165,7 +165,7 @@ class WorkflowComposerRepository:
                 return WorkflowComposerCandidateSource()
 
             graph = workflow.graph_dict
-            upstream = WorkflowGraphTopology.from_graph(graph).upstream_node_ids(node_id)
+            upstream = WorkflowGraphTopology.from_graph(parse_workflow_graph(graph)).upstream_node_ids(node_id)
             nodes = graph.get("nodes")
             upstream_agent_ids = {
                 upstream_id

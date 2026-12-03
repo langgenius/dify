@@ -67,7 +67,7 @@ const workflowReferences = vi.hoisted(() => ({
   fetchCount: 0,
   data: [] as AgentReferencingWorkflowResponse[],
   shouldFail: false,
-  failure: undefined as unknown,
+  failure: undefined as Error | undefined,
 }))
 const agentDetail = vi.hoisted(() => ({ data: {} as Partial<AgentAppDetailWithSite> }))
 

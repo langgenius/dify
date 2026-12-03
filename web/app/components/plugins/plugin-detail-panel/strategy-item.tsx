@@ -41,14 +41,13 @@ const StrategyItem = ({ provider, tenantId, detail }: Props) => {
           {description}
         </div>
       </button>
-      {showDetail && (
-        <StrategyDetailPanel
-          provider={provider}
-          tenantId={tenantId}
-          detail={detail}
-          onHide={() => setShowDetail(false)}
-        />
-      )}
+      <StrategyDetailPanel
+        open={showDetail}
+        provider={provider}
+        tenantId={tenantId}
+        detail={detail}
+        onHide={() => setShowDetail(false)}
+      />
     </>
   )
 }

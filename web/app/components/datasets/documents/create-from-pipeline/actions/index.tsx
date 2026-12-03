@@ -28,7 +28,7 @@ const Actions = ({
   tip = '',
 }: ActionsProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
 
   const indeterminate = useMemo(() => {
     if (!showSelect) return false

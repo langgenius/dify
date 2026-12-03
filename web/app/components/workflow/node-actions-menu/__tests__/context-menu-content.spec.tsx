@@ -91,7 +91,7 @@ describe('NodeActionsContextMenuContent', () => {
       description: 'Node description',
       author: 'Dify',
       helpLinkUri: 'https://docs.example.com/node',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
   })
 
   it.each([
