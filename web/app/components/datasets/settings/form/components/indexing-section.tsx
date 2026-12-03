@@ -19,8 +19,7 @@ import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-me
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useDocLink } from '@/context/i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { ChunkingMode } from '@/models/datasets'
-import { IndexingType } from '../../../create/step-two'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { toChunkingMode } from '../../../dataset-fields'
 import ChunkStructure from '../../chunk-structure'
 import IndexMethod from '../../index-method'
@@ -135,7 +134,7 @@ const IndexingSection = ({
           </div>
           <div className="min-w-0 grow">
             <IndexMethod
-              value={indexMethod!}
+              value={indexMethod}
               disabled={!currentDataset?.embedding_available || readonly}
               onChange={setIndexMethod}
               currentValue={currentDataset.indexing_technique ?? undefined}

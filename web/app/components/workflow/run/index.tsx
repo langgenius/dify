@@ -10,7 +10,8 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { fetchRunDetail, fetchTracingList, getRunOwnerId } from '@/service/log'
-import { useStore } from '../store'
+import { getExternalAgentInvocationId } from '../nodes/agent-v2/execution'
+import { useStore } from '../store/workflow'
 import OutputPanel from './output-panel'
 import ResultPanel from './result-panel'
 import StatusPanel from './status'
@@ -43,12 +44,13 @@ const RunPanel: FC<RunProps> = ({
   runOwner,
   runId,
 }) => {
-  const [currentTab, setCurrentTab] = useState<RunTab>(activeTab)
   const isListening = useStore((s) => s.isListening)
-
-  useEffect(() => {
+  const [currentTab, setCurrentTab] = useState<RunTab>(() => (isListening ? 'DETAIL' : activeTab))
+  const [prevIsListening, setPrevIsListening] = useState(isListening)
+  if (prevIsListening !== isListening) {
+    setPrevIsListening(isListening)
     if (isListening) setCurrentTab('DETAIL')
-  }, [isListening])
+  }
 
   return (
     <RunSession
@@ -85,6 +87,13 @@ function RunSession({
   const [loading, setLoading] = useState(true)
   const [runDetail, setRunDetail] = useState<WorkflowRunDetailResponse>()
   const [list, setList] = useState<NodeTracing[]>([])
+  const externalWait = list.some(
+    (execution) =>
+      execution.status === 'paused' && Boolean(getExternalAgentInvocationId(execution)),
+  )
+  const humanInputWait = list.some(
+    (execution) => execution.status === 'paused' && execution.node_type === 'human-input',
+  )
   const requestLifetimeRef = useRef<RequestLifetime | null>(null)
 
   const executor = useMemo(() => {
@@ -241,6 +250,9 @@ function RunSession({
               exceptionCounts={runDetail.exceptions_count}
               isListening={isListening}
               workflowRunId={runDetail.id}
+              external_wait={externalWait}
+              human_input_wait={humanInputWait}
+              liveExternalWait={false}
               externalTrace={
                 appId ? { appId, kind: 'workflow', workflowRunId: runDetail.id } : undefined
               }

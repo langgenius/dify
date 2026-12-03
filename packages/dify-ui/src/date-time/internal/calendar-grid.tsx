@@ -45,11 +45,18 @@ function StyledDayButton(props: React.ComponentProps<typeof DayButton>) {
   // Keep the visible numeral independently addressable (e.g. 15, not only 15th),
   // while retaining DayPicker's localized full date, today and selected labels.
   // DayPicker supplies formatDay's string as children and labelDayButton's label.
-  const visibleDay = String(props.children)
+  const visibleDay =
+    typeof props.children === 'string' || typeof props.children === 'number'
+      ? String(props.children)
+      : ''
+  const ariaLabel =
+    visibleDay && props['aria-label']
+      ? `${visibleDay}: ${props['aria-label']}`
+      : props['aria-label']
   return (
     <DayButton
       {...props}
-      aria-label={`${visibleDay}: ${props['aria-label']}`}
+      aria-label={ariaLabel}
       aria-current={props.modifiers.today ? 'date' : undefined}
     >
       {props.children}
@@ -206,5 +213,4 @@ function CalendarGrid({
   /* oxlint-enable jsx-a11y/no-autofocus */
 }
 
-export { CalendarGrid, fromCalendarDate, toCalendarDate }
-export type { CalendarGridProps }
+export { CalendarGrid, toCalendarDate }

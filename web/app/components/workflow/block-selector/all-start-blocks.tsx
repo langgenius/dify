@@ -1,6 +1,5 @@
 'use client'
-import type { RefObject } from 'react'
-import type { BlockEnum, OnSelectBlock } from '../types'
+import type { BlockEnum } from '../types'
 import type { ListRef } from './marketplace-plugin/list'
 import type { TriggerDefaultValue, TriggerWithProvider } from './types'
 import { buttonVariants } from '@langgenius/dify-ui/button'
@@ -15,6 +14,7 @@ import { useMarketplace } from '@/features/marketplace/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { PluginCategoryEnum } from '../../plugins/types'
 import { BlockEnum as BlockEnumValue } from '../types'
@@ -93,9 +93,9 @@ function AllStartBlocks({
   }, [triggerProviders])
   const queryClient = useQueryClient()
   const invalidateTriggers = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ])
   }, [queryClient])
   const trimmedSearchText = searchText.trim()
   const hasSearchText = trimmedSearchText.length > 0
@@ -203,7 +203,7 @@ function AllStartBlocks({
             >
               <StartBlocks
                 searchText={trimmedSearchText}
-                onSelect={onSelect as OnSelectBlock}
+                onSelect={onSelect}
                 availableBlocksTypes={entryNodeTypes}
                 hideUserInput={!allowUserInputSelection && !hasTriggerNode}
                 showMostCommonBadge
@@ -243,7 +243,7 @@ function AllStartBlocks({
                 <PluginList
                   marketplace={marketplace}
                   ref={pluginRef}
-                  wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                  wrapElemRef={wrapElemRef}
                   list={notInstalledPlugins}
                   searchText={trimmedSearchText}
                   category={PluginCategoryEnum.trigger}

@@ -4,7 +4,7 @@ import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 

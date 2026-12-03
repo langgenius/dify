@@ -599,6 +599,7 @@ function UnconfiguredProvider({
     <div className="flex min-h-44 flex-col items-start gap-2.5 rounded-xl bg-background-section p-4">
       <span className="flex size-9 items-center justify-center rounded-lg border border-divider-subtle bg-background-default">
         <SourceProviderIcon
+          framed={false}
           fallbackIcon={providerOption.fallbackIcon}
           icon={
             providerOption.datasource.identity.icon ||

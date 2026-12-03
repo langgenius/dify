@@ -142,7 +142,7 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={workflowApp} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('appLog.table.header.triggered_from'))!.toBeInTheDocument()
+      expect(screen.getByText('appLog.table.header.triggered_from')).toBeInTheDocument()
     })
 
     it('should not render trigger column for non-workflow apps', () => {
@@ -189,7 +189,7 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('John Doe'))!.toBeInTheDocument()
+      expect(screen.getByText('John Doe')).toBeInTheDocument()
     })
 
     it('should display end user session id when created by end user', () => {
@@ -209,7 +209,7 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('session-abc-123'))!.toBeInTheDocument()
+      expect(screen.getByText('session-abc-123')).toBeInTheDocument()
     })
 
     it('should display N/A when no user info', () => {
@@ -224,7 +224,7 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('N/A'))!.toBeInTheDocument()
+      expect(screen.getByText('N/A')).toBeInTheDocument()
     })
   })
 
@@ -396,7 +396,7 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('1.235s'))!.toBeInTheDocument()
+      expect(screen.getByText('1.235s')).toBeInTheDocument()
     })
 
     it('displays zero duration without treating it as missing', () => {
@@ -411,7 +411,7 @@ describe('WorkflowAppLogList', () => {
       )
 
       const zeroTime = screen.getByText('0.000s')
-      expect(zeroTime)!.toBeInTheDocument()
+      expect(zeroTime).toBeInTheDocument()
     })
   })
 
@@ -427,7 +427,7 @@ describe('WorkflowAppLogList', () => {
         <WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={defaultOnRefresh} />,
       )
 
-      expect(screen.getByText('12345'))!.toBeInTheDocument()
+      expect(screen.getByText('12345')).toBeInTheDocument()
     })
   })
 
@@ -440,7 +440,7 @@ describe('WorkflowAppLogList', () => {
       )
 
       const table = screen.getByRole('table')
-      expect(table)!.toBeInTheDocument()
+      expect(table).toBeInTheDocument()
 
       const rows = screen.getAllByRole('row')
       expect(rows).toHaveLength(1)

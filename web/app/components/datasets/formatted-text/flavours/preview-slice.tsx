@@ -1,5 +1,6 @@
 import type { FC, ReactNode } from 'react'
 import type { SliceProps } from './type'
+// oxlint-disable-next-line no-restricted-imports -- Multi-line inline slice tooltips require Floating UI inline() middleware and move-aware hover positioning not exposed by Dify UI Tooltip.
 import {
   autoUpdate,
   flip,

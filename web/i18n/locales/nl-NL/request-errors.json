@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Het gesprek is niet gevonden.",
   "code.current_password_incorrect": "Het huidige wachtwoord is onjuist.",
   "code.current_workspace_archived": "De huidige werkruimte is gearchiveerd.",
+  "code.dataset_concurrent_update": "De kennisbank is tijdens de update gewijzigd. Vernieuw de pagina en probeer het opnieuw.",
   "code.dataset_name_duplicate": "Er bestaat al een kennisbank met deze naam. Kies een andere naam.",
   "code.dataset_not_initialized": "De kennisbank wordt nog geïnitialiseerd of geïndexeerd. Wacht even en probeer het opnieuw.",
   "code.document_already_finished": "Het document is al verwerkt. Vernieuw de pagina of open de documentdetails.",

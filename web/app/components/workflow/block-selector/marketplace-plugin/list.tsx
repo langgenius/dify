@@ -1,5 +1,4 @@
 'use client'
-import type { RefObject } from 'react'
 import type { Plugin, PluginCategoryEnum } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -48,7 +47,7 @@ function List({
 
   const { handleScroll, scrollPosition } = useStickyScroll({
     wrapElemRef,
-    nextToStickyELemRef: nextToStickyELemRef as RefObject<HTMLElement>,
+    nextToStickyELemRef,
   })
   const stickyClassName = useMemo(() => {
     switch (scrollPosition) {
@@ -106,7 +105,7 @@ function List({
           {scrollPosition === ScrollPosition.belowTheWrap ? (
             <button
               type="button"
-              className="flex min-w-0 flex-1 cursor-pointer items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex min-w-0 flex-1 items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
               onClick={handleScrollToResults}
             >
               {t(($) => $.fromMarketplace, { ns: 'plugin' })}

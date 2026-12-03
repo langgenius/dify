@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createDocLinkMock, resolveDocLink } from '@/app/components/workflow/__tests__/i18n'
-import { IndexMethodEnum, RetrievalSearchMethodEnum } from '../../../types'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import RetrievalSetting from '../index'
 
 const mockUseDocLink = createDocLinkMock()

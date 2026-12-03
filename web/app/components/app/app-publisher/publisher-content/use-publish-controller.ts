@@ -8,11 +8,12 @@ import type {
 import type { CollaborationUpdate } from '@/app/components/workflow/collaboration/types/collaboration'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { use, useEffect, useRef, useState } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
-import { WorkflowContext } from '@/app/components/workflow/context'
+import { WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   appWorkflowQueryOptions,
   appWorkflowVersionsInfiniteQueryOptions,
@@ -41,9 +42,9 @@ function refreshAppDeploymentData(queryClient: QueryClient, appId: string) {
       },
     })
 
-  void Promise.all([
-    queryClient.invalidateQueries({ queryKey: workflowVersionsQuery.queryKey }),
-    queryClient.invalidateQueries({ queryKey: environmentDeploymentsQuery.queryKey }),
+  void invalidateQueryKeys(queryClient, [
+    workflowVersionsQuery.queryKey,
+    environmentDeploymentsQuery.queryKey,
   ]).catch((error) => {
     console.warn('[app-publisher] refresh deployment data failed', error)
   })

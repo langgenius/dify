@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useClickAway } from 'ahooks'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Run from '@/app/components/workflow/run'
 
@@ -19,6 +19,7 @@ const isRunActiveTab = (tab: string): tab is RunActiveTab =>
   tab === 'RESULT' || tab === 'DETAIL' || tab === 'TRACING'
 
 type MessageLogModalProps = {
+  open?: boolean
   appId: string
   currentLogItem?: IChatItem
   defaultTab?: string
@@ -27,6 +28,7 @@ type MessageLogModalProps = {
   onCancel: () => void
 }
 const MessageLogModal: FC<MessageLogModalProps> = ({
+  open,
   appId,
   currentLogItem,
   defaultTab = 'DETAIL',
@@ -36,54 +38,72 @@ const MessageLogModal: FC<MessageLogModalProps> = ({
 }) => {
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
+  const hasLog = Boolean(currentLogItem?.workflow_run_id)
+  const isDialogOpen = !fixedWidth && (open ?? hasLog)
+  const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
+    isDialogOpen && hasLog ? currentLogItem : undefined,
+  )
+
+  if (
+    isDialogOpen &&
+    hasLog &&
+    currentLogItem &&
+    (currentLogItem.id !== retainedLogItem?.id ||
+      currentLogItem.workflow_run_id !== retainedLogItem?.workflow_run_id)
+  ) {
+    setRetainedLogItem(currentLogItem)
+  }
 
   useClickAway(() => {
     if (fixedWidth) onCancel()
   }, ref)
 
-  if (!currentLogItem || !currentLogItem.workflow_run_id) return null
-
   const activeTab = isRunActiveTab(defaultTab) ? defaultTab : 'DETAIL'
-  const modalContent = (
-    <>
-      <div className="shrink-0 px-4 py-1">
-        <DialogTitle>{t(($) => $['runDetail.title'], { ns: 'appLog' })}</DialogTitle>
-      </div>
-      <button
-        type="button"
-        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        className="absolute inset-e-3 top-4 z-20 cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-        onClick={onCancel}
-      >
-        <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
-      </button>
-      <Run
-        appId={appId}
-        hideResult
-        activeTab={activeTab}
-        runOwner={{ kind: 'app', appId }}
-        runId={currentLogItem.workflow_run_id}
-      />
-    </>
-  )
 
   if (!fixedWidth) {
+    const activeLogItem = retainedLogItem?.workflow_run_id ? retainedLogItem : undefined
     return (
       <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) onCancel()
+        open={isDialogOpen && Boolean(activeLogItem)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCancel()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setRetainedLogItem(undefined)
         }}
       >
         <DialogPortal>
           <DialogBackdrop className="bg-transparent" />
           <DialogPopup className="fixed inset-s-[max(8px,calc(100vw-1136px))] top-16 bottom-4 flex w-120 max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl">
-            {modalContent}
+            {activeLogItem?.workflow_run_id && (
+              <>
+                <div className="shrink-0 px-4 py-1">
+                  <DialogTitle>{t(($) => $['runDetail.title'], { ns: 'appLog' })}</DialogTitle>
+                </div>
+                <button
+                  type="button"
+                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  onClick={onCancel}
+                >
+                  <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
+                </button>
+                <Run
+                  appId={appId}
+                  hideResult
+                  activeTab={activeTab}
+                  runOwner={{ kind: 'app', appId }}
+                  runId={activeLogItem.workflow_run_id}
+                />
+              </>
+            )}
           </DialogPopup>
         </DialogPortal>
       </Dialog>
     )
   }
+
+  if (!currentLogItem || !currentLogItem.workflow_run_id) return null
 
   return (
     <div
@@ -103,7 +123,7 @@ const MessageLogModal: FC<MessageLogModalProps> = ({
       <button
         type="button"
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        className="absolute inset-e-3 top-4 z-20 cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+        className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
         onClick={onCancel}
       >
         <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />

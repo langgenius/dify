@@ -90,7 +90,11 @@ const UpdateFromMarketplaceContent = ({
     },
     onSuccess: async (response) => {
       if (response.all_installed) await onRefresh()
-      else handleInstallTaskStart(response)
+      else
+        handleInstallTaskStart(response, {
+          identifier: targetPackageInfo.id,
+          declaration: { category: payload.category, icon: '' },
+        })
     },
   })
   const handleConfirm = () => upgrade.mutate(false, { onSuccess })

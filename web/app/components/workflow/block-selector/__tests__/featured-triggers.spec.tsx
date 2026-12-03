@@ -13,7 +13,8 @@ vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', ()
 }))
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
-  default: () => <div data-testid="install-from-marketplace" />,
+  default: ({ open = true }: { open?: boolean }) =>
+    !open ? null : <div data-testid="install-from-marketplace" />,
 }))
 
 vi.mock(

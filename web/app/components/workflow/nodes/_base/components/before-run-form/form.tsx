@@ -59,7 +59,9 @@ const Form: FC<Props> = ({ className, label, inputs, values, onChange }) => {
     },
     [valuesRef, onChange, mapKeysWithSameValueSelector],
   )
-  const isArrayLikeType = collectionInputTypes.includes(inputs[0]?.type!)
+  const firstInputType = inputs[0]?.type
+  const isArrayLikeType =
+    firstInputType !== undefined && collectionInputTypes.includes(firstInputType)
   const isIteratorItemFile = inputs[0]?.type === InputVarType.iterator && inputs[0]?.isFileItem
 
   const isContext = inputs[0]?.type === InputVarType.contexts
@@ -83,7 +85,7 @@ const Form: FC<Props> = ({ className, label, inputs, values, onChange }) => {
             <button
               type="button"
               aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${label}`}
-              className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
               onClick={handleAddContext}
             >
               <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />

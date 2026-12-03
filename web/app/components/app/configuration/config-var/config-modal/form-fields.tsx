@@ -26,8 +26,8 @@ import {
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { Trans } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import { Trans, useTranslation } from 'react-i18next'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import FileUploadSetting from '@/app/components/workflow/nodes/_base/components/file-upload-setting'
@@ -98,6 +98,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   const { data: fileUploadConfig } = useQuery(
     consoleQuery.files.upload.get.queryOptions({ enabled: isFileInput }),
   )
+  const { t: tCommon } = useTranslation(['common'])
   const docLink = useDocLink()
   const fieldId = React.useId()
   const errorId = `${fieldId}-error`
@@ -188,7 +189,13 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
         >
           <Textarea
             id={`${fieldId}-default`}
-            value={String(tempPayload.default ?? '')}
+            value={
+              typeof tempPayload.default === 'string' ||
+              typeof tempPayload.default === 'number' ||
+              typeof tempPayload.default === 'boolean'
+                ? String(tempPayload.default)
+                : ''
+            }
             onValueChange={(value) => onPayloadChange('default')(value || undefined)}
             placeholder={t(($) => $['variableConfig.inputPlaceholder'], { ns: 'appDebug' })}
           />
@@ -427,7 +434,9 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
                       <TextLink
                         href={docLink('/use-dify/nodes/user-input#hide-and-pre-fill-input-fields')}
                         target="_blank"
-                      />
+                      >
+                        {tCommon(($) => $['operation.learnMore'], { ns: 'common' })}
+                      </TextLink>
                     ),
                   }}
                 />

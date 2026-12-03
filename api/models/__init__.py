@@ -62,7 +62,6 @@ from .end_user_connection import AppConnection, EndUserConnection, SessionConnec
 from .enums import (
     AppTriggerStatus,
     AppTriggerType,
-    CreatorUserRole,
     PermissionEnum,
     WorkflowRunTriggeredFrom,
     WorkflowTriggerStatus,
@@ -76,6 +75,27 @@ from .evaluation import (
     EvaluationTargetType,
 )
 from .execution_extra_content import ExecutionExtraContent, HumanInputContent
+from .external_agent import (
+    ExternalAgentCommand,
+    ExternalAgentConnectionRevision,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentHead,
+    ExternalAgentInvocation,
+    ExternalAgentOperation,
+    ExternalAgentVerification,
+    ExternalWorkflowBudget,
+)
+from .external_agent_trace import (
+    ExternalAgentDataTombstone,
+    ExternalAgentTraceDelivery,
+    ExternalAgentTraceReceipt,
+    ExternalAgentTraceRecord,
+    ExternalAgentTraceStep,
+    ExternalAgentTraceTarget,
+    ExternalAgentTraceUsageSummary,
+    ExternalAgentTracingConfig,
+)
 from .file_scan import (
     FileScanFallbackAction,
     FileScanPolicy,
@@ -84,6 +104,7 @@ from .file_scan import (
     FileScanRecord,
     FileScanRecordStatus,
 )
+from .file_transfer import FileTransfer
 from .human_input import HumanInputForm, HumanInputFormUploadFile, HumanInputFormUploadToken
 from .human_input_v2 import (
     ContactSubjectType,
@@ -310,7 +331,6 @@ __all__ = [
     "ContactSubjectType",
     "Conversation",
     "ConversationVariable",
-    "CreatorUserRole",
     "CredentialPermission",
     "CredentialPermissionType",
     "CustomizedSnippet",
@@ -341,14 +361,32 @@ __all__ = [
     "EvaluationTargetType",
     "ExecutionExtraContent",
     "ExporleBanner",
+    "ExternalAgentCommand",
+    "ExternalAgentConnectionRevision",
+    "ExternalAgentContextSlot",
+    "ExternalAgentDataTombstone",
+    "ExternalAgentFileLease",
+    "ExternalAgentHead",
+    "ExternalAgentInvocation",
+    "ExternalAgentOperation",
+    "ExternalAgentTraceDelivery",
+    "ExternalAgentTraceReceipt",
+    "ExternalAgentTraceRecord",
+    "ExternalAgentTraceStep",
+    "ExternalAgentTraceTarget",
+    "ExternalAgentTraceUsageSummary",
+    "ExternalAgentTracingConfig",
+    "ExternalAgentVerification",
     "ExternalKnowledgeApis",
     "ExternalKnowledgeBindings",
+    "ExternalWorkflowBudget",
     "FileScanFallbackAction",
     "FileScanPolicy",
     "FileScanProvider",
     "FileScanProviderStatus",
     "FileScanRecord",
     "FileScanRecordStatus",
+    "FileTransfer",
     "HumanInputContactIdentity",
     "HumanInputContent",
     "HumanInputEmailProvider",

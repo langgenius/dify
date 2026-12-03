@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import type { Plugin } from '../../plugins/types'
 import type { BlockEnum, ToolWithProvider } from '../types'
 import type { ToolDefaultValue, ToolValue } from './types'
@@ -279,7 +279,7 @@ function ToolBrowser({
             <button
               type="button"
               className={cn(
-                'flex h-6 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden',
+                'flex h-6 items-center rounded-md border-0 bg-transparent px-2 hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden',
                 'text-xs font-medium text-text-secondary',
                 activeTab === tab.key && 'bg-state-base-hover-alt',
               )}
@@ -347,7 +347,7 @@ function ToolBrowser({
               <PluginList
                 marketplace={marketplace}
                 ref={pluginRef}
-                wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                wrapElemRef={wrapElemRef}
                 list={notInstalledPlugins}
                 searchText={trimmedSearchText}
                 category={PluginCategoryEnum.tool}

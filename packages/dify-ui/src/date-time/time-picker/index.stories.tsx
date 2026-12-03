@@ -18,7 +18,6 @@ const meta = {
   parameters: {
     layout: 'centered',
     docs: { story: { autoplay: false } },
-    a11y: { config: { rules: [{ id: 'color-contrast', enabled: true }] } },
   },
   tags: ['autodocs'],
 } satisfies Meta<typeof TimePicker>
@@ -183,7 +182,7 @@ export const Schedule: Story = {
           <TimePickerValue>
             {(value) => (
               <React.Fragment>
-                {value} <span className="text-text-tertiary">UTC+0</span>
+                {value} <span className="text-text-tertiary dark:text-text-secondary">UTC+0</span>
               </React.Fragment>
             )}
           </TimePickerValue>

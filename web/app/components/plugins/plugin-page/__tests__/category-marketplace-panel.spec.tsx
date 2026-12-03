@@ -179,10 +179,10 @@ it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
     expect(url.pathname).toBe(`${edition === 'CLOUD' ? '/plugins' : '/plugin'}/langgenius/calendar`)
     expect(url.searchParams.get('language')).toBe('en-US')
     expect(url.searchParams.get('theme')).toBe('light')
-    if (edition !== 'CLOUD') {
-      expect(url.origin).toBe('https://marketplace.dify.ai')
-      expect(url.searchParams.get('source')).toBe(window.location.origin)
-    }
+    expect(url.origin).toBe(
+      edition === 'CLOUD' ? window.location.origin : 'https://marketplace.dify.ai',
+    )
+    expect(url.searchParams.get('source')).toBe(edition === 'CLOUD' ? null : window.location.origin)
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   },

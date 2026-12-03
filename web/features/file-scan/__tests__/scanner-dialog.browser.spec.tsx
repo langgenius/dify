@@ -129,16 +129,20 @@ it('links to the page where the selected cloud vendor issues API keys', async ()
   await expect.element(anyKeyLink()).not.toBeInTheDocument()
 })
 
-it.each([
-  ['api', false],
-  ['scanii', true],
-])('shows the key link when editing a %s scanner: %s', async (type, shown) => {
-  await renderDialog(scanner({ provider_type: type }))
+it('hides the key link when editing an api scanner', async () => {
+  await renderDialog(scanner({ provider_type: 'api' }))
   const link = page.getByRole('link', { name: /fileScan\.dialog\.getApiKey/ })
 
   await expect.element(saveButton()).toBeVisible()
-  if (shown) await expect.element(link).toHaveAttribute('href', 'https://www.scanii.com/accounts')
-  else await expect.element(link).not.toBeInTheDocument()
+  await expect.element(link).not.toBeInTheDocument()
+})
+
+it('shows the key link when editing a scanii scanner', async () => {
+  await renderDialog(scanner({ provider_type: 'scanii' }))
+  const link = page.getByRole('link', { name: /fileScan\.dialog\.getApiKey/ })
+
+  await expect.element(saveButton()).toBeVisible()
+  await expect.element(link).toHaveAttribute('href', 'https://www.scanii.com/accounts')
 })
 
 it('saves a custom endpoint only once its address is an http or https URL', async () => {

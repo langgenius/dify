@@ -277,7 +277,7 @@ function FileActions({
         <MenuTrigger
           aria-label={tCommon(($) => $['operation.more'])}
           className={cn(
-            'relative z-10 size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:flex data-popup-open:bg-state-base-hover',
+            'relative z-10 size-5 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:flex data-popup-open:bg-state-base-hover',
             visible ? 'flex' : 'hidden group-hover:flex',
           )}
           onClick={(event) => event.stopPropagation()}
@@ -588,6 +588,7 @@ export function FileTreeItem({
           />
         ) : (
           renderWithContextMenu(
+            // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Context-menu wrapper handles right-click row selection while its inner button and FileActions provide keyboard activation.
             <div
               data-skill-file-tree-item
               draggable={!readonly}
@@ -606,7 +607,7 @@ export function FileTreeItem({
             >
               <button
                 type="button"
-                className="flex h-full w-0 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                 title={node.path}
                 onClick={(event) => onItemSelect(node, event)}
                 onDoubleClick={() => onToggleFolder(node.path)}
@@ -705,6 +706,7 @@ export function FileTreeItem({
   return (
     <li className="min-w-0">
       {renderWithContextMenu(
+        // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Context-menu wrapper handles right-click row selection while its inner button and FileActions provide keyboard activation.
         <div
           data-skill-file-tree-item
           draggable={!readonly}
@@ -722,7 +724,7 @@ export function FileTreeItem({
         >
           <button
             type="button"
-            className="flex h-full w-0 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
             title={node.path}
             onClick={(event) => {
               onItemSelect(node, event)

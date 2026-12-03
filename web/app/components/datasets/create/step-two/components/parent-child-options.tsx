@@ -2,7 +2,7 @@
 
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FC, MouseEventHandler } from 'react'
-import type { ParentChildConfig } from '../hooks'
+import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { ParentMode, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -139,7 +139,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
                     value={parentChildConfig.parent.delimiter}
                     tooltip={t(($) => $['stepTwo.parentChildDelimiterTip'], {
                       ns: 'datasetCreation',
-                    })!}
+                    })}
                     onValueChange={onParentDelimiterChange}
                   />
                   <MaxLengthInput
@@ -174,7 +174,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
               value={parentChildConfig.child.delimiter}
               tooltip={t(($) => $['stepTwo.parentChildChunkDelimiterTip'], {
                 ns: 'datasetCreation',
-              })!}
+              })}
               onValueChange={onChildDelimiterChange}
             />
             <MaxLengthInput

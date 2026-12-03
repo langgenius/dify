@@ -3,9 +3,18 @@ import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 
-const FailBranchCard = () => {
+const FailBranchCard = ({
+  learnMorePlacement = 'inline',
+}: {
+  learnMorePlacement?: 'inline' | 'below'
+}) => {
   const { t } = useTranslation(['workflow'])
   const docLink = useDocLink()
+  const learnMore = (
+    <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
+      {t(($) => $['common.learnMore'], { ns: 'workflow' })}
+    </TextLink>
+  )
 
   return (
     <div className="px-4 pt-2">
@@ -18,12 +27,10 @@ const FailBranchCard = () => {
         </div>
         <div className="system-xs-regular text-text-tertiary">
           {t(($) => $['nodes.common.errorHandle.failBranch.customizeTip'], { ns: 'workflow' })}
-          &nbsp;
-          <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
-            {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-          </TextLink>
+          {learnMorePlacement === 'inline' && <> {learnMore}</>}
         </div>
       </div>
+      {learnMorePlacement === 'below' && <div className="mt-2 system-xs-medium">{learnMore}</div>}
     </div>
   )
 }

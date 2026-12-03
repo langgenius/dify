@@ -13,6 +13,7 @@ import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -29,6 +30,7 @@ type Step = (typeof STEP)[keyof typeof STEP]
 
 export const TransferOwnershipContent = () => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
+  const locale = useLocale()
   const verificationCodeInputId = React.useId()
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const { data: userProfile } = useSuspenseQuery({
@@ -97,7 +99,7 @@ export const TransferOwnershipContent = () => {
   }
   const sendCodeToOriginEmail = () => {
     sendEmail(
-      { body: {} },
+      { body: { language: locale } },
       {
         onSuccess: (res) => {
           startCount()
@@ -238,7 +240,7 @@ export const TransferOwnershipContent = () => {
                   type="button"
                   onClick={sendCodeToOriginEmail}
                   disabled={isSendingCode}
-                  className="cursor-pointer border-none bg-transparent p-0 text-start system-xs-medium text-text-accent-secondary"
+                  className="border-none bg-transparent p-0 text-start system-xs-medium text-text-accent-secondary"
                 >
                   {t(($) => $['members.transferModal.resend'], { ns: 'workspaceMembers' })}
                 </button>

@@ -86,9 +86,8 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
                 <TextLink
                   href={docLink('/develop-plugin/getting-started/getting-started-dify-plugin')}
                   target="_blank"
-                  className="inline-flex items-center gap-1 system-xs-regular"
+                  className="w-fit system-xs-regular"
                 >
-                  <span aria-hidden className="i-ri-book-open-line size-3" />
                   {t(($) => $['detailPanel.endpointsDocLink'], { ns: 'plugin' })}
                 </TextLink>
               </div>
@@ -121,17 +120,16 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
           <EndpointCard key={item.id} data={item} pluginDetail={detail} />
         ))}
       </div>
-      {isShowEndpointModal && (
-        <EndpointModal
-          settings={declaration.settings ?? []}
-          onCancel={hideEndpointModal}
-          onSaved={(body) =>
-            createEndpoint({ body: { ...body, plugin_unique_identifier: pluginUniqueID } })
-          }
-          isPending={isPending}
-          pluginDetail={detail}
-        />
-      )}
+      <EndpointModal
+        open={isShowEndpointModal}
+        settings={declaration.settings ?? []}
+        onCancel={hideEndpointModal}
+        onSaved={(body) =>
+          createEndpoint({ body: { ...body, plugin_unique_identifier: pluginUniqueID } })
+        }
+        isPending={isPending}
+        pluginDetail={detail}
+      />
     </div>
   )
 }

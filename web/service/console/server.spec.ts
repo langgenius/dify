@@ -157,6 +157,50 @@ describe('server console oRPC client', () => {
     expect(consoleError).toHaveBeenCalledWith(error)
   })
 
+  it.each([403, 404])(
+    'does not log a %i the caller expects, and still logs it when it does not',
+    async (status) => {
+      const { ORPCError } = await import('@orpc/client')
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          Response.json({ code: 'app_not_found', message: 'App not found.' }, { status }),
+        ),
+      )
+      await import('./server')
+      const { consoleClient } = await import('@/service/console')
+      const input = { params: { app_id: 'missing-app' } }
+
+      const expectedError = await consoleClient.apps.byAppId
+        .get(input, { context: { expectedErrorStatuses: [403, 404] } })
+        .catch((error: unknown) => error)
+
+      expect(expectedError).toBeInstanceOf(ORPCError)
+      expect(expectedError).toMatchObject({ status })
+      expect(consoleError).not.toHaveBeenCalled()
+
+      const unexpectedError = await consoleClient.apps.byAppId
+        .get(input)
+        .catch((error: unknown) => error)
+
+      expect(consoleError).toHaveBeenCalledExactlyOnceWith(unexpectedError)
+    },
+  )
+
+  it('keeps the detail query key when the caller lists expected error statuses', async () => {
+    await import('./server')
+    const { consoleQuery } = await import('@/service/console')
+    const input = { params: { app_id: 'app-1' } }
+
+    expect(
+      consoleQuery.apps.byAppId.get.queryOptions({
+        input,
+        context: { expectedErrorStatuses: [403, 404] },
+      }).queryKey,
+    ).toEqual(consoleQuery.apps.byAppId.get.queryOptions({ input }).queryKey)
+  })
+
   it('should resolve server console API URLs only from configured or absolute prefixes', async () => {
     const { resolveServerConsoleApiPrefix, resolveServerConsoleApiUrl } = await import('./server')
 

@@ -462,17 +462,22 @@ describe('recipient selection through generated queries', () => {
     expect(observe).not.toHaveBeenCalled()
   })
 
-  it.each(['owner', 'editor'] as const)(
-    'only queries the manager contact count for %s',
-    async (role) => {
-      const user = userEvent.setup()
-      renderContactOwner(<Harness />, role)
-      await openPicker(user)
-      await screen.findByRole('option', { name: 'QA workspace' })
-      if (role === 'owner') await waitFor(() => expect(contactApi.contacts).toHaveBeenCalled())
-      else expect(contactApi.contacts).not.toHaveBeenCalled()
-    },
-  )
+  async function openContactPickerAsRole(role: 'owner' | 'editor') {
+    const user = userEvent.setup()
+    renderContactOwner(<Harness />, role)
+    await openPicker(user)
+    await screen.findByRole('option', { name: 'QA workspace' })
+  }
+
+  it('queries the manager contact count for owner', async () => {
+    await openContactPickerAsRole('owner')
+    await waitFor(() => expect(contactApi.contacts).toHaveBeenCalled())
+  })
+
+  it('does not query the manager contact count for editor', async () => {
+    await openContactPickerAsRole('editor')
+    expect(contactApi.contacts).not.toHaveBeenCalled()
+  })
 
   it('preserves readonly recipients without editable actions', async () => {
     renderContactOwner(<Harness initial={[{ type: 'contact', contact_id: contact.id }]} readonly />)

@@ -22,7 +22,6 @@ const meta = {
   parameters: {
     layout: 'centered',
     docs: { story: { autoplay: false } },
-    a11y: { config: { rules: [{ id: 'color-contrast', enabled: true }] } },
   },
   tags: ['autodocs'],
 } satisfies Meta<typeof DateTimePicker>

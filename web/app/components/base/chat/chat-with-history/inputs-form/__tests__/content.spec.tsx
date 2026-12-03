@@ -79,8 +79,8 @@ function setup(options: Options = {}, showTip = false) {
   return renderWithConsoleQuery(<Caller />)
 }
 const currentInputs = () =>
-  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent!)
-const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent!)
+  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent)
+const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent)
 
 beforeEach(() => {
   vi.mocked(fileUpload)
@@ -206,7 +206,7 @@ it('edits JSON through the real code-editor wrapper', async () => {
   })
   expect(screen.getByText('{ "a": 1 }')).toBeVisible()
   // Monaco itself is an external editor boundary supplied by vitest.setup.ts.
-  const editor = screen.getByTestId('monaco-editor')
+  const editor = await screen.findByTestId('monaco-editor')
   await user.click(editor)
   await user.paste('{"a":2}')
   expect(editor).toHaveValue('{"a":2}')

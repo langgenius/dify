@@ -1,6 +1,5 @@
 'use client'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
-import type { InputVarType } from '@/app/components/workflow/types'
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -154,10 +153,7 @@ const FieldItem = ({
         {payload.required && (
           <Badge>{t(($) => $['nodes.start.required'], { ns: 'workflow' })}</Badge>
         )}
-        <InputVarTypeIcon
-          type={payload.type as InputVarType}
-          className="size-3 text-text-tertiary"
-        />
+        <InputVarTypeIcon type={payload.type} className="size-3 text-text-tertiary" />
       </div>
     </div>
   )

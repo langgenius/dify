@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { VarType } from '@/app/components/workflow/types'
-import { variableTransformer } from '@/app/components/workflow/utils'
+import { variableTransformer } from '@/app/components/workflow/utils/variable'
 import VariableTag from '../../_base/components/variable-tag'
 
 const options = [VarKindType.variable, VarKindType.constant]

@@ -28,7 +28,7 @@ import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import RemoveButton from '../remove-button'
 import ConstantField from './constant-field'
 
@@ -143,6 +143,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
       {hasValue ? (
         <>
           {isShowNodeName && (
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Optional Cmd/Ctrl+click node jump shortcut inside the picker trigger; PopoverTrigger owns keyboard activation.
             <div
               className="flex items-center"
               onClick={(e) => {
@@ -270,6 +271,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
   )
 
   const triggerContent = (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Composite trigger surface houses inputs/buttons or receives PopoverTrigger semantics when not in constant mode.
     <div
       className={cn(
         className,
@@ -288,7 +290,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.add'], { ns: 'common' })}
-              className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
               onClick={() => {}}
             >
               <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -307,6 +309,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
             )}
           >
             {isSupportConstantValue ? (
+              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates TypeSelector clicks inside the composite variable/constant row while closing the variable popup.
               <div
                 onClick={(e) => {
                   e.stopPropagation()
@@ -367,7 +370,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
               <button
                 type="button"
                 aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                className="group invisible absolute inset-e-1 top-[50%] h-5 translate-y-[-50%] cursor-pointer rounded-md border-none bg-transparent p-1 group-hover/wrap:visible hover:bg-state-base-hover"
+                className="group invisible absolute inset-e-1 top-[50%] h-5 translate-y-[-50%] rounded-md border-none bg-transparent p-1 group-hover/wrap:visible hover:bg-state-base-hover"
                 onClick={handleClearVar}
               >
                 <RiCloseLine

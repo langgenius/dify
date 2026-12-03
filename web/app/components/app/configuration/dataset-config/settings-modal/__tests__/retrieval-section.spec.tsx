@@ -5,9 +5,8 @@ import type { RetrievalConfig } from '@/types/app'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { ChunkingMode, DataSourceType, RerankingModeEnum } from '@/models/datasets'
+import { ChunkingMode, DataSourceType, IndexingType, RerankingModeEnum } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -125,7 +124,7 @@ describe('RetrievalChangeTip', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
 
-    expect(screen.getByText('Test message'))!.toBeInTheDocument()
+    expect(screen.getByText('Test message')).toBeInTheDocument()
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
@@ -178,9 +177,9 @@ describe('RetrievalSection', () => {
     const [topKIncrement] = screen.getAllByRole('button', { name: /increment/i })
     await user.click(topKIncrement!)
 
-    expect(screen.getByText('External API'))!.toBeInTheDocument()
-    expect(screen.getByText('https://api.external.com'))!.toBeInTheDocument()
-    expect(screen.getByText('ext-id-999'))!.toBeInTheDocument()
+    expect(screen.getByText('External API')).toBeInTheDocument()
+    expect(screen.getByText('https://api.external.com')).toBeInTheDocument()
+    expect(screen.getByText('ext-id-999')).toBeInTheDocument()
     expect(handleExternalChange).toHaveBeenCalledWith(expect.objectContaining({ top_k: 4 }))
   })
 
@@ -202,11 +201,11 @@ describe('RetrievalSection', () => {
       />,
     )
 
-    expect(screen.getByText('dataset.retrieval.semantic_search.title'))!.toBeInTheDocument()
+    expect(screen.getByText('dataset.retrieval.semantic_search.title')).toBeInTheDocument()
     const learnMoreLink = screen.getByRole('link', {
       name: 'datasetSettings.form.retrievalSetting.learnMore common.operation.opensInNewTab',
     })
-    expect(learnMoreLink)!.toHaveAttribute(
+    expect(learnMoreLink).toHaveAttribute(
       'href',
       'https://docs.example/use-dify/knowledge/create-knowledge/setting-indexing-methods',
     )
@@ -236,7 +235,7 @@ describe('RetrievalSection', () => {
     const [topKIncrement] = screen.getAllByRole('button', { name: /increment/i })
     await user.click(topKIncrement!)
 
-    expect(screen.getByText('dataset.retrieval.keyword_search.title'))!.toBeInTheDocument()
+    expect(screen.getByText('dataset.retrieval.keyword_search.title')).toBeInTheDocument()
     expect(handleRetrievalChange).toHaveBeenCalledWith(
       expect.objectContaining({
         top_k: 3,

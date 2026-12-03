@@ -176,7 +176,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             onValueChange={(value) => handleParamChange('name')(value)}
             placeholder={t(($) => $[`${i18nPrefix}.addExtractParameterContent.namePlaceholder`], {
               ns: 'workflow',
-            })!}
+            })}
           />
         </Field>
         <Field
@@ -225,7 +225,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             placeholder={t(
               ($) => $[`${i18nPrefix}.addExtractParameterContent.descriptionPlaceholder`],
               { ns: 'workflow' },
-            )!}
+            )}
           />
         </Field>
         <Field

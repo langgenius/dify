@@ -72,26 +72,28 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
         )}
         {showResultTabs && (
           <div className="flex items-center space-x-6 px-1">
-            <div
+            <button
+              type="button"
               className={cn(
-                'cursor-pointer border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 currentTab === 'RESULT' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
               onClick={() => onSwitchTab('RESULT')}
             >
               {t(($) => $.result, { ns: 'runLog' })}
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               className={cn(
-                'cursor-pointer border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 currentTab === 'DETAIL' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
               onClick={() => onSwitchTab('DETAIL')}
             >
               {t(($) => $.detail, { ns: 'runLog' })}
-            </div>
+            </button>
           </div>
         )}
       </div>

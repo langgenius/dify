@@ -1,4 +1,4 @@
-import type { TestRunMenuRef, TriggerOption } from './test-run-menu'
+import type { TestRunMenuRef, TriggerOption } from './test-run-menu.types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,8 +7,8 @@ import { useHotkey } from '@tanstack/react-hotkeys'
 import * as React from 'react'
 import { useCallback, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { ShortcutKbd } from '@/app/components/workflow/shortcuts/shortcut-kbd'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
@@ -19,7 +19,8 @@ import { useDynamicTestRunOptions } from '../hooks/use-dynamic-test-run-options'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
 import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
 import { TEST_RUN_MENU_HOTKEY } from '../hotkeys'
-import TestRunMenu, { TriggerType } from './test-run-menu'
+import TestRunMenu from './test-run-menu'
+import { TriggerType } from './test-run-menu.types'
 
 type RunModeProps = {
   text?: string
@@ -170,7 +171,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
           <button
             type="button"
             className={cn(
-              'flex h-7 cursor-pointer items-center gap-x-1 rounded-md px-1.5 system-xs-medium text-text-accent hover:bg-state-accent-hover',
+              'flex h-7 items-center gap-x-1 rounded-md px-1.5 system-xs-medium text-text-accent hover:bg-state-accent-hover',
             )}
             style={{ userSelect: 'none' }}
           >

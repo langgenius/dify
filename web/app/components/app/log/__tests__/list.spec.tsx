@@ -362,18 +362,24 @@ it.each([true, false])(
   },
 )
 
-it.each(['chat', 'agent-chat', 'advanced-chat'] as const)(
-  'exposes run details only for chatflow answers (%s)',
+it('exposes run details for chatflow answers', async () => {
+  renderConversationList({
+    appDetail: createAppDetailFixture({ id: 'app-1', mode: 'advanced-chat' }),
+    searchParams: '?conversation_id=conversation-1',
+  })
+  await screen.findByText('Assistant reply message-1')
+  expect(screen.getByRole('button', { name: 'common.operation.log' })).toBeVisible()
+})
+
+it.each(['chat', 'agent-chat'] as const)(
+  'hides run details for non-chatflow answers (%s)',
   async (mode) => {
     renderConversationList({
       appDetail: createAppDetailFixture({ id: 'app-1', mode }),
       searchParams: '?conversation_id=conversation-1',
     })
     await screen.findByText('Assistant reply message-1')
-    if (mode === 'advanced-chat')
-      expect(screen.getByRole('button', { name: 'common.operation.log' })).toBeVisible()
-    else
-      expect(screen.queryByRole('button', { name: 'common.operation.log' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.log' })).not.toBeInTheDocument()
   },
 )
 
@@ -782,4 +788,55 @@ it('keeps desktop details open while interacting outside and switching to anothe
   expect(await screen.findByText('Assistant reply message-2')).toBeVisible()
   expect(screen.queryByText('Assistant reply message-1')).not.toBeInTheDocument()
   expect(onRefresh).not.toHaveBeenCalled()
+})
+
+describe('Intent prefetching', () => {
+  async function hoverAndFocusRowWithoutPrefetch(
+    mode: 'chat' | 'completion',
+    logs: ReturnType<typeof createLogs> | ReturnType<typeof createCompletionLogs>,
+    rowPattern: RegExp,
+  ) {
+    renderConversationList({
+      appDetail: createAppDetailFixture({ id: 'app-1', mode }),
+      logs,
+      searchParams: '',
+    })
+    const row = screen.getByRole('row', { name: rowPattern })
+    const triggerButton = within(row).getByRole('button')
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerEnter(row)
+      fireEvent.focus(triggerButton)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+
+      expect(api.chatDetail).not.toHaveBeenCalled()
+      expect(api.completionDetail).not.toHaveBeenCalled()
+      expect(api.messages).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const user = userEvent.setup()
+    await user.click(triggerButton)
+  }
+
+  it('does not prefetch chat conversation detail on hover or focus so unread logs stay unread until opened', async () => {
+    await hoverAndFocusRowWithoutPrefetch('chat', createLogs(), /hello world/)
+    expect(
+      await screen.findByRole('dialog', { name: 'appLog.detail.conversationId' }),
+    ).toBeVisible()
+    expect(await screen.findByText('Assistant reply message-1')).toBeVisible()
+    expect(api.chatDetail).toHaveBeenCalledTimes(1)
+    expect(api.messages).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not prefetch completion conversation detail on hover or focus so unread logs stay unread until opened', async () => {
+    await hoverAndFocusRowWithoutPrefetch('completion', createCompletionLogs(), /Question/)
+    expect(await screen.findByRole('dialog', { name: 'appLog.detail.time' })).toBeVisible()
+    expect(await screen.findByText('Generated output')).toBeVisible()
+    expect(api.completionDetail).toHaveBeenCalledTimes(1)
+  })
 })

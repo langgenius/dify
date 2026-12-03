@@ -287,7 +287,7 @@ export function AgentPreviewChatConversation({
       if (!question) return
 
       const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      doSend(
+      void doSend(
         editedQuestion ? editedQuestion.message : question.content,
         editedQuestion ? editedQuestion.files : question.message_files,
         true,

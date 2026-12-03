@@ -6,8 +6,7 @@ import { act, renderHook } from '@testing-library/react'
 import * as React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CrawlStep } from '@/models/datasets'
-import { createDataSourceStore } from '../../data-source/store'
-import { DataSourceContext } from '../../data-source/store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
 import {
   useLocalFile,
   useOnlineDocument,

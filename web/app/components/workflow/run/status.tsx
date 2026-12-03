@@ -12,6 +12,8 @@ import { useDocLink } from '@/context/i18n'
 import { resolveConsoleHumanInputFormURL } from '@/features/human-input/console/links'
 import { consoleQuery } from '@/service/console'
 import { basePath } from '@/utils/var'
+import { getRunStatusPresentation } from './status-presentation'
+import { RunTokenCount } from './token-count'
 
 type ResultProps = {
   status: string
@@ -22,6 +24,10 @@ type ResultProps = {
   isListening?: boolean
   workflowRunId?: string
   onOpenTracingTab?: () => void
+  externalWait?: boolean
+  humanInputWait?: boolean
+  liveExternalWait?: boolean
+  preserveUnknownTokens?: boolean
 }
 
 const StatusPanel: FC<ResultProps> = ({
@@ -33,13 +39,30 @@ const StatusPanel: FC<ResultProps> = ({
   isListening = false,
   workflowRunId,
   onOpenTracingTab,
+  externalWait = false,
+  humanInputWait = false,
+  liveExternalWait = true,
+  preserveUnknownTokens = false,
 }) => {
-  const { t } = useTranslation(['runLog', 'workflow', 'appLog', 'workflowHumanInput', 'share'])
+  const { t } = useTranslation([
+    'runLog',
+    'workflow',
+    'appLog',
+    'workflowHumanInput',
+    'share',
+    'agentRoster',
+  ])
+  const { displayStatus, staticExternalWait, showPendingMetrics } = getRunStatusPresentation({
+    status,
+    externalWait,
+    humanInputWait,
+    liveExternalWait,
+  })
   const docLink = useDocLink()
   const { data: pausedDetails } = useQuery(
     consoleQuery.workflow.byWorkflowRunId.pauseDetails.get.queryOptions({
       input:
-        status === 'paused' && workflowRunId
+        status === 'paused' && workflowRunId && (!externalWait || humanInputWait)
           ? { params: { workflow_run_id: workflowRunId } }
           : skipToken,
     }),
@@ -94,7 +117,9 @@ const StatusPanel: FC<ResultProps> = ({
             type="button"
             className="rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
             onClick={onOpenTracingTab}
-          />
+          >
+            {t(($) => $.tracing, { ns: 'runLog' })}
+          </button>
         ) : (
           <span />
         ),
@@ -103,7 +128,7 @@ const StatusPanel: FC<ResultProps> = ({
   ) : null
 
   return (
-    <StatusContainer status={status}>
+    <StatusContainer status={displayStatus}>
       <div className="flex">
         <div className={cn('max-w-30 flex-[33%]', status === 'partial-succeeded' && 'min-w-35')}>
           <div className="mb-1 system-2xs-medium-uppercase text-text-tertiary">
@@ -112,22 +137,22 @@ const StatusPanel: FC<ResultProps> = ({
           <div
             className={cn(
               'flex items-center gap-1 system-xs-semibold-uppercase',
-              status === 'scheduled' && 'text-text-secondary',
-              status === 'succeeded' && 'text-util-colors-green-green-600',
-              status === 'partial-succeeded' && 'text-util-colors-green-green-600',
-              status === 'failed' && 'text-util-colors-red-red-600',
-              (status === 'stopped' || status === 'paused') &&
+              displayStatus === 'scheduled' && 'text-text-secondary',
+              displayStatus === 'succeeded' && 'text-util-colors-green-green-600',
+              displayStatus === 'partial-succeeded' && 'text-util-colors-green-green-600',
+              displayStatus === 'failed' && 'text-util-colors-red-red-600',
+              (displayStatus === 'stopped' || displayStatus === 'paused') &&
                 'text-util-colors-warning-warning-600',
-              status === 'running' && 'text-util-colors-blue-light-blue-light-600',
+              displayStatus === 'running' && 'text-util-colors-blue-light-blue-light-600',
             )}
           >
-            {status === 'scheduled' && (
+            {displayStatus === 'scheduled' && (
               <>
                 <StatusDot status="disabled" />
                 <span>{t(($) => $['status.scheduled'], { ns: 'appLog' })}</span>
               </>
             )}
-            {status === 'running' && (
+            {displayStatus === 'running' && (
               <>
                 <StatusDot status="normal" />
                 <span>
@@ -137,37 +162,37 @@ const StatusPanel: FC<ResultProps> = ({
                 </span>
               </>
             )}
-            {status === 'succeeded' && (
+            {displayStatus === 'succeeded' && (
               <>
                 <StatusDot status="success" />
                 <span>{t(($) => $['status.succeeded'], { ns: 'appLog' })}</span>
               </>
             )}
-            {status === 'partial-succeeded' && (
+            {displayStatus === 'partial-succeeded' && (
               <>
                 <StatusDot status="success" />
                 <span>{t(($) => $['status.partial-succeeded'], { ns: 'appLog' })}</span>
               </>
             )}
-            {status === 'exception' && (
+            {displayStatus === 'exception' && (
               <>
                 <StatusDot status="warning" />
                 <span>{t(($) => $['tracing.status.exception'], { ns: 'workflow' })}</span>
               </>
             )}
-            {status === 'failed' && (
+            {displayStatus === 'failed' && (
               <>
                 <StatusDot status="error" />
                 <span>{t(($) => $['status.failed'], { ns: 'appLog' })}</span>
               </>
             )}
-            {status === 'stopped' && (
+            {displayStatus === 'stopped' && (
               <>
                 <StatusDot status="warning" />
                 <span>{t(($) => $['status.stopped'], { ns: 'appLog' })}</span>
               </>
             )}
-            {status === 'paused' && (
+            {displayStatus === 'paused' && (
               <>
                 <StatusDot status="warning" />
                 <span>{t(($) => $['status.paused'], { ns: 'appLog' })}</span>
@@ -180,11 +205,10 @@ const StatusPanel: FC<ResultProps> = ({
             {t(($) => $['resultPanel.time'], { ns: 'runLog' })}
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
-            {(status === 'running' || status === 'paused') && (
+            {showPendingMetrics ? (
               <div className="h-2 w-16 animate-pulse rounded-xs bg-text-quaternary" />
-            )}
-            {status !== 'running' && status !== 'paused' && (
-              <span>{time ? `${time?.toFixed(3)}s` : '-'}</span>
+            ) : (
+              <span>{time ? `${time.toFixed(3)}s` : '-'}</span>
             )}
           </div>
         </div>
@@ -193,10 +217,13 @@ const StatusPanel: FC<ResultProps> = ({
             {t(($) => $['resultPanel.tokens'], { ns: 'runLog' })}
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
-            {(status === 'running' || status === 'paused') && (
+            {showPendingMetrics ? (
               <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
+            ) : staticExternalWait ? (
+              <span>-</span>
+            ) : (
+              <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
             )}
-            {status !== 'running' && status !== 'paused' && <span>{`${tokens || 0} Tokens`}</span>}
           </div>
         </div>
       </div>
@@ -229,7 +256,12 @@ const StatusPanel: FC<ResultProps> = ({
           </div>
         </>
       )}
-      {status === 'paused' && (
+      {status === 'paused' && externalWait && (
+        <p className="relative mt-2 border-t border-divider-subtle pt-2 system-xs-regular text-text-tertiary">
+          {t(($) => $['external.workflow.waiting'], { ns: 'agentRoster' })}
+        </p>
+      )}
+      {status === 'paused' && (!externalWait || humanInputWait) && (
         <>
           <div className="my-2 h-[0.5px] bg-divider-deep" />
           <div className="flex flex-col gap-y-2 system-xs-medium">

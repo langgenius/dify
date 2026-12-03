@@ -416,7 +416,7 @@ const TagsWithSuggestionsDemo = () => {
             .map((suggestion) => (
               <button
                 key={suggestion}
-                className="cursor-pointer rounded-sm bg-gray-100 px-2 py-1 text-xs text-gray-700 hover:bg-gray-200"
+                className="rounded-sm bg-gray-100 px-2 py-1 text-xs text-gray-700 hover:bg-gray-200"
                 onClick={() => setTags([...tags, suggestion])}
               >
                 + {suggestion}

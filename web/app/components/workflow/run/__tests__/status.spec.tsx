@@ -22,7 +22,8 @@ vi.mock('react-i18next', async () => {
   return {
     useTranslation: () => ({
       t: withSelectorKey((key: string, options?: Record<string, unknown>) => {
-        const fullKey = options?.ns ? `${options.ns}.${key}` : key
+        const ns = typeof options?.ns === 'string' ? options.ns : undefined
+        const fullKey = ns ? `${ns}.${key}` : key
         if (fullKey === 'workflow.nodes.common.errorHandle.partialSucceeded.tip')
           return 'There are {{num}} nodes in the process running abnormally, please go to TRACING to check the logs.'
 
@@ -121,7 +122,9 @@ describe('Status', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('appLog.status.succeeded')
     expect(screen.getByText('1.234s')).toBeInTheDocument()
-    expect(screen.getByText('8 Tokens')).toBeInTheDocument()
+    expect(
+      screen.getByText('agentRoster.external.overview.testRun.tokens:{"value":"8"}'),
+    ).toBeInTheDocument()
   })
 
   it('renders stopped fallbacks when time and tokens are missing', () => {
@@ -129,7 +132,9 @@ describe('Status', () => {
 
     expect(screen.getByText('appLog.status.stopped')).toBeInTheDocument()
     expect(screen.getByText('-')).toBeInTheDocument()
-    expect(screen.getByText('0 Tokens')).toBeInTheDocument()
+    expect(
+      screen.getByText('agentRoster.external.overview.testRun.tokens:{"value":"0"}'),
+    ).toBeInTheDocument()
   })
 
   it('renders failed details and the partial-success exception tip', () => {

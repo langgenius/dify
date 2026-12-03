@@ -192,21 +192,24 @@ class TestSendEmailCodeLoginMailTask:
     def test_send_email_code_login_mail_task_success_multiple_languages(
         self, mail_outbox: RecordingMailClient, login_mail_delivery: LoginCodeMailDelivery
     ) -> None:
-        """Only zh-Hans selects Chinese; other locale codes fall back to English."""
-        languages = ["en-US", "zh-Hans", "zh-CN", "ja-JP", "ko-KR", "unknown-language"]
-        for index, language in enumerate(languages):
+        """Deliver each requested locale, resolving the Simplified Chinese alias and English fallback."""
+        cases = [
+            ("en-US", "en-US", "Dify Login Code", "Your login code for Dify"),
+            ("zh-Hans", "zh-Hans", "Dify 登录验证码", "Dify 的登录验证码"),
+            ("zh-CN", "zh-Hans", "Dify 登录验证码", "Dify 的登录验证码"),
+            ("ja-JP", "ja-JP", "Dify のログイン認証コード", "Dify のログイン認証コード"),
+            ("ko-KR", "ko-KR", "Dify 로그인 인증 코드", "Dify에 로그인할 때 사용할 인증 코드"),
+            ("unknown-language", "en-US", "Dify Login Code", "Your login code for Dify"),
+        ]
+        for index, (language, _, _, _) in enumerate(cases):
             login_mail_delivery.send(language=language, to=f"recipient{index}@example.com", code=f"{index:06d}")
 
-        assert len(mail_outbox.messages) == len(languages)
-        for index, message in enumerate(mail_outbox.messages):
+        for index, ((_, locale, subject, heading), message) in enumerate(zip(cases, mail_outbox.messages, strict=True)):
             assert message["to"] == f"recipient{index}@example.com"
+            assert message["subject"] == subject
+            assert f'<html lang="{locale}" dir="ltr">' in message["html"]
+            assert heading in message["html"]
             assert f"{index:06d}" in message["html"]
-            if index == 1:
-                assert message["subject"] == "Dify 登录验证码"
-                assert "Dify 的登录验证码" in message["html"]
-            else:
-                assert message["subject"] == "Dify Login Code"
-                assert "Your login code for Dify" in message["html"]
 
     def test_send_email_code_login_mail_task_mail_not_initialized(
         self, mail_outbox: RecordingMailClient, caplog: pytest.LogCaptureFixture

@@ -45,6 +45,7 @@ import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-featur
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { DatasetACLPermission, hasPermission } from '@/utils/permission'
 import { KnowledgeModelSetupDialog } from '../components/knowledge-model-setup-dialog'
@@ -366,9 +367,7 @@ function CreateKnowledgeSession() {
         members: selectedMemberIds.map((accountId) => ({ account_id: accountId, role: 'viewer' })),
         onCreated: (knowledgeSpace) => {
           setCreatedKnowledge(knowledgeSpace)
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-          })
+          void invalidateQueryKeys(queryClient, [consoleQuery.knowledgeFs.spaces.get.key()])
         },
         visibility,
       })
@@ -449,16 +448,11 @@ function CreateKnowledgeSession() {
             deploymentEdition === 'CLOUD' &&
             validUploads.some(({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed')
           )
-            void Promise.allSettled([
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.get.key() },
-                { cancelRefetch: false },
-              ),
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.vectorSpace.get.key() },
-                { cancelRefetch: false },
-              ),
-            ])
+            void invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+              { cancelRefetch: false },
+            ).catch(() => undefined)
         }
       }
 
@@ -486,6 +480,7 @@ function CreateKnowledgeSession() {
 
   return (
     <Dialog
+      // oxlint-disable-next-line dify/no-always-open-overlay -- Route-owned dialog stays open while mounted on the creation route and dismisses by navigating away.
       open
       disablePointerDismissal
       onOpenChange={(open) => {

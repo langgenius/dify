@@ -29,12 +29,17 @@ type ExpireNoticeModalPayloadProps = {
   expired: boolean
 }
 type Props = {
+  open?: boolean
   onClose: () => void
 } & ExpireNoticeModalPayloadProps
 
 const i18nPrefix = 'notice'
 
-const ExpireNoticeModal: React.FC<Props> = ({ expireAt, expired, onClose }) => {
+const ExpireNoticeModalContent: React.FC<Omit<Props, 'open'>> = ({
+  expireAt,
+  expired,
+  onClose,
+}) => {
   const { t } = useTranslation(['common', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -46,100 +51,102 @@ const ExpireNoticeModal: React.FC<Props> = ({ expireAt, expired, onClose }) => {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
   return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {expired
+            ? t(($) => $[`${i18nPrefix}.expired.title`], { ns: 'education' })
+            : t(($) => $[`${i18nPrefix}.isAboutToExpire.title`], {
+                ns: 'education',
+                date: formatTime(
+                  expireAt,
+                  t(($) => $[`${i18nPrefix}.dateFormat`], { ns: 'education' }) as string,
+                ),
+                interpolation: { escapeValue: false },
+              })}
+        </DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+
+      <DialogBody>
+        <div className="space-y-5 body-md-regular text-text-secondary">
+          <div>
+            {expired ? (
+              <>
+                <div>{t(($) => $[`${i18nPrefix}.expired.summary.line1`], { ns: 'education' })}</div>
+                <div>{t(($) => $[`${i18nPrefix}.expired.summary.line2`], { ns: 'education' })}</div>
+              </>
+            ) : (
+              t(($) => $[`${i18nPrefix}.isAboutToExpire.summary`], { ns: 'education' })
+            )}
+          </div>
+          <div>
+            <strong className="block title-md-semi-bold">
+              {t(($) => $[`${i18nPrefix}.stillInEducation.title`], { ns: 'education' })}
+            </strong>
+            {t(
+              ($) => $[`${i18nPrefix}.stillInEducation.${expired ? 'expired' : 'isAboutToExpire'}`],
+              { ns: 'education' },
+            )}
+          </div>
+          <div>
+            <strong className="block title-md-semi-bold">
+              {t(($) => $[`${i18nPrefix}.alreadyGraduated.title`], { ns: 'education' })}
+            </strong>
+            {t(
+              ($) => $[`${i18nPrefix}.alreadyGraduated.${expired ? 'expired' : 'isAboutToExpire'}`],
+              { ns: 'education' },
+            )}
+          </div>
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <TextLink className="me-auto system-xs-regular" href={eduDocLink} target="_blank">
+          {t(($) => $.learn, { ns: 'education' })}
+        </TextLink>
+        {expired && deploymentEdition === 'CLOUD' ? (
+          <Button
+            onClick={() => {
+              onClose()
+              setPricing('open')
+            }}
+            className="flex items-center"
+          >
+            <span
+              className="i-custom-public-common-sparkles-soft-accent size-4"
+              aria-hidden="true"
+            />
+            <span className="text-components-button-secondary-accent-text">
+              {t(($) => $[`${i18nPrefix}.action.upgrade`], { ns: 'education' })}
+            </span>
+          </Button>
+        ) : (
+          <Button onClick={onClose}>
+            {t(($) => $[`${i18nPrefix}.action.dismiss`], { ns: 'education' })}
+          </Button>
+        )}
+        <Link
+          className={buttonVariants({ variant: 'primary' })}
+          href="/education/verify"
+          onClick={onClose}
+        >
+          {t(($) => $[`${i18nPrefix}.action.reVerify`], { ns: 'education' })}
+        </Link>
+      </DialogFooter>
+    </>
+  )
+}
+
+const ExpireNoticeModal: React.FC<Props> = ({ open = true, expireAt, expired, onClose }) => {
+  return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
       }}
     >
       <DialogContent className="w-150">
-        <DialogHeader>
-          <DialogTitle>
-            {expired
-              ? t(($) => $[`${i18nPrefix}.expired.title`], { ns: 'education' })
-              : t(($) => $[`${i18nPrefix}.isAboutToExpire.title`], {
-                  ns: 'education',
-                  date: formatTime(
-                    expireAt,
-                    t(($) => $[`${i18nPrefix}.dateFormat`], { ns: 'education' }) as string,
-                  ),
-                  interpolation: { escapeValue: false },
-                })}
-          </DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-
-        <DialogBody>
-          <div className="space-y-5 body-md-regular text-text-secondary">
-            <div>
-              {expired ? (
-                <>
-                  <div>
-                    {t(($) => $[`${i18nPrefix}.expired.summary.line1`], { ns: 'education' })}
-                  </div>
-                  <div>
-                    {t(($) => $[`${i18nPrefix}.expired.summary.line2`], { ns: 'education' })}
-                  </div>
-                </>
-              ) : (
-                t(($) => $[`${i18nPrefix}.isAboutToExpire.summary`], { ns: 'education' })
-              )}
-            </div>
-            <div>
-              <strong className="block title-md-semi-bold">
-                {t(($) => $[`${i18nPrefix}.stillInEducation.title`], { ns: 'education' })}
-              </strong>
-              {t(
-                ($) =>
-                  $[`${i18nPrefix}.stillInEducation.${expired ? 'expired' : 'isAboutToExpire'}`],
-                { ns: 'education' },
-              )}
-            </div>
-            <div>
-              <strong className="block title-md-semi-bold">
-                {t(($) => $[`${i18nPrefix}.alreadyGraduated.title`], { ns: 'education' })}
-              </strong>
-              {t(
-                ($) =>
-                  $[`${i18nPrefix}.alreadyGraduated.${expired ? 'expired' : 'isAboutToExpire'}`],
-                { ns: 'education' },
-              )}
-            </div>
-          </div>
-        </DialogBody>
-        <DialogFooter>
-          <TextLink className="me-auto system-xs-regular" href={eduDocLink} target="_blank">
-            {t(($) => $.learn, { ns: 'education' })}
-          </TextLink>
-          {expired && deploymentEdition === 'CLOUD' ? (
-            <Button
-              onClick={() => {
-                onClose()
-                setPricing('open')
-              }}
-              className="flex items-center"
-            >
-              <span
-                className="i-custom-public-common-sparkles-soft-accent size-4"
-                aria-hidden="true"
-              />
-              <span className="text-components-button-secondary-accent-text">
-                {t(($) => $[`${i18nPrefix}.action.upgrade`], { ns: 'education' })}
-              </span>
-            </Button>
-          ) : (
-            <Button onClick={onClose}>
-              {t(($) => $[`${i18nPrefix}.action.dismiss`], { ns: 'education' })}
-            </Button>
-          )}
-          <Link
-            className={buttonVariants({ variant: 'primary' })}
-            href="/education/verify"
-            onClick={onClose}
-          >
-            {t(($) => $[`${i18nPrefix}.action.reVerify`], { ns: 'education' })}
-          </Link>
-        </DialogFooter>
+        <ExpireNoticeModalContent expireAt={expireAt} expired={expired} onClose={onClose} />
       </DialogContent>
     </Dialog>
   )

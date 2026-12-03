@@ -1,5 +1,5 @@
 import type { BannerResponse } from '@dify/contracts/api/console/explore/types.gen'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 
 type BannerItemProps = {
   banner: BannerResponse
@@ -65,7 +65,7 @@ export function BannerItem({ banner, sort, language, accountId, titleId }: Banne
           target="_blank"
           rel="noopener noreferrer"
           aria-labelledby={titleId}
-          className="absolute inset-0 z-10 cursor-pointer touch-manipulation rounded-2xl outline-hidden"
+          className="absolute inset-0 z-10 touch-manipulation rounded-2xl outline-hidden"
           onClick={handleBannerClick}
         >
           <span className="sr-only">{title}</span>

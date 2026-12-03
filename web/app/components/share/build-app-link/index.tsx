@@ -21,7 +21,6 @@ export default function BuildAppLink({ variant = 'sidebar' }: BuildAppLinkProps)
   )
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
-      queryKey: [...webAppQuery.account.profile.get.queryKey(), authSession],
       context: { authSession },
       meta: { errorToast: false },
       retry: false,
@@ -45,9 +44,9 @@ export default function BuildAppLink({ variant = 'sidebar' }: BuildAppLinkProps)
     </>
   )
 
-  if (profile.isPending || !features.data) return null
+  if (!profile.isSuccess || !features.data) return null
 
-  const href = `${features.data.console_web_url}${profile.data?.has_tenant ? '/' : '/create-workspace'}`
+  const href = `${features.data.console_web_url}${profile.data.has_tenant ? '/' : '/create-workspace'}`
 
   return (
     <Link

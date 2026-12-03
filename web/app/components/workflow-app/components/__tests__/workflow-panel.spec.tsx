@@ -9,10 +9,10 @@ import type { fetchRunDetail, fetchTracingList } from '@/service/log'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
@@ -315,52 +315,54 @@ it('reopens a closed message log on its default detail tab', async () => {
   )
 })
 
-it.each(['workflow', 'advanced-chat'] as const)(
-  'opens and closes the appropriate real preview in %s mode',
-  async (mode) => {
-    const { user } = setup({}, mode)
-    await user.click(screen.getByRole('button', { name: 'Open preview' }))
-    const name =
-      mode === 'workflow' ? 'workflow.singleRun.testRun' : 'workflow.common.debugAndPreview'
-    expect(await screen.findByRole('separator', { name })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
-    await waitFor(() => expect(screen.queryByRole('separator', { name })).not.toBeInTheDocument())
-    if (mode === 'advanced-chat') {
-      expect(api.retireDebugWorkspaces).toHaveBeenCalledExactlyOnceWith({
-        params: { app_id: 'app-123' },
-      })
-    } else {
-      expect(api.retireDebugWorkspaces).not.toHaveBeenCalled()
-    }
-  },
-)
+async function openAndClosePreview(mode: 'workflow' | 'advanced-chat', separatorName: string) {
+  const { user } = setup({}, mode)
+  await user.click(screen.getByRole('button', { name: 'Open preview' }))
+  expect(await screen.findByRole('separator', { name: separatorName })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('separator', { name: separatorName })).not.toBeInTheDocument(),
+  )
+}
 
-it.each(['workflow', 'advanced-chat'] as const)(
-  'exposes the system variables belonging to %s mode',
-  async (mode) => {
-    const { user } = setup({}, mode)
-    await user.click(screen.getByRole('button', { name: 'Open global variables' }))
-    expect(await screen.findByText('workflow.globalVar.title')).toBeInTheDocument()
-    if (mode === 'workflow') {
-      expect(
-        screen.getByText((_, node) => node?.textContent === 'sys.timestamp'),
-      ).toBeInTheDocument()
-      expect(
-        screen.getByText('workflow.globalVar.fieldsDescription.triggerTimestamp'),
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByText((_, node) => node?.textContent === 'sys.conversation_id'),
-      ).not.toBeInTheDocument()
-    } else {
-      expect(
-        screen.getByText((_, node) => node?.textContent === 'sys.conversation_id'),
-      ).toBeInTheDocument()
-      expect(
-        screen.getByText((_, node) => node?.textContent === 'sys.dialog_count'),
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByText('workflow.globalVar.fieldsDescription.triggerTimestamp'),
-      ).not.toBeInTheDocument()
-    }
-  },
-)
+async function openGlobalVariables(mode: 'workflow' | 'advanced-chat') {
+  const { user } = setup({}, mode)
+  await user.click(screen.getByRole('button', { name: 'Open global variables' }))
+  expect(await screen.findByText('workflow.globalVar.title')).toBeInTheDocument()
+}
+
+it('opens and closes the test run preview in workflow mode without retiring debug workspaces', async () => {
+  await openAndClosePreview('workflow', 'workflow.singleRun.testRun')
+  expect(api.retireDebugWorkspaces).not.toHaveBeenCalled()
+})
+
+it('opens, closes, and retires debug workspaces for the debug preview in advanced-chat mode', async () => {
+  await openAndClosePreview('advanced-chat', 'workflow.common.debugAndPreview')
+  expect(api.retireDebugWorkspaces).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: 'app-123' },
+  })
+})
+
+it('exposes the system variables belonging to workflow mode', async () => {
+  await openGlobalVariables('workflow')
+  expect(screen.getByText((_, node) => node?.textContent === 'sys.timestamp')).toBeInTheDocument()
+  expect(
+    screen.getByText('workflow.globalVar.fieldsDescription.triggerTimestamp'),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByText((_, node) => node?.textContent === 'sys.conversation_id'),
+  ).not.toBeInTheDocument()
+})
+
+it('exposes the system variables belonging to advanced-chat mode', async () => {
+  await openGlobalVariables('advanced-chat')
+  expect(
+    screen.getByText((_, node) => node?.textContent === 'sys.conversation_id'),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText((_, node) => node?.textContent === 'sys.dialog_count'),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByText('workflow.globalVar.fieldsDescription.triggerTimestamp'),
+  ).not.toBeInTheDocument()
+})

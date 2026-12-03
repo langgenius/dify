@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { CollectionType } from '@/app/components/tools/types'
 import Link from '@/next/link'
 import { ToolAuthorizationSection } from './components/tool-authorization-section'
@@ -98,6 +99,10 @@ function ToolSelector({
     settingsValue,
   } = useToolSelector({ value, onSelect, onSelectMultiple })
 
+  const manifestDarkAsset =
+    manifest && 'icon_dark' in manifest && typeof manifest.icon_dark === 'string'
+      ? manifest.icon_dark
+      : undefined
   const portalOpen = trigger ? controlledState : isShow
   const onPortalOpenChange = trigger ? onControlledStateChange : setIsShow
   const handlePortalOpenChange = (nextOpen: boolean) => {
@@ -150,6 +155,12 @@ function ToolSelector({
           triggerLabel={value.tool_label || value.tool_name}
           open={isShow}
           icon={currentProvider?.icon || manifestIcon}
+          darkIcon={
+            currentProvider?.icon_dark ||
+            (!currentProvider?.icon && manifestIcon
+              ? getDarkIconUrl(manifestIcon, manifestDarkAsset)
+              : undefined)
+          }
           isMCPTool={currentProvider?.type === CollectionType.mcp}
           providerName={value.provider_name}
           providerShowName={value.provider_show_name}

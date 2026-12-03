@@ -28,10 +28,9 @@ import {
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useDocLink } from '@/context/i18n'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import Link from '@/next/link'
 import { indexMethodIcon } from '../../icons'
-import { IndexingType } from '../hooks'
 import s from '../index.module.css'
 import { OptionCard } from './option-card'
 

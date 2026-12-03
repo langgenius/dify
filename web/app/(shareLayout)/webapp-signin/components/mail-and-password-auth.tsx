@@ -21,8 +21,8 @@ import { emailRegex } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { webAppLogin } from '@/service/common'
 import { fetchAccessToken } from '@/service/share'
+import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { encryptPassword } from '@/utils/encryption'
 import { getClientLoginFallback } from '@/utils/login-redirect'
@@ -56,14 +56,13 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
     }
     try {
       setIsLoading(true)
-      const loginData = {
-        email,
-        password: encryptPassword(password),
-        remember_me: true,
-      }
-
       // Failed logins reject: `authentication_failed` gets its own message, other request errors the server's.
-      const res = await webAppLogin(loginData)
+      const res = await webAppClient.login.post({
+        body: {
+          email,
+          password: encryptPassword(password),
+        },
+      })
       setWebAppAccessToken(res.data.access_token)
 
       const { access_token } = await fetchAccessToken({

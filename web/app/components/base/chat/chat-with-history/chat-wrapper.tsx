@@ -3,7 +3,7 @@ import type { SpeechToTextTarget } from '../../voice-input/types'
 import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,7 +14,10 @@ import InputsForm from '@/app/components/base/chat/chat-with-history/inputs-form
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
-import { InstalledConnectionSetup } from '@/app/components/explore/installed-app/connections'
+import {
+  InstalledConnectionDialogContent,
+  InstalledConnectionSetup,
+} from '@/app/components/explore/installed-app/connections'
 import { useOptionalInstalledAppConnections } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import ConnectionLoadState from '@/app/components/share/connections/connection-load-state'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
@@ -103,6 +106,7 @@ const ChatWrapper = () => {
     handleSend,
     handleStop,
     handleSwitchSibling,
+    syncChatTree,
     prepareHumanInputSubmission,
     isResponding: respondingState,
     suggestedQuestions,
@@ -182,7 +186,14 @@ const ChatWrapper = () => {
     setIsResponding(respondingState)
   }, [respondingState, setIsResponding])
 
-  // Resume paused workflows when chat history is loaded
+  // Resume once when history arrives, including histories loaded after the initial render.
+  const syncedPrevChatTreeRef = useRef(appPrevChatTree)
+  const resumedWorkflowRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    return () => {
+      resumedWorkflowRef.current = undefined
+    }
+  }, [])
   useEffect(() => {
     if (!appPrevChatTree || appPrevChatTree.length === 0) return
 
@@ -208,6 +219,17 @@ const ChatWrapper = () => {
 
     // Only resume the last paused workflow
     if (lastPausedNode) {
+      const key = JSON.stringify([
+        currentConversationId,
+        lastPausedNode.id,
+        lastPausedNode.workflow_run_id,
+      ])
+      if (resumedWorkflowRef.current === key) return
+      if (syncedPrevChatTreeRef.current !== appPrevChatTree) {
+        if (!syncChatTree(appPrevChatTree)) return
+        syncedPrevChatTreeRef.current = appPrevChatTree
+      }
+      resumedWorkflowRef.current = key
       handleSwitchSibling(lastPausedNode.id, {
         onGetSuggestedQuestions: (responseItemId) =>
           fetchSuggestedQuestions(responseItemId, appSourceType, appId),
@@ -215,7 +237,15 @@ const ChatWrapper = () => {
         isPublicAPI: appSourceType === AppSourceType.webApp,
       })
     }
-  }, [])
+  }, [
+    appPrevChatTree,
+    currentConversationId,
+    handleSwitchSibling,
+    syncChatTree,
+    appSourceType,
+    appId,
+    handleNewConversationCompleted,
+  ])
 
   const [hasSent, setHasSent] = useState(false)
   const [prevConversationId, setPrevConversationId] = useState(currentConversationId)
@@ -279,7 +309,7 @@ const ChatWrapper = () => {
         ? chatItem
         : chatList.find((item) => item.id === chatItem.parentMessageId)!
       const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      doSend(
+      void doSend(
         editedQuestion ? editedQuestion.message : question.content,
         editedQuestion ? editedQuestion.files : question.message_files,
         true,
@@ -328,6 +358,10 @@ const ChatWrapper = () => {
     webAppConnections?.services.length ?? installedConnections?.requirements.length,
   )
   const signInRequired = connections?.status === 'sign-in-required'
+  const showConnectionRepair =
+    connections && !connections.canRun && connections.status !== 'inactive' && !signInRequired
+  const focusAfterConnectionDialog = () =>
+    inputRef.current?.disabled === false ? inputRef.current : true
   const showConnectionSetup =
     isStartingConversation &&
     hasRequiredConnections &&
@@ -452,10 +486,7 @@ const ChatWrapper = () => {
       </div>
     )
   }, [
-    appData?.site.icon,
-    appData?.site.icon_background,
-    appData?.site.icon_type,
-    appData?.site.icon_url,
+    appData?.site,
     chatList,
     collapsed,
     currentConversationId,
@@ -565,13 +596,10 @@ const ChatWrapper = () => {
         inputDisabled={inputDisabled || Boolean(connections && !connections.canRun)}
         inputRef={inputRef}
         disabledInputAction={
-          webAppConnections &&
-          !webAppConnections.canRun &&
-          webAppConnections.status !== 'inactive' &&
-          webAppConnections.status !== 'sign-in-required' ? (
+          showConnectionRepair ? (
             <DialogTrigger
               handle={connectionDialogHandle}
-              className="size-full cursor-pointer rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+              className="size-full rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
             >
               <span className="sr-only">
                 {t(($) => $['connections.configure.title'], { ns: 'share' })}
@@ -595,11 +623,20 @@ const ChatWrapper = () => {
           ) : undefined
         }
       />
-      <WebAppConnectionDialog
-        handle={connectionDialogHandle}
-        isResponding={respondingState}
-        finalFocus={() => (inputRef.current?.disabled === false ? inputRef.current : true)}
-      />
+      {installedConnections ? (
+        <Dialog handle={connectionDialogHandle}>
+          <InstalledConnectionDialogContent
+            isResponding={respondingState}
+            finalFocus={focusAfterConnectionDialog}
+          />
+        </Dialog>
+      ) : (
+        <WebAppConnectionDialog
+          handle={connectionDialogHandle}
+          isResponding={respondingState}
+          finalFocus={focusAfterConnectionDialog}
+        />
+      )}
     </div>
   )
 }

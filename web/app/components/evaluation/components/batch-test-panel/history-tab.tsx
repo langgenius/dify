@@ -167,13 +167,13 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
           </colgroup>
           <thead>
             <tr className="border-b border-divider-regular">
-              <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+              <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
                 <span className="inline-flex items-center gap-0.5">
                   {t(($) => $['history.columns.time'])}
                   <span aria-hidden="true" className="i-ri-arrow-down-line h-3.5 w-3.5" />
                 </span>
               </th>
-              <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+              <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
                 {t(($) => $['history.columns.creator'])}
               </th>
               <th className="h-7 px-3 text-center system-xs-medium-uppercase text-text-tertiary">

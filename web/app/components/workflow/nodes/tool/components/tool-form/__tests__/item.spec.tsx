@@ -79,7 +79,7 @@ describe.each(consumers)('%s parameter schema entry', (_name, Item) => {
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(trigger).toHaveFocus()
-      expect(screen.getByTestId('monaco-editor')).toHaveValue(value)
+      expect(await screen.findByTestId('monaco-editor')).toHaveValue(value)
       expect(onChange).not.toHaveBeenCalled()
     },
   )

@@ -10,8 +10,9 @@ import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { useRouter } from '@/next/navigation'
 import InputCombined from '../edit-metadata-batch/input-combined'
+import { requestManageMetadataOpen } from '../manage-metadata-intent'
 import { DatasetMetadataPicker } from '../metadata-dataset/dataset-metadata-picker'
-import { DataType, isShowManageMetadataLocalStorageKey } from '../types'
+import { DataType } from '../types'
 import Field from './field'
 
 type Props = Readonly<{
@@ -54,7 +55,7 @@ const InfoGroup: FC<Props> = ({
   const { formatTime: formatTimestamp } = useTimestamp()
 
   const handleMangeMetadata = () => {
-    localStorage.setItem(isShowManageMetadataLocalStorageKey, 'true')
+    requestManageMetadataOpen(dataSetId)
     router.push(`/datasets/${dataSetId}/documents`)
   }
 
@@ -113,7 +114,7 @@ const InfoGroup: FC<Props> = ({
                 <button
                   type="button"
                   aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
-                  className="shrink-0 cursor-pointer rounded-md border-none bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="shrink-0 rounded-md border-none bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={() => onDelete?.(item)}
                 >
                   <RiDeleteBinLine className="size-4" aria-hidden="true" />

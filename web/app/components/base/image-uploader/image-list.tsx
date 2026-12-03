@@ -51,7 +51,6 @@ const ImageList: FC<ImageListProps> = ({
       <ul
         className="flex flex-wrap"
         // Safari list semantics: Dify's preflight removes list markers.
-        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Keep lists exposed to VoiceOver.
         role="list"
         aria-label={t(($) => $['imageUploader.imageList'], { ns: 'common' })}
       >
@@ -127,7 +126,7 @@ const ImageList: FC<ImageListProps> = ({
                   index: index + 1,
                   total: list.length,
                 })}
-                className="block cursor-pointer appearance-none rounded-lg border-0 bg-transparent p-0 leading-none"
+                className="block appearance-none rounded-lg border-0 bg-transparent p-0 leading-none"
                 onClick={() =>
                   setImagePreviewUrl(
                     (item.type === TransferMethod.remote_url ? item.url : item.base64Url) as string,
@@ -156,9 +155,12 @@ const ImageList: FC<ImageListProps> = ({
           </li>
         ))}
       </ul>
-      {imagePreviewUrl && (
-        <ImagePreview url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} title="" />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl)}
+        url={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+        title=""
+      />
     </>
   )
 }

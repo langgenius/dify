@@ -266,4 +266,24 @@ describe('Run NodePanel', () => {
 
     expect(handleShowRetryDetail).toHaveBeenCalledWith(retryDetail)
   })
+
+  it('syncs collapse state when nodeInfo.expand changes unless hideProcessDetail is true', () => {
+    const { rerender } = render(<NodePanel nodeInfo={createNodeInfo({ expand: false })} />)
+
+    expect(screen.getByRole('button', { name: /Code Node/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    rerender(<NodePanel nodeInfo={createNodeInfo({ expand: true })} />)
+
+    expect(screen.getByRole('button', { name: /Code Node/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+
+    rerender(<NodePanel nodeInfo={createNodeInfo({ expand: true })} hideProcessDetail />)
+
+    expect(screen.queryByRole('button', { name: /Code Node/ })).not.toBeInTheDocument()
+  })
 })

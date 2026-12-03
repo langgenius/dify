@@ -1,4 +1,4 @@
-import { RiApps2AddLine, RiBookOpenLine } from '@remixicon/react'
+import { RiApps2AddLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -17,11 +17,10 @@ const NoLinkedAppsPanel = () => {
         {t(($) => $['datasetMenus.emptyTip'], { ns: 'common' })}
       </div>
       <TextLink
-        className="mt-2 inline-flex items-center text-xs"
+        className="mt-2 inline-block text-xs"
         href={docLink('/use-dify/knowledge/integrate-knowledge-within-application')}
         target="_blank"
       >
-        <RiBookOpenLine className="me-1 size-4 text-text-accent" />
         {t(($) => $['datasetMenus.viewDoc'], { ns: 'common' })}
       </TextLink>
     </div>

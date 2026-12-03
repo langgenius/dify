@@ -150,7 +150,6 @@ function Harness({
   return (
     <PluginPageContext.Provider
       value={{
-        containerRef: { current: null },
         filters,
         setFilters,
         selectedItem,

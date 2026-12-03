@@ -19,6 +19,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
+from .external_agents import ExternalAgentsConfig
 from .hosted_service import HostedServiceConfig
 
 logger = logging.getLogger(__name__)
@@ -230,22 +231,6 @@ class TriggerConfig(BaseSettings):
     WEBHOOK_REQUEST_BODY_MAX_SIZE: PositiveInt = Field(
         description="Maximum allowed size for webhook request bodies in bytes",
         default=10485760,
-    )
-
-
-class AsyncWorkflowConfig(BaseSettings):
-    """
-    Configuration for async workflow
-    """
-
-    ASYNC_WORKFLOW_SCHEDULER_GRANULARITY: int = Field(
-        description="Granularity for async workflow scheduler, "
-        "sometime, few users could block the queue due to some time-consuming tasks, "
-        "to avoid this, workflow can be suspended if needed, to achieve"
-        "this, a time-based checker is required, every granularity seconds, "
-        "the checker will check the workflow queue and suspend the workflow",
-        default=120,
-        ge=1,
     )
 
 
@@ -737,6 +722,7 @@ class HttpConfig(BaseSettings):
     )
 
     @computed_field
+    @property
     def OPENAPI_CORS_ALLOW_ORIGINS(self) -> list[str]:
         return [o for o in self.inner_openapi_cors_allow_origins.split(",") if o]
 
@@ -1227,7 +1213,7 @@ class AuthConfig(BaseSettings):
         description="Per-token rate limit on /openapi/v1/* (requests per minute). "
         "Bucket keyed on sha256(token), shared across api replicas via Redis. "
         "Set to 0 to disable the per-token limit entirely.",
-        default=60,
+        default=500,
     )
 
     DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
@@ -1471,6 +1457,55 @@ class DataSetConfig(BaseSettings):
     DATASET_MAX_SEGMENTS_PER_REQUEST: NonNegativeInt = Field(
         description="Maximum number of segments for dataset segments API (0 for unlimited)",
         default=0,
+    )
+
+
+class OpenApiAgentConfig(BaseSettings):
+    """Settings for agents that work through /openapi/v1: the MCP endpoint, run jobs and file transfers."""
+
+    OPENAPI_MCP_ENABLED: bool = Field(
+        description="Serve the MCP endpoint, POST /openapi/v1/mcp, and file transfers. When false the endpoint "
+        "answers 404 and file transfers answer 503.",
+        default=True,
+    )
+
+    RUN_JOB_TTL_SECONDS: PositiveInt = Field(
+        description="How long a run job's state is kept after its last change, in seconds. Waiting on or stopping a "
+        "job after that answers job_not_found.",
+        default=24 * 60 * 60,
+    )
+
+    OPENAPI_MCP_RESULT_MAX_CHARS: PositiveInt = Field(
+        description="Characters of one MCP tool result. A longer result is cut there, with a note that says so.",
+        default=40_000,
+    )
+
+    FILE_TRANSFER_TTL_SECONDS: PositiveInt = Field(
+        description="How long a file transfer id can be used in calls, in seconds, before the transfer is deleted.",
+        default=1800,
+    )
+
+    FILE_TRANSFER_MAX_BYTES: PositiveInt = Field(
+        description="Largest file one transfer holds, in bytes. The operation that uses the file applies its own "
+        "limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT and the image, audio and video limits. One upload "
+        "request must also fit the reverse proxy's body limit (100 MB in the bundled nginx).",
+        default=32 * 1024 * 1024,
+    )
+
+    FILE_TRANSFER_MAX_PER_OWNER: PositiveInt = Field(
+        description="Live file transfers per owner. Creating one more first deletes the owner's expired "
+        "transfers, then its oldest.",
+        default=20,
+    )
+
+    FILE_TRANSFER_MAX_ACTIVE: PositiveInt = Field(
+        description="Max requests that hold file transfer bytes in one API process at the same time. Each holds "
+        "one of the worker's SERVER_WORKER_CONNECTIONS (10 by default) and the file in memory, so raise it only "
+        "together with that number and the process's memory. At worst one process holds this number x 3 x "
+        "FILE_TRANSFER_MAX_BYTES for folders (the zip, its unpacked files and the copy being stored) and x 2 for "
+        "single files: about 192 MiB with the defaults. Each of the SERVER_WORKER_AMOUNT processes has its own "
+        "slots.",
+        default=2,
     )
 
 
@@ -1911,13 +1946,13 @@ class EvaluationConfig(BaseSettings):
 
 
 class FeatureConfig(
+    ExternalAgentsConfig,
     # place the configs in alphabet order
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
     CodeExecutionSandboxConfig,
     CreatorsPlatformConfig,
     TriggerConfig,
-    AsyncWorkflowConfig,
     PluginConfig,
     MarketplaceConfig,
     DataSetConfig,
@@ -1934,6 +1969,7 @@ class FeatureConfig(
     ModelLoadBalanceConfig,
     ModerationConfig,
     MultiModalTransferConfig,
+    OpenApiAgentConfig,
     OpsTraceConfig,
     PositionConfig,
     RagEtlConfig,

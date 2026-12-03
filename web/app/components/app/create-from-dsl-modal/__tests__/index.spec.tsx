@@ -179,7 +179,7 @@ describe('CreateFromDSLModal', () => {
     await user.click(screen.getByText(/(?:^|\.)importFromDSLUrl(?=$|:)/))
     expect(
       screen.getByPlaceholderText(/(?:^|\.)importAppUrlPlaceholder(?=$|:)/),
-    )!.toBeInTheDocument()
+    ).toBeInTheDocument()
     submitWithKeyboard()
     expect(mockImportDSL).not.toHaveBeenCalled()
   })
@@ -331,7 +331,7 @@ describe('CreateFromDSLModal', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/(?:^|\.)demo\.yml(?=$|:)/))!.toBeInTheDocument()
+      expect(screen.getByText(/(?:^|\.)demo\.yml(?=$|:)/)).toBeInTheDocument()
     })
 
     await user.click(getCreateButton())
@@ -406,7 +406,7 @@ describe('CreateFromDSLModal', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/(?:^|\.)demo\.yml(?=$|:)/))!.toBeInTheDocument()
+      expect(screen.getByText(/(?:^|\.)demo\.yml(?=$|:)/)).toBeInTheDocument()
     })
 
     const removeButton = screen.getByRole('button', { name: 'common.operation.delete' })
@@ -414,7 +414,7 @@ describe('CreateFromDSLModal', () => {
 
     await waitFor(() => {
       expect(screen.queryByText(/(?:^|\.)demo\.yml(?=$|:)/)).not.toBeInTheDocument()
-      expect(getCreateButton())!.toBeDisabled()
+      expect(getCreateButton()).toBeDisabled()
     })
 
     submitWithKeyboard()
@@ -450,7 +450,7 @@ describe('CreateFromDSLModal', () => {
 
     expect(
       screen.getAllByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/)[0],
-    )!.toBeInTheDocument()
+    ).toBeInTheDocument()
 
     await user.click(screen.getAllByRole('button', { name: /(?:^|\.)newApp\.Confirm(?=$|:)/ })[0]!)
 
@@ -587,7 +587,7 @@ describe('CreateFromDSLModal', () => {
 
     await user.click(getCreateButton())
 
-    expect(screen.getByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/))!.toBeInTheDocument()
+    expect(screen.getByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/)).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
 
@@ -817,14 +817,16 @@ describe('CreateFromDSLModal', () => {
     ).toHaveAccessibleDescription('app.importAppFormats')
     const panel = screen.getByRole('tabpanel', { name: 'app.importFromFile' })
     const dropTarget = screen.getByText('app.importAppFormats')
-    fireEvent.drop(dropTarget, { dataTransfer: { files: [new File(['no'], 'invalid.zip')] } })
+    fireEvent.drop(dropTarget, {
+      dataTransfer: { types: ['Files'], files: [new File(['no'], 'invalid.zip')] },
+    })
     expect(getCreateButton()).toBeDisabled()
     expect(panel).not.toHaveTextContent('invalid.zip')
     expect(toastMocks.error).toHaveBeenCalledWith(
       expect.stringContaining('dslUploader.invalidFileType'),
     )
     const file = new File(['PK'], 'Agent.IFPKG')
-    fireEvent.drop(dropTarget, { dataTransfer: { files: [file] } })
+    fireEvent.drop(dropTarget, { dataTransfer: { types: ['Files'], files: [file] } })
     expect(screen.getByRole('group', { name: 'Agent.IFPKG' })).toHaveAccessibleDescription(
       expect.stringContaining('app.appPackage'),
     )

@@ -25,7 +25,6 @@ import {
   getOutputDisplayType,
   getOutputTypeOptionValue,
   insertOutputChildAtPath,
-  isDefaultOutput,
   toDeclaredOutputChild,
   updateOutputChildAtPath,
 } from './utils'
@@ -44,7 +43,7 @@ function OutputRow({
   onEdit: () => void
 }) {
   const { t } = useTranslation(['workflow', 'common', 'workflowAgent'])
-  const description = getOutputDescription(output, t)
+  const description = editable ? output.description || '' : getOutputDescription(output, t)
   return (
     <div className="group flex min-h-12 flex-col rounded-lg py-0.5 focus-within:bg-state-base-hover hover:bg-state-base-hover">
       <div className="flex h-6 items-center gap-x-1 ps-1 pe-0.5">
@@ -144,6 +143,8 @@ export function AgentOutputVariables({
   onChange,
   collapsed,
   onCollapse,
+  disabled,
+  reservedOutputNames = AGENT_V2_RESERVED_OUTPUT_NAMES,
 }: AgentOutputVariablesProps) {
   const { t } = useTranslation(['workflowAgent'])
   const [editingState, setEditingState] = useState<EditingState | null>(null)
@@ -278,10 +279,10 @@ export function AgentOutputVariables({
   }
   return (
     <OutputVars collapsed={isCollapsed} onCollapse={handleCollapseChange}>
-      <div className="pb-2">
+      <fieldset disabled={disabled} className="min-w-0 pb-2">
         <div className="flex flex-col">
           {outputs.map((output, index) => {
-            const editable = !isDefaultOutput(output)
+            const editable = !reservedOutputNames.has(output.name)
             const children = getOutputChildren(output)
             const isEditingOutput =
               editingState?.outputIndex === index &&
@@ -297,7 +298,7 @@ export function AgentOutputVariables({
                     key={`${output.name}-editing`}
                     editingIndex={index}
                     existingOutputs={outputs}
-                    reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
+                    reservedNames={reservedOutputNames}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
                     onConfirm={handleConfirm}
@@ -338,7 +339,7 @@ export function AgentOutputVariables({
           {editingState && editingState.outputIndex == null ? (
             <OutputEditCard
               existingOutputs={outputs}
-              reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
+              reservedNames={reservedOutputNames}
               state={editingState}
               onCancel={() => setEditingState(null)}
               onConfirm={handleConfirm}
@@ -357,7 +358,7 @@ export function AgentOutputVariables({
             </div>
           )}
         </div>
-      </div>
+      </fieldset>
     </OutputVars>
   )
 }
