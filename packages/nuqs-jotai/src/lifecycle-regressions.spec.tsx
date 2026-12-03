@@ -16,7 +16,9 @@ import { createQueryGroup, QueryStateProvider } from './index'
 import { QueryTestingAdapter } from './testing'
 
 afterEach(() => {
-  act(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  act(() => {
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
   cleanup()
   vi.useRealTimers()
 })

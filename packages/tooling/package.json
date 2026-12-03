@@ -9,6 +9,7 @@
     "./tsslint": "./tsslint.config.ts",
     "./knip": "./knip.config.ts",
     "./repository": "./repository.config.ts",
+    "./ignores": "./ignores.ts",
     "./eslint-plugin": "./plugins/eslint/index.ts",
     "./i18n-plurals": "./i18n-plurals.ts"
   },

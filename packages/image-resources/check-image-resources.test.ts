@@ -396,7 +396,7 @@ it('CSS groups, inline styles and external stylesheets retain structure', async 
     )
   }
   const source = Buffer.from(
-    `<?xml-stylesheet href="style.css" type="text/css"?>${wrap('<rect width="80"/>')}`,
+    `<?xml-stylesheet href="style.css" type="text/css"?>${wrap('<rect width="80"/>').toString('utf8')}`,
   )
   assert.ok(
     (await compressSvg(source)).data.includes(

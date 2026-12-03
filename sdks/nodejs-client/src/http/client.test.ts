@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { Readable, Stream } from 'node:stream'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
@@ -547,12 +548,12 @@ describe('HttpClient', () => {
   it('logs requests and responses when enableLogging is true', async () => {
     const fetchMock = stubFetch()
     fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }, { status: 200 }))
-    const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     const client = new HttpClient({ apiKey: 'test', enableLogging: true })
     await client.requestRaw({ method: 'GET', path: '/meta' })
 
-    expect(consoleInfo).toHaveBeenCalledWith(
+    expect(consoleWarn).toHaveBeenCalledWith(
       expect.stringContaining('dify-client-node response 200 GET'),
     )
   })
@@ -562,7 +563,7 @@ describe('HttpClient', () => {
     fetchMock
       .mockRejectedValueOnce(Object.assign(new Error('timeout'), { name: 'AbortError' }))
       .mockResolvedValueOnce(jsonResponse('ok', { status: 200 }))
-    const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     const client = new HttpClient({
       apiKey: 'test',
@@ -573,6 +574,6 @@ describe('HttpClient', () => {
 
     await client.requestRaw({ method: 'GET', path: '/meta' })
 
-    expect(consoleInfo).toHaveBeenCalledWith(expect.stringContaining('dify-client-node retry'))
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('dify-client-node retry'))
   })
 })

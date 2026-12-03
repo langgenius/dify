@@ -50,12 +50,12 @@ const rule: TSESLint.RuleModule<string, []> = {
     type: 'problem',
     docs: { description: 'Require explicit namespace tuples for i18next TFunction types.' },
     schema: [],
+    defaultOptions: [],
     messages: {
       namespaceTuple:
         "Declare TFunction namespaces as a non-empty tuple of string literals, e.g. TFunction<['common', 'workflow']>.",
     },
   },
-  defaultOptions: [],
   create(context) {
     const importedNames = new Set(
       context.sourceCode.ast.body

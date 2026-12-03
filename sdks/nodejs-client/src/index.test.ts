@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { BASE_URL, ChatClient, DifyClient, WorkflowClient, routes } from './index'
+import { BASE_URL, ChatClient, DifyClient, routes, WorkflowClient } from './index'
 
 const stubFetch = (): ReturnType<typeof vi.fn> => {
   const fetchMock = vi.fn()
@@ -111,13 +111,13 @@ describe('File uploads', () => {
     } as unknown as typeof FormData
   })
 
-  afterAll(() => {
-    globalThis.FormData = OriginalFormData
-  })
-
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  afterAll(() => {
+    globalThis.FormData = OriginalFormData
   })
 
   it('does not override multipart boundary headers for legacy FormData', async () => {

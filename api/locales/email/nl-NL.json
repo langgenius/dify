@@ -150,6 +150,14 @@
     "mention": "{commenter_name} heeft je genoemd in {app_name}.",
     "reply": "[link]Open {application_title}[/link] om op de reactie te antwoorden."
   },
+  "log_export_ready": {
+    "subject": "De export van je logboeken is klaar",
+    "logo_alt": "Dify-logo",
+    "ready": "Je CSV-bestand is klaar om te downloaden.",
+    "app_ready": "Je CSV-bestand met de logboeken van ‘{app_name}’ is klaar om te downloaden.",
+    "button": "CSV downloaden",
+    "expiration": "Beschikbaar tot {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify: documenten in kennisbanken automatisch uitgeschakeld",
     "logo_alt": "Dify-logo",

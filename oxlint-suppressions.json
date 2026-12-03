@@ -743,11 +743,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/voice-input/index.stories.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
   "web/app/components/base/voice-input/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1

@@ -72,7 +72,11 @@ export type FormAtoms<TValues, TSubmitMeta = never> = {
     [Updater<DeepValue<TValues, TField>>, UpdateMetaOptions?],
     void
   >
-  validateAtom: WritableAtom<null, [ValidationCause], unknown | Promise<unknown>>
+  validateAtom: WritableAtom<
+    null,
+    [ValidationCause],
+    ReturnType<TanStackFormApi<TValues, TSubmitMeta>['validate']>
+  >
   submitAtom: WritableAtom<null, [], Promise<void>>
 }
 
@@ -186,12 +190,13 @@ export function createFormAtoms<TValues, TSubmitMeta = never>(
     )
   }
 
-  const validateAtom = atom<null, [ValidationCause], unknown | Promise<unknown>>(
+  const validateAtom = atom<
     null,
-    (get, _set, cause) => {
-      return get(formAtom).api.validate(cause)
-    },
-  )
+    [ValidationCause],
+    ReturnType<TanStackFormApi<TValues, TSubmitMeta>['validate']>
+  >(null, (get, _set, cause) => {
+    return get(formAtom).api.validate(cause)
+  })
 
   const submitAtom = atom<null, [], Promise<void>>(null, (get) => {
     return get(formAtom).api.handleSubmit()
