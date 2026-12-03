@@ -20,6 +20,7 @@ const buttonVariants = cva(
           'hover:bg-components-button-primary-bg-hover hover:shadow-xs hover:shadow-shadow-shadow-3 hover:inset-ring-components-button-primary-border-hover',
           // The fill is the focus ring's color, so a band of the text color separates the two.
           // It sits inside the ring so the indicator does not grow and get clipped by a container.
+          // oxlint-disable-next-line dify/no-focus-ring -- Primary button paints a 1px inner contrast separator inside the outer 2px outline.
           'focus-visible:inset-ring-1 focus-visible:inset-ring-components-button-primary-text',
           'data-disabled:bg-components-button-primary-bg-disabled data-disabled:text-components-button-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-primary-border-disabled',
         ],
@@ -75,6 +76,7 @@ const buttonVariants = cva(
         class: [
           'bg-components-button-destructive-primary-bg text-components-button-destructive-primary-text inset-ring-components-button-destructive-primary-border',
           'hover:bg-components-button-destructive-primary-bg-hover hover:inset-ring-components-button-destructive-primary-border-hover',
+          // oxlint-disable-next-line dify/no-focus-ring -- Destructive primary button recolors the 1px inner contrast separator inside the outer 2px outline.
           'focus-visible:inset-ring-components-button-destructive-primary-text',
           'data-disabled:bg-components-button-destructive-primary-bg-disabled data-disabled:text-components-button-destructive-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-destructive-primary-bg-disabled',
         ],

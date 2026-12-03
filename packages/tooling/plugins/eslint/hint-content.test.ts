@@ -295,7 +295,7 @@ it('keeps focus styling owned by scroll areas, buttons and visible input surface
     const examples = <>
       <ScrollArea className="rounded-lg ring-2" />
       <Viewport className="focus-visible:ring-2 dark:focus-visible:ring-red-500! outline-hidden focus-visible:inset-ring-2" />
-      <Button className="focus-visible:ring-0 focus-visible:inset-ring-0 focus-visible:ring-inset focus-visible:outline-offset-2" />
+      <Button className="focus-visible:ring-0 focus-visible:inset-ring-0 focus-visible:ring-inset focus-visible:outline-offset-2 focus-visible:-outline-offset-3 outline-offset-(--custom-offset)" />
       <MenuTrigger render={<IconButton aria-label="Open" />} className="focus-visible:outline-2" />
       <Input className="focus:ring-0" />
       <InputGroup className="has-[>input:focus]:ring-2" />
@@ -303,7 +303,7 @@ it('keeps focus styling owned by scroll areas, buttons and visible input surface
       <Textarea className="focus:outline-none" />
     </>
   `)
-  expect(diagnostics).toHaveLength(14)
+  expect(diagnostics).toHaveLength(16)
   for (const component of [
     'ScrollArea',
     'ScrollAreaViewport',

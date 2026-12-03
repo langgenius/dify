@@ -19,9 +19,9 @@ import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from
 import { Switch } from '../../switch'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '../../tabs'
 
-function getAccentColor() {
+function resolveTokenColor(token: string) {
   const probe = document.createElement('div')
-  probe.style.color = 'var(--color-state-accent-solid)'
+  probe.style.color = `var(${token})`
   document.body.append(probe)
   const resolved = getComputedStyle(probe).color
   probe.remove()
@@ -37,15 +37,21 @@ describe('focus indicator outline contract', () => {
           WithRestOutlineHidden
         </Button>
         <Button variant="secondary" className="focus-visible:-outline-offset-2">
-          InsetOverride
+          VariantInsetOverride
+        </Button>
+        <Button variant="secondary" className="-outline-offset-2">
+          UnprefixedInsetOverride
         </Button>
         <Button variant="secondary" className="focus-visible:outline-none">
-          Suppressed
+          SuppressedNone
+        </Button>
+        <Button variant="secondary" className="focus-visible:outline-0">
+          SuppressedZero
         </Button>
       </div>,
     )
 
-    const accent = getAccentColor()
+    const accent = resolveTokenColor('--color-state-accent-solid')
 
     await userEvent.tab()
     const outer = screen.getByRole('button', { name: 'Outer' }).element()
@@ -57,6 +63,8 @@ describe('focus indicator outline contract', () => {
     expect(outerStyle.outlineColor).toBe(accent)
 
     await userEvent.tab()
+    expect(getComputedStyle(outer).outlineStyle).toBe('none')
+
     const withHidden = screen.getByRole('button', { name: 'WithRestOutlineHidden' }).element()
     expect(withHidden.matches(':focus-visible')).toBe(true)
     const hiddenStyle = getComputedStyle(withHidden)
@@ -66,36 +74,57 @@ describe('focus indicator outline contract', () => {
     expect(hiddenStyle.outlineColor).toBe(accent)
 
     await userEvent.tab()
-    const inset = screen.getByRole('button', { name: 'InsetOverride' }).element()
-    expect(inset.matches(':focus-visible')).toBe(true)
-    const insetStyle = getComputedStyle(inset)
-    expect(insetStyle.outlineStyle).toBe('solid')
-    expect(insetStyle.outlineWidth).toBe('2px')
-    expect(insetStyle.outlineOffset).toBe('-2px')
+    const variantInset = screen.getByRole('button', { name: 'VariantInsetOverride' }).element()
+    expect(variantInset.matches(':focus-visible')).toBe(true)
+    const variantInsetStyle = getComputedStyle(variantInset)
+    expect(variantInsetStyle.outlineStyle).toBe('solid')
+    expect(variantInsetStyle.outlineWidth).toBe('2px')
+    expect(variantInsetStyle.outlineOffset).toBe('-2px')
+    expect(variantInsetStyle.outlineColor).toBe(accent)
 
     await userEvent.tab()
-    const suppressed = screen.getByRole('button', { name: 'Suppressed' }).element()
-    expect(suppressed.matches(':focus-visible')).toBe(true)
-    expect(getComputedStyle(suppressed).outlineStyle).toBe('none')
+    const unprefixedInset = screen
+      .getByRole('button', { name: 'UnprefixedInsetOverride' })
+      .element()
+    expect(unprefixedInset.matches(':focus-visible')).toBe(true)
+    const unprefixedInsetStyle = getComputedStyle(unprefixedInset)
+    expect(unprefixedInsetStyle.outlineStyle).toBe('solid')
+    expect(unprefixedInsetStyle.outlineWidth).toBe('2px')
+    expect(unprefixedInsetStyle.outlineOffset).toBe('-2px')
+    expect(unprefixedInsetStyle.outlineColor).toBe(accent)
+
+    await userEvent.tab()
+    const suppressedNone = screen.getByRole('button', { name: 'SuppressedNone' }).element()
+    expect(suppressedNone.matches(':focus-visible')).toBe(true)
+    expect(getComputedStyle(suppressedNone).outlineStyle).toBe('none')
+
+    await userEvent.tab()
+    const suppressedZero = screen.getByRole('button', { name: 'SuppressedZero' }).element()
+    expect(suppressedZero.matches(':focus-visible')).toBe(true)
+    expect(getComputedStyle(suppressedZero).outlineWidth).toBe('0px')
   })
 
-  it('keeps the primary button inner separator alongside the outer accent outline', async () => {
+  it('keeps the 1px primary button inner contrast separator alongside the outer accent outline', async () => {
     const screen = await render(
       <div className="p-4">
         <Button variant="primary">Primary</Button>
       </div>,
     )
 
-    const accent = getAccentColor()
+    const accent = resolveTokenColor('--color-state-accent-solid')
+    const primaryText = resolveTokenColor('--color-components-button-primary-text')
+    const primary = screen.getByRole('button', { name: 'Primary' }).element()
+    const restingBoxShadow = getComputedStyle(primary).boxShadow
+
     await userEvent.tab()
 
-    const primary = screen.getByRole('button', { name: 'Primary' }).element()
     const style = getComputedStyle(primary)
     expect(style.outlineStyle).toBe('solid')
     expect(style.outlineWidth).toBe('2px')
     expect(style.outlineOffset).toBe('0px')
     expect(style.outlineColor).toBe(accent)
-    expect(style.boxShadow).toContain('inset')
+    expect(style.boxShadow).not.toBe(restingBoxShadow)
+    expect(style.boxShadow).toContain(`${primaryText} 0px 0px 0px 1px inset`)
   })
 
   it('paints inset (-2px) and separated (+2px) outlines on inset and checked controls', async () => {
@@ -104,8 +133,8 @@ describe('focus indicator outline contract', () => {
         <FileTree>
           <FileTreeFile>index.ts</FileTreeFile>
         </FileTree>
-        <Checkbox aria-label="Agree" />
-        <Switch aria-label="Enable" />
+        <Checkbox aria-label="Agree" defaultChecked />
+        <Switch aria-label="Enable" defaultChecked />
         <Tabs defaultValue="a">
           <TabsList>
             <TabsTab value="a">Tab A</TabsTab>
@@ -117,7 +146,7 @@ describe('focus indicator outline contract', () => {
       </div>,
     )
 
-    const accent = getAccentColor()
+    const accent = resolveTokenColor('--color-state-accent-solid')
 
     await userEvent.tab()
     const fileRow = screen.getByRole('button', { name: 'index.ts' }).element()
@@ -131,25 +160,31 @@ describe('focus indicator outline contract', () => {
     expect(getComputedStyle(checkbox).outlineStyle).toBe('solid')
     expect(getComputedStyle(checkbox).outlineWidth).toBe('2px')
     expect(getComputedStyle(checkbox).outlineOffset).toBe('2px')
+    expect(getComputedStyle(checkbox).outlineColor).toBe(accent)
 
     await userEvent.tab()
     const switchEl = screen.getByRole('switch', { name: 'Enable' }).element()
     expect(getComputedStyle(switchEl).outlineStyle).toBe('solid')
     expect(getComputedStyle(switchEl).outlineWidth).toBe('2px')
     expect(getComputedStyle(switchEl).outlineOffset).toBe('2px')
+    expect(getComputedStyle(switchEl).outlineColor).toBe(accent)
 
     await userEvent.tab()
     const tab = screen.getByRole('tab', { name: 'Tab A' }).element()
     expect(getComputedStyle(tab).outlineStyle).toBe('solid')
+    expect(getComputedStyle(tab).outlineWidth).toBe('2px')
     expect(getComputedStyle(tab).outlineOffset).toBe('0px')
+    expect(getComputedStyle(tab).outlineColor).toBe(accent)
 
     await userEvent.tab()
     const panel = screen.getByRole('tabpanel').element()
     expect(getComputedStyle(panel).outlineStyle).toBe('solid')
+    expect(getComputedStyle(panel).outlineWidth).toBe('2px')
     expect(getComputedStyle(panel).outlineOffset).toBe('-2px')
+    expect(getComputedStyle(panel).outlineColor).toBe(accent)
   })
 
-  it('paints focus outlines on Input, InputGroup, SliderThumb, and suppresses MenuInputGroup when highlight moves to items', async () => {
+  it('paints focus outlines on Input, InputGroup, and SliderThumb', async () => {
     const screen = await render(
       <div className="flex flex-col gap-4 p-4">
         <Input aria-label="Plain input" />
@@ -168,7 +203,7 @@ describe('focus indicator outline contract', () => {
       </div>,
     )
 
-    const accent = getAccentColor()
+    const accent = resolveTokenColor('--color-state-accent-solid')
 
     const plainInput = screen.getByRole('textbox', { name: 'Plain input' }).element()
     await userEvent.click(plainInput)
@@ -180,7 +215,9 @@ describe('focus indicator outline contract', () => {
     const insetInput = screen.getByRole('textbox', { name: 'Inset input' }).element()
     await userEvent.click(insetInput)
     expect(getComputedStyle(insetInput).outlineStyle).toBe('solid')
+    expect(getComputedStyle(insetInput).outlineWidth).toBe('2px')
     expect(getComputedStyle(insetInput).outlineOffset).toBe('-2px')
+    expect(getComputedStyle(insetInput).outlineColor).toBe(accent)
 
     const groupedInput = screen.getByRole('textbox', { name: 'Grouped input' }).element()
     const group = screen.getByTestId('group').element()
@@ -188,15 +225,17 @@ describe('focus indicator outline contract', () => {
     expect(getComputedStyle(group).outlineStyle).toBe('solid')
     expect(getComputedStyle(group).outlineWidth).toBe('2px')
     expect(getComputedStyle(group).outlineOffset).toBe('0px')
+    expect(getComputedStyle(group).outlineColor).toBe(accent)
 
     await userEvent.tab()
     const thumb = screen.getByTestId('thumb').element()
     expect(getComputedStyle(thumb).outlineStyle).toBe('solid')
     expect(getComputedStyle(thumb).outlineWidth).toBe('2px')
     expect(getComputedStyle(thumb).outlineOffset).toBe('0px')
+    expect(getComputedStyle(thumb).outlineColor).toBe(accent)
   })
 
-  it('hides MenuInputGroup outline once keyboard highlight moves to a menu item', async () => {
+  it('hides MenuInputGroup outline while keeping input focus once keyboard highlight moves to a menu item', async () => {
     const screen = await render(
       <div className="p-4">
         <MenuFilterProvider>
@@ -214,13 +253,18 @@ describe('focus indicator outline contract', () => {
       </div>,
     )
 
-    const filterInput = screen.getByRole('searchbox', { name: 'Filter items' }).element()
+    const filterInput = screen.getByRole('searchbox', { name: 'Filter items' })
     const menuGroup = screen.getByTestId('menu-group').element()
     await userEvent.click(filterInput)
 
+    await expect.element(filterInput).toHaveFocus()
     await expect.poll(() => getComputedStyle(menuGroup).outlineStyle).toBe('solid')
 
     await userEvent.keyboard('{ArrowDown}')
+    await expect.element(filterInput).toHaveFocus()
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Alpha' }))
+      .toHaveAttribute('data-highlighted')
     await expect.poll(() => getComputedStyle(menuGroup).outlineStyle).toBe('none')
   })
 })
