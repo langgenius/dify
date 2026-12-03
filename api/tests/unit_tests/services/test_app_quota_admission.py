@@ -82,7 +82,7 @@ def _seed_workspace(
             [
                 tenant,
                 account,
-                TenantAccountJoin(tenant_id=tenant_id, account_id=account_id, role=role.value, current=True),
+                TenantAccountJoin(tenant_id=tenant_id, account_id=account_id, role=role, current=True),
             ]
         )
     return tenant, account, RequestContext("req-quota", None, account_id, tenant_id)
