@@ -130,6 +130,8 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
             model.modelId,
             inputs.model.completion_params,
             true,
+            inputs.model.provider,
+            inputs.model.name,
           )
           if (
             modelSelectionRequestGenerationRef.current !== requestGeneration ||
@@ -152,7 +154,13 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
         }
       })()
     },
-    [handleModelChanged, inputs.model.completion_params, t],
+    [
+      handleModelChanged,
+      inputs.model.completion_params,
+      inputs.model.provider,
+      inputs.model.name,
+      t,
+    ],
   )
 
   const llmEnvironmentVariables = environmentVariables.filter(
@@ -181,6 +189,8 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
             selectedModel.name,
             inputs.model.completion_params,
             true,
+            inputs.model.provider,
+            inputs.model.name,
           )
           if (
             modelSelectionRequestGenerationRef.current !== requestGeneration ||
