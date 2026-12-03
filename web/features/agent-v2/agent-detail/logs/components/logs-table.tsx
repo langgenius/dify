@@ -5,6 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
   ScrollAreaContent,
+  ScrollAreaCorner,
   ScrollAreaScrollbar,
   ScrollAreaThumb,
   ScrollAreaViewport,
@@ -88,6 +89,7 @@ export function AgentLogsTable({
         <ScrollAreaScrollbar orientation="horizontal" className="lg:hidden">
           <ScrollAreaThumb />
         </ScrollAreaScrollbar>
+        <ScrollAreaCorner className="lg:hidden" />
       </ScrollArea>
     </div>
   )

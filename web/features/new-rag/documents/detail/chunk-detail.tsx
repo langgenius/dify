@@ -179,7 +179,7 @@ export function DocumentReadingPane() {
       className="min-h-72 min-w-0 overflow-hidden bg-background-default xl:px-6"
     >
       {contentBlocks.length || multimodalPlacement.unplaced.length ? (
-        <ScrollArea className="relative max-h-[70vh] min-h-0 min-w-0 xl:h-full xl:max-h-none">
+        <ScrollArea className="max-h-[70vh] min-h-0 min-w-0 xl:h-full xl:max-h-none">
           <ScrollAreaViewport
             ref={contentScrollRef}
             className="max-h-[70vh] overscroll-contain xl:max-h-none"
