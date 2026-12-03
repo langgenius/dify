@@ -695,6 +695,8 @@
   "panel.helpLink": "Hilfe",
   "panel.locateNodeNotFound": "Knoten nicht gefunden: {{nodeId}}",
   "panel.locateNodeSuccess": "Knoten gefunden: {{title}}",
+  "panel.longestPath": "Längster Pfad ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "Kürze diesen Pfad auf höchstens {{limit}} Knoten, um den Workflow zu veröffentlichen.",
   "panel.nextStep": "Nächster Schritt",
   "panel.nodePanel": "Knotenkonfiguration",
   "panel.openWorkflow": "Workflow öffnen",

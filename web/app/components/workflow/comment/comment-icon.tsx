@@ -305,8 +305,6 @@ export const CommentIcon: FC<CommentIconProps> = memo(
                 participants={participants}
                 selected={isActive}
                 className={cursorClass}
-                onMouseEnter={openPreview}
-                onMouseLeave={handleMouseLeave}
               />
             </IconButton>
           }
@@ -317,6 +315,14 @@ export const CommentIcon: FC<CommentIconProps> = memo(
           }}
           data-role="comment-marker"
           {...pointerEventHandlers}
+          onMouseOver={(event) => {
+            // A closing preview can unmount under the cursor without a mouseout, which
+            // React needs to synthesize mouseenter from another element in the canvas.
+            const from = event.relatedTarget
+            if (from instanceof Node && event.currentTarget.contains(from)) return
+            openPreview()
+          }}
+          onMouseLeave={handleMouseLeave}
           onClick={(event) => {
             if (dragEndedRef.current) {
               dragEndedRef.current = false

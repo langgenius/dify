@@ -695,6 +695,8 @@
   "panel.helpLink": "도움말 센터",
   "panel.locateNodeNotFound": "노드를 찾을 수 없습니다: {{nodeId}}",
   "panel.locateNodeSuccess": "노드를 찾았습니다: {{title}}",
+  "panel.longestPath": "최장 경로 ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "게시하려면 이 경로를 {{limit}}개 이하의 노드로 줄이세요.",
   "panel.nextStep": "다음 단계",
   "panel.nodePanel": "노드 설정 패널",
   "panel.openWorkflow": "워크플로 열기",

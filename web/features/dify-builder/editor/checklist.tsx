@@ -1,10 +1,8 @@
 import type { WorkflowChecklistProps } from '@/app/components/workflow/header/checklist'
-import type { CommonEdgeType } from '@/app/components/workflow/types'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { useEdges } from 'reactflow'
 import { ChecklistView } from '@/app/components/workflow/header/checklist'
-import { useChecklist } from '@/app/components/workflow/hooks/use-checklist'
+import { useChecklist, useWorkflowConnections } from '@/app/components/workflow/hooks/use-checklist'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import BuilderFixButton from '../fix-button'
 import {
@@ -17,9 +15,9 @@ import {
 } from '../state'
 
 export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
-  const edges = useEdges<CommonEdgeType>()
   const nodes = useNodes()
-  const items = useChecklist(nodes, edges)
+  const connections = useWorkflowConnections()
+  const { needWarningNodes, maxDepth } = useChecklist(nodes, connections)
   const available = useAtomValue(difyBuilderAvailableAtom)
   const generation = useAtomValue(difyBuilderCanvasRefreshGenerationAtom)
   const canStartFix = useAtomValue(difyBuilderCanStartFixAtom)
@@ -28,7 +26,7 @@ export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
   const startFix = useSetAtom(difyBuilderStartChecklistFixAtom)
   const errors = useMemo(
     () =>
-      items
+      needWarningNodes
         .filter(
           (item) => !item.unConnected && !item.isPluginMissing && item.errorMessages.length > 0,
         )
@@ -40,7 +38,7 @@ export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
           unconnected: !!item.unConnected,
           plugin_missing: !!item.isPluginMissing,
         })),
-    [items],
+    [needWarningNodes],
   )
   const errorsRef = useRef(errors)
 
@@ -60,7 +58,8 @@ export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
   return (
     <ChecklistView
       {...props}
-      items={items}
+      needWarningNodes={needWarningNodes}
+      maxDepth={maxDepth}
       renderActions={(close) =>
         available &&
         errors.length > 0 && (

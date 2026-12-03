@@ -12,6 +12,7 @@ import { editorResourceAtom } from '@/app/components/workflow/editor-resource/st
 import {
   getExternalAgentInvocationId,
   isBoundAgentV2Execution,
+  isExternalAgentExecutionForBinding,
 } from '@/app/components/workflow/nodes/agent-v2/execution'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
@@ -20,6 +21,8 @@ import NoData from './no-data'
 
 type Props = Readonly<{
   nodeId: string
+  externalAgentId?: string | null
+  externalBindingEpoch?: string | null
   pendingExternalExecutionId?: string
   canSingleRun: boolean
   isRunAfterSingleRun: boolean
@@ -38,6 +41,8 @@ const isFinishedStatus = (status?: NodeRunningStatus): status is NodeRunningStat
 
 const LastRun: FC<Props> = ({
   nodeId,
+  externalAgentId,
+  externalBindingEpoch,
   pendingExternalExecutionId,
   canSingleRun,
   isRunAfterSingleRun,
@@ -104,28 +109,45 @@ const LastRun: FC<Props> = ({
     oneStepRunRunningStatus === NodeRunningStatus.Paused ||
     Boolean(singleRunResult && getExternalAgentInvocationId(singleRunResult))
   const expectedExecutionId = pendingExternalExecutionId
+  const currentSingleRun =
+    externalBindingEpoch &&
+    singleRunResult &&
+    (expectedExecutionId === singleRunResult.id ||
+      (singleRunResult.status !== NodeRunningStatus.Running &&
+        singleRunResult.status !== NodeRunningStatus.Paused))
+      ? singleRunResult
+      : undefined
   const { data: lastRunResult, isFetching } = useQuery({
-    ...lastRunQueryOptions(resource, nodeId),
+    ...lastRunQueryOptions(resource, nodeId, externalBindingEpoch),
     enabled: canRunLastRun,
-    select: (execution) =>
-      execution && expectedExecutionId && execution.id !== expectedExecutionId
-        ? undefined
-        : execution,
+    select: (execution) => {
+      if (!execution) return execution
+      if (expectedExecutionId) return execution.id === expectedExecutionId ? execution : undefined
+      if (externalBindingEpoch === undefined || execution.id === currentSingleRun?.id)
+        return execution
+      return isExternalAgentExecutionForBinding(execution, externalAgentId, externalBindingEpoch)
+        ? execution
+        : null
+    },
   })
-  const hasAuthoritativeLastRun = canRunLastRun && !!lastRunResult
-  const hasExternalLastRun = lastRunResult && Boolean(getExternalAgentInvocationId(lastRunResult))
+  const displayedLastRun =
+    currentSingleRun &&
+    (!lastRunResult ||
+      (currentSingleRun.id !== lastRunResult.id &&
+        (currentSingleRun.created_at ?? 0) >= (lastRunResult.created_at ?? 0)))
+      ? currentSingleRun
+      : lastRunResult
+  const hasAuthoritativeLastRun = canRunLastRun && !!displayedLastRun
+  const hasExternalLastRun =
+    displayedLastRun && Boolean(getExternalAgentInvocationId(displayedLastRun))
   const isRunning =
     !isPaused &&
     (isRunAfterSingleRun
       ? !hasAuthoritativeLastRun && activeStatuses.includes(oneStepRunRunningStatus!)
       : isFetching && !hasExternalLastRun)
 
-  const noLastRun = lastRunResult === null && !expectedExecutionId
-  const runResult =
-    (canRunLastRun ? lastRunResult : singleRunResult) ||
-    lastRunResult ||
-    (expectedExecutionId ? singleRunResult : undefined) ||
-    {}
+  const noLastRun = displayedLastRun === null && !expectedExecutionId
+  const runResult = (canRunLastRun ? displayedLastRun : singleRunResult) || displayedLastRun || {}
   const lastRunNode = runResult as Partial<NodeTracing>
   const externalInvocationId = getExternalAgentInvocationId(lastRunNode)
   const executionTokens = lastRunNode.execution_metadata?.total_tokens

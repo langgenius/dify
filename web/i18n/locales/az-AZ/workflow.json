@@ -695,6 +695,8 @@
   "panel.helpLink": "Sənədlərə bax",
   "panel.locateNodeNotFound": "Düyün tapılmadı: {{nodeId}}",
   "panel.locateNodeSuccess": "Düyünün yeri tapıldı: {{title}}",
+  "panel.longestPath": "Ən uzun yol ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "Dərc etmək üçün bu yolu {{limit}} qovşağa və ya daha aza qədər qısaldın.",
   "panel.nextStep": "Növbəti addım",
   "panel.nodePanel": "Düyünün konfiqurasiya paneli",
   "panel.openWorkflow": "İş axınını aç",

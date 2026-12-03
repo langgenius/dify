@@ -695,6 +695,8 @@
   "panel.helpLink": "Yardım",
   "panel.locateNodeNotFound": "Düğüm bulunamadı: {{nodeId}}",
   "panel.locateNodeSuccess": "Düğüm bulundu: {{title}}",
+  "panel.longestPath": "En uzun yol ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "Yayımlamak için bu yolu en fazla {{limit}} düğüm içerecek şekilde kısaltın.",
   "panel.nextStep": "Sonraki Adım",
   "panel.nodePanel": "Düğüm yapılandırma paneli",
   "panel.openWorkflow": "İş Akışını Aç",

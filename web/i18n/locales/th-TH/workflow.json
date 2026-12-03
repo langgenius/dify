@@ -695,6 +695,8 @@
   "panel.helpLink": "วิธีใช้",
   "panel.locateNodeNotFound": "ไม่พบโหนด: {{nodeId}}",
   "panel.locateNodeSuccess": "พบโหนดแล้ว: {{title}}",
+  "panel.longestPath": "เส้นทางที่ยาวที่สุด ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "ลดจำนวนโหนดในเส้นทางนี้ให้เหลือไม่เกิน {{limit}} โหนดเพื่อเผยแพร่",
   "panel.nextStep": "ขั้นตอนถัดไป",
   "panel.nodePanel": "แผงการตั้งค่าโหนด",
   "panel.openWorkflow": "เปิดเวิร์กโฟลว์",

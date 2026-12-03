@@ -4,13 +4,14 @@ import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { renderWorkflowFlowComponent as render } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { difyBuilderSessionBusyAtom } from '@/features/dify-builder/session/state'
 import {
   difyBuilderChecklistErrorsAtom,
   difyBuilderRuntimeAtom,
 } from '@/features/dify-builder/state'
-import { createConsoleQueryClient } from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
 import { createDifyBuilderRuntime } from '@/test/fixtures/dify-builder'
 import { DifyBuilderChecklist as WorkflowChecklist } from '../checklist'
 
@@ -38,10 +39,18 @@ const mockStartChecklistFix = vi.fn(async () => true)
 
 const renderChecklist = (
   props: React.ComponentProps<typeof WorkflowChecklist>,
-  { busy = false, canEdit = true, enabled = true } = {},
+  { busy = false, canEdit = true, enabled = true, depthLimit = 10 } = {},
 ) => {
   const store = createStore()
-  store.set(queryClientAtom, createConsoleQueryClient())
+  const queryClient = createConsoleQueryClient()
+  seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
+  store.set(queryClientAtom, queryClient)
+  store.set(editorResourceAtom, {
+    kind: 'app',
+    appId: 'app-1',
+    mode: 'workflow',
+    collaborationEnabled: false,
+  })
   store.set(
     difyBuilderRuntimeAtom,
     createDifyBuilderRuntime({
@@ -56,13 +65,15 @@ const renderChecklist = (
       <Provider store={store}>
         <WorkflowChecklist {...props} />
       </Provider>,
+      { queryClient },
     ),
     builderStore: store,
   }
 }
 
-vi.mock('@/app/components/workflow/hooks/use-checklist', () => ({
-  useChecklist: () => mockChecklistItems,
+vi.mock(import('@/app/components/workflow/hooks/use-checklist'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useChecklist: () => ({ needWarningNodes: mockChecklistItems, maxDepth: 3 }),
 }))
 
 vi.mock('@/app/components/workflow/hooks/use-nodes-interactions', () => ({
@@ -72,6 +83,14 @@ vi.mock('@/app/components/workflow/hooks/use-nodes-interactions', () => ({
 }))
 
 describe('Builder checklist fixes', () => {
+  it('shows the tenant depth limit alongside fixable node warnings', async () => {
+    const user = userEvent.setup()
+    renderChecklist({ disabled: false }, { depthLimit: 2 })
+    await user.click(screen.getByRole('button', { name: 'workflow.panel.checklist 3' }))
+    expect(screen.getByText('workflow.panel.longestPathOverLimit:{"limit":2}')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'difyBuilder.fixRun' })).toBeEnabled()
+  })
+
   it('should start a checklist fix from the entry at the bottom of the list', async () => {
     const user = userEvent.setup()
     const { builderStore: store } = renderChecklist({ disabled: false })
