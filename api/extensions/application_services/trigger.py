@@ -28,6 +28,7 @@ from repositories.trigger.subscription_repository import (
     RedisTriggerSubscriptionRefreshReservations,
     TriggerSubscriptionRepository,
 )
+from services.app.run_recency import AppRunRecencyRecorder
 from services.async_workflow_service import AsyncWorkflowService, TriggerWorkflowQuery
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService
@@ -118,6 +119,7 @@ def build_trigger_services(
     knowledge_retrieval: KnowledgeRetriever,
     trigger_end_users: TriggerEndUserProvisioner,
     mark_rate_limited: Callable[[str], None],
+    run_recency: AppRunRecencyRecorder | None = None,
 ) -> TriggerServices:
     trigger_providers = PluginTriggerProviderQuery(providers=provider_loader)
     subscription_provider = PluginTriggerSubscriptionGateway(providers=provider_loader)
@@ -170,6 +172,7 @@ def build_trigger_services(
         logs=execution_logs,
         session_factory=database_client,
         knowledge_retrieval=knowledge_retrieval,
+        run_recency=run_recency,
     )
     queues = CeleryWorkflowQueuePublisher()
     workflow_dispatch = AsyncWorkflowService(

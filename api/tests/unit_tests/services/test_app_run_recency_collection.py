@@ -1,457 +1,786 @@
-"""Execution-boundary, provenance, and schedule-lock tests for run recency collection."""
+"""Unit tests for production App and native Roster Agent run recency collection entry points."""
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 from uuid import uuid4
 
 import pytest
-from dify_agent.protocol.schemas import RunStartedEvent, RunSucceededEvent, RunSucceededEventData
-from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Flask
-from redis.exceptions import LockError
+from sqlalchemy.orm import Session, sessionmaker
 
-from clients.agent_backend import (
-    AgentBackendRunEventAdapter,
-    AgentBackendRunSucceededInternalEvent,
-)
-from context.app_run_start import app_run_started, app_start_observer, bind_run_start_recorder, collecting_run_starts
-from core.app.apps.agent_app.app_runner import AgentAppRunner
-from core.app.entities.app_invoke_entities import InvokeFrom
+import services.app_generate_service as ags_module
+import tasks.async_workflow_tasks as async_workflow_tasks_module
+from core.app.apps.agent_app.app_generator import AgentAppGenerator
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
+from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.workflow_tool_container_handler import WorkflowToolContainerHandler
-from domain.app.run_recency import ResourceKey, ResourceKind, RunStart
-from extensions.app_run_start import RUN_START_RECORDER, observe_production_starts
+from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from graphon.engine.frame import FrameRegistry
-from graphon.engine_events import GraphRunStartedEvent, NodeRunRetryEvent, NodeRunStartedEvent
-from graphon.entities import WorkflowStartReason
-from graphon.enums import WorkflowNodeExecutionStatus
-from graphon.node_events import NodeRunResult
-from models.enums import EndUserType
-from models.model import App, AppMode, EndUser
-from schedule.flush_app_run_recency_task import FLUSH_LOCK_NAME, flush_app_run_recency
+from graphon.runtime import InitParams
+from graphon.runtime.container_state import CustomContainerRunState
+from models.account import Account
+from models.agent import (
+    Agent,
+    AgentConfigVersionKind,
+    AgentKind,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+    WorkflowAgentBindingType,
+)
+from models.enums import WorkflowTriggerStatus
+from models.model import App, AppMode
 from services.app_generate_service import AppGenerateService
-from services.workflow_run_agg import WorkflowRunAgg
-from tasks.app_generate.workflow_execute_task import AppExecutionParams
+from services.entities.message_entities import MessageAccount
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
+from services.message_more_like_this_service import MoreLikeThisSource
+from services.plugin.app_invocation import PluginAppInvocationService
+from services.trigger.execution_gateway import WorkflowTriggerExecutionGateway
+from services.trigger.execution_store import TriggerExecution
+from services.workflow.entities import WorkflowTaskData
 
-T0 = datetime(2026, 12, 1, 9, 0, 0)
+
+class _SpyRecorder:
+    def __init__(self) -> None:
+        self.app_runs: list[tuple[str, str]] = []
+        self.agent_runs: list[tuple[str, str]] = []
+
+    def record_app(self, tenant_id: str, app_id: str) -> None:
+        self.app_runs.append((tenant_id, app_id))
+
+    def record_roster_agent(self, tenant_id: str, agent_id: str) -> None:
+        self.agent_runs.append((tenant_id, agent_id))
+
+
+def _app(
+    *,
+    mode: AppMode = AppMode.CHAT,
+    is_universal: bool = False,
+) -> App:
+    app = App(
+        tenant_id=str(uuid4()),
+        name="Test App",
+        mode=mode,
+        enable_site=True,
+        enable_api=True,
+        is_universal=is_universal,
+    )
+    app.id = str(uuid4())
+    return app
+
+
+def _account() -> Account:
+    account = Account(name="Alice", email="alice@example.com")
+    account.id = str(uuid4())
+    return account
 
 
 @pytest.mark.parametrize(
-    ("invoke_from", "record_run_start", "expected"),
+    "invoke_from",
     [
-        (InvokeFrom.WEB_APP, True, True),
-        (InvokeFrom.SERVICE_API, True, True),
-        (InvokeFrom.OPENAPI, True, True),
-        (InvokeFrom.EXPLORE, True, True),
-        (InvokeFrom.TRIGGER, True, True),
-        (InvokeFrom.EXPLORE, False, False),  # Trial opt-out
-        (InvokeFrom.DEBUGGER, True, False),
-        (InvokeFrom.VALIDATION, True, False),
-        (InvokeFrom.PUBLISHED_PIPELINE, True, False),
+        InvokeFrom.SERVICE_API,
+        InvokeFrom.OPENAPI,
+        InvokeFrom.WEB_APP,
+        InvokeFrom.EXPLORE,
+        InvokeFrom.TRIGGER,
     ],
 )
-def test_app_generate_service_binds_observer_only_for_production_provenance(
+def test_app_generate_service_records_production_ordinary_apps(
+    monkeypatch: pytest.MonkeyPatch,
+    invoke_from: InvokeFrom,
+) -> None:
+    recorder = _SpyRecorder()
+    service = AppGenerateService(
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+    app = _app(mode=AppMode.CHAT)
+    monkeypatch.setattr(service, "_run_with_guardrails", lambda **_kwargs: {"ok": True})
+
+    result = service.generate(
+        app_model=app,
+        user=_account(),
+        args={"inputs": {}, "query": "hi"},
+        invoke_from=invoke_from,
+        session=MagicMock(spec=Session),
+        streaming=False,
+    )
+
+    assert result == {"ok": True}
+    assert recorder.app_runs == [(app.tenant_id, app.id)]
+    assert recorder.agent_runs == []
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "record_run_start", "is_universal", "mode"),
+    [
+        (InvokeFrom.DEBUGGER, True, False, AppMode.CHAT),
+        (InvokeFrom.VALIDATION, True, False, AppMode.WORKFLOW),
+        (InvokeFrom.PUBLISHED_PIPELINE, True, False, AppMode.WORKFLOW),
+        (InvokeFrom.EXPLORE, False, False, AppMode.CHAT),  # Trial opt-out
+        (InvokeFrom.SERVICE_API, True, True, AppMode.CHAT),  # Universal App
+        (InvokeFrom.SERVICE_API, True, False, AppMode.AGENT),  # Runtime App row for Agent
+    ],
+)
+def test_app_generate_service_excludes_non_production_universal_and_agent_runtime_apps(
     monkeypatch: pytest.MonkeyPatch,
     invoke_from: InvokeFrom,
     record_run_start: bool,
-    expected: bool,
+    is_universal: bool,
+    mode: AppMode,
 ) -> None:
-    app = Flask("test-recency-provenance")
-    recorded: list[RunStart] = []
-    app.extensions[RUN_START_RECORDER] = recorded.append
+    recorder = _SpyRecorder()
+    service = AppGenerateService(
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+    app = _app(mode=mode, is_universal=is_universal)
+    monkeypatch.setattr(service, "_run_with_guardrails", lambda **_kwargs: {"ok": True})
 
-    observed: list[bool] = []
-    service = AppGenerateService(knowledge_retrieval=MagicMock())
+    service.generate(
+        app_model=app,
+        user=_account(),
+        args={"inputs": {}, "query": "hi"},
+        invoke_from=invoke_from,
+        record_run_start=record_run_start,
+        session=MagicMock(spec=Session),
+        streaming=False,
+    )
+
+    assert recorder.app_runs == []
+    assert recorder.agent_runs == []
+
+
+def test_app_generate_service_does_not_record_when_guardrails_reject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = _SpyRecorder()
+    service = AppGenerateService(
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+    app = _app(mode=AppMode.CHAT)
+
+    def _reject(**_kwargs: object) -> object:
+        raise RuntimeError("rate limited")
+
+    monkeypatch.setattr(service, "_run_with_guardrails", _reject)
+
+    with pytest.raises(RuntimeError, match="rate limited"):
+        service.generate(
+            app_model=app,
+            user=_account(),
+            args={"inputs": {}, "query": "hi"},
+            invoke_from=InvokeFrom.SERVICE_API,
+            session=MagicMock(spec=Session),
+            streaming=False,
+        )
+
+    assert recorder.app_runs == []
+
+
+def test_app_generate_service_passes_roster_callback_for_agent_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = _SpyRecorder()
+    service = AppGenerateService(
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+    app = _app(mode=AppMode.AGENT)
+    captured_callbacks: list[object] = []
+
+    class _FakeRateLimit:
+        def generate(self, data: object, _request_id: str) -> object:
+            return data
+
+    class _FakeAgentGen:
+        @staticmethod
+        def convert_to_event_stream(data: object) -> object:
+            return data
+
+        def generate(self, **kwargs: object) -> object:
+            captured_callbacks.append(kwargs.get("on_roster_agent_run"))
+            return {"ok": True}
+
+    monkeypatch.setattr(ags_module, "AgentAppGenerator", _FakeAgentGen)
     monkeypatch.setattr(
         service,
         "_run_with_guardrails",
-        lambda **_kwargs: observed.append(collecting_run_starts()) or {"ok": True},
+        lambda *, action, **_kwargs: action(_FakeRateLimit(), "req-1"),
     )
 
-    with app.app_context():
-        # Even if an outer production observer were bound, a debug/trial call must clear it.
-        with bind_run_start_recorder(recorded.append):
-            service.generate(
-                app_model=MagicMock(spec=App),
-                user=MagicMock(),
-                args={},
-                invoke_from=invoke_from,
-                session=MagicMock(),
-                streaming=False,
-                record_run_start=record_run_start,
-            )
+    service.generate(
+        app_model=app,
+        user=_account(),
+        args={"inputs": {}, "query": "hi"},
+        invoke_from=InvokeFrom.SERVICE_API,
+        session=MagicMock(spec=Session),
+        streaming=True,
+    )
+    service.generate(
+        app_model=app,
+        user=_account(),
+        args={"inputs": {}, "query": "hi"},
+        invoke_from=InvokeFrom.EXPLORE,
+        record_run_start=False,
+        session=MagicMock(spec=Session),
+        streaming=True,
+    )
+    service.generate(
+        app_model=app,
+        user=_account(),
+        args={"inputs": {}, "query": "hi"},
+        invoke_from=InvokeFrom.DEBUGGER,
+        session=MagicMock(spec=Session),
+        streaming=True,
+    )
 
-    assert observed == [expected]
-
-
-def test_observe_production_starts_is_inert_when_extension_unregistered() -> None:
-    app = Flask("test-unwired-recency")
-    with app.app_context(), observe_production_starts(True):
-        assert collecting_run_starts() is False
-        app_run_started("tenant-1", "app-1", T0)  # Must be a safe no-op
-
-
-def test_app_execution_params_captures_provenance_bit_at_creation_time() -> None:
-    app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
-    workflow = SimpleNamespace(id="wf-1")
-    end_user = EndUser(tenant_id="tenant-1", app_id="app-1", type=EndUserType.BROWSER, session_id="s-1")
-    end_user.id = "eu-1"
-
-    with bind_run_start_recorder(lambda _: None):
-        prod_params = AppExecutionParams.new(
-            app_model=app_model,  # type: ignore[arg-type]
-            workflow=workflow,  # type: ignore[arg-type]
-            user=end_user,  # type: ignore[arg-type]
-            args={},
-            invoke_from=InvokeFrom.WEB_APP,
-            streaming=True,
-            call_depth=0,
-            workflow_run_id="run-1",
-        )
-    assert prod_params.record_run_start is True
-
-    with bind_run_start_recorder(None):
-        debug_params = AppExecutionParams.new(
-            app_model=app_model,  # type: ignore[arg-type]
-            workflow=workflow,  # type: ignore[arg-type]
-            user=end_user,  # type: ignore[arg-type]
-            args={},
-            invoke_from=InvokeFrom.DEBUGGER,
-            streaming=True,
-            call_depth=0,
-            workflow_run_id="run-2",
-        )
-    assert debug_params.record_run_start is False
+    assert captured_callbacks[0] == recorder.record_roster_agent
+    assert captured_callbacks[1] is None
+    assert captured_callbacks[2] is None
+    assert recorder.app_runs == []
 
 
 @pytest.mark.parametrize(
-    ("first_binding", "reason", "collecting", "expected_count"),
+    ("agent_kind", "scope", "status", "version_kind", "expected"),
     [
-        (True, WorkflowStartReason.INITIAL, True, 1),
-        (False, WorkflowStartReason.INITIAL, True, 0),  # Redelivery
-        (True, WorkflowStartReason.RESUMPTION, True, 0),  # Resume
-        (True, WorkflowStartReason.INITIAL, False, 0),  # Debug/non-production
+        (AgentKind.DIFY_AGENT, AgentScope.ROSTER, AgentStatus.ACTIVE, AgentConfigVersionKind.SNAPSHOT, True),
+        (AgentKind.DIFY_AGENT, AgentScope.ROSTER, AgentStatus.ACTIVE, AgentConfigVersionKind.DRAFT, False),
+        (AgentKind.EXTERNAL_A2A, AgentScope.ROSTER, AgentStatus.ACTIVE, AgentConfigVersionKind.SNAPSHOT, False),
+        (AgentKind.DIFY_AGENT, AgentScope.WORKFLOW_ONLY, AgentStatus.ACTIVE, AgentConfigVersionKind.SNAPSHOT, False),
+        (AgentKind.DIFY_AGENT, AgentScope.ROSTER, AgentStatus.ARCHIVED, AgentConfigVersionKind.SNAPSHOT, False),
     ],
 )
-def test_workflow_run_agg_records_only_first_initial_production_start(
-    first_binding: bool,
-    reason: WorkflowStartReason,
-    collecting: bool,
-    expected_count: int,
-) -> None:
-    started_at = T0 + timedelta(seconds=33, microseconds=444444)
-    recorded: list[RunStart] = []
-
-    agg = object.__new__(WorkflowRunAgg)
-    agg._run_id = "run-1"
-    agg._run_context = SimpleNamespace(tenant_id="tenant-1")  # type: ignore[assignment]
-    agg._prepared = SimpleNamespace(  # type: ignore[assignment]
-        generate_entity=SimpleNamespace(
-            app_config=SimpleNamespace(app_id="app-wf-1"),
-            task_id="task-1",
-        )
-    )
-    agg._persistence_layer = SimpleNamespace(  # type: ignore[assignment]
-        workflow_execution=SimpleNamespace(started_at=started_at)
-    )
-    agg._human_input_v2_forms = {}
-    agg._published_form_ids = set()
-    agg._application_layers = ()
-    agg._refresh_form_completions = lambda: None  # type: ignore[method-assign]
-    agg._api_run_repository = lambda: SimpleNamespace(  # type: ignore[method-assign,return-value]
-        bind_workflow_task=lambda **_: first_binding
-    )
-
-    def _events() -> Generator[GraphRunStartedEvent]:
-        yield GraphRunStartedEvent(reason=reason)
-
-    agg._entry = SimpleNamespace(run=_events)  # type: ignore[assignment]
-
-    recorder = recorded.append if collecting else None
-    with bind_run_start_recorder(recorder):
-        emitted = list(agg.iter_events())
-
-    assert len(emitted) == 1
-    assert len(recorded) == expected_count
-    if expected_count:
-        assert recorded[0] == RunStart("tenant-1", ResourceKey(ResourceKind.APP, "app-wf-1"), started_at)
-
-
-def test_app_start_observer_survives_cross_thread_delivery() -> None:
-    """Capturing app_start_observer inside an active context delivers starts from a fresh dispatcher thread."""
-    recorded: list[RunStart] = []
-    with bind_run_start_recorder(recorded.append):
-        observer = app_start_observer("tenant-1", "tool-app-1")
-    assert observer is not None
-
-    # Deliver on a brand-new thread with no ContextVar bound (like Graphon's EngineDispatcher).
-    started_at = datetime(2026, 12, 1, 10, 5, 0, tzinfo=UTC)
-    thread = threading.Thread(target=lambda: observer(started_at))
-    thread.start()
-    thread.join()
-
-    assert recorded == [RunStart("tenant-1", ResourceKey(ResourceKind.APP, "tool-app-1"), datetime(2026, 12, 1, 10, 5))]
-
-
-def test_workflow_tool_container_handler_records_root_start_on_dispatcher_thread_and_skips_retries_and_resumes(
+def test_agent_app_generator_invokes_callback_only_for_eligible_published_roster_agent(
     monkeypatch: pytest.MonkeyPatch,
+    agent_kind: AgentKind,
+    scope: AgentScope,
+    status: AgentStatus,
+    version_kind: AgentConfigVersionKind,
+    expected: bool,
 ) -> None:
-    """WorkflowTool child app start records once from dispatcher thread even without an event_listener_factory."""
-    recorded: list[RunStart] = []
-    source_app_id = str(uuid4())
-    source_wf_id = str(uuid4())
-    root_node_id = "start-node"
+    app = _app(mode=AppMode.AGENT)
+    agent = Agent(
+        tenant_id=app.tenant_id,
+        name="Roster Agent",
+        source=AgentSource.AGENT_APP,
+        agent_kind=agent_kind,
+        scope=scope,
+        status=status,
+    )
+    agent.id = str(uuid4())
+    recorded: list[tuple[str, str]] = []
 
-    # Patch DifyNodeFactory / Graph.init so _create_frame only tests observer binding and event dispatch.
+    gen = AgentAppGenerator()
+    monkeypatch.setattr(gen, "_resolve_agent", lambda *_a, **_kw: (agent, "snap-1", version_kind, MagicMock()))
     monkeypatch.setattr(
-        "core.workflow.workflow_tool_container_handler.DifyNodeFactory.from_graph_init_context",
-        lambda **_: MagicMock(),
+        "core.app.apps.agent_app.app_generator.AgentAppConfigManager.get_app_config",
+        lambda **_kw: SimpleNamespace(variables=[], app_model_config_dict={}),
     )
     monkeypatch.setattr(
-        "core.workflow.workflow_tool_container_handler.Graph.init",
-        lambda **_: SimpleNamespace(root_node=SimpleNamespace(id=root_node_id)),
+        "core.app.apps.agent_app.app_generator.ModelConfigConverter.convert",
+        lambda _cfg: MagicMock(),
     )
     monkeypatch.setattr(
-        "core.workflow.workflow_tool_container_handler.get_default_root_node_id",
-        lambda _: root_node_id,
+        "core.app.apps.agent_app.app_generator.create_trace_scope",
+        lambda **_kw: MagicMock(),
     )
     monkeypatch.setattr(
-        "core.workflow.workflow_tool_container_handler.resolve_dify_run_context",
-        lambda _: SimpleNamespace(
-            tenant_id="tenant-1",
-            model_copy=lambda update: SimpleNamespace(tenant_id="tenant-1", **update),
+        "core.app.apps.agent_app.app_generator.AgentAppGenerateEntity",
+        lambda **kw: SimpleNamespace(**kw),
+    )
+    monkeypatch.setattr(gen, "_prepare_user_inputs", lambda **_kw: {})
+    monkeypatch.setattr(
+        gen,
+        "_init_generate_records",
+        lambda *_args, **_kwargs: (
+            SimpleNamespace(id="conv-1", mode=AppMode.AGENT),
+            SimpleNamespace(id="msg-1"),
         ),
     )
 
-    frame_registry = FrameRegistry()
-    parent_frame = SimpleNamespace(
-        graph=SimpleNamespace(
-            nodes={"tool-node": SimpleNamespace(run_context={}, workflow_id="parent-wf")},
-            node_factory=SimpleNamespace(knowledge_retrieval=MagicMock()),
-        ),
-        state=SimpleNamespace(
-            start_at=T0,
-            ready_queue=MagicMock(),
-            deferred_ready_queue=MagicMock(),
-            graph_execution=MagicMock(),
-        ),
-    )
-    frame_registry._frames["root"] = parent_frame  # type: ignore[assignment]
+    class _FakeThread:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr("core.app.apps.agent_app.app_generator.threading.Thread", _FakeThread)
+    monkeypatch.setattr(gen, "_handle_response", lambda **_kw: iter([]))
     monkeypatch.setattr(
-        frame_registry,
-        "create",
-        lambda **kwargs: SimpleNamespace(frame_id=kwargs["frame_id"]),
+        "core.app.apps.agent_app.app_generator.AgentAppGenerateResponseConverter.convert",
+        lambda **_kw: {"ok": True},
     )
+
+    flask_app = Flask("test-agent-app-gen")
+    with flask_app.app_context():
+        gen.generate(
+            app_model=app,
+            user=_account(),
+            args={"inputs": {}, "query": "hello"},
+            invoke_from=InvokeFrom.SERVICE_API,
+            session=MagicMock(spec=Session),
+            streaming=True,
+            on_roster_agent_run=lambda t, a: recorded.append((t, a)),
+        )
+
+    assert recorded == ([(app.tenant_id, agent.id)] if expected else [])
+
+
+def test_trigger_execution_gateway_records_app_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = _SpyRecorder()
+    app = _app(mode=AppMode.WORKFLOW)
+    workflow = SimpleNamespace(created_by="user-1")
+    actor = _account()
+
+    class _FakeModels:
+        def get_execution_models(self, _execution: TriggerExecution) -> tuple[App, SimpleNamespace, Account]:
+            return app, workflow, actor
+
+    class _FakeGenerator:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def generate(self, **_kwargs: object) -> dict[str, object]:
+            return {"ok": True}
+
+    monkeypatch.setattr("services.trigger.execution_gateway.WorkflowAppGenerator", _FakeGenerator)
+    gateway = WorkflowTriggerExecutionGateway(
+        models=_FakeModels(),  # type: ignore[arg-type]
+        logs=MagicMock(),
+        session_factory=MagicMock(spec=sessionmaker),
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+    execution = SimpleNamespace(
+        data=SimpleNamespace(inputs={}, files=[], trigger_from="webhook", root_node_id=None),
+        log=SimpleNamespace(id="log-1"),
+    )
+
+    gateway.run(execution, datetime(2026, 12, 1, 12, 0, 0))  # type: ignore[arg-type]
+    assert recorder.app_runs == [(app.tenant_id, app.id)]
+
+
+def test_async_workflow_task_records_app_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = _SpyRecorder()
+    app = _app(mode=AppMode.WORKFLOW)
+    workflow = SimpleNamespace(created_by="user-1")
+    actor = _account()
+    trigger_log = SimpleNamespace(
+        id="log-1",
+        status=WorkflowTriggerStatus.QUEUED,
+        workflow_run_id=None,
+    )
+    session = MagicMock()
 
     @contextmanager
-    def _exec_ctx() -> Generator[None]:
-        with bind_run_start_recorder(recorded.append):
-            yield
+    def _create_session() -> Generator[MagicMock]:
+        yield session
 
-    source = SimpleNamespace(app_id=source_app_id, workflow_id=source_wf_id, graph_config={"nodes": []})
+    @contextmanager
+    def _hold_lease(_log_id: str) -> Generator[SimpleNamespace]:
+        yield SimpleNamespace(renew=lambda: True)
+
+    class _FakeLogRepo:
+        def __init__(self, _session: object) -> None:
+            pass
+
+        def get_by_id(self, _log_id: str) -> object:
+            return trigger_log
+
+        def claim_for_execution(self, **_kwargs: object) -> object:
+            return trigger_log
+
+        def lock_for_execution_update(self, **_kwargs: object) -> object:
+            return SimpleNamespace(status=WorkflowTriggerStatus.SUCCEEDED)
+
+        def update(self, _log: object) -> None:
+            pass
+
+    class _FakeExecRepo:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def execution_from_log(self, _log: object) -> object:
+            return SimpleNamespace(
+                data=SimpleNamespace(
+                    app_id=app.id,
+                    tenant_id=app.tenant_id,
+                    workflow_id=str(uuid4()),
+                    root_node_id="start",
+                    inputs={},
+                    files=[],
+                    trigger_from="schedule",
+                )
+            )
+
+        def get_execution_models(self, _execution: object) -> tuple[App, SimpleNamespace, Account]:
+            return app, workflow, actor
+
+    class _FakeGenerator:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def generate(self, **_kwargs: object) -> None:
+            pass
+
+    class _FakePostLayer:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def publish_pending_terminal(self) -> None:
+            pass
+
+    monkeypatch.setattr(async_workflow_tasks_module.session_factory, "create_session", _create_session)
+    monkeypatch.setattr(async_workflow_tasks_module.session_factory, "get_session_maker", lambda: MagicMock())
+    monkeypatch.setattr(async_workflow_tasks_module, "_hold_workflow_execution", _hold_lease)
+    monkeypatch.setattr(async_workflow_tasks_module, "SQLAlchemyWorkflowTriggerLogRepository", _FakeLogRepo)
+    monkeypatch.setattr(async_workflow_tasks_module, "SQLAlchemyWorkflowTriggerExecutionRepository", _FakeExecRepo)
+    monkeypatch.setattr(async_workflow_tasks_module, "WorkflowAppGenerator", _FakeGenerator)
+    monkeypatch.setattr(async_workflow_tasks_module, "TriggerPostLayer", _FakePostLayer)
+
+    async_workflow_tasks_module._execute_workflow_common(
+        WorkflowTaskData(workflow_trigger_log_id="log-1"),
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+
+    assert recorder.app_runs == [(app.tenant_id, app.id)]
+
+
+def test_plugin_app_invocation_records_app_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = _SpyRecorder()
+    app = _app(mode=AppMode.COMPLETION)
+    end_user = SimpleNamespace(id="eu-1")
+
+    service = PluginAppInvocationService(
+        session_factory=MagicMock(spec=sessionmaker),
+        execution_driver=MagicMock(),
+        end_users=SimpleNamespace(get_or_create_end_user=lambda *_a: end_user),  # type: ignore[arg-type]
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+    monkeypatch.setattr(service, "_get_app", lambda _app_id, _tenant_id: app)
+    monkeypatch.setattr(service, "invoke_completion_app", lambda *_a: {"answer": "ok"})
+
+    result = service.invoke_app(
+        app_id=app.id,
+        user_id="",
+        tenant_id=app.tenant_id,
+        conversation_id=None,
+        query=None,
+        stream=False,
+        inputs={},
+        files=[],
+        session=MagicMock(spec=Session),
+    )
+
+    assert result == {"answer": "ok"}
+    assert recorder.app_runs == [(app.tenant_id, app.id)]
+
+
+def test_message_more_like_this_generator_records_app_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = _SpyRecorder()
+    tenant_id = str(uuid4())
+    app_id = str(uuid4())
+
+    class _FakeCompletionGen:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def generate_from_entity(self, _entity: object, **_kwargs: object) -> dict[str, object]:
+            return {"answer": "more"}
+
+    monkeypatch.setattr(
+        "services.message_more_like_this_generator.CompletionAppConfigManager.get_app_config_from_dict",
+        lambda **_kw: MagicMock(),
+    )
+    monkeypatch.setattr(
+        "services.message_more_like_this_generator.ModelConfigConverter.convert",
+        lambda _cfg: MagicMock(),
+    )
+    monkeypatch.setattr(
+        "services.message_more_like_this_generator.CompletionAppGenerateEntity",
+        lambda **kw: SimpleNamespace(**kw),
+    )
+    monkeypatch.setattr(
+        "services.message_more_like_this_generator.CompletionAppGenerator",
+        _FakeCompletionGen,
+    )
+    monkeypatch.setattr("services.message_more_like_this_generator.db.session.remove", lambda: None)
+
+    generator = MessageMoreLikeThisGenerator(
+        session_factory=MagicMock(spec=sessionmaker),
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        run_recency=recorder,
+    )
+    source = MoreLikeThisSource(
+        app_id=app_id,
+        tenant_id=tenant_id,
+        query="hello",
+        inputs={},
+        files=(),
+        current_feature_config='{"enabled": true}',
+        historical_model_config_id="cfg-1",
+    )
+
+    flask_app = Flask("test-more-like-this")
+    with flask_app.app_context():
+        result = generator.generate(
+            source=source,
+            actor=MessageAccount(account_id="acc-1"),
+            model_config={},
+            streaming=False,
+        )
+
+    assert result == {"answer": "more"}
+    assert recorder.app_runs == [(tenant_id, app_id)]
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "capture_eval", "binding_type", "agent_kind", "scope", "status", "expected"),
+    [
+        (
+            InvokeFrom.SERVICE_API,
+            False,
+            WorkflowAgentBindingType.ROSTER_AGENT,
+            AgentKind.DIFY_AGENT,
+            AgentScope.ROSTER,
+            AgentStatus.ACTIVE,
+            True,
+        ),
+        (
+            InvokeFrom.DEBUGGER,
+            False,
+            WorkflowAgentBindingType.ROSTER_AGENT,
+            AgentKind.DIFY_AGENT,
+            AgentScope.ROSTER,
+            AgentStatus.ACTIVE,
+            False,
+        ),
+        (
+            InvokeFrom.SERVICE_API,
+            True,  # Evaluation
+            WorkflowAgentBindingType.ROSTER_AGENT,
+            AgentKind.DIFY_AGENT,
+            AgentScope.ROSTER,
+            AgentStatus.ACTIVE,
+            False,
+        ),
+        (
+            InvokeFrom.SERVICE_API,
+            False,
+            WorkflowAgentBindingType.INLINE_AGENT,
+            AgentKind.DIFY_AGENT,
+            AgentScope.WORKFLOW_ONLY,
+            AgentStatus.ACTIVE,
+            False,
+        ),
+        (
+            InvokeFrom.SERVICE_API,
+            False,
+            WorkflowAgentBindingType.ROSTER_AGENT,
+            AgentKind.EXTERNAL_A2A,
+            AgentScope.ROSTER,
+            AgentStatus.ACTIVE,
+            False,
+        ),
+        (
+            InvokeFrom.SERVICE_API,
+            False,
+            WorkflowAgentBindingType.ROSTER_AGENT,
+            AgentKind.DIFY_AGENT,
+            AgentScope.ROSTER,
+            AgentStatus.ARCHIVED,
+            False,
+        ),
+    ],
+)
+def test_dify_agent_node_records_production_roster_agent_after_create_run(
+    invoke_from: InvokeFrom,
+    capture_eval: bool,
+    binding_type: WorkflowAgentBindingType,
+    agent_kind: AgentKind,
+    scope: AgentScope,
+    status: AgentStatus,
+    expected: bool,
+) -> None:
+    tenant_id = str(uuid4())
+    agent_id = str(uuid4())
+    recorded: list[tuple[str, str]] = []
+
+    dify_ctx = DifyRunContext(
+        tenant_id=tenant_id,
+        app_id=str(uuid4()),
+        user_id="user-1",
+        user_from=UserFrom.END_USER,
+        invoke_from=invoke_from,
+        capture_agent_evaluation_trace=capture_eval,
+    )
+    bundle = SimpleNamespace(
+        binding=SimpleNamespace(id="bind-1", binding_type=binding_type, node_job_config_dict={}),
+        agent=SimpleNamespace(
+            id=agent_id,
+            agent_kind=agent_kind,
+            scope=scope,
+            status=status,
+            backing_app_id=None,  # Unbacked native Roster Agent
+        ),
+        snapshot=SimpleNamespace(id="snap-1", home_snapshot_id=None),
+    )
+
+    node = DifyAgentNode(
+        node_id="agent-node-1",
+        data=DifyAgentNodeData(title="Agent", version="2", agent_node_kind="dify_agent"),
+        init_params=InitParams(
+            workflow_id="wf-1",
+            graph_config={"nodes": [], "edges": []},
+            run_context={DIFY_RUN_CONTEXT_KEY: dify_ctx.model_dump(mode="json")},
+            call_depth=0,
+        ),
+        runtime_state=SimpleNamespace(variable_pool=MagicMock()),  # type: ignore[arg-type]
+        binding_resolver=SimpleNamespace(resolve=lambda **_kw: bundle),  # type: ignore[arg-type]
+        runtime_request_builder=SimpleNamespace(  # type: ignore[arg-type]
+            build=lambda _ctx: SimpleNamespace(
+                request=MagicMock(),
+                redacted_request={},
+                metadata={},
+                available_tools=[],
+                tool_labels={},
+            )
+        ),
+        agent_backend_client=SimpleNamespace(  # type: ignore[arg-type]
+            create_run=lambda _req: SimpleNamespace(run_id="run-1", status="running")
+        ),
+        event_adapter=MagicMock(),
+        output_adapter=MagicMock(),
+        type_checker=MagicMock(),
+        failure_orchestrator=MagicMock(),
+        session_store=SimpleNamespace(  # type: ignore[arg-type]
+            load_existing_node_execution_scope=lambda **_kw: None,
+            load_or_create_node_execution_session=lambda _scope, **_kw: SimpleNamespace(
+                binding_id="wb-1",
+                backend_binding_ref="ref-1",
+                session_snapshot=None,
+            ),
+        ),
+        record_roster_agent_run=lambda t, a: recorded.append((t, a)),
+    )
+    node.bind_execution_id("exec-1")
+    node.runtime_state.variable_pool.get.return_value = None  # type: ignore[attr-defined]
+    node._build_evaluation_trace_collector = lambda **_kw: None  # type: ignore[method-assign]
+
+    def _stop_stream(*_args: object, **_kwargs: object) -> Generator[object]:
+        raise RuntimeError("stop-after-create-run")
+        yield  # pragma: no cover
+
+    node._consume_event_stream = _stop_stream  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="stop-after-create-run"):
+        list(node._run_inner(inputs={}, process_data={}, metadata={}))
+
+    assert recorded == ([(tenant_id, agent_id)] if expected else [])
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "capture_eval", "is_resume", "expected"),
+    [
+        (InvokeFrom.SERVICE_API, False, False, True),
+        (InvokeFrom.SERVICE_API, False, True, False),
+        (InvokeFrom.DEBUGGER, False, False, False),
+        (InvokeFrom.SERVICE_API, True, False, False),
+    ],
+)
+def test_workflow_tool_container_handler_records_initial_production_child_app(
+    monkeypatch: pytest.MonkeyPatch,
+    invoke_from: InvokeFrom,
+    capture_eval: bool,
+    is_resume: bool,
+    expected: bool,
+) -> None:
+    tenant_id = str(uuid4())
+    child_app_id = str(uuid4())
+    child_wf_id = str(uuid4())
+    recorded: list[tuple[str, str]] = []
+
+    run_context = DifyRunContext(
+        tenant_id=tenant_id,
+        app_id=str(uuid4()),
+        user_id="user-1",
+        user_from=UserFrom.END_USER,
+        invoke_from=invoke_from,
+        capture_agent_evaluation_trace=capture_eval,
+    )
+    parent_node = SimpleNamespace(
+        workflow_id=str(uuid4()),
+        run_context={DIFY_RUN_CONTEXT_KEY: run_context},
+    )
+    parent_factory = SimpleNamespace(knowledge_retrieval=MagicMock())
+    parent_frame = SimpleNamespace(
+        graph=SimpleNamespace(nodes={"tool-1": parent_node}, node_factory=parent_factory),
+        state=SimpleNamespace(
+            start_at=0.0,
+            graph_execution=SimpleNamespace(
+                get_or_create_node_execution=lambda **_kw: SimpleNamespace(execution_id="e1")
+            ),
+        ),
+    )
+
+    frame_registry = MagicMock(spec=FrameRegistry)
+    frame_registry.__getitem__.return_value = parent_frame
+    frame_registry.create.return_value = SimpleNamespace(frame_id="child-frame")
+
+    source = SimpleNamespace(app_id=child_app_id, workflow_id=child_wf_id, graph_config={"nodes": []})
     handler = WorkflowToolContainerHandler(
         frame_registry,
-        sources={source_wf_id: source},  # type: ignore[dict-item]
-        event_listener_factory=None,  # Recording must still attach when persistence listener is absent.
-        execution_context_factory=_exec_ctx,
-    )
-    monkeypatch.setattr(handler, "_build_variable_pool", lambda **_: MagicMock())
-    monkeypatch.setattr(handler, "_build_runtime_state", lambda **_: MagicMock())
-
-    run_state = SimpleNamespace(frame_id="root", node_id="tool-node", invocation_id="inv-1")
-    payload = SimpleNamespace(source_workflow_id=source_wf_id, source_app_id=source_app_id, call_depth=1)
-
-    with _exec_ctx():
-        handler._create_frame(
-            run_state=run_state,  # type: ignore[arg-type]
-            payload=payload,  # type: ignore[arg-type]
-            frame_id="child-initial",
-            runtime_data=None,
-        )
-        # Resumed frame (runtime_data is not None) must NOT record a new start.
-        handler._create_frame(
-            run_state=run_state,  # type: ignore[arg-type]
-            payload=payload,  # type: ignore[arg-type]
-            frame_id="child-resumed",
-            runtime_data=MagicMock(),
-        )
-
-    assert "child-initial" in handler._event_listeners
-    assert "child-resumed" not in handler._event_listeners
-
-    t_retry = T0 + timedelta(seconds=1)
-    t_start = T0 + timedelta(seconds=2)
-    t_second = T0 + timedelta(seconds=3)
-
-    retry_event = NodeRunRetryEvent(
-        id="exec-1",
-        node_id=root_node_id,
-        node_type="start",  # type: ignore[arg-type]
-        node_title="Start",
-        start_at=t_retry,
-        error="transient",
-        retry_index=1,
-        node_run_result=NodeRunResult(
-            status=WorkflowNodeExecutionStatus.RETRY,
-            process_data={"__dify_workflow_tool_child__": {"frame_id": "child-initial", "container_metadata": {}}},
-        ),
-    )
-    start_event = NodeRunStartedEvent(
-        id="exec-1",
-        node_id=root_node_id,
-        node_type="start",  # type: ignore[arg-type]
-        node_title="Start",
-        start_at=t_start,
-        node_run_result=NodeRunResult(
-            status=WorkflowNodeExecutionStatus.RUNNING,
-            process_data={"__dify_workflow_tool_child__": {"frame_id": "child-initial", "container_metadata": {}}},
-        ),
-    )
-    second_start_event = NodeRunStartedEvent(
-        id="exec-2",
-        node_id=root_node_id,
-        node_type="start",  # type: ignore[arg-type]
-        node_title="Start",
-        start_at=t_second,
-        node_run_result=NodeRunResult(
-            status=WorkflowNodeExecutionStatus.RUNNING,
-            process_data={"__dify_workflow_tool_child__": {"frame_id": "child-initial", "container_metadata": {}}},
-        ),
+        sources={child_wf_id: source},  # type: ignore[dict-item]
+        record_app_run=lambda t, a: recorded.append((t, a)),
     )
 
-    # Deliver events on a fresh dispatcher thread with NO ContextVar set.
-    def _dispatch() -> None:
-        assert collecting_run_starts() is False
-        handler.should_emit(event=retry_event)
-        handler.should_emit(event=start_event)
-        handler.should_emit(event=second_start_event)
+    class _DummyFactory:
+        def __init__(self, **_kw: object) -> None:
+            pass
 
-    thread = threading.Thread(target=_dispatch)
-    thread.start()
-    thread.join()
+        @classmethod
+        def from_graph_init_context(cls, **_kw: object) -> _DummyFactory:
+            return cls()
 
-    assert recorded == [RunStart("tenant-1", ResourceKey(ResourceKind.APP, source_app_id), t_start)]
+    monkeypatch.setattr("core.workflow.workflow_tool_container_handler.get_default_root_node_id", lambda _cfg: "start")
+    monkeypatch.setattr(handler, "_build_variable_pool", lambda **_kw: MagicMock())
+    monkeypatch.setattr(handler, "_build_runtime_state", lambda **_kw: MagicMock())
+    monkeypatch.setattr("core.workflow.workflow_tool_container_handler.DifyNodeFactory", _DummyFactory)
+    monkeypatch.setattr("core.workflow.workflow_tool_container_handler.Graph.init", lambda **_kw: MagicMock())
 
-
-def test_agent_node_consumes_original_run_started_timestamp_once() -> None:
-    """AgentNode stream consumer invokes on_run_started with original event created_at once, even on replay."""
-    t_orig = datetime(2026, 12, 1, 11, 0, 0, 123456, tzinfo=UTC)
-    t_replay = datetime(2026, 12, 1, 11, 5, 0, tzinfo=UTC)
-
-    events = [
-        RunStartedEvent(id="e1", run_id="r1", created_at=t_orig),
-        RunStartedEvent(id="e2", run_id="r1", created_at=t_replay),
-        RunSucceededEvent(
-            id="e3",
-            run_id="r1",
-            created_at=t_replay,
-            data=RunSucceededEventData(output="ok", session_snapshot=SessionSnapshot()),
-        ),
-    ]
-
-    node = object.__new__(DifyAgentNode)
-    node._node_id = "agent-node-1"
-    node._is_graph_aborted = lambda: False  # type: ignore[method-assign]
-    node._event_adapter = AgentBackendRunEventAdapter()
-    node._agent_backend_client = SimpleNamespace(stream_events=lambda *_args, **_kwargs: iter(events))  # type: ignore[assignment]
-
-    seen: list[datetime] = []
-    gen = node._read_event_stream(
-        "r1",
+    run_state = CustomContainerRunState(
+        invocation_id="inv-1",
+        frame_id="root",
+        node_id="tool-1",
+        payload="{}",
+        started_at=0.0,
+    )
+    payload = WorkflowToolContainerPayload(
+        source_app_id=child_app_id,
+        source_workflow_id=child_wf_id,
+        source_workflow_version="1",
+        call_depth=1,
+        inputs_for_log={},
         inputs={},
-        process_data={},
-        metadata={},
-        stream_text=False,
-        projector=None,
-        on_run_started=seen.append,
     )
-    with pytest.raises(StopIteration) as stop:
-        next(gen)
-    terminal, exhausted = stop.value.value
-    assert isinstance(terminal, AgentBackendRunSucceededInternalEvent)
-    assert exhausted is None
-    assert seen == [t_orig]
 
-
-def test_agent_app_runner_run_started_callback_is_one_shot(monkeypatch: pytest.MonkeyPatch) -> None:
-    """AgentAppRunner invokes on_run_started once with the original backend event timestamp."""
-    t_orig = datetime(2026, 12, 1, 11, 10, 0, 654321, tzinfo=UTC)
-    t_dup = datetime(2026, 12, 1, 11, 11, 0, tzinfo=UTC)
-
-    events = [
-        RunStartedEvent(id="e1", run_id="r1", created_at=t_orig),
-        RunStartedEvent(id="e2", run_id="r1", created_at=t_dup),
-        RunSucceededEvent(
-            id="e3",
-            run_id="r1",
-            created_at=t_dup,
-            data=RunSucceededEventData(output="done", session_snapshot=SessionSnapshot()),
-        ),
-    ]
-
-    monkeypatch.setattr("core.app.apps.agent_app.app_runner._AgentProcessRecorder", MagicMock())
-    runner = object.__new__(AgentAppRunner)
-    runner._agent_backend_client = SimpleNamespace(stream_events=lambda *_args, **_kwargs: iter(events))  # type: ignore[assignment]
-    runner._event_adapter = AgentBackendRunEventAdapter()
-    runner._text_delta_debounce_seconds = 0.0
-
-    seen: list[datetime] = []
-    queue_manager = SimpleNamespace(is_stopped=lambda: False)
-    terminal, _ = runner._consume_stream(
-        "r1",
-        dify_context=MagicMock(),
-        message_id="m1",
-        queue_manager=queue_manager,  # type: ignore[arg-type]
-        query="hi",
-        model_name="gpt-4",
-        session_scope=MagicMock(),
-        binding_id="b1",
-        on_run_started=seen.append,
+    handler._create_frame(
+        run_state=run_state,
+        payload=payload,
+        frame_id="child-frame",
+        runtime_data=MagicMock() if is_resume else None,
     )
-    assert isinstance(terminal, AgentBackendRunSucceededInternalEvent)
-    assert seen == [t_orig]
 
-
-def test_flush_task_respects_nonblocking_lock_and_suppresses_lock_release_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """flush_app_run_recency skips when locked, flushes when acquired, and suppresses LockError on release."""
-    flushed_calls: list[int] = []
-    fake_services = SimpleNamespace(
-        apps=SimpleNamespace(run_recency=SimpleNamespace(flush=lambda: flushed_calls.append(1) or 3))
-    )
-    monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: fake_services)
-
-    # Case 1: Lock already held -> skip without calling flush.
-    held_lock = MagicMock()
-    held_lock.acquire.return_value = False
-    lock_calls: list[tuple[str, bool]] = []
-
-    def _fake_lock_held(name: str, *, timeout: float, blocking: bool) -> MagicMock:
-        del timeout
-        lock_calls.append((name, blocking))
-        return held_lock
-
-    monkeypatch.setattr("schedule.flush_app_run_recency_task.redis_client.lock", _fake_lock_held)
-    flush_app_run_recency()
-    assert lock_calls == [(FLUSH_LOCK_NAME, False)]
-    assert flushed_calls == []
-    held_lock.release.assert_not_called()
-
-    # Case 2: Lock acquired, release raises LockError (e.g. expired) -> flush still completes cleanly.
-    acquired_lock = MagicMock()
-    acquired_lock.acquire.return_value = True
-    acquired_lock.release.side_effect = LockError("lock expired")
-    monkeypatch.setattr(
-        "schedule.flush_app_run_recency_task.redis_client.lock",
-        lambda *_args, **_kwargs: acquired_lock,
-    )
-    flush_app_run_recency()
-    assert flushed_calls == [1]
-    acquired_lock.release.assert_called_once()
+    assert recorded == ([(tenant_id, child_app_id)] if expected else [])

@@ -24,7 +24,6 @@ from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition, WebAppAccessMode
-from extensions.app_run_start import RUN_START_RECORDER
 from extensions.application_services.account import AccountServices, build_account_services
 from extensions.application_services.agent import (
     AgentAppServices,
@@ -669,7 +668,7 @@ def build_application_services(
         workspaces=workspace_repository,
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
     )
-    app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
+    app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval, run_recency=apps.run_recency)
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
     app_scoped_end_users = AppScopedEndUserServices(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
@@ -740,6 +739,7 @@ def build_application_services(
         provider_loader=trigger_providers,
         workflow_queries=app_definition_repository,
         mark_rate_limited=apps.trigger_status.mark_tenant_triggers_rate_limited,
+        run_recency=apps.run_recency,
         trigger_end_users=AppScopedTriggerEndUsers(
             end_users=AppScopedEndUserService(end_users=app_scoped_end_user_repository)
         ),
@@ -860,6 +860,7 @@ def build_application_services(
             execution_driver=WorkflowRunAgg.run,
             end_users=app_scoped_end_users.commands,
             knowledge_retrieval=knowledge.retrieval,
+            run_recency=apps.run_recency,
         ),
         plugin_nodes=PluginNodeInvocationService(
             workflow=workflow_service,
@@ -1035,6 +1036,7 @@ def build_application_services(
             generator=MessageMoreLikeThisGenerator(
                 session_factory=database_client,
                 knowledge_retrieval=knowledge.retrieval,
+                run_recency=apps.run_recency,
             ),
         ),
         message_suggested_questions=MessageSuggestedQuestionsService(
@@ -1183,8 +1185,6 @@ def init_app(app: Flask) -> None:
         redis=redis_client,
     )
     app.extensions[_EXTENSION_KEY] = services
-    if dify_config.ENABLE_APP_RUN_RECENCY:
-        app.extensions[RUN_START_RECORDER] = services.apps.run_recency.record
     app_moderation: AppModerationPort = AppModeration()
     app.extensions["app_moderation"] = app_moderation
     bind_tracing(app, scopes=StoredPolicyTraceScopes(services.tracing.scopes), hooks=services.tracing.hooks)

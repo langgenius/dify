@@ -15,8 +15,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
-from repositories.app.run_recency_buffer import RedisRunStartBuffer
-from repositories.app.run_recency_repository import AppRunRecencyRepository
+from repositories.app.run_recency_repository import AppRunRecencyRepository, RedisRunRecencyThrottle
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -109,7 +108,15 @@ def build_app_services(
             workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker=database_client),
             now=naive_utc_now,
         ),
-        run_recency=AppRunRecencyService(RedisRunStartBuffer(redis), AppRunRecencyRepository(database_client)),
+        run_recency=AppRunRecencyService(
+            throttle=RedisRunRecencyThrottle(
+                redis,
+                ttl_seconds=lambda: dify_config.APP_RUN_RECENCY_THROTTLE_SECONDS,
+            ),
+            store=AppRunRecencyRepository(database_client),
+            now=naive_utc_now,
+            enabled=lambda: dify_config.ENABLE_APP_RUN_RECENCY,
+        ),
         triggers=triggers,
         trigger_status=AppTriggerService(triggers=triggers),
         # Retain the session only within the caller's publication transaction.

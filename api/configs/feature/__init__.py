@@ -131,6 +131,17 @@ class AppExecutionConfig(BaseSettings):
         ge=1,
     )
 
+    ENABLE_APP_RUN_RECENCY: bool = Field(
+        description="Record throttled production last_run_at timestamps for Apps and Roster Agents",
+        default=True,
+    )
+    APP_RUN_RECENCY_THROTTLE_SECONDS: NonNegativeInt = Field(
+        description=(
+            "Minimum seconds between last_run_at database updates per App or Roster Agent (0 disables throttle)"
+        ),
+        default=300,
+    )
+
 
 class CodeExecutionSandboxConfig(BaseSettings):
     """
@@ -1650,11 +1661,6 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Maximum schedules to dispatch per tick (0=unlimited, circuit breaker)",
         default=0,
     )
-
-    ENABLE_APP_RUN_RECENCY: bool = Field(
-        default=True, description="Collect and flush production App and Roster Agent starts"
-    )
-    APP_RUN_RECENCY_FLUSH_INTERVAL: int = Field(default=15, ge=1, description="Minutes between App run recency flushes")
 
     # API token last_used_at batch update
     ENABLE_API_TOKEN_LAST_USED_UPDATE_TASK: bool = Field(

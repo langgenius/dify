@@ -1,12 +1,12 @@
-"""Domain contract tests for canonical quota recency ranking."""
+"""Unit tests for pure workspace quota recency ranking invariants."""
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from domain.app.run_recency import QuotaCandidate, ResourceKey, ResourceKind, RunStart, rank_candidates
+from domain.app.run_recency import QuotaCandidate, ResourceKey, ResourceKind, rank_candidates
 
-T0 = datetime(2026, 12, 1, 10, 0, 0)
+T0 = datetime(2026, 12, 1, 12, 0, 0)
 
 
 def _candidate(
@@ -16,7 +16,7 @@ def _candidate(
     status: str = "normal",
     last_run_at: datetime | None = None,
     updated_at: datetime = T0,
-    created_at: datetime = T0,
+    created_at: datetime = T0 - timedelta(days=1),
 ) -> QuotaCandidate:
     return QuotaCandidate(
         resource=ResourceKey(kind, resource_id),
@@ -27,106 +27,118 @@ def _candidate(
     )
 
 
-def test_rank_candidates_orders_by_effective_recency_nulls_last_then_tie_breakers() -> None:
-    """Verify full ordering: last_run_at DESC NULLS LAST, updated_at DESC, created_at DESC, id ASC, kind ASC."""
-    t_recent = T0 + timedelta(minutes=10)
-    t_older = T0 + timedelta(minutes=5)
-
-    # All distinct tie-breaker tiers in scrambled input order.
-    c_never_edited_old = _candidate(
-        ResourceKind.APP, "app-z", last_run_at=None, updated_at=T0, created_at=T0 - timedelta(hours=2)
+def test_rank_candidates_orders_by_last_run_at_nulls_last_then_edit_created_id() -> None:
+    """Canonical order: last_run_at DESC NULLS LAST, updated_at DESC, created_at DESC, id ASC, kind ASC."""
+    newest_run = _candidate(
+        ResourceKind.ROSTER_AGENT,
+        "z-agent",
+        status="active",
+        last_run_at=T0 + timedelta(minutes=10),
+        updated_at=T0 - timedelta(days=30),
+        created_at=T0 - timedelta(days=60),
     )
-    c_never_edited_new = _candidate(
+    older_run_newer_edit = _candidate(
         ResourceKind.APP,
-        "app-y",
+        "a-app",
+        last_run_at=T0 + timedelta(minutes=5),
+        updated_at=T0 + timedelta(hours=1),
+        created_at=T0 - timedelta(days=10),
+    )
+    older_run_older_edit = _candidate(
+        ResourceKind.APP,
+        "b-app",
+        last_run_at=T0 + timedelta(minutes=5),
+        updated_at=T0,
+        created_at=T0 - timedelta(days=10),
+    )
+    unrun_recent_edit = _candidate(
+        ResourceKind.APP,
+        "unrun-edited",
         last_run_at=None,
-        updated_at=T0 + timedelta(hours=5),
-        created_at=T0 + timedelta(hours=5),
+        updated_at=T0 + timedelta(days=1),
+        created_at=T0 - timedelta(days=5),
     )
-    c_run_older_micro = _candidate(
-        ResourceKind.APP, "app-micro-older", last_run_at=t_older + timedelta(microseconds=100)
+    unrun_tie_newer_created = _candidate(
+        ResourceKind.ROSTER_AGENT,
+        "tie-z",
+        status="active",
+        last_run_at=None,
+        updated_at=T0,
+        created_at=T0 - timedelta(hours=1),
     )
-    c_run_newer_micro = _candidate(
-        ResourceKind.APP, "app-micro-newer", last_run_at=t_older + timedelta(microseconds=101)
+    unrun_tie_id_a = _candidate(
+        ResourceKind.APP,
+        "tie-a",
+        last_run_at=None,
+        updated_at=T0,
+        created_at=T0 - timedelta(hours=2),
     )
-    c_tie_id_b = _candidate(ResourceKind.APP, "id-b", last_run_at=t_recent, updated_at=T0, created_at=T0)
-    c_tie_id_a_app = _candidate(ResourceKind.APP, "id-a", last_run_at=t_recent, updated_at=T0, created_at=T0)
-    c_tie_id_a_agent = _candidate(
-        ResourceKind.ROSTER_AGENT, "id-a", status="active", last_run_at=t_recent, updated_at=T0, created_at=T0
-    )
-    c_tie_created_newer = _candidate(
-        ResourceKind.APP, "id-z", last_run_at=t_recent, updated_at=T0, created_at=T0 + timedelta(seconds=1)
-    )
-    c_tie_updated_newer = _candidate(
-        ResourceKind.APP, "id-w", last_run_at=t_recent, updated_at=T0 + timedelta(seconds=1), created_at=T0
+    unrun_tie_id_b = _candidate(
+        ResourceKind.APP,
+        "tie-b",
+        last_run_at=None,
+        updated_at=T0,
+        created_at=T0 - timedelta(hours=2),
     )
 
     ranked = rank_candidates(
         [
-            c_never_edited_old,
-            c_never_edited_new,
-            c_run_older_micro,
-            c_run_newer_micro,
-            c_tie_id_b,
-            c_tie_id_a_app,
-            c_tie_id_a_agent,
-            c_tie_created_newer,
-            c_tie_updated_newer,
-        ],
-        pending={},
+            unrun_tie_id_b,
+            unrun_recent_edit,
+            older_run_older_edit,
+            unrun_tie_id_a,
+            newest_run,
+            unrun_tie_newer_created,
+            older_run_newer_edit,
+        ]
     )
 
-    assert [item.resource for item in ranked] == [
-        c_tie_updated_newer.resource,
-        c_tie_created_newer.resource,
-        c_tie_id_a_agent.resource,  # "agent" < "app" for equal id
-        c_tie_id_a_app.resource,
-        c_tie_id_b.resource,
-        c_run_newer_micro.resource,
-        c_run_older_micro.resource,
-        c_never_edited_new.resource,
-        c_never_edited_old.resource,
+    assert [c.resource for c in ranked] == [
+        newest_run.resource,
+        older_run_newer_edit.resource,
+        older_run_older_edit.resource,
+        unrun_recent_edit.resource,
+        unrun_tie_newer_created.resource,
+        unrun_tie_id_a.resource,
+        unrun_tie_id_b.resource,
     ]
 
 
-def test_rank_candidates_merges_pending_monotonically_and_ignores_unknown_keys() -> None:
-    """Pending starts advance None or older persisted times, never downgrade newer ones, and never add unknowns."""
-    t1 = T0 + timedelta(minutes=1)
-    t2 = T0 + timedelta(minutes=2)
-    t3 = T0 + timedelta(minutes=3)
-
-    unrun_agent = _candidate(ResourceKind.ROSTER_AGENT, "agent-1", status="active", last_run_at=None)
-    persisted_app = _candidate(ResourceKind.APP, "app-1", last_run_at=t2)
-    stale_pending_app = _candidate(ResourceKind.APP, "app-2", last_run_at=t3)
-
-    ranked = rank_candidates(
-        [persisted_app, unrun_agent, stale_pending_app],
-        pending={
-            unrun_agent.resource: t3 + timedelta(seconds=5),
-            persisted_app.resource: t3 + timedelta(seconds=1),
-            stale_pending_app.resource: t1,
-            ResourceKey(ResourceKind.ROSTER_AGENT, "external-not-in-pool"): t3 + timedelta(hours=1),
-        },
+def test_unrun_recent_edit_never_outranks_actual_run() -> None:
+    """Editing an unrun resource never substitutes updated_at for last_run_at."""
+    old_run = _candidate(
+        ResourceKind.APP,
+        "ran-once",
+        last_run_at=T0 - timedelta(days=180),
+        updated_at=T0 - timedelta(days=180),
+        created_at=T0 - timedelta(days=180),
+    )
+    freshly_edited_unrun = _candidate(
+        ResourceKind.APP,
+        "never-ran",
+        last_run_at=None,
+        updated_at=T0 + timedelta(days=10),
+        created_at=T0 + timedelta(days=10),
     )
 
-    assert [(c.resource, c.last_run_at) for c in ranked] == [
-        (unrun_agent.resource, t3 + timedelta(seconds=5)),
-        (persisted_app.resource, t3 + timedelta(seconds=1)),
-        (stale_pending_app.resource, t3),
-    ]
+    ranked = rank_candidates([freshly_edited_unrun, old_run])
+    assert [c.resource.id for c in ranked] == ["ran-once", "never-ran"]
+    assert ranked[1].last_run_at is None
 
 
-def test_domain_rejects_timezone_aware_datetimes() -> None:
-    aware = datetime(2026, 12, 1, 10, 0, 0, tzinfo=UTC)
-    key = ResourceKey(ResourceKind.APP, "app-1")
+def test_tie_breaker_uses_kind_asc_when_all_other_keys_match() -> None:
+    agent = _candidate(ResourceKind.ROSTER_AGENT, "same-id", last_run_at=T0, updated_at=T0, created_at=T0)
+    app = _candidate(ResourceKind.APP, "same-id", last_run_at=T0, updated_at=T0, created_at=T0)
 
-    with pytest.raises(ValueError, match="started_at"):
-        RunStart("tenant-1", key, aware)
+    ranked = rank_candidates([app, agent])
+    assert [c.resource.kind for c in ranked] == [ResourceKind.ROSTER_AGENT, ResourceKind.APP]
+
+
+def test_quota_candidate_rejects_timezone_aware_timestamps() -> None:
+    aware = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
     with pytest.raises(ValueError, match="last_run_at"):
-        QuotaCandidate(key, "normal", aware, T0, T0)
+        _candidate(ResourceKind.APP, "a", last_run_at=aware)
     with pytest.raises(ValueError, match="updated_at"):
-        QuotaCandidate(key, "normal", None, aware, T0)
+        _candidate(ResourceKind.APP, "a", updated_at=aware)
     with pytest.raises(ValueError, match="created_at"):
-        QuotaCandidate(key, "normal", None, T0, aware)
-    with pytest.raises(ValueError, match="pending timestamp"):
-        rank_candidates([_candidate(ResourceKind.APP, "app-1")], {key: aware})
+        _candidate(ResourceKind.APP, "a", created_at=aware)

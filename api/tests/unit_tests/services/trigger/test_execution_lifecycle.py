@@ -43,6 +43,7 @@ from models.workflow import Workflow
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
 )
+from services.app.run_recency import AppRunRecencyRecorder
 from services.errors.app import WorkflowNotFoundError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.trigger.execution_gateway import WorkflowTriggerExecutionGateway
@@ -507,11 +508,11 @@ def test_each_worker_entrypoint_uses_injected_retrieval_with_reliable_execution(
     monkeypatch: pytest.MonkeyPatch,
     task: Task[[dict[str, object]], None],
 ) -> None:
-    calls: list[tuple[WorkflowTaskData, KnowledgeRetriever]] = []
+    calls: list[tuple[WorkflowTaskData, KnowledgeRetriever, AppRunRecencyRecorder | None]] = []
     # Keep the PR's lease-protected retry pipeline; verify its composed retrieval dependency.
     monkeypatch.setattr(
         "tasks.async_workflow_tasks._execute_workflow_common",
-        lambda value, *, knowledge_retrieval: calls.append((value, knowledge_retrieval)),
+        lambda value, *, knowledge_retrieval, run_recency=None: calls.append((value, knowledge_retrieval, run_recency)),
     )
     redis = RedisClientWrapper()
     client = Redis()
@@ -533,7 +534,11 @@ def test_each_worker_entrypoint_uses_injected_retrieval_with_reliable_execution(
         else:
             app.extensions["application_services"] = previous
     assert len(calls) == 1
-    assert calls[0] == (WorkflowTaskData(workflow_trigger_log_id=execution.log.id), services.knowledge.retrieval)
+    assert calls[0] == (
+        WorkflowTaskData(workflow_trigger_log_id=execution.log.id),
+        services.knowledge.retrieval,
+        services.apps.run_recency,
+    )
 
 
 @pytest.mark.parametrize("actor_role", [CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER])

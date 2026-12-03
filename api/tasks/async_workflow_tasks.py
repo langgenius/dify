@@ -18,13 +18,13 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.db.session_factory import session_factory
-from extensions.app_run_start import observe_production_starts
 from extensions.ext_redis import redis_client
 from models.enums import WorkflowTriggerStatus
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
     SQLAlchemyWorkflowTriggerLogRepository,
 )
+from services.app.run_recency import AppRunRecencyRecorder
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.system_feature_service import SystemFeatureService
 from services.workflow.entities import TriggerData, WorkflowTaskData
@@ -180,9 +180,11 @@ def _hold_workflow_execution(trigger_log_id: str) -> Generator[_WorkflowExecutio
 def execute_workflow_professional(task_data_dict: dict[str, Any]) -> None:
     from extensions.ext_application_services import application_services
 
+    services = application_services()
     _execute_workflow_common(
         WorkflowTaskData.model_validate(task_data_dict),
-        knowledge_retrieval=application_services().knowledge.retrieval,
+        knowledge_retrieval=services.knowledge.retrieval,
+        run_recency=services.apps.run_recency,
     )
 
 
@@ -203,9 +205,11 @@ def execute_workflow_professional(task_data_dict: dict[str, Any]) -> None:
 def execute_workflow_team(task_data_dict: dict[str, Any]) -> None:
     from extensions.ext_application_services import application_services
 
+    services = application_services()
     _execute_workflow_common(
         WorkflowTaskData.model_validate(task_data_dict),
-        knowledge_retrieval=application_services().knowledge.retrieval,
+        knowledge_retrieval=services.knowledge.retrieval,
+        run_recency=services.apps.run_recency,
     )
 
 
@@ -226,9 +230,11 @@ def execute_workflow_team(task_data_dict: dict[str, Any]) -> None:
 def execute_workflow_sandbox(task_data_dict: dict[str, Any]) -> None:
     from extensions.ext_application_services import application_services
 
+    services = application_services()
     _execute_workflow_common(
         WorkflowTaskData.model_validate(task_data_dict),
-        knowledge_retrieval=application_services().knowledge.retrieval,
+        knowledge_retrieval=services.knowledge.retrieval,
+        run_recency=services.apps.run_recency,
     )
 
 
@@ -239,8 +245,12 @@ def _build_generator_args(trigger_data: TriggerData) -> WorkflowGeneratorArgsDic
     }
 
 
-@observe_production_starts()
-def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval: KnowledgeRetriever) -> None:
+def _execute_workflow_common(
+    task_data: WorkflowTaskData,
+    *,
+    knowledge_retrieval: KnowledgeRetriever,
+    run_recency: AppRunRecencyRecorder | None = None,
+) -> None:
     """Execute workflow with common logic and trigger log updates."""
     with session_factory.create_session() as session:
         trigger_log_repo = SQLAlchemyWorkflowTriggerLogRepository(session)
@@ -303,6 +313,8 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
 
             try:
                 app_model, workflow, user = models.get_execution_models(execution)
+                if run_recency is not None and not app_model.is_universal:
+                    run_recency.record_app(app_model.tenant_id, app_model.id)
                 generator = WorkflowAppGenerator(
                     execution_driver=WorkflowRunAgg.run,
                     knowledge_retrieval=knowledge_retrieval,
