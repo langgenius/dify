@@ -36,6 +36,7 @@ from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceSto
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
+from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
@@ -82,7 +83,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
@@ -3496,27 +3497,59 @@ class TestWorkflowServiceCases:
             # Assert
             assert result is None
 
-        def test_get_external_node_last_run_requests_current_binding(self, service: WorkflowService) -> None:
+        def test_get_external_node_last_run_clears_after_rebinding(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
             data = {
                 "type": "agent",
                 "version": "2",
                 "agent_node_kind": "external_a2a",
-                "agent_binding": {"agent_id": "agent-b"},
+                "agent_binding": {"agent_id": "agent-a", "binding_epoch": "epoch-a"},
             }
             graph = {"nodes": [{"id": "node-1", "data": data}], "edges": []}
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow(workflow_id="wf-1", graph=graph)
-            repository = MagicMock()
-            service._node_execution_service_repo = repository
-
-            assert service.get_node_last_run(app, workflow, "node-1") is repository.get_node_last_execution.return_value
-            repository.get_node_last_execution.assert_called_once_with(
-                tenant_id="tenant-1",
-                app_id="app-1",
-                workflow_id="wf-1",
-                node_id="node-1",
-                match_current_external_binding=True,
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(
+                workflow_id="wf-1", tenant_id=app.tenant_id, app_id=app.id, graph=graph
             )
+            binding = WorkflowAgentNodeBinding(
+                tenant_id=app.tenant_id,
+                app_id=app.id,
+                workflow_id=workflow.id,
+                workflow_version=workflow.version,
+                node_id="node-1",
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                node_job_config=WorkflowNodeJobConfig(),
+                agent_id="agent-a",
+                binding_epoch="epoch-a",
+            )
+            execution = WorkflowNodeExecutionModel(
+                tenant_id=app.tenant_id,
+                app_id=app.id,
+                workflow_id=workflow.id,
+                node_id="node-1",
+                node_type="agent",
+                title="External Agent",
+                index=1,
+                triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                execution_metadata=json.dumps({"agent_log": {"binding_epoch": "epoch-a"}}),
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by=workflow.created_by,
+            )
+            sqlite_session.add_all([app, workflow, binding, execution])
+            sqlite_session.commit()
+
+            last_run = service.get_node_last_run(app, workflow, "node-1")
+            assert last_run is not None
+            assert last_run.id == execution.id
+
+            binding.agent_id = "agent-b"
+            binding.binding_epoch = "epoch-b"
+            data["agent_binding"] = {"agent_id": "agent-b", "binding_epoch": "epoch-b"}
+            workflow.graph = json.dumps(graph)
+            sqlite_session.commit()
+
+            assert service.get_node_last_run(app, workflow, "node-1") is None
 
     # ===========================================================================
     # TestWorkflowServiceModuleLevelHelpers
