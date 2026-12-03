@@ -3,6 +3,8 @@
 from http import HTTPStatus
 
 import pytest
+from sqlalchemy import Engine, event
+from sqlalchemy.exc import OperationalError
 
 from models.agent import Agent, AgentConfigSnapshot, AgentStatus
 from tests.unit_tests.controllers.console.agent import test_api_access as api_access_tests
@@ -89,3 +91,22 @@ def test_call_target_pages_cards_and_saved_states(
     assert unavailable["name"] == reference["name"]
     inaccessible = harness.client.get(card_path, headers=harness.headers)
     assert inaccessible.status_code == HTTPStatus.NOT_FOUND, inaccessible.get_json()
+    assert inaccessible.get_json()["code"] == "not_found"
+
+
+def test_candidate_storage_failure_returns_generic_retryable_status(harness: Harness, sqlite_engine: Engine) -> None:
+    """The HTTP contract keeps a database read failure distinct from an opaque missing target."""
+    path = _composer(harness) + "/call-agents?kind=dify"
+
+    def break_catalog_query(_connection: object, _cursor: object, statement: str, *_rest: object) -> None:
+        if "JOIN agent_config_snapshots" in statement:
+            raise OperationalError(statement, None, RuntimeError("artificial catalog read failure"))
+
+    event.listen(sqlite_engine, "before_cursor_execute", break_catalog_query)
+    try:
+        response = harness.client.get(path, headers=harness.headers)
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", break_catalog_query)
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE, response.get_json()
+    assert response.get_json()["code"] == "internal_server_error"
+    assert "artificial catalog read failure" not in response.get_data(as_text=True)

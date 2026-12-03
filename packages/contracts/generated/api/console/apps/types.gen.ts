@@ -1638,8 +1638,8 @@ export type CallTargetListResponse = {
   items: Array<CallTargetListItem>
 }
 
-export type CallTargetReadUnavailableError = ErrorResponse & {
-  code: 'call_target_read_unavailable'
+export type InternalServerError = ErrorResponse & {
+  code: 'internal_server_error'
   status: 503
 }
 
@@ -1653,8 +1653,8 @@ export type CallTargetCardResponse = {
   target: CallTargetIdentity
 }
 
-export type CallTargetNotFoundError = ErrorResponse & {
-  code: 'call_target_not_found'
+export type NotFoundError = ErrorResponse & {
+  code: 'not_found'
   status: 404
 }
 
@@ -9968,7 +9968,7 @@ export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsData
 }
 
 export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsErrors = {
-  503: CallTargetReadUnavailableError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -10021,8 +10021,8 @@ export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKi
 
 export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardErrors =
   {
-    404: CallTargetNotFoundError | ErrorResponse
-    503: CallTargetReadUnavailableError | ErrorResponse
+    404: NotFoundError | ErrorResponse
+    503: InternalServerError | ErrorResponse
     default: ErrorResponse
   }
 

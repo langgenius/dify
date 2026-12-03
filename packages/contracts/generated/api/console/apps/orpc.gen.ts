@@ -20,8 +20,6 @@ import {
   zBillingOperationFailedError,
   zBillingUnavailableError,
   zBindingFileDownloadUnavailableError,
-  zCallTargetNotFoundError,
-  zCallTargetReadUnavailableError,
   zCompletionRequestError,
   zConversationLogExportFileNotFoundError,
   zConversationLogExportTaskNotFoundError,
@@ -31,6 +29,7 @@ import {
   zDraftWorkflowNotSyncError,
   zForbiddenError,
   zInspectorUnavailableError,
+  zInternalServerError,
   zInvalidComposerConfigError,
   zInvalidRosterAgentPackageError,
   zInvalidTracingConfigError,
@@ -52,6 +51,7 @@ import {
   zNoFileUploadedError,
   zNodeNotInWorkflowRunError,
   zNodeOutputNotDeclaredError,
+  zNotFoundError,
   zPaidPlanRequiredError,
   zPlaintextSecretNotAllowedError,
   zProviderNotInitializeError,
@@ -5055,8 +5055,8 @@ export const get81 = oc
     zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponse,
   )
   .errors({
-    call_target_not_found: { status: 404, data: zCallTargetNotFoundError },
-    call_target_read_unavailable: { status: 503, data: zCallTargetReadUnavailableError },
+    internal_server_error: { status: 503, data: zInternalServerError },
+    not_found: { status: 404, data: zNotFoundError },
   })
 
 export const card = {
@@ -5090,7 +5090,7 @@ export const get82 = oc
     }),
   )
   .output(zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponse)
-  .errors({ call_target_read_unavailable: { status: 503, data: zCallTargetReadUnavailableError } })
+  .errors({ internal_server_error: { status: 503, data: zInternalServerError } })
 
 export const callAgents = {
   get: get82,

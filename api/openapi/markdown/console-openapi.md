@@ -925,7 +925,7 @@ Stop a running Agent App chat message generation
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
-| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/composer/call-agents/references
@@ -960,8 +960,8 @@ Stop a running Agent App chat message generation
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
-| 404 | Not Found | **application/json**: [CallTargetNotFoundError](#calltargetnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
-| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/composer/candidates
@@ -5943,7 +5943,7 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
-| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references
@@ -5980,8 +5980,8 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
-| 404 | Not Found | **application/json**: [CallTargetNotFoundError](#calltargetnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
-| 503 | Service Unavailable | **application/json**: [CallTargetReadUnavailableError](#calltargetreadunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -26328,22 +26328,6 @@ Button styles for user actions.
 | has_more | boolean |  | Yes |
 | items | [ [CallTargetListItem](#calltargetlistitem) ] |  | Yes |
 
-#### CallTargetNotFoundError
-
-Call Agent target not found.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| CallTargetNotFoundError |  | Call Agent target not found. |  |
-
-#### CallTargetReadUnavailableError
-
-Unable to read Call Agent targets. Try again.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| CallTargetReadUnavailableError |  | Unable to read Call Agent targets. Try again. |  |
-
 #### CallTargetReferenceStatus
 
 | Name | Type | Description | Required |
@@ -32034,6 +32018,14 @@ The app is not available in this app library.
 | id | string (uuid) |  | No |
 | type | string, <br>**Default:** webapp |  | No |
 
+#### InternalServerError
+
+Unable to read Call Agent targets. Try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InternalServerError |  | Unable to read Call Agent targets. Try again. |  |
+
 #### InvalidAccountDeletionCodeError
 
 Invalid account deletion code.
@@ -36848,6 +36840,14 @@ Not Completion App
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | NotCompletionAppError |  | Not Completion App |  |
+
+#### NotFoundError
+
+Call Agent target not found.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| NotFoundError |  | Call Agent target not found. |  |
 
 #### NotOwnerError
 

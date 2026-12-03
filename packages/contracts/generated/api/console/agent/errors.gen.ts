@@ -202,18 +202,18 @@ const zAppSuggestedQuestionsAfterAnswerDisabledError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zCallTargetReadUnavailableError = /* @__PURE__ */ (() =>
+const zInternalServerError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
-      code: z.literal('call_target_read_unavailable'),
+      code: z.literal('internal_server_error'),
       status: z.literal(503),
     }),
   ))()
 
-const zCallTargetNotFoundError = /* @__PURE__ */ (() =>
+const zNotFoundError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
-      code: z.literal('call_target_not_found'),
+      code: z.literal('not_found'),
       status: z.literal(404),
     }),
   ))()
@@ -542,13 +542,11 @@ export const get6Errors = {
 }
 
 export const get8Errors = {
-  call_target_not_found: { status: 404, data: zCallTargetNotFoundError },
-  call_target_read_unavailable: { status: 503, data: zCallTargetReadUnavailableError },
+  internal_server_error: { status: 503, data: zInternalServerError },
+  not_found: { status: 404, data: zNotFoundError },
 }
 
-export const get9Errors = {
-  call_target_read_unavailable: { status: 503, data: zCallTargetReadUnavailableError },
-}
+export const get9Errors = { internal_server_error: { status: 503, data: zInternalServerError } }
 
 export const get10Errors = {
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },

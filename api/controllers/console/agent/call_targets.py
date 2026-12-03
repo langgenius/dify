@@ -41,7 +41,7 @@ register_response_schema_models(
 class CallTargetUnavailableHTTPError(BaseHTTPException):
     """Use the same Card error for absent, unauthorized, and unavailable targets."""
 
-    error_code = "call_target_not_found"
+    error_code = "not_found"
     description = "Call Agent target not found."
     code = HTTPStatus.NOT_FOUND
 
@@ -49,7 +49,7 @@ class CallTargetUnavailableHTTPError(BaseHTTPException):
 class CallTargetReadHTTPError(BaseHTTPException):
     """Indicate that a catalog read should be retried."""
 
-    error_code = "call_target_read_unavailable"
+    error_code = "internal_server_error"
     description = "Unable to read Call Agent targets. Try again."
     code = HTTPStatus.SERVICE_UNAVAILABLE
 

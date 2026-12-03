@@ -22,11 +22,10 @@ import {
   zAppUnavailableError,
   zAudioTooLargeError,
   zBindingFileDownloadUnavailableError,
-  zCallTargetNotFoundError,
-  zCallTargetReadUnavailableError,
   zCompletionRequestError,
   zForbiddenError,
   zInspectorUnavailableError,
+  zInternalServerError,
   zInvalidComposerConfigError,
   zInvalidTracingConfigError,
   zLogExportLimitReachedError,
@@ -36,6 +35,7 @@ import {
   zModelCurrentlyNotSupportError,
   zNoActiveBindingError,
   zNoAudioUploadedError,
+  zNotFoundError,
   zPaidPlanRequiredError,
   zPlaintextSecretNotAllowedError,
   zProviderNotInitializeError,
@@ -725,8 +725,8 @@ export const get8 = oc
   .input(z.object({ params: zGetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardPath }))
   .output(zGetAgentByAgentIdComposerCallAgentsByKindByTargetIdCardResponse)
   .errors({
-    call_target_not_found: { status: 404, data: zCallTargetNotFoundError },
-    call_target_read_unavailable: { status: 503, data: zCallTargetReadUnavailableError },
+    internal_server_error: { status: 503, data: zInternalServerError },
+    not_found: { status: 404, data: zNotFoundError },
   })
 
 export const card = {
@@ -760,7 +760,7 @@ export const get9 = oc
     }),
   )
   .output(zGetAgentByAgentIdComposerCallAgentsResponse)
-  .errors({ call_target_read_unavailable: { status: 503, data: zCallTargetReadUnavailableError } })
+  .errors({ internal_server_error: { status: 503, data: zInternalServerError } })
 
 export const callAgents = {
   get: get9,

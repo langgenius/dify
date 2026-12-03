@@ -1629,25 +1629,25 @@ export const zAgentVersionConflictError = zErrorResponse.and(
 )
 
 /**
- * CallTargetReadUnavailableError
+ * InternalServerError
  *
  * Unable to read Call Agent targets. Try again.
  */
-export const zCallTargetReadUnavailableError = zErrorResponse.and(
+export const zInternalServerError = zErrorResponse.and(
   z.object({
-    code: z.literal('call_target_read_unavailable'),
+    code: z.literal('internal_server_error'),
     status: z.literal(503),
   }),
 )
 
 /**
- * CallTargetNotFoundError
+ * NotFoundError
  *
  * Call Agent target not found.
  */
-export const zCallTargetNotFoundError = zErrorResponse.and(
+export const zNotFoundError = zErrorResponse.and(
   z.object({
-    code: z.literal('call_target_not_found'),
+    code: z.literal('not_found'),
     status: z.literal(404),
   }),
 )
