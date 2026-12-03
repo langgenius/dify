@@ -30,6 +30,7 @@ import { externalAgentDefaultWaitLimit, getExternalAgentDeclaredOutputs } from '
 import { ExternalAgentTaskField } from './task-field'
 import { isExternalAgentWorkflowPreviewData } from './types'
 import { useExternalAgentBinding } from './use-agent-binding'
+import { isExternalOutputDefaultValid } from './validation'
 import { ExternalAgentWaitLimit } from './wait-limit'
 
 const externalReservedOutputNames: ReadonlySet<string> = new Set()
@@ -242,6 +243,7 @@ export function ExternalAgentWorkflowPreviewPanel({
       <div className="border-b border-divider-subtle">
         <AgentOutputVariables
           disabled={nodesReadOnly}
+          isOutputDefaultValid={isExternalOutputDefaultValid}
           reservedOutputNames={externalReservedOutputNames}
           outputs={outputs}
           onChange={(agent_declared_outputs) => update({ agent_declared_outputs })}

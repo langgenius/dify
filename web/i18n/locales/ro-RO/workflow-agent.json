@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Introduceți un număr valid.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Introduceți un obiect JSON.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Valoare implicită",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Introduceți o valoare implicită care corespunde tipului declarat.",
   "nodes.agent.outputVars.delete": "Șterge {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Descriere",
   "nodes.agent.outputVars.descriptionPlaceholder": "Adaugă descriere",

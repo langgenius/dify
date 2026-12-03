@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "یک عدد معتبر وارد کنید.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "یک شیء JSON وارد کنید.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "مقدار پیش‌فرض",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "مقدار پیش‌فرضی وارد کنید که با نوع اعلام‌شده مطابقت داشته باشد.",
   "nodes.agent.outputVars.delete": "حذف {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "توضیحات",
   "nodes.agent.outputVars.descriptionPlaceholder": "افزودن توضیحات",
