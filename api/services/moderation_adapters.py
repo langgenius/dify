@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -202,6 +203,48 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
     return "\n".join(_message_text(message) for message in prompt_messages)
 
 
+def _is_json_payload_metadata(text: str) -> bool:
+    """Identify standalone URLs and recognizable base64 payloads among JSON string values."""
+    if re.fullmatch(r"(?i:(?:https?|ftp)://)\S+|(?i:data:[^,\s]*;base64,)[A-Za-z0-9+/]+={0,2}", text):
+        return True
+    # Short or alphanumeric-only strings are ambiguous without an explicit encoding marker.
+    return (
+        len(text) >= 128
+        and len(text) % 4 == 0
+        and re.search(r"[+/=]", text) is not None
+        and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", text) is not None
+    )
+
+
+def _json_input_text(text: str) -> str | None:
+    """Join readable values of a complete JSON object or array, or request raw-text fallback.
+
+    Preserve value order and duplicate-key values. Malformed JSON, excessive nesting,
+    and strings that cannot be encoded for the checker retain their original text.
+    """
+    if not text.lstrip().startswith(("{", "[")):
+        return None
+    try:
+        # Keep duplicate-key values and reject the decoder's non-JSON NaN and Infinity constants.
+        pending: list[object] = [
+            json.loads(text, object_pairs_hook=lambda pairs: [value for _, value in pairs], parse_constant=int)
+        ]
+    except (ValueError, RecursionError):
+        return None
+
+    parts: list[str] = []
+    while pending:
+        value = pending.pop()
+        if isinstance(value, list):
+            pending.extend(reversed(value))
+        elif isinstance(value, str):
+            value = value.strip()
+            if value and not _is_json_payload_metadata(value):
+                parts.append(value)
+    prose = "\n".join(parts)
+    return None if re.search(r"[\ud800-\udfff]", prose) else prose
+
+
 def result_text(result: LLMResult) -> str:
     """Extract output message, tool arguments, and any native structured payload."""
     parts = [_message_text(result.message)]
@@ -262,7 +305,7 @@ class LLMModerationGuard:
     def check_inputs(self, prompt_messages: Sequence[PromptMessage]) -> None:
         """Enforce input verdicts before model/quota effects, unless the platform backend is unavailable.
 
-        Platform policies preserve independent message boundaries;
+        Platform policies preserve independent message boundaries and extract JSON text values;
         explicitly supplied policies retain the joined prompt representation.
         """
         if self._check_input:
@@ -271,7 +314,8 @@ class LLMModerationGuard:
                 if self._platform
                 else [prompt_text(prompt_messages)]
             )
-            segments = (segment for text in texts for segment in self._segments(text, self._non_stream_segment_size))
+            segment_text = self._platform_input_segments if self._platform else self._segments
+            segments = (segment for text in texts for segment in segment_text(text, self._non_stream_segment_size))
             self._check_segments(self._check, segments, "input")
 
     def check_result(self, result: LLMResult) -> None:
@@ -332,6 +376,25 @@ class LLMModerationGuard:
             end = min(start + segment_size, len(text))
             yield text[start:end]
             start = end
+
+    def _platform_input_segments(self, text: str, segment_size: int) -> Generator[str]:
+        """Inspect message text with a positive size target and preserve complete words in JSON prose.
+
+        A word longer than the target is sent alone. Plain text uses fixed-width slices.
+        """
+        prose = _json_input_text(text)
+        if prose is None:
+            yield from self._segments(text, segment_size)
+            return
+
+        start = end = 0
+        for word in re.finditer(r"\S+", prose):
+            if word.end() - start > segment_size and end > start:
+                yield prose[start:end]
+                start = word.start()
+            end = word.end()
+        if end > start:
+            yield prose[start:end]
 
     @staticmethod
     def _stream_fragment(chunk: LLMResultChunk) -> str:
