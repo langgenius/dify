@@ -786,11 +786,6 @@
       "count": 1
     }
   },
-  "web/app/components/billing/pricing/plans/cloud-plan-item/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/billing/upgrade-btn/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
