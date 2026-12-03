@@ -4052,11 +4052,6 @@
       "count": 3
     }
   },
-  "web/features/agent-v2/agent-editor/configuration/knowledge/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 14
-    }
-  },
   "web/features/agent-v2/agent-editor/configuration/skills/use-skill-detail.ts": {
     "typescript/no-misused-promises": {
       "count": 1
