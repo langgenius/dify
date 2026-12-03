@@ -3,10 +3,12 @@
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
+from machinery.context import RequestContext
 from models.account import Account
 from models.dataset import Dataset, Pipeline, PipelineCustomizedTemplate, PipelineRecommendedPlugin
 from models.workflow import Workflow
 from services.errors.rag_pipeline import PipelineNotFoundError
+from services.knowledge.dataset_access import DatasetAccessDeniedError
 from services.rag_pipeline.entity.workflow import PipelineScope
 
 
@@ -44,6 +46,16 @@ def lock_pipeline_for_write(
     if pipeline is None:
         raise PipelineNotFoundError()
     return pipeline
+
+
+def require_pipeline_actor(session: Session, context: RequestContext) -> Account:
+    """Resolve a runtime account only while its admitted workspace membership still exists."""
+    account = session.get(Account, context.account_id)
+    if account is not None:
+        account.set_tenant_id_with_session(context.active_workspace_id, session=session)
+        if account.current_tenant_id == context.active_workspace_id:
+            return account
+    raise DatasetAccessDeniedError()
 
 
 def require_pipeline(session: Session, scope: PipelineScope, *, lock: bool = False) -> Pipeline:

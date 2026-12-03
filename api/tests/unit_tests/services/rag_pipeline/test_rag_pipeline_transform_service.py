@@ -10,7 +10,9 @@ from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
+from enums.account import TenantAccountRole
 from machinery.context import RequestContext
+from models.account import TenantAccountJoin, TenantPluginInstallPermission, TenantPluginPermission
 from models.dataset import Dataset, DatasetProcessRule, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DataSourceType, DocumentCreatedFrom, ProcessRuleMode
 from models.workflow import Workflow
@@ -18,13 +20,13 @@ from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepositor
 from repositories.knowledge.rag_pipeline_repository import DatasetPipelineConversionRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.knowledge.dataset_access import DatasetAccessService
+from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetAccessService
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.plugin.plugin_migration import PluginMigration
-from services.rag_pipeline.adapters.marketplace import provision_pipeline_plugins
+from services.rag_pipeline.adapters.marketplace import can_install_pipeline_plugins, provision_pipeline_plugins
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService, load_transform_template
-from tests.helpers.unit.model_factories import make_dataset, make_document, make_upload_file
+from tests.helpers.unit.model_factories import make_account, make_dataset, make_document, make_tenant, make_upload_file
 
 
 @pytest.mark.parametrize(
@@ -73,7 +75,11 @@ def test_marketplace_provisioning_skips_installed_plugins(
     class Installed:
         plugin_id: str
 
-    monkeypatch.setattr(installer, "list_plugins", lambda _: [Installed("installed")])
+    monkeypatch.setattr(
+        installer,
+        "fetch_plugin_installation_by_ids",
+        lambda _, keys: [Installed("installed")] if "installed" in keys else [],
+    )
     monkeypatch.setattr(PluginMigration, "_fetch_latest_package_identifier", lambda plugin_id: f"{plugin_id}:latest")
     installs = []
     monkeypatch.setattr(
@@ -86,10 +92,47 @@ def test_marketplace_provisioning_skips_installed_plugins(
                 for name in ("installed", "missing")
             ]
         },
-        "tenant",
+        RequestContext("request", None, "actor", "tenant"),
         installer=installer,
+        can_install=lambda _: True,
     )
     assert installs == ([("tenant", ["missing:latest"])] if enabled else [])
+    if enabled:
+        context = RequestContext("request", None, "actor", "tenant")
+        for name in ("installed", "missing"):
+            yaml = {"dependencies": [{"type": "marketplace", "value": {"plugin_unique_identifier": name + ":1"}}]}
+            if name == "installed":
+                provision_pipeline_plugins(yaml, context, installer=installer, can_install=lambda _: False)
+            else:
+                with pytest.raises(DatasetAccessDeniedError):
+                    provision_pipeline_plugins(yaml, context, installer=installer, can_install=lambda _: False)
+        assert installs == [("tenant", ["missing:latest"])]
+
+
+@pytest.mark.parametrize(
+    ("role", "policy", "allowed"),
+    [
+        (TenantAccountRole.EDITOR, None, False),
+        (TenantAccountRole.EDITOR, TenantPluginInstallPermission.EVERYONE, True),
+        (TenantAccountRole.ADMIN, TenantPluginInstallPermission.ADMINS, True),
+        (TenantAccountRole.OWNER, TenantPluginInstallPermission.NOBODY, False),
+    ],
+)
+def test_conversion_uses_the_workspace_plugin_policy(sqlite_session_factory, config_overrides, role, policy, allowed):
+    config_overrides(RBAC_ENABLED=False)
+    actor, tenant = make_account(), make_tenant()
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [actor, tenant, TenantAccountJoin(tenant_id=tenant.id, account_id=actor.id, role=role, current=True)]
+        )
+        if policy is not None:
+            session.add(TenantPluginPermission(tenant_id=tenant.id, install_permission=policy))
+    assert (
+        can_install_pipeline_plugins(
+            RequestContext("request", None, actor.id, tenant.id), sessions=sqlite_session_factory
+        )
+        is allowed
+    )
 
 
 @pytest.fixture
@@ -122,7 +165,9 @@ def test_conversion_is_atomic_and_retryable(conversion, sqlite_session_factory, 
             dataset_id="dataset-1",
             position=1,
             data_source_type=DataSourceType.UPLOAD_FILE,
-            data_source_info=json.dumps({"upload_file_id": "file-1"}),
+            data_source_info=json.dumps(
+                {"upload_file_id": "file-1", "_pending_upload_cleanup_ids": ["old-attachment"]}
+            ),
             batch="batch",
             name="doc",
             created_from=DocumentCreatedFrom.WEB,
@@ -145,6 +190,7 @@ def test_conversion_is_atomic_and_retryable(conversion, sqlite_session_factory, 
             log = session.scalars(select(DocumentPipelineExecutionLog)).one()
             assert json.loads(log.datasource_info)["real_file_id"] == "file-1"
             assert log.pipeline_id == first["pipeline_id"]
+            assert session.get_one(Document, "doc").pipeline_upload_cleanup_ids == {"segments": ["old-attachment"]}
 
 
 def test_conversion_rechecks_prepared_settings(sqlite_session_factory):
@@ -160,15 +206,24 @@ def test_conversion_rechecks_prepared_settings(sqlite_session_factory):
 
 
 def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversion, sqlite_session_factory):
+    filters = {
+        "logical_operator": "and",
+        "conditions": [{"name": "language", "comparison_operator": "is", "value": "en"}],
+    }
     with sqlite_session_factory.begin() as session:
-        session.add(
-            make_dataset(
-                provider="vendor",
-                data_source_type="website_crawl",
-                chunk_structure="text_model",
-                indexing_technique="economy",
-            )
+        dataset = make_dataset(
+            provider="vendor",
+            data_source_type=DataSourceType.WEBSITE_CRAWL,
+            chunk_structure="text_model",
+            indexing_technique="economy",
+            keyword_number=17,
         )
+        dataset.retrieval_model = {
+            "search_method": "semantic_search",
+            "top_k": 3,
+            "metadata_filtering_conditions": filters,
+        }
+        session.add(dataset)
         rule = DatasetProcessRule(
             dataset_id="dataset-1",
             mode=ProcessRuleMode.CUSTOM,
@@ -178,7 +233,14 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversi
         document = make_document(
             document_id="page",
             data_source_type=DataSourceType.WEBSITE_CRAWL,
-            data_source_info=json.dumps({"url": "https://example.com/page", "provider": "watercrawl", "job_id": "job"}),
+            data_source_info=json.dumps(
+                {
+                    "url": "https://example.com/page",
+                    "provider": "watercrawl",
+                    "job_id": "job",
+                    "_pending_upload_cleanup_ids": ["detached-file"],
+                }
+            ),
         )
         document.dataset_process_rule_id = rule.id
         session.add_all([rule, document])
@@ -192,6 +254,14 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversi
         assert any(edge["source"] == node["id"] for edge in workflow.graph_dict["edges"])
         assert json.loads(log.datasource_info)["content"] == "stored page content"
         assert json.loads(log.datasource_info)["source_url"] == "https://example.com/page"
+        assert "_pending_upload_cleanup_ids" not in json.loads(log.datasource_info)
+        assert session.get_one(Document, "page").pipeline_upload_cleanup_ids == {"segments": ["detached-file"]}
+        settings = next(n["data"] for n in workflow.graph_dict["nodes"] if n["data"]["type"] == "knowledge-index")
+        assert settings["keyword_number"] == 17
+        retrieval = session.get_one(Dataset, "dataset-1").retrieval_model
+        assert settings["retrieval_model"] == retrieval
+        assert retrieval["metadata_filtering_conditions"] == filters
+        assert retrieval["search_method"] == "keyword_search"
         config = PipelineConfigManager.get_pipeline_config(
             pipeline=pipeline, workflow=workflow, start_node_id=node["id"]
         )

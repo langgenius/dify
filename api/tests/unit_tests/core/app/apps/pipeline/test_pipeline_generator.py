@@ -848,7 +848,9 @@ def test_format_datasource_info_list_non_online_drive(generator):
         DatasourceProviderType.LOCAL_FILE,
         [{"name": "file"}],
         _build_pipeline(),
-        _build_workflow(),
+        _build_workflow(
+            graph={"nodes": [{"id": "start", "data": {"type": "datasource", "provider_type": "local_file"}}]}
+        ),
         "start",
         _build_user(),
     )
@@ -877,6 +879,8 @@ def test_format_datasource_info_list_online_drive_folder(generator, mocker: Mock
                 {
                     "id": "start",
                     "data": {
+                        "type": "datasource",
+                        "provider_type": "online_drive",
                         "plugin_id": "p",
                         "provider_name": "provider",
                         "datasource_name": "drive",
@@ -923,6 +927,8 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
                 {
                     "id": "start",
                     "data": {
+                        "type": "datasource",
+                        "provider_type": "online_drive",
                         "plugin_id": "p",
                         "provider_name": "provider",
                         "datasource_name": "drive",

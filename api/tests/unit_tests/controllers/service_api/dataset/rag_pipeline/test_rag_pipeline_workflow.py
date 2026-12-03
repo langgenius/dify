@@ -40,7 +40,7 @@ from controllers.common.errors import (
 from controllers.common.errors import (
     UnsupportedFileTypeError as UnsupportedFileTypeHTTPError,
 )
-from controllers.service_api.dataset.error import PipelineRunError
+from controllers.service_api.dataset.error import DatasetConcurrentUpdateError, PipelineRunError
 from controllers.service_api.dataset.rag_pipeline import rag_pipeline_workflow as workflow_module
 from controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow import (
     DatasourceNodeRunApi,
@@ -66,6 +66,7 @@ from services.data_source.provider_service import DatasourceProviderService
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
 from services.errors.file import UnsupportedFileTypeError
+from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError as ConcurrentUpdate
 from services.rag_pipeline.entity.pipeline_service_api_entities import (
     DatasourceNodeRunApiEntity,
     PipelineRunApiEntity,
@@ -192,10 +193,10 @@ class TestDatasourceNodeRunPayload:
         payload = DatasourceNodeRunPayload(
             inputs={"url": "https://example.com"},
             datasource_type="online_document",
-            credential_id="cred_123",
+            credential_id="00000000-0000-0000-0000-000000000001",
             is_published=False,
         )
-        assert payload.credential_id == "cred_123"
+        assert payload.credential_id == "00000000-0000-0000-0000-000000000001"
         assert payload.is_published is False
 
     def test_payload_with_complex_inputs(self):
@@ -374,12 +375,9 @@ class TestCredentialHandling:
         )
         assert payload.credential_id is None
 
-    def test_credential_id_can_be_provided(self):
-        """Test credential_id can be set."""
-        payload = DatasourceNodeRunPayload(
-            inputs={}, datasource_type="api", is_published=True, credential_id="cred_oauth_123"
-        )
-        assert payload.credential_id == "cred_oauth_123"
+    def test_malformed_credential_id_is_rejected(self):
+        with pytest.raises(ValueError, match="valid UUID"):
+            DatasourceNodeRunPayload(inputs={}, datasource_type="online_document", credential_id="invalid")
 
 
 class TestPublishedVsDraft:
@@ -484,10 +482,10 @@ class TestDatasourceNodeRunApiEntity:
             node_id="node_xyz",
             inputs={},
             datasource_type="api",
-            credential_id="cred_123",
+            credential_id="00000000-0000-0000-0000-000000000001",
             is_published=False,
         )
-        assert entity.credential_id == "cred_123"
+        assert entity.credential_id == "00000000-0000-0000-0000-000000000001"
 
 
 # ---------------------------------------------------------------------------
@@ -752,6 +750,14 @@ class TestPipelineRunApiPost:
         mock_gen_svc.generate.side_effect = DatasourceCredentialNotFoundError()
         with app.test_request_context("/datasets/test/pipeline/run", method="POST"), pytest.raises(NotFound):
             api.post.__wrapped__(api, sqlite_session, _request_context(tenant_id), uuid.UUID(dataset_id))
+
+        mock_gen_svc.generate.side_effect = ConcurrentUpdate()
+        with (
+            app.test_request_context("/datasets/test/pipeline/run", method="POST"),
+            pytest.raises(DatasetConcurrentUpdateError) as caught,
+        ):
+            api.post.__wrapped__(api, sqlite_session, _request_context(tenant_id), uuid.UUID(dataset_id))
+        assert caught.value.code == 409
 
     def test_post_not_found(self, app: Flask, sqlite_session: Session):
         """Test NotFound when dataset check fails."""

@@ -1,39 +1,38 @@
 """Serve console workflows through real admission, composition, and short SQLite transactions."""
 
 import json
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Never
 
 import pytest
+from flask.testing import FlaskClient
 from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.test import TestResponse as ClientResponse
 
-from controllers.console import bp
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from core.app.entities.app_invoke_entities import InvokeFrom
+from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
 from core.datasource.datasource_manager import DatasourceManager
 from core.datasource.entities.datasource_entities import (
     DatasourceMessage,
-    DatasourceProviderEntityWithPlugin,
     DatasourceProviderType,
+    GetOnlineDocumentPageContentRequest,
     WebsiteCrawlMessage,
     WebSiteInfo,
 )
-from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
-from core.plugin.impl.datasource import PluginDatasourceManager
-from dify_app import DifyApp
-from enums import DeploymentEdition
 from enums.account import TenantAccountRole
-from extensions import ext_login
-from extensions.ext_application_services import build_application_services
-from libs.passport import PassportService
-from libs.token import generate_csrf_token
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline, PipelineDelivery
-from models.enums import PermissionEnum
+from models.enums import IndexingStatus, PermissionEnum
 from models.oauth import DatasourceProvider
+from models.workflow import Workflow
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
@@ -44,75 +43,15 @@ from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
-from tests.helpers.unit.model_factories import make_account, make_dataset, make_document, make_tenant, make_upload_file
+from tests.helpers.unit.model_factories import make_document, make_upload_file
 
-TENANT = "00000000-0000-0000-0000-000000000001"
-PIPELINE = "00000000-0000-0000-0000-000000000002"
-ACTOR = "00000000-0000-0000-0000-000000000003"
-DATASET = "00000000-0000-0000-0000-000000000004"
-BASE = f"/console/api/rag/pipelines/{PIPELINE}"
+from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT
 
 
-@pytest.fixture
-def client(config_overrides, sqlite_session_factory, redis_transport, monkeypatch):
-    monkeypatch.setattr(
-        PluginDatasourceManager,
-        "fetch_datasource_provider",
-        lambda *_: PluginDatasourceProviderEntity.model_construct(
-            declaration=DatasourceProviderEntityWithPlugin.model_construct(credentials_schema=[], oauth_schema=None)
-        ),
-    )
-    config_overrides(
-        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
-        SECRET_KEY="pipeline-console-test-secret-of-32-bytes",
-        CONSOLE_WEB_URL="http://localhost",
-        CONSOLE_API_URL="http://localhost",
-        COOKIE_DOMAIN="",
-        LOGIN_DISABLED=False,
-        RBAC_ENABLED=False,
-    )
-    with sqlite_session_factory.begin() as session:
-        pipeline = Pipeline(tenant_id=TENANT, name="Pipeline", description="", created_by=ACTOR)
-        pipeline.id = PIPELINE
-        session.add_all(
-            [
-                make_tenant(tenant_id=TENANT),
-                make_account(account_id=ACTOR),
-                TenantAccountJoin(tenant_id=TENANT, account_id=ACTOR, current=True, role=TenantAccountRole.EDITOR),
-                pipeline,
-                make_dataset(
-                    dataset_id=DATASET,
-                    tenant_id=TENANT,
-                    pipeline_id=PIPELINE,
-                    created_by=ACTOR,
-                    maintainer=ACTOR,
-                    permission=PermissionEnum.ONLY_ME,
-                ),
-            ]
-        )
-    services = build_application_services(
-        database_client=sqlite_session_factory,
-        deployment_edition=DeploymentEdition.CLOUD,
-        initialization_password="",
-        redis=redis_transport[0],
-    )
-    app = DifyApp(__name__)
-    app.extensions["application_services"] = services
-    app.register_blueprint(bp)
-    ext_login.init_app(app)
-    ext_login.bind_account_loader(app, services.accounts.identity.load_user)
-    client = app.test_client()
-    client.set_cookie("access_token", PassportService().issue({"user_id": ACTOR}))
-    csrf = generate_csrf_token(ACTOR)
-    client.set_cookie("csrf_token", csrf)
-    client.environ_base["HTTP_X_CSRF_TOKEN"] = csrf
-    return client
-
-
-def test_draft_publish_restore_history(client):
+def test_draft_publish_restore_history(client: FlaskClient) -> None:
     draft = BASE + "/workflows/draft"
     publish = BASE + "/workflows/publish"
-    graph = {"nodes": [], "edges": []}
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
     assert client.get(publish).get_json() is None
     assert client.get(draft).get_json()["code"] == "draft_workflow_not_exist"
     saved = client.post(draft, data='{"graph":{"nodes":[],"edges":[]}}', content_type="text/plain")
@@ -128,6 +67,9 @@ def test_draft_publish_restore_history(client):
     assert active["id"] != fetched["id"]
     workflow = BASE + "/workflows/" + active["id"]
     assert client.patch(workflow, json={"marked_name": "v1"}).get_json()["marked_name"] == "v1"
+    assert client.patch(workflow, json={"marked_name": None}).status_code == 400
+    changed_label = client.patch(workflow, json={"marked_name": None, "marked_comment": "release"}).get_json()
+    assert (changed_label["marked_name"], changed_label["marked_comment"]) == ("v1", "release")
     history = client.get(BASE + "/workflows?named_only=true").get_json()
     assert [item["id"] for item in history["items"]] == [active["id"]]
     assert client.delete(BASE + "/workflows/" + active["id"].upper()).status_code == 400
@@ -142,14 +84,44 @@ def test_draft_publish_restore_history(client):
     assert client.post(workflow + "/restore").status_code == 404
 
 
+def test_publish_keeps_dataset_metadata_filter(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    filters = {
+        "logical_operator": "and",
+        "conditions": [{"name": "language", "comparison_operator": "is", "value": "en"}],
+    }
+    node = {
+        "id": "index",
+        "data": {
+            "type": "knowledge-index",
+            "indexing_technique": "economy",
+            "chunk_structure": "text_model",
+            "retrieval_model": {
+                "search_method": "keyword_search",
+                "top_k": 3,
+                "metadata_filtering_conditions": filters,
+            },
+        },
+    }
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [node], "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, DATASET).retrieval_model["metadata_filtering_conditions"] == filters
+
+
 @pytest.mark.parametrize("suffix", ["/workflows/draft", "/workflow-runs", "/workflows/draft/nodes/node/last-run"])
-def test_private_dataset_denies_other_editor(client, sqlite_session_factory, suffix):
+def test_private_dataset_denies_other_editor(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], suffix: str
+) -> None:
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, DATASET).maintainer = "other"
     assert client.get(BASE + suffix).status_code == 403
 
 
-def test_rebound_dataset_denies_pipeline_and_transform_denies_read_only_role(client, sqlite_session_factory):
+def test_rebound_dataset_denies_pipeline_and_transform_denies_read_only_role(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, DATASET).pipeline_id = None
         membership = session.scalars(select(TenantAccountJoin)).one()
@@ -159,9 +131,9 @@ def test_rebound_dataset_denies_pipeline_and_transform_denies_read_only_role(cli
 
 
 def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
-    client, monkeypatch, sqlite_session_factory
-):
-    def graph(provider):
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    def graph(provider: str) -> dict[str, object]:
         return {
             "nodes": [
                 {
@@ -191,19 +163,21 @@ def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
     assert (
         client.post(BASE + "/workflows/draft", json={"graph": graph("draft"), "hash": saved["hash"]}).status_code == 200
     )
-    calls = []
+    calls: list[str] = []
 
     @dataclass
     class RuntimeState:
-        credentials: dict = field(default_factory=dict)
+        credentials: dict[str, object] = field(default_factory=dict)
 
     class Runtime:
         runtime = RuntimeState()
 
-        def datasource_provider_type(self):
+        def datasource_provider_type(self) -> DatasourceProviderType:
             return DatasourceProviderType.WEBSITE_CRAWL
 
-        def get_website_crawl(self, *, user_id, datasource_parameters, provider_type):
+        def get_website_crawl(
+            self, *, user_id: str, datasource_parameters: Mapping[str, object], provider_type: str
+        ) -> Generator[WebsiteCrawlMessage]:
             assert (user_id, datasource_parameters, provider_type) == (
                 ACTOR,
                 {"url": "site/page"},
@@ -211,13 +185,13 @@ def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
             )
             yield WebsiteCrawlMessage(result=WebSiteInfo(status="completed", web_info_list=[], total=0, completed=0))
 
-    def runtime(*, provider_id, **_kwargs):
+    def runtime(*, provider_id: str, **_kwargs: object) -> Runtime:
         calls.append(provider_id)
         return Runtime()
 
     monkeypatch.setattr(DatasourceManager, "get_datasource_runtime", runtime)
 
-    def form(segment, step):
+    def form(segment: str, step: str) -> list[dict[str, object]]:
         return client.get(f"{BASE}/workflows/{segment}/{step}/parameters?node_id=node").get_json()["variables"]
 
     for segment in ("draft", "published"):
@@ -226,6 +200,7 @@ def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
         with sqlite_session_factory() as session:
             pipeline = session.get_one(Pipeline, PIPELINE)
             workflow = get_pipeline_workflow(pipeline, session, published=segment == "published")
+            assert workflow is not None
             config = PipelineConfigManager.get_pipeline_config(
                 pipeline=pipeline, workflow=workflow, start_node_id="node"
             )
@@ -246,8 +221,8 @@ def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
 
 
 def test_published_preview_uses_active_version_and_leaves_document_complete(
-    client, sqlite_session_factory, monkeypatch
-):
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
     draft = BASE + "/workflows/draft"
     saved = client.post(draft, json={"graph": {"nodes": [], "edges": []}}).get_json()
     assert client.post(BASE + "/workflows/publish").status_code == 200
@@ -255,10 +230,17 @@ def test_published_preview_uses_active_version_and_leaves_document_complete(
     assert client.post(draft, json={"graph": {"nodes": []}, "hash": saved["hash"]}).status_code == 200
     with sqlite_session_factory.begin() as session:
         doc = make_document(document_id="doc", dataset_id=DATASET, tenant_id=TENANT)
-        doc.indexing_status = "completed"
+        doc.indexing_status = IndexingStatus.COMPLETED
         session.add(doc)
 
-    def generate(_self, *, workflow, args, invoke_from, **_kwargs):
+    def generate(
+        _self: PipelineGenerator,
+        *,
+        workflow: Workflow,
+        args: dict[str, object],
+        invoke_from: InvokeFrom,
+        **_kwargs: object,
+    ) -> dict[str, str]:
         assert workflow.id == active
         assert invoke_from.value == "debugger"
         assert "original_document_id" not in args
@@ -283,8 +265,8 @@ def test_published_preview_uses_active_version_and_leaves_document_complete(
 
 
 @pytest.mark.parametrize("segment", ["draft", "published"])
-def test_run_translates_rate_limit(client, monkeypatch, segment):
-    def limited(*_args, **_kwargs):
+def test_run_translates_rate_limit(client: FlaskClient, monkeypatch: pytest.MonkeyPatch, segment: str) -> None:
+    def limited(*_args: object, **_kwargs: object) -> Never:
         raise InvokeRateLimitError("limit")
 
     monkeypatch.setattr(PipelineExecutionGateway, "generate", limited)
@@ -295,9 +277,11 @@ def test_run_translates_rate_limit(client, monkeypatch, segment):
     assert response.status_code == 429
 
 
-def test_stale_variable_only_edits_and_publication_preserve_latest_draft(client, sqlite_session_factory):
+def test_stale_variable_only_edits_and_publication_preserve_latest_draft(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     draft = BASE + "/workflows/draft"
-    graph = {"nodes": [], "edges": []}
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
     first = client.post(draft, json={"graph": graph}).get_json()
     services = client.application.extensions["application_services"].knowledge.pipeline.workflows
     scope = services.scope(RequestContext("request", None, ACTOR, TENANT), PIPELINE)
@@ -325,7 +309,9 @@ def test_stale_variable_only_edits_and_publication_preserve_latest_draft(client,
     assert client.get(draft).get_json()["rag_pipeline_variables"][0]["variable"] == "language"
 
 
-def test_missing_pipeline_rejected_even_for_node_defaults(client, sqlite_session_factory):
+def test_missing_pipeline_rejected_even_for_node_defaults(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     with sqlite_session_factory.begin() as session:
         session.delete(session.get_one(Pipeline, PIPELINE))
     response = client.get(BASE + "/workflows/default-workflow-block-configs")
@@ -333,9 +319,9 @@ def test_missing_pipeline_rejected_even_for_node_defaults(client, sqlite_session
     assert response.get_json()["code"] == "pipeline_not_found"
 
 
-def test_auto_save_preserves_omitted_variables_and_detects_reordering(client):
+def test_auto_save_preserves_omitted_variables_and_detects_reordering(client: FlaskClient) -> None:
     draft = BASE + "/workflows/draft"
-    graph = {"nodes": [], "edges": []}
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
     conversation = {"id": ACTOR, "name": "locale", "value_type": "string", "value": "en", "description": ""}
     variables = [
         {"variable": v, "type": "text-input", "label": v, "required": False, "belong_to_node_id": "shared"}
@@ -354,7 +340,9 @@ def test_auto_save_preserves_omitted_variables_and_detects_reordering(client):
     assert client.get(draft).get_json()["conversation_variables"] == []
 
 
-def test_full_run_rejects_unavailable_drive_grant_before_dispatch(client, sqlite_session_factory):
+def test_full_run_rejects_unavailable_drive_grant_before_dispatch(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     node = {
         "id": "drive",
         "data": {
@@ -395,8 +383,8 @@ def test_full_run_rejects_unavailable_drive_grant_before_dispatch(client, sqlite
 
 
 def test_published_content_preview_enforces_dataset_and_grant_before_plugin(
-    client, sqlite_session_factory, monkeypatch
-):
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
     node = {
         "id": "source",
         "data": {
@@ -432,12 +420,14 @@ def test_published_content_preview_enforces_dataset_and_grant_before_plugin(
 
     @dataclass
     class State:
-        credentials: dict = field(default_factory=dict)
+        credentials: dict[str, object] = field(default_factory=dict)
 
     class Plugin:
         runtime = State()
 
-        def get_online_document_page_content(self, *, user_id, datasource_parameters, provider_type):
+        def get_online_document_page_content(
+            self, *, user_id: str, datasource_parameters: GetOnlineDocumentPageContentRequest, provider_type: str
+        ) -> Generator[DatasourceMessage]:
             assert (user_id, datasource_parameters.page_id, provider_type) == (ACTOR, "page", "online_document")
             for value in ("hello ", "world"):
                 yield DatasourceMessage(
@@ -455,20 +445,25 @@ def test_published_content_preview_enforces_dataset_and_grant_before_plugin(
 
 
 @pytest.fixture
-def reprocess(client, sqlite_session_factory):
-    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [], "edges": []}}).status_code == 200
+def reprocess(client: FlaskClient, sqlite_session_factory: sessionmaker[Session]) -> Callable[..., ClientResponse]:
+    nodes = [
+        {"id": kind, "data": {"type": "datasource", "provider_type": kind}} for kind in ("local_file", "website_crawl")
+    ]
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": nodes, "edges": []}}).status_code == 200
     assert client.post(BASE + "/workflows/publish").status_code == 200
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, DATASET).chunk_structure = "text_model"
         doc = make_document(document_id="doc", dataset_id=DATASET, tenant_id=TENANT)
-        doc.indexing_status = "completed"
+        doc.indexing_status = IndexingStatus.COMPLETED
         session.add(doc)
 
-    def request(sources, doc="doc", source_type="website_crawl"):
+    def request(
+        sources: list[dict[str, str]], doc: str = "doc", source_type: str = "website_crawl", node: str | None = None
+    ) -> ClientResponse:
         return client.post(
             BASE + "/workflows/published/run",
             json={
-                "start_node_id": "node",
+                "start_node_id": node or source_type,
                 "inputs": {},
                 "datasource_type": source_type,
                 "datasource_info_list": sources,
@@ -481,22 +476,95 @@ def reprocess(client, sqlite_session_factory):
 
 
 @pytest.mark.parametrize("sources", [[], [{"url": "a"}, {"url": "b"}]])
-def test_replacement_requires_one_source_before_mutation(reprocess, sqlite_session_factory, sources):
+def test_replacement_requires_one_source_before_mutation(
+    reprocess: Callable[..., ClientResponse],
+    sqlite_session_factory: sessionmaker[Session],
+    sources: list[dict[str, str]],
+) -> None:
     assert reprocess(sources).status_code == 400
     with sqlite_session_factory() as session:
         assert session.get_one(Document, "doc").indexing_status == "completed"
         assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
 
 
-@pytest.mark.parametrize("status", ["waiting", "parsing", "indexing", "completed"])
-def test_recovery_after_uncertain_delivery(reprocess, client, sqlite_session_factory, monkeypatch, status):
-    def unavailable(_proxy):
+@pytest.mark.parametrize(("source", "node"), [("local_file", "missing"), ("website_crawl", "local_file")])
+def test_replacement_rejects_incompatible_start_before_enqueuing(
+    reprocess: Callable[..., ClientResponse], sqlite_session_factory: sessionmaker[Session], source: str, node: str
+) -> None:
+    assert reprocess([{"url": "page"}], source_type=source, node=node).status_code == 400
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == IndexingStatus.COMPLETED
+        assert session.scalar(select(PipelineDelivery.id)) is None
+        assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
+
+
+def test_pending_delivery_protects_its_published_version(
+    reprocess: Callable[..., ClientResponse],
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
+    publish = BASE + "/workflows/publish"
+    old = BASE + "/workflows/" + client.get(publish).get_json()["id"]
+    assert reprocess([{"url": "page"}]).status_code == 200
+    assert client.post(publish).status_code == 200
+    assert client.delete(old).status_code == 400
+    with sqlite_session_factory.begin() as session:
+        doc = session.get_one(Document, "doc")
+        doc.indexing_status = IndexingStatus.COMPLETED
+        session.delete(session.get_one(PipelineDelivery, doc.pipeline_execution_log_id))
+    assert client.delete(old).status_code == 204
+
+
+@pytest.mark.usefixtures("reprocess")
+@pytest.mark.parametrize("tagged", [True, False])
+def test_unversioned_queue_protects_history_until_the_attempt_finishes(
+    tagged: bool,
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    publish = BASE + "/workflows/publish"
+    old = BASE + "/workflows/" + client.get(publish).get_json()["id"]
+    assert client.post(publish).status_code == 200
+    with sqlite_session_factory.begin() as session:
+        doc = session.get_one(Document, "doc")
+        doc.indexing_status = IndexingStatus.WAITING
+        log = DocumentPipelineExecutionLog(
+            document_id=doc.id,
+            pipeline_id=PIPELINE,
+            datasource_type="website_crawl",
+            datasource_info='{"url":"page"}',
+            datasource_node_id="node",
+            input_data={},
+            created_by=ACTOR,
+        )
+        session.add(log)
+        if tagged:
+            doc.pipeline_execution_log_id = log.id
+    assert client.delete(old).status_code == 400
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Document, "doc").indexing_status = IndexingStatus.ERROR
+    assert client.delete(old).status_code == 204
+
+
+@pytest.mark.parametrize(
+    "status", [IndexingStatus.WAITING, IndexingStatus.PARSING, IndexingStatus.INDEXING, IndexingStatus.COMPLETED]
+)
+def test_recovery_after_uncertain_delivery(
+    reprocess: Callable[..., ClientResponse],
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    status: IndexingStatus,
+) -> None:
+    def unavailable(_proxy: RagPipelineTaskProxy) -> Never:
         raise OSError("Delivery unconfirmed")
 
     monkeypatch.setattr(RagPipelineTaskProxy, "delay", unavailable)
     assert reprocess([{"url": "page"}]).status_code == 200
 
-    def make_due():
+    def make_due() -> str:
         with sqlite_session_factory.begin() as session:
             doc = session.get_one(Document, "doc")
             delivery = session.get_one(PipelineDelivery, doc.pipeline_execution_log_id)
@@ -517,17 +585,17 @@ def test_recovery_after_uncertain_delivery(reprocess, client, sqlite_session_fac
     busy = True
 
     class Lease:
-        def assert_owned(self):
+        def assert_owned(self) -> None:
             assert not busy
 
     @contextmanager
-    def hold(doc_id):
+    def hold(doc_id: str) -> Generator[Lease]:
         assert doc_id == "doc"
         if busy:
             raise KnowledgeIndexingLockBusyError
         yield Lease()
 
-    sent = []
+    sent: list[RagPipelineInvokeEntity] = []
     monkeypatch.setattr(service, "hold", hold)
     monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda proxy: sent.extend(proxy._rag_pipeline_invoke_entities))
     service.recover()
@@ -545,10 +613,15 @@ def test_recovery_after_uncertain_delivery(reprocess, client, sqlite_session_fac
     assert [job.execution_log_id for job in sent] == ([marker] if status == "waiting" else [])
 
 
-def test_failed_dispatch_without_recovery_is_visible(reprocess, sqlite_session_factory, monkeypatch, config_overrides):
+def test_failed_dispatch_without_recovery_is_visible(
+    reprocess: Callable[..., ClientResponse],
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
     config_overrides(ENABLE_PIPELINE_DELIVERY_RECOVERY=False)
 
-    def unavailable(_proxy):
+    def unavailable(_proxy: RagPipelineTaskProxy) -> Never:
         raise OSError("Broker unavailable")
 
     monkeypatch.setattr(RagPipelineTaskProxy, "delay", unavailable)
@@ -558,7 +631,11 @@ def test_failed_dispatch_without_recovery_is_visible(reprocess, sqlite_session_f
         assert session.scalar(select(PipelineDelivery.id)) is None
 
 
-def test_replace_local_file_validates_owner_and_updates_download(reprocess, sqlite_session_factory, monkeypatch):
+def test_replace_local_file_validates_owner_and_updates_download(
+    reprocess: Callable[..., ClientResponse],
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
     with sqlite_session_factory.begin() as session:
         session.add_all([make_upload_file(file_id="owned", tenant_id=TENANT), make_upload_file(file_id="foreign")])
@@ -575,14 +652,18 @@ def test_replace_local_file_validates_owner_and_updates_download(reprocess, sqli
     assert documents.get_upload_file_ids(scope, ["doc"]) == {"doc": "owned"}
 
 
-def test_superseded_runtime_failure_preserves_new_document(reprocess, sqlite_session_factory, monkeypatch):
+def test_superseded_runtime_failure_preserves_new_document(
+    reprocess: Callable[..., ClientResponse],
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
     assert reprocess([{"url": "old"}]).status_code == 200
     with sqlite_session_factory() as session:
         previous = session.get_one(Document, "doc").pipeline_execution_log_id
     assert reprocess([{"url": "new"}]).status_code == 200
     with sqlite_session_factory.begin() as session:
-        session.get_one(Document, "doc").indexing_status = "completed"
+        session.get_one(Document, "doc").indexing_status = IndexingStatus.COMPLETED
     SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory).mark_failed(
         workspace_id=TENANT,
         dataset_id=DATASET,

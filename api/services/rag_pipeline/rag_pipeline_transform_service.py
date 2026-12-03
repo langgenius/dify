@@ -39,7 +39,7 @@ class RagPipelineTransformService:
         self,
         store: DatasetConversionStore,
         access: DatasetAccess,
-        provision: Callable[[dict[str, Any], str], None],
+        provision: Callable[[dict[str, Any], RequestContext], None],
         read_page: Callable[[StoredSource], str],
     ) -> None:
         self._store = store
@@ -74,7 +74,7 @@ class RagPipelineTransformService:
                         raise ValueError("Website source content is unavailable")
                     websites[page.document_ref.document_id] = ConvertedWebsite(info, body)
                 retrieval = _apply_dataset_settings(template, source)
-                self._provision(template, ref.tenant_id)
+                self._provision(template, context)
             pipeline_id = self._store.bind(ref, context.account_id, source, template, retrieval, websites)
         return {"dataset_id": dataset_id, "pipeline_id": pipeline_id, "status": "success"}
 
@@ -126,12 +126,11 @@ def _apply_dataset_settings(template: dict[str, Any], source: TransformSource) -
                 configuration.embedding_model = source.embedding_model or ""
                 configuration.embedding_model_provider = source.embedding_model_provider or ""
             if retrieval:
-                settings = RetrievalSetting.model_validate(retrieval)
-                if source.indexing_technique == IndexTechniqueType.ECONOMY:
-                    settings.search_method = RetrievalMethod.KEYWORD_SEARCH
-                configuration.retrieval_model = settings
-            else:
-                retrieval = configuration.retrieval_model.model_dump()
+                configuration.retrieval_model = RetrievalSetting.model_validate(retrieval)
+            if source.indexing_technique == IndexTechniqueType.ECONOMY:
+                configuration.keyword_number = source.keyword_number
+                configuration.retrieval_model.search_method = RetrievalMethod.KEYWORD_SEARCH
+            retrieval = configuration.retrieval_model.model_dump()
             if source.summary_index_setting:
                 configuration.summary_index_setting = source.summary_index_setting
             data.update(configuration.model_dump())

@@ -2,8 +2,9 @@ import base64
 import hashlib
 import json
 import logging
+import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -12,9 +13,9 @@ from uuid import uuid4
 import yaml  # type: ignore
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad, unpad
-from flask_login import current_user
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.file import remote_fetcher
@@ -30,7 +31,7 @@ from core.workflow.llm_environment_variable import (
 from core.workflow.nodes.datasource.entities import DatasourceNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper, redis_client
 from factories import variable_factory
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
@@ -49,9 +50,10 @@ from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import CheckDependenciesResult, ImportMode, ImportStatus, PendingImportOwner
 from services.entities.knowledge_entities.rag_pipeline_entities import (
+    CURRENT_DSL_VERSION,
     IconInfo,
     KnowledgeConfiguration,
-    RagPipelineDatasetCreateEntity,
+    RagPipelineImportInfo,
 )
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 
@@ -60,28 +62,19 @@ logger = logging.getLogger(__name__)
 IMPORT_INFO_REDIS_KEY_PREFIX = "app_import_info:"
 CHECK_DEPENDENCIES_REDIS_KEY_PREFIX = "app_check_dependencies:"
 IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
-CURRENT_DSL_VERSION = "0.1.0"
-
-
-class RagPipelineImportInfo(BaseModel):
-    id: str
-    status: ImportStatus
-    pipeline_id: str | None = None
-    current_dsl_version: str = CURRENT_DSL_VERSION
-    imported_dsl_version: str = ""
-    error: str = ""
-    dataset_id: str | None = None
-    # Internal creation outcome for post-commit authorization; never part of the DSL response.
-    dataset_created: bool = Field(default=False, exclude=True)
 
 
 class RagPipelinePendingData(PendingImportOwner):
     import_mode: str
     yaml_content: str
     pipeline_id: str | None
+    dataset_id: str | None = None
+    dataset_name: str | None = None
+    icon_info: IconInfo | None = None
 
 
 class CheckDependenciesPendingData(BaseModel):
+    expires_at: int | None = None
     dependencies: list[PluginDependency]
     pipeline_id: str | None
 
@@ -94,8 +87,9 @@ class RagPipelineDslService:
     when generated IDs are needed mid-operation; they never commit or rollback.
     """
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, *, redis: RedisClientWrapper | None = None):
         self._session = session
+        self._redis = redis if redis is not None else redis_client
 
     def import_rag_pipeline(
         self,
@@ -105,12 +99,14 @@ class RagPipelineDslService:
         yaml_content: str | None = None,
         yaml_url: str | None = None,
         pipeline_id: str | None = None,
+        expected_dataset_id: str | None = None,
+        confirmation_id: str | None = None,
         dataset: Dataset | None = None,
         dataset_name: str | None = None,
         icon_info: IconInfo | None = None,
     ) -> RagPipelineImportInfo:
         """Import an app from YAML content or URL."""
-        import_id = str(uuid.uuid4())
+        import_id = confirmation_id or str(uuid.uuid4())
 
         # Validate import mode
         try:
@@ -193,6 +189,9 @@ class RagPipelineDslService:
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
             status = check_version_compatibility(imported_version, CURRENT_DSL_VERSION)
 
+            if status == ImportStatus.FAILED:
+                return RagPipelineImportInfo(id=import_id, status=status, error="Invalid DSL version")
+
             # Extract app data
             pipeline_data = data.get("rag_pipeline")
             if not pipeline_data:
@@ -217,10 +216,9 @@ class RagPipelineDslService:
                         status=ImportStatus.FAILED,
                         error="Pipeline not found",
                     )
-                dataset = get_pipeline_dataset(pipeline, session=self._session)
 
             # If major version mismatch, store import info in Redis
-            if status == ImportStatus.PENDING:
+            if status == ImportStatus.PENDING and confirmation_id is None:
                 tenant_id = account.current_tenant_id
                 if tenant_id is None:
                     raise ValueError("Current tenant is not set")
@@ -230,8 +228,11 @@ class RagPipelineDslService:
                     import_mode=import_mode,
                     yaml_content=content,
                     pipeline_id=pipeline_id,
+                    dataset_id=expected_dataset_id,
+                    dataset_name=dataset_name,
+                    icon_info=icon_info,
                 )
-                redis_client.setex(
+                self._redis.setex(
                     f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}",
                     IMPORT_INFO_REDIS_EXPIRY,
                     pending_data.model_dump_json(),
@@ -255,10 +256,16 @@ class RagPipelineDslService:
                 pipeline=pipeline,
                 data=data,
                 account=account,
-                dependencies=check_dependencies_pending_data,
+                expected_dataset_id=expected_dataset_id,
             )
+            if pipeline_id:
+                dataset = (
+                    self._session.get_one(Dataset, expected_dataset_id, populate_existing=True)
+                    if expected_dataset_id
+                    else get_pipeline_dataset(pipeline, session=self._session)
+                )
             # create dataset
-            name = pipeline.name or "Untitled"
+            name = dataset_name or pipeline.name or "Untitled"
             description = pipeline.description
             if icon_info:
                 icon_type = icon_info.icon_type
@@ -343,15 +350,25 @@ class RagPipelineDslService:
                     self._session.add(dataset)
                     self._session.flush()
                     dataset_id = dataset.id
+            pipeline.dsl_dependency_check = (
+                CheckDependenciesPendingData(
+                    pipeline_id=pipeline.id,
+                    dependencies=check_dependencies_pending_data,
+                    expires_at=int(time.time()) + IMPORT_INFO_REDIS_EXPIRY,
+                ).model_dump(mode="json")
+                if check_dependencies_pending_data
+                else {}
+            )
             if not dataset_id:
                 raise ValueError("DSL is not valid, please check the Knowledge Index node.")
 
             return RagPipelineImportInfo(
                 id=import_id,
-                status=status,
+                status=ImportStatus.COMPLETED if confirmation_id else status,
                 pipeline_id=pipeline.id,
                 dataset_id=dataset_id,
                 dataset_created=dataset_created,
+                private_template=icon_info is not None,
                 imported_dsl_version=imported_version,
             )
 
@@ -362,6 +379,11 @@ class RagPipelineDslService:
                 error=f"Invalid YAML format: {str(e)}",
             )
 
+        except SQLAlchemyError:
+            logger.exception("Failed to persist pipeline import")
+            return RagPipelineImportInfo(
+                id=import_id, status=ImportStatus.FAILED, error="Failed to persist pipeline import"
+            )
         except Exception as e:
             logger.exception("Failed to import app")
             return RagPipelineImportInfo(
@@ -370,12 +392,14 @@ class RagPipelineDslService:
                 error=str(e),
             )
 
-    def confirm_import(self, *, import_id: str, account: Account) -> RagPipelineImportInfo:
+    def confirm_import(
+        self, *, import_id: str, account: Account, authorize_target: Callable[[str | None, bool], str | None]
+    ) -> RagPipelineImportInfo:
         """
         Confirm an import that requires confirmation
         """
         redis_key = f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}"
-        pending_data = redis_client.get(redis_key)
+        pending_data = self._redis.get(redis_key)
 
         if not pending_data:
             return RagPipelineImportInfo(
@@ -401,136 +425,45 @@ class RagPipelineDslService:
                     status=ImportStatus.FAILED,
                     error="Import information expired or does not exist",
                 )
-            data = yaml.safe_load(pending_data.yaml_content)
+        except ValueError:
+            return RagPipelineImportInfo(id=import_id, status=ImportStatus.FAILED, error="Invalid import information")
 
-            pipeline = None
-            if pending_data.pipeline_id:
-                stmt = select(Pipeline).where(
-                    Pipeline.id == pending_data.pipeline_id,
-                    Pipeline.tenant_id == account.current_tenant_id,
-                )
-                pipeline = self._session.scalar(stmt)
+        expected_dataset_id = authorize_target(
+            pending_data.pipeline_id, pending_data.pipeline_id is None and pending_data.icon_info is not None
+        )
+        if pending_data.dataset_id is not None and pending_data.dataset_id != expected_dataset_id:
+            return RagPipelineImportInfo(id=import_id, status=ImportStatus.FAILED, error="Pipeline dataset changed")
+        return self.import_rag_pipeline(
+            account=account,
+            import_mode=ImportMode.YAML_CONTENT,
+            yaml_content=pending_data.yaml_content,
+            pipeline_id=pending_data.pipeline_id,
+            expected_dataset_id=expected_dataset_id,
+            confirmation_id=import_id,
+            dataset_name=pending_data.dataset_name,
+            icon_info=pending_data.icon_info,
+        )
 
-            # Create or update app
-            pipeline = self._create_or_update_pipeline(
-                pipeline=pipeline,
-                data=data,
-                account=account,
-            )
-            dataset = get_pipeline_dataset(pipeline, session=self._session)
-
-            # create dataset
-            name = pipeline.name
-            description = pipeline.description
-            icon_type = data.get("rag_pipeline", {}).get("icon_type")
-            icon = data.get("rag_pipeline", {}).get("icon")
-            icon_background = data.get("rag_pipeline", {}).get("icon_background")
-            icon_url = data.get("rag_pipeline", {}).get("icon_url")
-            workflow = data.get("workflow", {})
-            graph = workflow.get("graph", {})
-            nodes = graph.get("nodes", [])
-            dataset_id = None
-            dataset_created = False
-            for node in nodes:
-                if node.get("data", {}).get("type") == KNOWLEDGE_INDEX_NODE_TYPE:
-                    knowledge_configuration = KnowledgeConfiguration.model_validate(node.get("data", {}))
-                    if not dataset:
-                        dataset_created = True
-                        dataset = Dataset(
-                            tenant_id=cast(str, account.current_tenant_id),
-                            name=name,
-                            description=description,
-                            icon_info={
-                                "icon_type": icon_type,
-                                "icon": icon,
-                                "icon_background": icon_background,
-                                "icon_url": icon_url,
-                            },
-                            indexing_technique=IndexTechniqueType(knowledge_configuration.indexing_technique),
-                            created_by=account.id,
-                            maintainer=account.id,
-                            retrieval_model=knowledge_configuration.retrieval_model.model_dump(),
-                            runtime_mode=DatasetRuntimeMode.RAG_PIPELINE,
-                            chunk_structure=knowledge_configuration.chunk_structure,
-                        )
-                    else:
-                        dataset.indexing_technique = IndexTechniqueType(knowledge_configuration.indexing_technique)
-                        dataset.retrieval_model = knowledge_configuration.retrieval_model.model_dump()
-                        dataset.runtime_mode = DatasetRuntimeMode.RAG_PIPELINE
-                        dataset.chunk_structure = knowledge_configuration.chunk_structure
-                    if knowledge_configuration.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-                        dataset_collection_binding = self._session.scalar(
-                            select(DatasetCollectionBinding)
-                            .where(
-                                DatasetCollectionBinding.provider_name
-                                == knowledge_configuration.embedding_model_provider,
-                                DatasetCollectionBinding.model_name == knowledge_configuration.embedding_model,
-                                DatasetCollectionBinding.type == CollectionBindingType.DATASET,
-                            )
-                            .order_by(DatasetCollectionBinding.created_at)
-                            .limit(1)
-                        )
-
-                        if not dataset_collection_binding:
-                            dataset_collection_binding = DatasetCollectionBinding(
-                                provider_name=knowledge_configuration.embedding_model_provider,
-                                model_name=knowledge_configuration.embedding_model,
-                                collection_name=Dataset.gen_collection_name_by_id(str(uuid.uuid4())),
-                                type=CollectionBindingType.DATASET,
-                            )
-                            self._session.add(dataset_collection_binding)
-                            self._session.flush()
-                        dataset_collection_binding_id = dataset_collection_binding.id
-                        dataset.collection_binding_id = dataset_collection_binding_id
-                        dataset.embedding_model = knowledge_configuration.embedding_model
-                        dataset.embedding_model_provider = knowledge_configuration.embedding_model_provider
-                    elif knowledge_configuration.indexing_technique == IndexTechniqueType.ECONOMY:
-                        dataset.keyword_number = knowledge_configuration.keyword_number
-                    # Update summary_index_setting if provided
-                    if knowledge_configuration.summary_index_setting is not None:
-                        dataset.summary_index_setting = knowledge_configuration.summary_index_setting
-                    dataset.pipeline_id = pipeline.id
-                    self._session.add(dataset)
-                    self._session.flush()
-                    dataset_id = dataset.id
-            if not dataset_id:
-                raise ValueError("DSL is not valid, please check the Knowledge Index node.")
-
-            # Delete import info from Redis
-            redis_client.delete(redis_key)
-
-            return RagPipelineImportInfo(
-                id=import_id,
-                status=ImportStatus.COMPLETED,
-                pipeline_id=pipeline.id,
-                dataset_id=dataset_id,
-                dataset_created=dataset_created,
-                current_dsl_version=CURRENT_DSL_VERSION,
-                imported_dsl_version=data.get("version", "0.1.0"),
-            )
-
-        except Exception as e:
-            logger.exception("Error confirming import")
-            return RagPipelineImportInfo(
-                id=import_id,
-                status=ImportStatus.FAILED,
-                error=str(e),
-            )
-
+    @staticmethod
     def check_dependencies(
-        self,
         *,
         pipeline: Pipeline,
+        redis: RedisClientWrapper | None = None,
     ) -> CheckDependenciesResult:
         """Check dependencies"""
-        # Get dependencies from Redis
-        redis_key = f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{pipeline.id}"
-        dependencies = redis_client.get(redis_key)
-        if not dependencies:
+        if pipeline.dsl_dependency_check is None:
+            # A previous release may still have an unexpired confirmation hint in Redis.
+            key = f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{pipeline.id}"
+            cached = (redis if redis is not None else redis_client).get(key)
+            if not cached:
+                return CheckDependenciesResult()
+            dependencies = CheckDependenciesPendingData.model_validate_json(cached)
+        elif pipeline.dsl_dependency_check:
+            dependencies = CheckDependenciesPendingData.model_validate(pipeline.dsl_dependency_check)
+        else:
             return CheckDependenciesResult()
-
-        # Extract dependencies
-        dependencies = CheckDependenciesPendingData.model_validate_json(dependencies)
+        if dependencies.expires_at is not None and dependencies.expires_at <= time.time():
+            return CheckDependenciesResult()
 
         # Get leaked dependencies
         leaked_dependencies = DependenciesAnalysisService.get_leaked_dependencies(
@@ -546,7 +479,7 @@ class RagPipelineDslService:
         pipeline: Pipeline | None,
         data: dict[str, Any],
         account: Account,
-        dependencies: list[PluginDependency] | None = None,
+        expected_dataset_id: str | None = None,
     ) -> Pipeline:
         """Create a new app or update an existing one."""
         if not account.current_tenant_id:
@@ -588,7 +521,7 @@ class RagPipelineDslService:
                 ]
 
         if pipeline:
-            pipeline = lock_pipeline_for_write(self._session, pipeline.tenant_id, pipeline.id)
+            pipeline = lock_pipeline_for_write(self._session, pipeline.tenant_id, pipeline.id, expected_dataset_id)
             # Update existing pipeline
             pipeline.name = pipeline_data.get("name", pipeline.name)
             pipeline.description = pipeline_data.get("description", pipeline.description)
@@ -610,13 +543,6 @@ class RagPipelineDslService:
 
             self._session.add(pipeline)
             self._session.flush()
-        # save dependencies
-        if dependencies:
-            redis_client.setex(
-                f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{pipeline.id}",
-                IMPORT_INFO_REDIS_EXPIRY,
-                CheckDependenciesPendingData(pipeline_id=pipeline.id, dependencies=dependencies).model_dump_json(),
-            )
         workflow = self._session.scalar(
             select(Workflow)
             .where(
@@ -964,45 +890,3 @@ class RagPipelineDslService:
             return pt.decode()
         except Exception:
             return None
-
-    def create_rag_pipeline_dataset(
-        self,
-        tenant_id: str,
-        rag_pipeline_dataset_create_entity: RagPipelineDatasetCreateEntity,
-    ):
-        if rag_pipeline_dataset_create_entity.name:
-            # check if dataset name already exists
-            if self._session.scalar(
-                select(Dataset).where(
-                    Dataset.name == rag_pipeline_dataset_create_entity.name,
-                    Dataset.tenant_id == tenant_id,
-                )
-            ):
-                raise ValueError(f"Dataset with name {rag_pipeline_dataset_create_entity.name} already exists.")
-        else:
-            # generate a random name as Untitled 1 2 3 ...
-            datasets = self._session.scalars(select(Dataset).where(Dataset.tenant_id == tenant_id)).all()
-            names = [dataset.name for dataset in datasets]
-            rag_pipeline_dataset_create_entity.name = generate_incremental_name(
-                names,
-                "Untitled",
-            )
-
-        account = cast(Account, current_user)
-        rag_pipeline_import_info: RagPipelineImportInfo = self.import_rag_pipeline(
-            account=account,
-            import_mode=ImportMode.YAML_CONTENT,
-            yaml_content=rag_pipeline_dataset_create_entity.yaml_content,
-            dataset=None,
-            dataset_name=rag_pipeline_dataset_create_entity.name,
-            icon_info=rag_pipeline_dataset_create_entity.icon_info,
-        )
-        return {
-            "id": rag_pipeline_import_info.id,
-            "dataset_id": rag_pipeline_import_info.dataset_id,
-            "pipeline_id": rag_pipeline_import_info.pipeline_id,
-            "status": rag_pipeline_import_info.status,
-            "imported_dsl_version": rag_pipeline_import_info.imported_dsl_version,
-            "current_dsl_version": rag_pipeline_import_info.current_dsl_version,
-            "error": rag_pipeline_import_info.error,
-        }

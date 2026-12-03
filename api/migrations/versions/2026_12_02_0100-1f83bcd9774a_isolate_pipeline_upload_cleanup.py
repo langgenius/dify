@@ -26,24 +26,8 @@ def _source(value: str | None) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _backfill_verified_candidates(connection: sa.Connection) -> None:
+def _backfill_verified_candidates(connection: sa.Connection, docs: sa.TableClause, logs: sa.TableClause) -> None:
     """Only the difference from a recorded external source can be internal cleanup evidence."""
-    docs = sa.table(
-        "documents",
-        sa.column("id"),
-        sa.column("created_from"),
-        sa.column("pipeline_execution_log_id"),
-        sa.column("data_source_type"),
-        sa.column("data_source_info"),
-        sa.column("pipeline_upload_cleanup_ids", sa.JSON()),
-    )
-    logs = sa.table(
-        "document_pipeline_execution_logs",
-        sa.column("id"),
-        sa.column("document_id"),
-        sa.column("datasource_type"),
-        sa.column("datasource_info"),
-    )
     selector = (
         sa.select(docs.c.id, docs.c.data_source_type, docs.c.data_source_info, docs.c.pipeline_execution_log_id)
         .where(
@@ -93,23 +77,38 @@ def _backfill_verified_candidates(connection: sa.Connection) -> None:
                         .values(pipeline_upload_cleanup_ids={"segments": verified})
                     )
 
+
+def upgrade() -> None:
+    op.add_column("documents", sa.Column("pipeline_upload_cleanup_ids", sa.JSON(), nullable=True))
+    docs = sa.table(
+        "documents",
+        sa.column("id"),
+        sa.column("created_from"),
+        sa.column("pipeline_execution_log_id"),
+        sa.column("data_source_type"),
+        sa.column("data_source_info"),
+        sa.column("pipeline_upload_cleanup_ids", sa.JSON()),
+    )
+    logs = sa.table(
+        "document_pipeline_execution_logs",
+        sa.column("id"),
+        sa.column("document_id"),
+        sa.column("datasource_type"),
+        sa.column("datasource_info"),
+    )
+    if not op.get_context().as_sql:
+        _backfill_verified_candidates(op.get_bind(), docs, logs)
     # Keep converted WEB/API rows on the trusted column even when no candidate could be verified.
-    connection.execute(
+    op.execute(
         docs.update()
         .where(
-            docs.c.created_from != "rag-pipeline",
+            docs.c.created_from != op.inline_literal("rag-pipeline"),
             docs.c.pipeline_execution_log_id.is_(None),
             docs.c.pipeline_upload_cleanup_ids.is_(None),
             sa.exists(sa.select(logs.c.id).where(logs.c.document_id == docs.c.id)),
         )
-        .values(pipeline_upload_cleanup_ids={})
+        .values(pipeline_upload_cleanup_ids=op.inline_literal("{}"))
     )
-
-
-def upgrade() -> None:
-    op.add_column("documents", sa.Column("pipeline_upload_cleanup_ids", sa.JSON(), nullable=True))
-    if not op.get_context().as_sql:
-        _backfill_verified_candidates(op.get_bind())
 
 
 def downgrade() -> None:

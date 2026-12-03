@@ -8,13 +8,14 @@ from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline.workflow_admission import pipeline_edit, workflow_errors
 from controllers.console.wraps import validate_request
 from extensions.ext_application_services import application_services
+from libs.uuid_utils import UUIDStrOrEmpty
 from services.rag_pipeline.entity.workflow import PipelineScope
 
 
 class DatasourceContentPreviewPayload(BaseModel):
     inputs: dict[str, Any]
     datasource_type: str
-    credential_id: str | None = None
+    credential_id: UUIDStrOrEmpty | None = None
 
 
 register_schema_models(console_ns, DatasourceContentPreviewPayload)

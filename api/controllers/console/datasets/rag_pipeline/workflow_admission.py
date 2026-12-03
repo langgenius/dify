@@ -5,7 +5,15 @@ from functools import wraps
 from typing import Concatenate
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
-from controllers.common.rbac import RBAC_CHECKS_ATTR, DatasetId, RBACCheck, RBACPermission, enforce_rbac_checks
+from controllers.common.rbac import (
+    RBAC_CHECKS_ATTR,
+    DatasetByPipeline,
+    DatasetId,
+    RBACCheck,
+    RBACPermission,
+    Workspace,
+    enforce_rbac_checks,
+)
 from controllers.console.app.error import ConversationCompletedError, DraftWorkflowNotExist, DraftWorkflowNotSync
 from controllers.console.datasets.error import DatasetConcurrentUpdateError, PipelineNotFoundError
 from controllers.console.flask_admission import console_account_admission
@@ -13,6 +21,7 @@ from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpErr
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from libs.external_api import document_errors
+from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.data_source.credential_gateway import DatasourceCredentialNotFoundError
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
@@ -64,6 +73,28 @@ def workflow_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return wrapped
 
 
+def admit_dsl_import(context: RequestContext, pipeline_id: str | None, template: bool = False) -> str | None:
+    """Authorize new DSL imports on the workspace and overwrites on the current dataset binding."""
+    if not template and not current_account_with_tenant().account.has_edit_permission:
+        raise ForbiddenError()
+    if pipeline_id is None:
+        enforce_rbac_checks(
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            checks=(RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()),),
+        )
+        return None
+    scope = application_services().knowledge.pipeline.workflows.scope(context, pipeline_id)
+    for permission in (RBACPermission.DATASET_EDIT, RBACPermission.DATASET_IMPORT_EXPORT_DSL):
+        enforce_rbac_checks(
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            checks=(RBACCheck(permission, DatasetId()),),
+            path_args={"dataset_id": scope.dataset_id},
+        )
+    return scope.dataset_id
+
+
 def _pipeline_admission(permission: RBACPermission, roles: frozenset[TenantAccountRole] | None):
     checks = (RBACCheck(permission, DatasetId()),)
 
@@ -79,14 +110,23 @@ def _pipeline_admission(permission: RBACPermission, roles: frozenset[TenantAccou
             )
             return view(self, scope, *args, **kwargs)
 
-        setattr(resolve, RBAC_CHECKS_ATTR, checks)
+        # Discovery sees the URL identity. Runtime checks the dataset already resolved for this request.
+        setattr(resolve, RBAC_CHECKS_ATTR, (RBACCheck(permission, DatasetByPipeline()),))
         return document_errors(console_account_admission(allowed_roles=roles)(resolve), PipelineNotFoundError)
 
     return decorate
 
 
-pipeline_edit = _pipeline_admission(
-    RBACPermission.DATASET_EDIT, frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+_EDITING_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+pipeline_edit = _pipeline_admission(RBACPermission.DATASET_EDIT, _EDITING_ROLES)
+pipeline_export = _pipeline_admission(RBACPermission.DATASET_IMPORT_EXPORT_DSL, _EDITING_ROLES)
+pipeline_dependencies = _pipeline_admission(RBACPermission.DATASET_READONLY, _EDITING_ROLES)
+_DATASET_EDITING_ROLES = frozenset(filter(TenantAccountRole.is_dataset_edit_role, TenantAccountRole))
+dsl_import = console_account_admission(allowed_roles=_DATASET_EDITING_ROLES)
+dataset_creation = console_account_admission(
+    allowed_roles=_DATASET_EDITING_ROLES,
+    rbac_checks=(RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()),),
+    billing_rate_limit="knowledge",
 )
 pipeline_history = _pipeline_admission(RBACPermission.DATASET_READONLY, None)
 dataset_transform = console_account_admission(

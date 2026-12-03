@@ -318,6 +318,7 @@ def build_knowledge_services(
             files,
             retrieval,
             partial(website_sources.read_page, website_service=website_jobs),
+            dataset_application.finish_created_dataset,
         ),
         upgrades=KnowledgeUpgradeApplicationService(
             session_factory=database_client,

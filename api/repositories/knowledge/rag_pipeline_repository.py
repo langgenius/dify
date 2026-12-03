@@ -19,6 +19,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.knowledge.dataset_read_repository import get_dataset_doc_form, get_dataset_for_tenant
 from repositories.knowledge.dataset_repository import lock_dataset_for_child_write
+from repositories.knowledge.document_repository import set_pipeline_document_source
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
@@ -140,6 +141,7 @@ def _transform_source(dataset: Dataset, session: Session) -> TransformSource:
         dataset.indexing_technique,
         dataset.embedding_model,
         dataset.embedding_model_provider,
+        dataset.keyword_number,
         dataset.retrieval_model,
         dataset.summary_index_setting,
     )
@@ -332,7 +334,7 @@ def _convert_documents(
         if document.data_source_type == DataSourceType.UPLOAD_FILE:
             node = "1752479895761"
             file = files[str(info["upload_file_id"])]
-            document.data_source_type = DataSourceType.LOCAL_FILE
+            datasource_type = DataSourceType.LOCAL_FILE
             source = {
                 "real_file_id": file.id,
                 "name": file.name,
@@ -344,7 +346,7 @@ def _convert_documents(
             }
         elif document.data_source_type == DataSourceType.NOTION_IMPORT:
             node = "1752489759475"
-            document.data_source_type = DataSourceType.ONLINE_DOCUMENT
+            datasource_type = DataSourceType.ONLINE_DOCUMENT
             source = {
                 "credential_id": info.get("credential_id"),
                 "workspace_id": info.get("notion_workspace_id"),
@@ -361,6 +363,7 @@ def _convert_documents(
             page = websites.get(document.id)
             if page is None or page.original != info:
                 raise DatasetConcurrentUpdateError("Website source changed during conversion")
+            datasource_type = DataSourceType.WEBSITE_CRAWL
             node = WEBSITE_NODES.get(str(info.get("provider")))
             source = {
                 **info,
@@ -373,8 +376,7 @@ def _convert_documents(
             raise ValueError(f"Unsupported datasource type for document {document.id}")
         if node is None or node not in starts:
             raise ValueError(f"Document {document.id} has no datasource in the conversion template")
-        serialized = json.dumps(source)
-        document.data_source_info = serialized
+        serialized = set_pipeline_document_source(document, datasource_type=datasource_type, source=source)
         log = DocumentPipelineExecutionLog(
             document_id=document.id,
             pipeline_id=dataset.pipeline_id,

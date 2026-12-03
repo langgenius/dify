@@ -1,9 +1,26 @@
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from services.entities.dsl_entities import ImportStatus
+from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
+
+CURRENT_DSL_VERSION = "0.1.0"
+
+
+class RagPipelineImportInfo(BaseModel):
+    id: str
+    status: ImportStatus
+    pipeline_id: str | None = None
+    current_dsl_version: str = CURRENT_DSL_VERSION
+    imported_dsl_version: str = ""
+    error: str = ""
+    dataset_id: str | None = None
+    # Internal creation outcome for post-commit authorization; never part of the DSL response.
+    dataset_created: bool = Field(default=False, exclude=True)
+    private_template: bool = Field(default=False, exclude=True)
 
 
 class RerankingModelConfig(BaseModel):
@@ -37,15 +54,6 @@ class PipelineTemplateInfoEntity(BaseModel):
     icon_info: IconInfo
 
 
-class RagPipelineDatasetCreateEntity(BaseModel):
-    name: str
-    description: str
-    icon_info: IconInfo
-    permission: str
-    partial_member_list: list[dict[str, str]] | None = None
-    yaml_content: str | None = None
-
-
 class RetrievalSetting(BaseModel):
     """
     Retrieval Setting.
@@ -59,6 +67,9 @@ class RetrievalSetting(BaseModel):
     reranking_enable: bool | None = True
     reranking_model: RerankingModelConfig | None = None
     weights: WeightedScoreConfig | None = None
+    metadata_filtering_conditions: MetadataFilteringCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class KnowledgeConfiguration(BaseModel):

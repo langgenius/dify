@@ -1,13 +1,16 @@
 import json
+from io import StringIO
 from pathlib import Path
 from runpy import run_path
 
+import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 
-def test_upgrade_preserves_only_cleanup_ids_added_after_the_recorded_source() -> None:
+@pytest.mark.parametrize("offline", [False, True])
+def test_upgrade_preserves_only_cleanup_ids_added_after_the_recorded_source(offline: bool) -> None:
     revision = run_path(
         str(
             Path(__file__).resolve().parents[4]
@@ -38,13 +41,23 @@ def test_upgrade_preserves_only_cleanup_ids_added_after_the_recorded_source() ->
             "INSERT INTO document_pipeline_execution_logs VALUES ('older', 'ambiguous', 'website_crawl', ?)",
             (json.dumps({"url": "old", "_pending_upload_cleanup_ids": ["unbound"]}),),
         )
-        with Operations.context(MigrationContext.configure(conn)):
+        sql = StringIO()
+        context = MigrationContext.configure(conn, opts={"as_sql": offline, "output_buffer": sql})
+        with Operations.context(context):
             revision["upgrade"]()
-            rows = dict(conn.exec_driver_sql("SELECT id, pipeline_upload_cleanup_ids FROM documents").tuples().all())
+        if offline:
+            for statement in sql.getvalue().split(";"):
+                if statement.strip():
+                    conn.exec_driver_sql(statement)
+        rows = dict(conn.exec_driver_sql("SELECT id, pipeline_upload_cleanup_ids FROM documents").tuples().all())
+        if offline:
+            assert rows["matched"] is None
+        else:
             assert json.loads(rows["matched"]) == {"segments": ["unbound"]}
-            assert rows["missing"] is None
-            assert json.loads(rows["ambiguous"]) == {}
+        assert rows["missing"] is None
+        assert json.loads(rows["ambiguous"]) == {}
+        with Operations.context(MigrationContext.configure(conn)):
             revision["downgrade"]()
-            assert "pipeline_upload_cleanup_ids" not in [
-                column["name"] for column in sa.inspect(conn).get_columns("documents")
-            ]
+        assert "pipeline_upload_cleanup_ids" not in [
+            column["name"] for column in sa.inspect(conn).get_columns("documents")
+        ]

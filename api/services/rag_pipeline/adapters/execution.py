@@ -17,13 +17,15 @@ from core.datasource.online_document.online_document_plugin import OnlineDocumen
 from domain.workflow.datasource_parameters import resolve_datasource_parameters
 from enums.creator import CreatorUserRole
 from fields.workflow_run_fields import WorkflowRunNodeExecutionResponse, node_execution_response_source
-from models import Account
 from models.model import AppMode
-from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow, require_pipeline
+from repositories.knowledge.pipeline_query_repository import (
+    get_pipeline_workflow,
+    require_pipeline,
+    require_pipeline_actor,
+)
 from services.app_task_service import AppTaskControlService
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.errors.app import WorkflowNotFoundError
-from services.knowledge.dataset_access import DatasetAccessDeniedError
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.entity.workflow import PipelineScope
 from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
@@ -45,23 +47,13 @@ class PipelineExecutionGateway:
         self._credentials = credentials
         self._tasks = tasks
 
-    @staticmethod
-    def _actor(session: Session, scope: PipelineScope) -> Account:
-        """Materialize the admitted identity required by the runtime; reject a removed membership."""
-        account = session.get(Account, scope.context.account_id)
-        if account is not None:
-            account.set_tenant_id_with_session(scope.dataset.tenant_id, session=session)
-            if account.current_tenant_id == scope.dataset.tenant_id:
-                return account
-        raise DatasetAccessDeniedError()
-
     def generate(self, scope: PipelineScope, args: dict[str, Any], *, published: bool, preview: bool, streaming: bool):
         """Hand scoped engine inputs to generation and commit pending document writes before returning."""
         with self._sessions() as session:
             pipeline = require_pipeline(session, scope)
             return PipelineGenerateService.generate(
                 pipeline=pipeline,
-                user=self._actor(session, scope),
+                user=require_pipeline_actor(session, scope.context),
                 args=args,
                 invoke_from=InvokeFrom.DEBUGGER if preview else InvokeFrom.PUBLISHED_PIPELINE,
                 published=published,
@@ -82,7 +74,7 @@ class PipelineExecutionGateway:
             )
             return run(
                 pipeline=pipeline,
-                user=self._actor(session, scope),
+                user=require_pipeline_actor(session, scope.context),
                 node_id=node_id,
                 args=args,
                 session=session,
@@ -102,9 +94,13 @@ class PipelineExecutionGateway:
         """Select the workflow before opening an event stream. Resolve grants for the requesting actor."""
         workflow = self._workflow(scope, published=published)
 
-        def credentials(provider: str, plugin_id: str) -> dict[str, object]:
+        def credentials(provider: str, plugin_id: str, saved_id: str | None) -> dict[str, object]:
             return self._credentials.resolve_pipeline_node(
-                scope.dataset.tenant_id, provider, plugin_id, credential_id, actor_id=scope.context.account_id
+                scope.dataset.tenant_id,
+                provider,
+                plugin_id,
+                credential_id or saved_id,
+                actor_id=scope.context.account_id,
             )
 
         return PipelineGenerator.convert_to_event_stream(
@@ -192,7 +188,7 @@ class PipelineExecutionGateway:
                 pipeline=require_pipeline(session, scope),
                 node_id=node_id,
                 user_inputs=inputs,
-                account=self._actor(session, scope),
+                account=require_pipeline_actor(session, scope.context),
             )
             if row is None:
                 return None
@@ -202,7 +198,9 @@ class PipelineExecutionGateway:
         """Persist the datasource inspector's execution and return its detached projection."""
         with self._sessions() as session:
             row = self._node_engine(session).set_datasource_variables(
-                pipeline=require_pipeline(session, scope), args=args, current_user=self._actor(session, scope)
+                pipeline=require_pipeline(session, scope),
+                args=args,
+                current_user=require_pipeline_actor(session, scope.context),
             )
             return WorkflowRunNodeExecutionResponse.model_validate(node_execution_response_source(row, session=session))
 

@@ -4,7 +4,6 @@ import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
   zDatasetConcurrentUpdateError,
-  zDatasetNameDuplicateError,
   zDraftWorkflowNotExistError,
   zDraftWorkflowNotSyncError,
   zPipelineNotFoundError,
@@ -206,7 +205,6 @@ export const post2 = oc
   })
   .input(z.object({ body: zPostRagPipelineDatasetBody }))
   .output(zPostRagPipelineDatasetResponse)
-  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const dataset = {
   post: post2,

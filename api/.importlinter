@@ -2158,6 +2158,8 @@ name = RAG workflow HTTP handlers reach storage through the composition root
 type = forbidden
 source_modules =
     controllers.console.datasets.rag_pipeline.rag_pipeline_workflow
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+    controllers.console.datasets.rag_pipeline.rag_pipeline_datasets
     controllers.console.datasets.rag_pipeline.workflow_admission
 forbidden_modules =
     models

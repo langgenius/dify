@@ -10,6 +10,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
+from libs.uuid_utils import normalize_uuid
 from models.credential_permission import CredentialType
 from models.dataset import Dataset, Document
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
@@ -111,7 +112,9 @@ class SQLAlchemyDatasourceCredentialRepository:
             DatasourceProvider.plugin_id == plugin_id,
         )
         if credential_id is not None:
-            query = query.where(DatasourceProvider.id == credential_id)
+            if not isinstance(credential_id, str) or not credential_id:
+                raise ValueError("credential_id must be a valid UUID")
+            query = query.where(DatasourceProvider.id == normalize_uuid(credential_id))
         query = apply_credential_visibility_filter_for_actor(
             query,
             tenant_id=workspace_id,

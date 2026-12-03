@@ -53,6 +53,7 @@ class TransformSource(NamedTuple):
     indexing_technique: str | None
     embedding_model: str | None
     embedding_model_provider: str | None
+    keyword_number: int | None
     retrieval_model: dict[str, Any] | None
     summary_index_setting: dict[str, Any] | None
 

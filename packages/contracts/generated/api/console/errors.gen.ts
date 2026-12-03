@@ -443,7 +443,6 @@ export { post2Errors as 'POST /forgot-password/validity' } from './forgot-passwo
 export { post2Errors as 'POST /form/human_input/{form_token}' } from './form/errors.gen.ts'
 export { post2Errors as 'POST /installed-apps/{installed_app_id}/chat-messages/{task_id}/stop' } from './installed-apps/errors.gen.ts'
 export { post2Errors as 'POST /instruction-generate' } from './instruction-generate/errors.gen.ts'
-export { post2Errors as 'POST /rag/pipeline/dataset' } from './rag/errors.gen.ts'
 export { post2Errors as 'POST /trial-apps/{app_id}/chat-messages/{task_id}/stop' } from './trial-apps/errors.gen.ts'
 export { post2Errors as 'POST /{evaluate_target_type}/{evaluate_target_id}/evaluation/node-info' } from './evaluate-target-type/errors.gen.ts'
 export { post30Errors as 'POST /knowledge-fs/spaces/{control_space_id}/sources/{source_id}/crawl-preview' } from './knowledge-fs/errors.gen.ts'

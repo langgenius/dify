@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator, Mapping
 from typing import Any, cast
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from configs import dify_config
@@ -241,8 +242,8 @@ class RagPipelineService:
             node_id=node_id,
             user_inputs=user_inputs,
             datasource_type=datasource_type,
-            credentials=lambda provider, plugin_id: resolve_credentials(
-                pipeline.tenant_id, provider, plugin_id, credential_id
+            credentials=lambda provider, plugin_id, saved_id: resolve_credentials(
+                pipeline.tenant_id, provider, plugin_id, credential_id or saved_id
             ),
         )
 
@@ -503,7 +504,7 @@ def stream_datasource_node(
     node_id: str,
     user_inputs: dict[str, Any],
     datasource_type: str,
-    credentials: Callable[[str, str], Mapping[str, Any]],
+    credentials: Callable[[str, str, str | None], Mapping[str, Any]],
 ) -> Generator[Mapping[str, Any]]:
     """Stream a selected workflow snapshot without retaining its database session."""
     try:
@@ -533,7 +534,11 @@ def stream_datasource_node(
             datasource_type=DatasourceProviderType(datasource_type),
         )
         datasource_runtime.runtime.credentials = dict(
-            credentials(datasource_node_data["provider_name"], datasource_node_data["plugin_id"])
+            credentials(
+                datasource_node_data["provider_name"],
+                datasource_node_data["plugin_id"],
+                datasource_node_data.get("credential_id"),
+            )
         )
         match datasource_type:
             case DatasourceProviderType.ONLINE_DOCUMENT:
@@ -541,7 +546,7 @@ def stream_datasource_node(
                 online_document_result: Generator[OnlineDocumentPagesMessage] = (
                     datasource_runtime.get_online_document_pages(
                         user_id=actor_id,
-                        datasource_parameters=user_inputs,
+                        datasource_parameters={**user_inputs, **variables_map},
                         provider_type=datasource_runtime.datasource_provider_type(),
                     )
                 )
@@ -563,15 +568,13 @@ def stream_datasource_node(
                     yield DatasourceErrorEvent(error=str(e)).model_dump()
             case DatasourceProviderType.ONLINE_DRIVE:
                 datasource_runtime = cast(OnlineDriveDatasourcePlugin, datasource_runtime)
+                navigation = {**variables_map, **user_inputs}
+                if not navigation.get("next_page_parameters"):
+                    navigation.pop("next_page_parameters", None)
                 online_drive_result: Generator[OnlineDriveBrowseFilesResponse] = (
                     datasource_runtime.online_drive_browse_files(
                         user_id=actor_id,
-                        request=OnlineDriveBrowseFilesRequest(
-                            bucket=user_inputs.get("bucket"),
-                            prefix=user_inputs.get("prefix", ""),
-                            max_keys=user_inputs.get("max_keys", 20),
-                            next_page_parameters=user_inputs.get("next_page_parameters"),
-                        ),
+                        request=OnlineDriveBrowseFilesRequest.model_validate(navigation),
                         provider_type=datasource_runtime.datasource_provider_type(),
                     )
                 )
@@ -620,6 +623,9 @@ def stream_datasource_node(
                     yield DatasourceErrorEvent(error=str(e)).model_dump()
             case _:
                 raise ValueError(f"Unsupported datasource provider: {datasource_runtime.datasource_provider_type}")
+    except SQLAlchemyError:
+        logger.exception("Failed to load datasource configuration")
+        yield DatasourceErrorEvent(error="Failed to load datasource configuration").model_dump()
     except Exception as e:
         logger.exception("Error in run_datasource_workflow_node.")
         yield DatasourceErrorEvent(error=str(e)).model_dump()

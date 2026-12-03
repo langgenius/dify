@@ -6,14 +6,14 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
 from sqlalchemy import exists, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
@@ -63,7 +63,7 @@ from repositories.knowledge.metadata_repository import (
     lock_metadata_document,
     lock_metadata_document_bindings,
 )
-from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset, lock_pipeline_for_write
 from repositories.knowledge.summary_repository import get_documents_summary_index_status
 from repositories.knowledge.upload_file_repository import document_cleanup_file_ids, document_cleanup_ids
 from services.file_reference_parser import trusted_upload_file_ids
@@ -257,7 +257,7 @@ def adopt_pipeline_delivery(
     source: Mapping[str, object],
     datasource_type: str,
     node_id: str | None,
-    inputs: Mapping[str, object],
+    matches_inputs: Callable[[Mapping[str, Any]], bool | None],
 ) -> str | None:
     """Bind pre-marker messages to their latest persisted source before touching the broker or Redis."""
     doc = _lock_document(session, ref)
@@ -272,13 +272,21 @@ def adopt_pipeline_delivery(
             replacement
             and doc.indexing_status == IndexingStatus.COMPLETED
             and doc.completed_at
-            and log.created_at > doc.completed_at
+            and log.created_at >= doc.completed_at
         ):
             return None
-    if doc.processing_started_at and doc.processing_started_at >= log.created_at:
+    tied_completion = doc.indexing_status == IndexingStatus.COMPLETED and log.created_at == doc.completed_at
+    if doc.processing_started_at and doc.processing_started_at >= log.created_at and not tied_completion:
         return None
     if replacement:
-        # Historical logs did not pin a workflow version. Equal requests can belong to different versions.
+        # The broker carries prepared values, while historical logs store the raw inputs.
+        # A unique source identifies its log even when defaults or file conversion changed the inputs.
+        if (
+            log.datasource_type != datasource_type
+            or log.datasource_node_id != node_id
+            or _mapping(log.datasource_info) != source
+        ):
+            return None  # An older delivery cannot change the latest attempt.
         previous = select(DocumentPipelineExecutionLog.datasource_info, DocumentPipelineExecutionLog.input_data).where(
             DocumentPipelineExecutionLog.document_id == doc.id,
             DocumentPipelineExecutionLog.pipeline_id == pipeline_id,
@@ -287,33 +295,40 @@ def adopt_pipeline_delivery(
             DocumentPipelineExecutionLog.datasource_type == datasource_type,
             DocumentPipelineExecutionLog.id != log.id,
         )
-        matches = (
-            log.datasource_type == datasource_type
-            and _mapping(log.datasource_info) == source
-            and log.datasource_node_id == node_id
-            and log.input_data == inputs
-            and not any(_mapping(info) == source and data == inputs for info, data in session.execute(previous))
-        )
+        older_inputs = [data for info, data in session.execute(previous) if _mapping(info) == source]
+        matches = True
+        if older_inputs:
+            if all(raw == log.input_data for raw in older_inputs):
+                matches = False  # Multiple historical versions have identical source and raw inputs.
+            else:
+                latest_match = matches_inputs(log.input_data)
+                if latest_match is False:
+                    return None  # A provably stale message cannot fail a different, newer attempt.
+                matches = latest_match is True and all(matches_inputs(raw) is False for raw in older_inputs)
+        if tied_completion:
+            # A second-resolution timestamp cannot prove that this delivery follows the last completion.
+            matches = False
     else:
-        matches = (
-            doc.batch == batch
-            and doc.processing_started_at is None
-            and not session.scalar(
+        if (
+            doc.batch != batch
+            or doc.processing_started_at is not None
+            or session.scalar(
                 select(
                     exists().where(
                         DocumentPipelineExecutionLog.document_id == doc.id, DocumentPipelineExecutionLog.id != log.id
                     )
                 )
             )
-        )
-    if not matches:
-        if not running:
-            mark_document_indexing_error(doc, "The queued pipeline version is ambiguous. Retry the document.")
-        return None
+        ):
+            return None  # Initial ingestion was superseded. Its replacement owns the next transition.
+        matches = True
     if running:
-        # Adopt the delivery for liveness checks without replaying any already-started node.
+        # Enroll interrupted work for lease-based recovery, including indistinguishable file inputs.
         doc.pipeline_execution_log_id = log.id
         return log.id
+    if not matches:
+        mark_document_indexing_error(doc, "The queued pipeline version is ambiguous. Retry the document.")
+        return None
     if replacement:
         try:
             SQLAlchemyDocumentRepository.lock_new_upload_file_references(
@@ -322,7 +337,7 @@ def adopt_pipeline_delivery(
         except ValueError as exc:
             mark_document_indexing_error(doc, str(exc))
             return None
-        _set_pipeline_document_source(doc, log)
+        set_pipeline_document_source(doc, datasource_type=log.datasource_type, source=source)
     doc.indexing_status = IndexingStatus.WAITING
     doc.processing_started_at = doc.stopped_at = None
     doc.error = None
@@ -330,16 +345,58 @@ def adopt_pipeline_delivery(
     return log.id
 
 
-def _set_pipeline_document_source(doc: Document, log: DocumentPipelineExecutionLog) -> None:
+def has_unversioned_pipeline_delivery(session: Session, dataset: DatasetRef, pipeline_id: str) -> bool:
+    """Retain inactive versions while a pre-outbox attempt has no recorded version."""
+    log = DocumentPipelineExecutionLog
+    earlier = aliased(log)
+    previous_attempt = select(earlier.id).where(earlier.document_id == Document.id, earlier.id != log.id).exists()
+    query = (
+        select(log.id)
+        .join(Document, Document.id == log.document_id)
+        .where(
+            Document.tenant_id == dataset.tenant_id,
+            Document.dataset_id == dataset.dataset_id,
+            log.pipeline_id == pipeline_id,
+            sa.or_(
+                Document.pipeline_execution_log_id.is_(None),
+                sa.and_(
+                    Document.pipeline_execution_log_id == log.id,
+                    ~select(PipelineDelivery.id).where(PipelineDelivery.id == log.id).exists(),
+                    Document.indexing_status.in_((IndexingStatus.WAITING, *_PIPELINE_ACTIVE)),
+                ),
+            ),
+            sa.or_(
+                sa.and_(
+                    Document.indexing_status.in_((IndexingStatus.WAITING, *_PIPELINE_ACTIVE)),
+                    Document.processing_started_at.is_(None),
+                ),
+                sa.and_(
+                    Document.indexing_status == IndexingStatus.COMPLETED,
+                    log.created_at >= Document.completed_at,
+                    sa.or_(Document.created_from == DocumentCreatedFrom.RAG_PIPELINE, previous_attempt),
+                ),
+            ),
+        )
+        .limit(1)
+    )
+    return session.scalar(query) is not None
+
+
+def set_pipeline_document_source(doc: Document, *, datasource_type: str, source: Mapping[str, object]) -> str:
+    """Stage a validated source on a locked document and return its public JSON for an execution log.
+
+    Preserve pending file cleanup from the previous owner before replacing the source or its execution marker.
+    """
     if doc.doc_metadata and BuiltInField.source in doc.doc_metadata:
-        doc.doc_metadata = {**doc.doc_metadata, BuiltInField.source: MetadataDataSource[log.datasource_type]}
-    doc.data_source_type = DataSourceType(log.datasource_type)
+        doc.doc_metadata = {**doc.doc_metadata, BuiltInField.source: MetadataDataSource[datasource_type]}
+    doc.data_source_type = DataSourceType(datasource_type)
     # Preserve owned candidates when a general document first becomes a pipeline document.
     if doc.pipeline_upload_cleanup_ids is None and (previous := document_cleanup_ids(doc)):
         doc.pipeline_upload_cleanup_ids = {"segments": list(previous)}
-    source = dict(_mapping(log.datasource_info) or {})
-    source.pop(PENDING_UPLOAD_CLEANUP_IDS_KEY, None)
-    doc.data_source_info = json.dumps(source, ensure_ascii=False)
+    public_source = {key: value for key, value in source.items() if key != PENDING_UPLOAD_CLEANUP_IDS_KEY}
+    serialized = json.dumps(public_source, ensure_ascii=False)
+    doc.data_source_info = serialized
+    return serialized
 
 
 def pending_pipeline_document(
@@ -1622,6 +1679,13 @@ class SQLAlchemyDocumentRepository:
         """Read within the pipeline caller's transaction, including uncommitted changes."""
         return get_pipeline_dataset(pipeline, session=session)
 
+    @staticmethod
+    def pin_pipeline_version(session: Session, dataset: Dataset, pipeline_id: str, workflow_id: str) -> None:
+        """After external preparation, hold the same dataset and pipeline locks as deletion until delivery commits."""
+        pipeline = lock_pipeline_for_write(session, dataset.tenant_id, pipeline_id, dataset.id)
+        if pipeline.workflow_id != workflow_id:
+            raise DatasetConcurrentUpdateError("The published workflow changed before dispatch. Retry the run.")
+
     def record_pipeline_execution(
         self, session: Session, ref: DocumentRef, log: DocumentPipelineExecutionLog, *, replacing: bool
     ) -> None:
@@ -1644,7 +1708,9 @@ class SQLAlchemyDocumentRepository:
                 session.execute(
                     sa.delete(PipelineDelivery).where(PipelineDelivery.id == document.pipeline_execution_log_id)
                 )
-            _set_pipeline_document_source(document, log)
+            set_pipeline_document_source(
+                document, datasource_type=log.datasource_type, source=_mapping(log.datasource_info) or {}
+            )
             document.indexing_status = IndexingStatus.WAITING
             document.processing_started_at = document.stopped_at = None
             document.error = None

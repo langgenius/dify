@@ -389,6 +389,10 @@ class DatasetApplicationService:
             )
         except DatasetNameConflictError as error:
             raise DatasetNameDuplicateError(str(error)) from error
+        return self.finish_created_dataset(context, dataset_id)
+
+    def finish_created_dataset(self, context: RequestContext, dataset_id: str) -> DatasetDetailRecord:
+        """Initialize access for a newly committed creation, removing the dataset if setup fails."""
         ref = DatasetRef(context.active_workspace_id, dataset_id)
         try:
             self._operations.initialize_creator_access(context, dataset_id)
@@ -438,20 +442,7 @@ class DatasetApplicationService:
             )
         except DatasetNameConflictError as error:
             raise DatasetNameDuplicateError(str(error)) from error
-        ref = DatasetRef(context.active_workspace_id, dataset_id)
-        try:
-            self._operations.initialize_creator_access(context, dataset_id)
-            result = self._operations.get_dataset(context, ref)
-            return result
-        except Exception:
-            try:
-                cleanup = self._mutations.delete_with_relations(ref)
-                if cleanup is None:
-                    raise DatasetNotFoundError()
-                self._cleanup_dataset(cleanup)
-            except Exception as recovery_error:
-                raise DatasetCreationRecoveryError(dataset_id) from recovery_error
-            raise
+        return self.finish_created_dataset(context, dataset_id)
 
     def update_dataset(
         self,

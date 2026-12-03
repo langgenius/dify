@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Generator
 from datetime import datetime
 from functools import partial
@@ -28,7 +29,7 @@ from controllers.common.schema import (
 from controllers.console.app.wraps import with_session
 from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
-from controllers.service_api.dataset.error import PipelineRunError
+from controllers.service_api.dataset.error import DatasetConcurrentUpdateError, PipelineRunError
 from controllers.service_api.flask_admission import DatasetApiResource
 from controllers.service_api.schema import event_stream_response, json_or_event_stream_response, multipart_file_params
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
@@ -42,6 +43,7 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import current_user
+from libs.uuid_utils import UUIDStrOrEmpty
 from machinery.context import RequestContext
 from models import Account
 from models.dataset import Dataset, Pipeline
@@ -49,6 +51,7 @@ from models.engine import db
 from services.data_source.credential_gateway import DatasourceCredentialNotFoundError
 from services.entities.upload_file import FileUploadActor
 from services.feature_service import FeatureService
+from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError as ConcurrentUpdate
 from services.rag_pipeline.entity.pipeline_service_api_entities import (
     DatasourceNodeRunApiEntity,
     DatasourceType,
@@ -60,7 +63,7 @@ from services.rag_pipeline.pipeline_generate_service import PipelineGenerateServ
 class DatasourceNodeRunPayload(BaseModel):
     inputs: dict[str, Any] = Field(description="Input variables for the datasource node.")
     datasource_type: DatasourceType = Field(description="Type of the datasource.")
-    credential_id: str | None = Field(
+    credential_id: UUIDStrOrEmpty | None = Field(
         default=None, description="Datasource credential ID. Uses the default if omitted."
     )
     is_published: bool = Field(
@@ -277,7 +280,7 @@ class DatasourceNodeRunApi(DatasetApiResource):
 class PipelineRunApi(DatasetApiResource):
     """Resource for datasource node run."""
 
-    @error_responses(PipelineRunError)
+    @error_responses(PipelineRunError, DatasetConcurrentUpdateError)
     @service_api_ns.doc(
         summary="Run Pipeline",
         description=(
@@ -346,13 +349,16 @@ class PipelineRunApi(DatasetApiResource):
             return helper.compact_generate_response(response)
         except DatasourceCredentialNotFoundError as exc:
             raise NotFound("Datasource credential not available.") from exc
+        except ConcurrentUpdate as exc:
+            raise DatasetConcurrentUpdateError() from exc
         except (ValueError, HTTPException):
             # Invalid caller input (missing or malformed pipeline variables, unknown start node,
             # plan limits) and already-mapped HTTP errors keep their own status code. The shared
             # error handler turns ValueError into a 400 carrying the original message.
             raise
         except Exception as ex:
-            raise PipelineRunError(description=str(ex)) from ex
+            logging.getLogger(__name__).exception("Pipeline execution failed")
+            raise PipelineRunError() from ex
 
 
 @service_api_ns.route("/datasets/pipeline/file-upload")

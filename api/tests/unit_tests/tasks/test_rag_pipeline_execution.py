@@ -4,9 +4,11 @@ from datetime import datetime
 
 import pytest
 from flask import Flask
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
@@ -14,7 +16,7 @@ from models.dataset import Document, DocumentPipelineExecutionLog, Pipeline, Pip
 from models.enums import DocumentCreatedFrom, IndexingStatus
 from models.model import AppMode
 from models.workflow import WorkflowType
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository, adopt_pipeline_delivery
 from repositories.knowledge.pipeline_query_repository import queued_pipeline_version
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -35,7 +37,7 @@ from tests.helpers.unit.model_factories import make_account, make_dataset, make_
         ("foreign-queue", IndexingStatus.WAITING),
         ("already-completed", IndexingStatus.COMPLETED),
         ("old-envelope", IndexingStatus.ERROR),
-        ("ambiguous-old-envelope", IndexingStatus.ERROR),
+        ("ambiguous-old-envelope", IndexingStatus.WAITING),
     ],
 )
 def test_worker_rejection_resolves_only_the_owned_attempt(
@@ -162,7 +164,7 @@ def test_replacement_claim_failure_preserves_recovery_or_allows_manual_retry(
         app_config=config,
         pipeline_config=config,
         invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
-        inputs={},
+        inputs={"default": "prepared"} if historical and failure is not None else {},
         files=[],
         datasource_type="website_crawl",
         datasource_info={"url": "new"},
@@ -311,3 +313,152 @@ def test_replacement_claim_failure_preserves_recovery_or_allows_manual_retry(
         assert not repo.recover_pipeline_delivery(ref, marker)
         with sqlite_session_factory() as session:
             assert session.get_one(Document, ref.document_id).indexing_status == IndexingStatus.ERROR
+
+
+@pytest.mark.parametrize("latest", [False, True])
+def test_old_replacements_use_queued_input_defaults_to_identify_the_attempt(
+    app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    latest: bool,
+) -> None:
+    config = PipelineConfig(app_id="pipe", workflow_id="queued", tenant_id="tenant-1", app_mode=AppMode.RAG_PIPELINE)
+    entity = RagPipelineGenerateEntity(
+        task_id="task",
+        user_id="account-1",
+        user_from=UserFrom.ACCOUNT,
+        use_account_credentials=True,
+        app_config=config,
+        pipeline_config=config,
+        workflow_execution_id="run",
+        stream=False,
+        files=[],
+        invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
+        start_node_id="node",
+        datasource_type="website_crawl",
+        datasource_info={"url": "same"},
+        dataset_id="dataset-1",
+        document_id="document-1",
+        original_document_id="document-1",
+        batch="replacement",
+        inputs={"count": 2 if latest else 1},
+    )
+    job = RagPipelineInvokeEntity(
+        application_generate_entity=entity.model_dump(),
+        tenant_id=config.tenant_id,
+        pipeline_id=config.app_id,
+        workflow_id=config.workflow_id,
+        user_id=entity.user_id,
+        streaming=False,
+    )
+    with sqlite_session_factory.begin() as session:
+        pipeline = Pipeline(tenant_id=config.tenant_id, name="Pipeline")
+        pipeline.id = config.app_id
+        doc = make_document()
+        doc.indexing_status = IndexingStatus.COMPLETED
+        doc.completed_at = datetime(2019, 1, 1)
+        session.add_all(
+            [
+                pipeline,
+                doc,
+                make_tenant(),
+                make_account(),
+                make_dataset(pipeline_id=pipeline.id),
+                make_workflow(
+                    app_id=pipeline.id,
+                    workflow_id=config.workflow_id,
+                    version="published",
+                    workflow_type=WorkflowType.RAG_PIPELINE,
+                    rag_pipeline_variables=[
+                        {
+                            "variable": "count",
+                            "type": "number",
+                            "label": "Count",
+                            "required": False,
+                            "default": 1,
+                            "belong_to_node_id": "shared",
+                        }
+                    ],
+                ),
+            ]
+        )
+        versions: tuple[dict[str, object], ...] = ({"count": {"old-schema": 1}}, {}, {"count": "2"})
+        markers: list[str] = []
+        for day, inputs in enumerate(versions, start=1):
+            log = DocumentPipelineExecutionLog(
+                document_id=doc.id,
+                pipeline_id=pipeline.id,
+                datasource_type=entity.datasource_type,
+                datasource_node_id=entity.start_node_id or "",
+                datasource_info='{"url":"same"}',
+                input_data=inputs,
+                created_by=entity.user_id,
+            )
+            log.created_at = datetime(2020, 1, day)
+            session.add(log)
+            markers.append(log.id)
+        current_log = markers[-1]
+
+    class Knowledge:
+        pipeline_generator = BaseAppGenerator()
+
+    class Services:
+        knowledge = Knowledge()
+
+    monkeypatch.setattr(execution, "application_services", Services)
+    if latest:
+        with pytest.raises(ValueError, match="membership"):
+            run_single_rag_pipeline_task(job.model_dump(), app, config.tenant_id)
+    else:
+        run_single_rag_pipeline_task(job.model_dump(), app, config.tenant_id)
+    with sqlite_session_factory() as session:
+        doc = session.get_one(Document, "document-1")
+        assert doc.indexing_status == (IndexingStatus.ERROR if latest else IndexingStatus.COMPLETED)
+        assert doc.pipeline_execution_log_id == (current_log if latest else None)
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_historical_replacement_with_ambiguous_timing_or_file_input_is_retryable(
+    sqlite_session_factory: sessionmaker[Session],
+    running: bool,
+) -> None:
+    ref = DatasetRef("tenant-1", "dataset-1").document("document-1")
+    with sqlite_session_factory.begin() as session:
+        doc = make_document()
+        doc.indexing_status = IndexingStatus.INDEXING if running else IndexingStatus.COMPLETED
+        doc.completed_at = datetime(2020, 1, 2)
+        session.add_all([doc, make_dataset(), make_tenant()])
+        for day in (1, 2):
+            log = DocumentPipelineExecutionLog(
+                document_id=doc.id,
+                pipeline_id="pipe",
+                datasource_type="website_crawl",
+                datasource_info='{"url":"page"}',
+                datasource_node_id="node",
+                input_data={"file": str(day)},
+                created_by="actor",
+            )
+            log.created_at = datetime(2020, 1, day)
+            session.add(log)
+    with sqlite_session_factory.begin() as session:
+        marker = adopt_pipeline_delivery(
+            session,
+            ref,
+            "pipe",
+            "actor",
+            "batch",
+            replacement=True,
+            source={"url": "page"},
+            datasource_type="website_crawl",
+            node_id="node",
+            matches_inputs=lambda _: None,
+        )
+        if marker:
+            SQLAlchemyDocumentRepository.stage_delivery(session, marker, {})
+    if running:
+        assert marker
+        store = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
+        assert not store.recover_pipeline_delivery(ref, marker)
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, ref.document_id).indexing_status == IndexingStatus.ERROR
+        assert session.scalar(select(PipelineDelivery.id)) is None

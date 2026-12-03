@@ -35,18 +35,6 @@ export const zSimpleDataResponse = z.object({
 })
 
 /**
- * DatasetNameDuplicateError
- *
- * The dataset name already exists. Please modify your dataset name.
- */
-export const zDatasetNameDuplicateError = zErrorResponse.and(
-  z.object({
-    code: z.literal('dataset_name_duplicate'),
-    status: z.literal(409),
-  }),
-)
-
-/**
  * PipelineTemplateDetailResponse
  */
 export const zPipelineTemplateDetailResponse = z.object({
@@ -70,7 +58,7 @@ export const zRagPipelineImportPayload = z.object({
   icon_type: z.string().nullish(),
   mode: z.string(),
   name: z.string().nullish(),
-  pipeline_id: z.string().nullish(),
+  pipeline_id: z.uuid().nullish(),
   yaml_content: z.string().nullish(),
   yaml_url: z.string().nullish(),
 })
@@ -1423,7 +1411,7 @@ export const zPostRagPipelinesImportsByImportIdConfirmPath = z.object({
 export const zPostRagPipelinesImportsByImportIdConfirmResponse = zRagPipelineImportResponse
 
 export const zGetRagPipelinesImportsByPipelineIdCheckDependenciesPath = z.object({
-  pipeline_id: z.string(),
+  pipeline_id: z.uuid(),
 })
 
 /**
@@ -1462,7 +1450,7 @@ export const zPostRagPipelinesByPipelineIdCustomizedPublishPath = z.object({
 export const zPostRagPipelinesByPipelineIdCustomizedPublishResponse = z.void()
 
 export const zGetRagPipelinesByPipelineIdExportsPath = z.object({
-  pipeline_id: z.string(),
+  pipeline_id: z.uuid(),
 })
 
 export const zGetRagPipelinesByPipelineIdExportsQuery = z.object({

@@ -65,7 +65,7 @@ class NodeRunRequiredPayload(BaseModel):
 class DatasourceNodeRunPayload(BaseModel):
     inputs: dict[str, Any]
     datasource_type: str
-    credential_id: str | None = None
+    credential_id: UUIDStrOrEmpty | None = None
 
 
 class RagPipelineDraftWorkflowRunPayload(BaseModel):
@@ -450,7 +450,7 @@ class RagPipelineByIdApi(PipelineResource):
         return dump_response(
             WorkflowResponse,
             application_services().knowledge.pipeline.workflows.update(
-                scope, str(workflow_id), payload.model_dump(exclude_unset=True)
+                scope, str(workflow_id), payload.model_dump(exclude_none=True)
             ),
         )
 

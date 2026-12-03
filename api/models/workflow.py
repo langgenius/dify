@@ -653,6 +653,9 @@ class Workflow(TypeBase):
         # Compare inputs and origin variables,
         # if the value is HIDDEN_VALUE, use the origin variable value.
         origin_variables_dictionary = {var.id: var for var in self.environment_variables}
+        ciphertexts = {
+            item.get("id"): item.get("value") for item in json.loads(self._environment_variables or "{}").values()
+        }
         for i, variable in enumerate(value):
             if variable.id in origin_variables_dictionary and variable.value == HIDDEN_VALUE:
                 value[i] = origin_variables_dictionary[variable.id].model_copy(
@@ -662,6 +665,9 @@ class Workflow(TypeBase):
         # encrypt secret variables value
         def encrypt_func(var: VariableBase) -> VariableBase:
             if isinstance(var, SecretVariable):
+                origin = origin_variables_dictionary.get(var.id)
+                if isinstance(origin, SecretVariable) and var.value == origin.value:
+                    return var.model_copy(update={"value": ciphertexts[var.id]})
                 return var.model_copy(update={"value": encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)})
             else:
                 return var

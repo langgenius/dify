@@ -26,12 +26,10 @@ from models import Account
 from models.dataset import (
     Dataset,
     Pipeline,
-    PipelineCustomizedTemplate,
 )
 from models.enums import DataSourceType
 from models.workflow import Workflow, WorkflowType
 from services.dsl_version import check_version_compatibility
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineDatasetCreateEntity
 from services.rag_pipeline import rag_pipeline_dsl_service as module
 from services.rag_pipeline.rag_pipeline_dsl_service import (
     ImportMode,
@@ -507,6 +505,10 @@ def test_check_dependencies_reads_redis_for_persisted_pipeline(
     monkeypatch.setattr(module.redis_client, "get", Mock(return_value=pending.model_dump_json()))
     monkeypatch.setattr(module.DependenciesAnalysisService, "get_leaked_dependencies", Mock(return_value=[dependency]))
     assert service.check_dependencies(pipeline=pipeline).leaked_dependencies == [dependency]
+    pipeline.dsl_dependency_check = pending.model_copy(update={"expires_at": 0}).model_dump(mode="json")
+    assert service.check_dependencies(pipeline=pipeline).leaked_dependencies == []
+    pipeline.dsl_dependency_check = {}
+    assert service.check_dependencies(pipeline=pipeline).leaked_dependencies == []
 
 
 @pytest.mark.parametrize(
@@ -639,7 +641,7 @@ def test_confirm_import_rejects_non_serialized_pending_data(
 ) -> None:
     monkeypatch.setattr(module.redis_client, "get", Mock(return_value=object()))
 
-    result = service.confirm_import(import_id="import-1", account=_account())
+    result = service.confirm_import(import_id="import-1", account=_account(), authorize_target=lambda *_: None)
 
     assert result.status == ImportStatus.FAILED
     assert result.error == "Invalid import information"
@@ -858,27 +860,31 @@ def test_confirm_import_updates_tenant_pipeline_and_dataset(
         "get",
         Mock(side_effect=lambda key: pending_json if key == redis_key else None),
     )
-    delete = Mock()
-    monkeypatch.setattr(module.redis_client, "delete", delete)
     load = Mock(wraps=module.yaml.safe_load)
     monkeypatch.setattr(module.yaml, "safe_load", load)
     create_or_update = Mock(wraps=service._create_or_update_pipeline)
     monkeypatch.setattr(service, "_create_or_update_pipeline", create_or_update)
     monkeypatch.setattr(module.KnowledgeConfiguration, "model_validate", Mock(return_value=_knowledge_configuration()))
 
-    assert service.confirm_import(import_id="import-1", account=_account()).status == ImportStatus.FAILED
+    assert (
+        service.confirm_import(import_id="import-1", account=_account(), authorize_target=lambda *_: None).status
+        == ImportStatus.FAILED
+    )
     load.assert_not_called()
     create_or_update.assert_not_called()
-    delete.assert_not_called()
     assert pipeline.name == "Pipeline"
     pending_json = pending.model_dump_json()
 
     for foreign_account in (_account(tenant_id="tenant-2"), _account(account_id="account-2")):
-        assert service.confirm_import(import_id="import-1", account=foreign_account).status == ImportStatus.FAILED
-    delete.assert_not_called()
+        assert (
+            service.confirm_import(
+                import_id="import-1", account=foreign_account, authorize_target=lambda *_: None
+            ).status
+            == ImportStatus.FAILED
+        )
     assert pipeline.name == "Pipeline"
 
-    result = service.confirm_import(import_id="import-1", account=_account())
+    result = service.confirm_import(import_id="import-1", account=_account(), authorize_target=lambda *_: None)
     assert result.status == ImportStatus.COMPLETED
     assert result.pipeline_id == pipeline.id
     assert result.dataset_id == dataset.id
@@ -896,8 +902,6 @@ def test_confirm_import_updates_tenant_pipeline_and_dataset(
         observed_pipeline = observer.get(Pipeline, pipeline.id)
         assert observed_pipeline is not None
         assert observed_pipeline.name == "Confirmed"
-
-    delete.assert_called_once_with(redis_key)
 
 
 def test_export_reads_real_dataset_and_workflow_and_filters_credentials(
@@ -986,63 +990,6 @@ def test_export_preserves_tool_and_agent_credentials_when_requested(
     assert nodes[1]["data"]["agent_parameters"]["tools"]["value"][0]["credential_id"] == "agent-secret"
 
 
-def test_create_dataset_name_is_tenant_scoped_and_ignores_template_rows(
-    monkeypatch: pytest.MonkeyPatch, service: RagPipelineDslService, sqlite_session: Session
-) -> None:
-    foreign_pipeline = _pipeline(sqlite_session, tenant_id="tenant-2")
-    _dataset(sqlite_session, foreign_pipeline, name="Shared")
-    template = PipelineCustomizedTemplate(
-        tenant_id="tenant-1",
-        name="Shared",
-        description="template",
-        chunk_structure="text_model",
-        icon={},
-        position=1,
-        yaml_content=_valid_dsl(),
-        install_count=0,
-        language="en-US",
-        created_by="account-1",
-    )
-    sqlite_session.add(template)
-    sqlite_session.commit()
-    imported = Mock(
-        id="import-1",
-        dataset_id="dataset-1",
-        pipeline_id="pipeline-1",
-        status=ImportStatus.COMPLETED,
-        imported_dsl_version="0.1.0",
-        current_dsl_version="0.1.0",
-        error="",
-    )
-    monkeypatch.setattr(service, "import_rag_pipeline", Mock(return_value=imported))
-    monkeypatch.setattr(module, "current_user", _account())
-    result = service.create_rag_pipeline_dataset(
-        "tenant-1",
-        RagPipelineDatasetCreateEntity(
-            name="Shared",
-            description="description",
-            yaml_content=_valid_dsl(),
-            icon_info=IconInfo(icon="📙"),
-            permission="only_me",
-        ),
-    )
-    assert result["dataset_id"] == "dataset-1"
-
-    local_pipeline = _pipeline(sqlite_session, tenant_id="tenant-1")
-    _dataset(sqlite_session, local_pipeline, name="Local")
-    with pytest.raises(ValueError, match="already exists"):
-        service.create_rag_pipeline_dataset(
-            "tenant-1",
-            RagPipelineDatasetCreateEntity(
-                name="Local",
-                description="description",
-                yaml_content=_valid_dsl(),
-                icon_info=IconInfo(icon="📙"),
-                permission="only_me",
-            ),
-        )
-
-
 @pytest.mark.parametrize("confirm", [False, True])
 @pytest.mark.parametrize("existing", ["none", "pipeline", "dataset"])
 def test_import_reports_actual_dataset_creation(
@@ -1069,8 +1016,7 @@ def test_import_reports_actual_dataset_creation(
             pipeline_id=pipeline_id,
         )
         monkeypatch.setattr(module.redis_client, "get", Mock(return_value=pending.model_dump_json()))
-        monkeypatch.setattr(module.redis_client, "delete", Mock())
-        result = service.confirm_import(import_id="import-1", account=_account())
+        result = service.confirm_import(import_id="import-1", account=_account(), authorize_target=lambda *_: None)
     else:
         result = service.import_rag_pipeline(
             account=_account(),
@@ -1111,7 +1057,7 @@ def test_failed_import_does_not_report_created_dataset(
             pipeline_id=None,
         )
         monkeypatch.setattr(module.redis_client, "get", Mock(return_value=pending.model_dump_json()))
-        result = service.confirm_import(import_id="import-1", account=_account())
+        result = service.confirm_import(import_id="import-1", account=_account(), authorize_target=lambda *_: None)
     else:
         result = service.import_rag_pipeline(
             account=_account(),

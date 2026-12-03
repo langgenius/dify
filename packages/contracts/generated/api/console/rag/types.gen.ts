@@ -41,11 +41,6 @@ export type RagPipelineImportResponse = {
   status: ImportStatus
 }
 
-export type DatasetNameDuplicateError = ErrorResponse & {
-  code: 'dataset_name_duplicate'
-  status: 409
-}
-
 export type DatasetDetailResponse = {
   app_count: number
   author_name: string | null
@@ -1071,7 +1066,7 @@ export type PostRagPipelineDatasetData = {
 }
 
 export type PostRagPipelineDatasetErrors = {
-  409: DatasetNameDuplicateError | ErrorResponse
+  400: RagPipelineImportResponse | ErrorResponse
   default: ErrorResponse
 }
 

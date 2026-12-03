@@ -1,18 +1,23 @@
 """Execute the published version recorded by either RAG pipeline queue."""
 
 import contextvars
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
+from functools import cache
 from typing import Any
 
 from flask import Flask, g
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from configs import dify_config
+from core.app.app_config.entities import RagPipelineVariableEntity
+from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
 from core.db.session_factory import get_session_maker
 from extensions.ext_application_services import application_services
+from graphon.variables.input_entities import VariableEntityType
 from models import Account, Tenant
 from models.enums import IndexingStatus
 from repositories.knowledge.document_repository import (
@@ -25,6 +30,37 @@ from repositories.knowledge.pipeline_query_repository import queued_pipeline_ver
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError, bind_pipeline_lease
+
+
+def _queued_input_matcher(
+    session: Session,
+    job: RagPipelineInvokeEntity,
+    entity: RagPipelineGenerateEntity,
+) -> Callable[[Mapping[str, Any]], bool | None]:
+    """Compare historical input logs to this broker message using its published workflow definition."""
+
+    @cache
+    def input_variables() -> list[RagPipelineVariableEntity]:
+        pipeline, workflow = queued_pipeline_version(session, job.tenant_id, job.pipeline_id, job.workflow_id)
+        return PipelineConfigManager.get_pipeline_config(
+            pipeline, workflow, entity.start_node_id or ""
+        ).rag_pipeline_variables
+
+    def matches_inputs(raw: Mapping[str, Any]) -> bool | None:
+        # Reproduce producer defaults and coercion for this queued version. Historical file
+        # inputs depend on mutable external records and cannot reliably identify an attempt.
+        try:
+            variables = input_variables()
+            if any(var.type in {VariableEntityType.FILE, VariableEntityType.FILE_LIST} for var in variables):
+                return True if raw == entity.inputs else None
+            prepared = application_services().knowledge.pipeline_generator._prepare_user_inputs(
+                user_inputs=raw, variables=variables, tenant_id=job.tenant_id
+            )
+        except (TypeError, ValueError, PipelineNotFoundError):
+            return False
+        return prepared == entity.inputs
+
+    return matches_inputs
 
 
 def run_single_rag_pipeline_task(payload: Mapping[str, Any], flask_app: Flask, expected_tenant_id: str) -> None:
@@ -57,7 +93,7 @@ def run_single_rag_pipeline_task(payload: Mapping[str, Any], flask_app: Flask, e
                         source=entity.datasource_info,
                         datasource_type=entity.datasource_type,
                         node_id=entity.start_node_id,
-                        inputs=entity.inputs,
+                        matches_inputs=_queued_input_matcher(session, job, entity),
                     )
                     if job.execution_log_id is not None:
                         SQLAlchemyDocumentRepository.stage_delivery(

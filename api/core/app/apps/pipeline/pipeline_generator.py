@@ -220,6 +220,7 @@ class PipelineGenerator(BaseAppGenerator):
             creation_environment = load_document_creation_environment(pipeline.tenant_id)
             check_document_creation_limits(len(datasource_info_list), creation_environment.limits)
         if publishing:
+            self._documents.pin_pipeline_version(session, dataset, pipeline.id, workflow.id)
             self._documents.lock_new_upload_file_references(
                 session, workspace_id=pipeline.tenant_id, datasource_type=datasource_type, payloads=datasource_info_list
             )
@@ -936,11 +937,11 @@ class PipelineGenerator(BaseAppGenerator):
         """
         Format datasource info list.
         """
+        node = next((n.get("data") for n in workflow.graph_dict.get("nodes", []) if n.get("id") == start_node_id), None)
+        if not node or node.get("type") != "datasource" or node.get("provider_type") != datasource_type:
+            raise ValueError("Datasource node data not found")
         if datasource_type not in (DatasourceProviderType.ONLINE_DOCUMENT, DatasourceProviderType.ONLINE_DRIVE):
             return datasource_info_list
-        node = next((n["data"] for n in workflow.graph_dict.get("nodes", []) if n.get("id") == start_node_id), None)
-        if not node or node.get("provider_type", datasource_type) != datasource_type:
-            raise ValueError("Datasource node data not found")
         provider, plugin_id = node["provider_name"], node["plugin_id"]
         results: list[Mapping[str, Any]] = []
         for item in datasource_info_list:

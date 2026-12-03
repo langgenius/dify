@@ -853,10 +853,12 @@ class TestRagPipelineServiceCases:
                             "type": "datasource",
                             "plugin_id": "pid",
                             "provider_name": "drive",
+                            "credential_id": "saved-choice",
                             "datasource_name": "online_drive",
                             "datasource_parameters": {
-                                "bucket": {"value": "bucket-1"},
+                                "bucket": {"type": "variable", "value": ["rag", "shared", "selected_bucket"]},
                                 "next_page_parameters": {"value": []},
+                                "prefix": {"value": "root"},
                             },
                         },
                     }
@@ -877,18 +879,31 @@ class TestRagPipelineServiceCases:
             return_value={},
         )
 
+        def credentials(tenant: str, provider: str, plugin: str, saved: str | None) -> dict[str, str]:
+            assert (tenant, provider, plugin, saved) == (pipeline.tenant_id, "drive", "pid", "saved-choice")
+            return {"key": "bound"}
+
         events = list(
             rag_pipeline_service.service.run_datasource_workflow_node(
                 pipeline=pipeline,
                 node_id="node-1",
-                user_inputs={"bucket": "bucket-1"},
+                user_inputs={
+                    "selected_bucket": "bucket-1",
+                    "prefix": "root/folder",
+                    "next_page_parameters": {"cursor": "next"},
+                },
                 account=_make_account(),
                 datasource_type=DatasourceProviderType.ONLINE_DRIVE,
                 is_published=True,
-                resolve_credentials=lambda *_: {},
+                resolve_credentials=credentials,
             )
         )
 
+        request = runtime.online_drive_browse_files.call_args.kwargs["request"]
+        assert runtime.runtime.credentials == {"key": "bound"}
+        assert request.bucket == "bucket-1"
+        assert request.prefix == "root/folder"
+        assert request.next_page_parameters == {"cursor": "next"}
         assert events[0]["event"] == "datasource_processing"
         assert events[1]["event"] == "datasource_completed"
 

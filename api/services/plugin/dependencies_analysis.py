@@ -140,6 +140,8 @@ class DependenciesAnalysisService:
         """
         Generate dependencies through the list of plugin ids
         """
+        if not dependencies:
+            return []
         dependencies = list(set(dependencies))
         manager = PluginInstaller()
         plugins = manager.fetch_plugin_installation_by_ids(tenant_id, dependencies)

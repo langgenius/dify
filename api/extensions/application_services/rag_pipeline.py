@@ -10,6 +10,7 @@ from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.plugin import PluginInstaller
 from extensions.ext_redis import RedisClientWrapper
+from machinery.context import RequestContext
 from models import Account
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
@@ -28,8 +29,13 @@ from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.datasets.application import DatasetModelConfigurationGateway
 from services.knowledge.indexing.contracts import StoredSource
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.rag_pipeline.adapters.dsl import ConsolePipelineDsl
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
-from services.rag_pipeline.adapters.marketplace import fetch_plugin_manifests, provision_pipeline_plugins
+from services.rag_pipeline.adapters.marketplace import (
+    can_install_pipeline_plugins,
+    fetch_plugin_manifests,
+    provision_pipeline_plugins,
+)
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
@@ -60,6 +66,7 @@ def build_pipeline_node_engine(
 
 @dataclass(frozen=True, slots=True)
 class ConsolePipelineServices:
+    dsl: ConsolePipelineDsl
     workflows: PipelineWorkflows
     runs: PipelineRuns
     catalog: RagPipelineManageService
@@ -77,6 +84,7 @@ def build_console_pipeline_services(
     files: FileService,
     retrieval: KnowledgeRetriever,
     read_page: Callable[[StoredSource], str],
+    finish_created_dataset: Callable[[RequestContext, str], object],
 ) -> ConsolePipelineServices:
     """Construct the console slice once, sharing workflow storage and dataset policies."""
     credentials = SQLAlchemyDatasourceCredentialRepository(session_factory=sessions)
@@ -89,6 +97,7 @@ def build_console_pipeline_services(
         AppTaskControlService(redis_client=redis),
     )
     return ConsolePipelineServices(
+        dsl=ConsolePipelineDsl(sessions, redis, finish_created_dataset),
         workflows=PipelineWorkflows(
             PipelineWorkflowVersionRepository(sessions, datasets),
             datasets,
@@ -110,7 +119,11 @@ def build_console_pipeline_services(
         transform=RagPipelineTransformService(
             DatasetPipelineConversionRepository(sessions),
             access,
-            partial(provision_pipeline_plugins, installer=PluginInstaller()),
+            partial(
+                provision_pipeline_plugins,
+                installer=PluginInstaller(),
+                can_install=partial(can_install_pipeline_plugins, sessions=sessions),
+            ),
             read_page,
         ),
     )
