@@ -4,11 +4,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from libs.helper import to_timestamp
+from libs.uuid_utils import filter_uuid_strings
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigDraftType, AgentConfigSnapshot, AgentScope
+from models.dataset import Dataset
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
+    AgentComposerDatasetLabel,
     AgentComposerIdentity,
     AgentComposerSnapshot,
     AgentComposerSnapshotMissingError,
@@ -16,6 +19,19 @@ from services.agent.app_composer_store import (
     AgentPublicationSource,
 )
 from services.entities.agent_entities import ComposerSaveStrategy
+
+
+def read_composer_dataset_labels(
+    session: Session, *, tenant_id: str, dataset_ids: list[str]
+) -> dict[str, AgentComposerDatasetLabel]:
+    """Read labels for valid dataset IDs in the admitted tenant without loading ORM entities."""
+    ids = filter_uuid_strings(dataset_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Dataset.id, Dataset.name, Dataset.description).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(ids))
+    )
+    return {dataset_id: AgentComposerDatasetLabel(name, description) for dataset_id, name, description in rows}
 
 
 def require_composer_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent:

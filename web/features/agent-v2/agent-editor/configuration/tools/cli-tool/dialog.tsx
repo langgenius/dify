@@ -21,6 +21,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { EnvVariablesTable } from '../../advanced/env'
@@ -236,15 +237,13 @@ export function CliToolDialog({
             </div>
           </DialogBody>
           <DialogFooter>
-            <a
+            <TextLink
               href={docLink()}
               target="_blank"
-              rel="noreferrer"
-              className="me-auto inline-flex min-w-0 items-center gap-1 system-xs-regular text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="me-auto min-w-0 system-xs-regular"
             >
-              <span>{t(($) => $['agentDetail.configure.tools.cliDialog.learnMore'])}</span>
-              <span aria-hidden className="i-ri-external-link-line size-3" />
-            </a>
+              {t(($) => $['agentDetail.configure.tools.cliDialog.learnMore'])}
+            </TextLink>
             {mode === 'edit' && tool && onDeleteCliTool && (
               <>
                 <Button type="button" tone="destructive" onClick={handleDelete}>

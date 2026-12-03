@@ -188,7 +188,7 @@ it('renders saved asset and service declarations and waits for the server before
     .element(page.getByRole('link', { name: /Approvals/ }))
     .toHaveAttribute('href', '/app/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/overview')
   await expect
-    .element(page.getByRole('link', { name: 'View documentation', exact: true }))
+    .element(page.getByRole('link', { name: /^View documentation\b/ }))
     .toHaveAttribute('href', 'https://agents.example.test/docs')
   const example = page.getByText(
     'Review this contract and identify clauses that may expose us to risk.',

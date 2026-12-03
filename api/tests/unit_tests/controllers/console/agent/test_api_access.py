@@ -19,6 +19,7 @@ from flask import Blueprint, Flask, request
 from flask.testing import FlaskClient
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 from werkzeug.serving import make_server
 from werkzeug.test import TestResponse
 from yarl import URL
@@ -95,6 +96,7 @@ from events.app_event import app_was_updated
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from extensions.storage.storage_type import StorageType
+from graphon.variables.segments import StringSegment
 from libs.datetime_utils import naive_utc_now, utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
@@ -122,7 +124,13 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
+from models.agent_config_entities import (
+    AgentSoulConfig,
+    AgentSoulModelConfig,
+    DeclaredOutputConfig,
+    DeclaredOutputType,
+    WorkflowNodeJobConfig,
+)
 from models.engine import db
 from models.enums import ApiTokenType, ConversationFromSource, CreatorUserRole
 from models.knowledge_fs import (
@@ -141,7 +149,7 @@ from models.knowledge_fs_cutover import (
 from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.snippet import CustomizedSnippet, SnippetType
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
@@ -154,13 +162,15 @@ from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
+from services.retention import log_export_storage as log_export_storage_module
 from services.retention.log_export_task import AgentLogExportTask, LogExportStatus
 from tasks.log_export_tasks import prepare_log_export_task
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.log_export_fixtures import LogExportRedisIo, LogExportStorageIo
+from tests.helpers.unit.log_export_fixtures import LogExportArchiveStorageIo, LogExportRedisIo, LogExportStorageIo
 from tests.helpers.unit.model_factories import (
     make_app,
     make_conversation,
+    make_dataset,
     make_end_user,
     make_message,
     make_upload_file,
@@ -240,6 +250,7 @@ def harness(
         INIT_PASSWORD="",
         SECRET_KEY="agent-access-test-secret-at-least-32-bytes",
         CONSOLE_API_URL="https://console.example.test",
+        CONSOLE_WEB_URL="",
         SERVICE_API_URL="https://api.example.test/v1",
     ):
         app = Flask(__name__)
@@ -748,8 +759,8 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
     cache[task_key] = task.model_dump_json()
     monkeypatch.setattr(log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _tenant_id: True)
     storage = log_export_storage
-    url = "https://storage.example.test/agent-logs.csv?signature=signed"
-    storage.generate_presigned_url.return_value = url
+    archive_storage = LogExportArchiveStorageIo()
+    monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
     payload = b"\xef\xbb\xbfagent_id,message_id\r\nagent,message\r\n"
     storage.load.return_value = (chunk for chunk in (payload[:16], payload[16:]))
     path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
@@ -766,6 +777,7 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
             HTTPStatus.CONFLICT,
             "agent_log_export_task_not_ready",
         )
+        assert archive_storage.signing_requests == []
         storage.generate_presigned_url.assert_not_called()
         storage.load.assert_not_called()
 
@@ -782,15 +794,19 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
             assert response.headers["Cache-Control"] == "no-store"
             if edition == DeploymentEdition.CLOUD:
                 assert response.status_code == HTTPStatus.FOUND
-                assert response.headers["Location"] == url
-                expires_in = storage.generate_presigned_url.call_args.kwargs["expires_in"]
-                assert 0 < expires_in <= 120
-                storage.generate_presigned_url.assert_called_once_with(
-                    storage_key,
-                    expires_in=expires_in,
-                    content_type="text/csv; charset=utf-8",
-                    download_filename=filename,
+                assert (
+                    response.headers["Location"]
+                    == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
                 )
+                assert len(archive_storage.signing_requests) == 1
+                signed_key, expires_in, signed_filename, content_type = archive_storage.signing_requests[0]
+                assert 0 < expires_in <= 120
+                assert (signed_key, signed_filename, content_type) == (
+                    storage_key,
+                    filename,
+                    "text/csv; charset=utf-8",
+                )
+                storage.generate_presigned_url.assert_not_called()
                 storage.load.assert_not_called()
             else:
                 assert response.status_code == HTTPStatus.OK
@@ -798,6 +814,7 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
                 assert response.headers["Content-Disposition"] == f"attachment; filename={filename}"
                 assert response.data == payload
                 storage.load.assert_called_once_with(storage_key, stream=True)
+                assert archive_storage.signing_requests == []
                 storage.generate_presigned_url.assert_not_called()
 
         if edition == DeploymentEdition.COMMUNITY:
@@ -862,8 +879,9 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
     monkeypatch.setattr(
         log_export_controller, "is_cloud_edition_billing_paid_plan", lambda tenant_id: tenant_id == target.id and paid
     )
-    url = "https://storage.example.test/agent-logs.csv?signature=signed"
-    log_export_storage.generate_presigned_url.return_value = url
+    archive_storage = LogExportArchiveStorageIo()
+    monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
+    url = f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
     browser = harness.client.application.test_client()
     browser.set_cookie(
         _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
@@ -877,7 +895,8 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
             assert browser.get(path).status_code == HTTPStatus.FORBIDDEN
         else:
             assert response.get_json()["code"] == error_code
-            log_export_storage.generate_presigned_url.assert_not_called()
+            assert archive_storage.signing_requests == []
+        log_export_storage.generate_presigned_url.assert_not_called()
         invalid = browser.get(f"{path}?workspace_id=invalid")
         assert (invalid.status_code, invalid.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
 
@@ -1321,12 +1340,15 @@ class ComposerBackends:
     allowed_scenes: set[str] = field(default_factory=set)
     permission_checks: list[dict[str, str]] = field(default_factory=list)
     tool_tenants: list[str] = field(default_factory=list)
+    tool_connections: list[int] = field(default_factory=list)
 
 
 @pytest.fixture
-def composer_backends() -> Iterator[ComposerBackends]:
+def composer_backends(sqlite_engine: Engine) -> Iterator[ComposerBackends]:
     """Serve RBAC decisions and an empty plugin installation over loopback HTTP."""
     backends = ComposerBackends()
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
     app = Flask(__name__)
 
     @app.post("/rbac/check-access")
@@ -1345,6 +1367,7 @@ def composer_backends() -> Iterator[ComposerBackends]:
     def list_tools(tenant_id: str) -> dict[str, object]:
         """Return no installed tool providers and record the requested tenant."""
         backends.tool_tenants.append(tenant_id)
+        backends.tool_connections.append(pool.checkedout())
         return {"code": 0, "message": "success", "data": []}
 
     server = make_server("127.0.0.1", 0, app, threaded=True)
@@ -1366,7 +1389,7 @@ def composer_backends() -> Iterator[ComposerBackends]:
 
 
 def test_node_composer_resolves_only_the_current_workspace(
-    harness: Harness, node_composer_target: NodeComposerTarget
+    harness: Harness, node_composer_target: NodeComposerTarget, composer_backends: ComposerBackends
 ) -> None:
     """Read, save and calculate impact through the routes using tenant-scoped draft data."""
     surface, path, app_id = node_composer_target.surface, node_composer_target.path, node_composer_target.app_id
@@ -1453,6 +1476,17 @@ def test_node_composer_resolves_only_the_current_workspace(
     )
     assert unavailable_impact.status_code == HTTPStatus.NOT_FOUND
     assert unavailable_impact.get_json()["code"] == expected_code
+    unavailable_validation = harness.client.post(
+        f"{path}/validate",
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert unavailable_validation.status_code == HTTPStatus.NOT_FOUND
+    assert unavailable_validation.get_json()["code"] == expected_code
+    unavailable_candidates = harness.client.get(f"{path}/candidates", headers=harness.headers)
+    assert unavailable_candidates.status_code == HTTPStatus.NOT_FOUND
+    assert unavailable_candidates.get_json()["code"] == expected_code
+    assert composer_backends.tool_tenants == []
 
 
 def test_node_composer_checks_edit_and_roster_create_permissions(
@@ -1849,6 +1883,129 @@ def test_node_composer_copy_validate_and_candidates(
     assert candidate_state["allowed_node_job_candidates"]["previous_node_outputs"] == []
     assert "time/*" in {tool["id"] for tool in candidate_state["allowed_soul_candidates"]["dify_tools"]}
     assert composer_backends.tool_tenants == [harness.tenant_id]
+
+
+def test_node_composer_candidates_and_validation_use_owned_metadata(
+    harness: Harness, node_composer_target: NodeComposerTarget, composer_backends: ComposerBackends
+) -> None:
+    """Read the admitted draft's labels and reject out-of-scope datasets without writing."""
+    target = node_composer_target
+    owned_dataset_id, foreign_dataset_id = str(uuid4()), str(uuid4())
+    dataset_refs = [{"id": owned_dataset_id}, {"id": foreign_dataset_id}]
+    knowledge_set = {
+        "id": "support",
+        "name": "Support KB",
+        "datasets": dataset_refs,
+        "query": {"mode": "generated_query"},
+        "retrieval": {"mode": "multiple", "top_k": 3},
+    }
+    agent_id, _ = harness.create_agent()
+    with harness.sessions.begin() as session:
+        workflow = session.get_one(Workflow, target.workflow_id)
+        workflow.graph = json.dumps(
+            {
+                "nodes": [
+                    {"id": "upstream", "data": {"type": "llm"}},
+                    {
+                        "id": "upstream-agent",
+                        "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"},
+                    },
+                    {"id": "node-1", "data": {"type": "llm"}},
+                    {"id": "side-node", "data": {"type": "llm"}},
+                ],
+                "edges": [
+                    {"source": "upstream", "target": "upstream-agent"},
+                    {"source": "upstream-agent", "target": "node-1"},
+                ],
+            }
+        )
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            version=1,
+            config_snapshot=AgentSoulConfig.model_validate({"knowledge": {"sets": [knowledge_set]}}),
+        )
+        session.add_all(
+            [
+                snapshot,
+                make_dataset(dataset_id=owned_dataset_id, tenant_id=harness.tenant_id, name="Stored dataset"),
+                make_dataset(dataset_id=foreign_dataset_id, tenant_id=str(uuid4()), name="Foreign dataset"),
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    app_id=target.app_id,
+                    workflow_id=target.workflow_id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="node-1",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    agent_id=agent_id,
+                    current_snapshot_id=snapshot.id,
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    app_id=target.app_id,
+                    workflow_id=target.workflow_id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="upstream-agent",
+                    binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+                    node_job_config=WorkflowNodeJobConfig(
+                        declared_outputs=[DeclaredOutputConfig(name="summary", type=DeclaredOutputType.STRING)]
+                    ),
+                ),
+                *[
+                    WorkflowDraftVariable.new_node_variable(
+                        app_id=app_id,
+                        user_id=account_id,
+                        node_id=node_id,
+                        name=name,
+                        value=StringSegment(value="Only the label belongs in the candidate response"),
+                        node_execution_id=str(uuid4()),
+                    )
+                    for app_id, account_id, node_id, name in (
+                        (target.app_id, harness.account_id, "upstream", "answer"),
+                        (target.app_id, str(uuid4()), "upstream", "other_account"),
+                        (str(uuid4()), harness.account_id, "upstream", "other_app"),
+                        (target.app_id, harness.account_id, "side-node", "not_upstream"),
+                        (target.app_id, harness.account_id, "upstream-agent", "superseded_by_declared_outputs"),
+                    )
+                ],
+            ]
+        )
+
+    with config_overrides_context(DB_TYPE="mysql", POSITION_TOOL_INCLUDES="time", POSITION_TOOL_EXCLUDES=""):
+        response = harness.client.get(f"{target.path}/candidates", headers=harness.headers)
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    body = response.get_json()
+    outputs = body["allowed_node_job_candidates"]["previous_node_outputs"]
+    [output] = [candidate for candidate in outputs if candidate["inferred"]]
+    assert (output["selector"], output["value_type"], output["inferred"]) == (["upstream", "answer"], "string", True)
+    assert ["upstream-agent", "summary"] in [candidate["selector"] for candidate in outputs]
+    [knowledge] = body["allowed_soul_candidates"]["knowledge_sets"]
+    assert knowledge["missing_dataset_ids"] == [foreign_dataset_id]
+    assert [(dataset["name"], dataset["missing"]) for dataset in knowledge["datasets"]] == [
+        ("Stored dataset", False),
+        (foreign_dataset_id, True),
+    ]
+    assert composer_backends.tool_tenants == [harness.tenant_id]
+    assert composer_backends.tool_connections == [0]
+
+    rejected = harness.client.post(
+        f"{target.path}/validate",
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "agent_soul": {"knowledge": {"sets": [knowledge_set]}},
+        },
+    )
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST
+    assert rejected.get_json()["code"] == "invalid_composer_config_error"
+    assert rejected.get_json()["message"] == (
+        "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: " + foreign_dataset_id
+    )
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
 
 
 def test_node_composer_copy_retry_preserves_binding_after_inline_agent_cleanup(

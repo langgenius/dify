@@ -76,7 +76,11 @@ it('submits the entered settings and returns the saved API before closing', asyn
   const screen = await setup()
   await expect.element(save(screen)).toBeDisabled()
   await expect
-    .element(screen.getByRole('link', { name: 'dataset.externalAPIPanelDocumentation' }))
+    .element(
+      screen.getByRole('link', {
+        name: 'dataset.externalAPIPanelDocumentation common.operation.opensInNewTab',
+      }),
+    )
     .toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/self-host/use-dify/knowledge/external-knowledge-api',

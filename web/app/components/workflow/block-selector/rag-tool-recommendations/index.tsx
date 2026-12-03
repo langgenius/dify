@@ -7,11 +7,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { selectRAGRecommendedPlugins } from '@/app/components/tools/utils/query-select'
 import { useRAGRecommendationsCollapsed } from '@/app/components/workflow/block-selector/storage'
 import { useMarketplace } from '@/features/marketplace/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import List from './list'
 
@@ -89,12 +89,7 @@ export function RAGToolRecommendations({
                   ns="pipeline"
                   components={{
                     CustomLink: (
-                      <Link
-                        className="text-text-accent"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        href={marketplace.page('', { tags: 'rag' })}
-                      />
+                      <TextLink target="_blank" href={marketplace.page('', { tags: 'rag' })} />
                     ),
                   }}
                 />

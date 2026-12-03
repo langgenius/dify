@@ -72,7 +72,7 @@ describe('Logs', () => {
     expect(screen.getByRole('heading', { name: /(?:^|\.)title(?=$|:)/ })).toBeInTheDocument()
     expect(screen.getByText(/(?:^|\.)description(?=$|:)/)).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: /(?:^|\.)operation\.learnMore(?=$|:)/ }),
+      screen.getByRole('link', { name: /(?:^|\.)operation\.learnMore(?=$|:| )/ }),
     ).toHaveAttribute('href', 'https://docs.example.com/use-dify/monitor/logs')
     expect(screen.getByText('retention-upgrade-notice')).toBeInTheDocument()
     expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
