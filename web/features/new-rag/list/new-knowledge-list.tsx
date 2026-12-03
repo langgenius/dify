@@ -367,7 +367,6 @@ export function NewKnowledgeList() {
             )}
             <ul
               // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-              // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
               role="list"
               aria-busy={knowledgeSpacesQuery.isPlaceholderData || undefined}
               className={cn(
