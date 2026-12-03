@@ -410,6 +410,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
 
     return build_app_services(
         database_client=sqlite_session_factory,
+        redis=redis_client,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
         tracing_configs=AppTracingConfigService(
