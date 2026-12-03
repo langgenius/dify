@@ -461,48 +461,27 @@ it('keeps deleted tag selections pruned across subsequent catalog refreshes and 
   await popup.getByRole('checkbox', { name: 'Finance', exact: true }).click()
   await userEvent.keyboard('{Escape}')
 
-  await expect
-    .poll(() => mocks.fetchAgents.mock.calls.at(-1))
-    .toEqual([
-      {
-        query: {
-          app_id: 'workflow-app',
-          tag_ids: [researchTag.id, financeTag.id],
-          page: 1,
-          limit: 8,
-        },
-      },
-    ])
+  const expectLastTags = (tagIds: string[]) =>
+    expect
+      .poll(() => mocks.fetchAgents.mock.calls.at(-1))
+      .toEqual([{ query: { app_id: 'workflow-app', tag_ids: tagIds, page: 1, limit: 8 } }])
+
+  await expectLastTags([researchTag.id, financeTag.id])
 
   const tagsQueryKey = consoleQuery.tags.get.queryKey({ input: { query: { type: 'agent' } } })
-
-  // Catalog refresh drops the deleted Finance tag.
   fake.console.tags.get.mockImplementation(() => [researchTag, supportTag])
   await queryClient.invalidateQueries({ queryKey: tagsQueryKey })
-  await expect
-    .poll(() => mocks.fetchAgents.mock.calls.at(-1))
-    .toEqual([
-      {
-        query: {
-          app_id: 'workflow-app',
-          tag_ids: [researchTag.id],
-          page: 1,
-          limit: 8,
-        },
-      },
-    ])
+  await expectLastTags([researchTag.id])
 
-  // A subsequent pending or failed catalog refresh must not reactivate the deleted Finance tag.
   const pendingRefresh = createDeferred<(typeof researchTag)[]>()
   fake.console.tags.get.mockImplementationOnce(() => pendingRefresh.promise)
-  const refetchDuringFlight = queryClient.refetchQueries({ queryKey: tagsQueryKey })
+  const refetch = queryClient.refetchQueries({ queryKey: tagsQueryKey })
   await expect.element(picker.getByRole('button', { name: 'Research', exact: true })).toBeVisible()
   expect(mocks.fetchAgents.mock.lastCall?.[0]).toEqual({
     query: { app_id: 'workflow-app', tag_ids: [researchTag.id], page: 1, limit: 8 },
   })
   pendingRefresh.reject(apiError({ status: 500, message: 'Tag service unavailable' }))
-  await refetchDuringFlight
-
+  await refetch
   await expect.element(picker.getByRole('button', { name: 'Research', exact: true })).toBeVisible()
   expect(mocks.fetchAgents.mock.lastCall?.[0]).toEqual({
     query: { app_id: 'workflow-app', tag_ids: [researchTag.id], page: 1, limit: 8 },
