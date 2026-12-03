@@ -626,7 +626,7 @@ describe('toast interactions, layout, and accessibility', () => {
     await expect.element(archived).not.toBeInTheDocument()
   })
 
-  it('should update the same dialog node and data-type across promise loading, success, and error states', async () => {
+  it('should update the same dialog node and data-type across promise loading and error states', async () => {
     const localManager = createToastManager()
     const localToast = createToast(localManager)
     const screen = await render(<Toaster toastManager={localManager} timeout={0} />)
@@ -719,7 +719,6 @@ describe('toast interactions, layout, and accessibility', () => {
           await expect.element(front).toBeVisible()
           await front.hover()
           await expect.element(front).toHaveAttribute('data-expanded')
-          await Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
         },
       })
     })

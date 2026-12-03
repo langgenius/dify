@@ -218,7 +218,7 @@ function ToastCards() {
 
 /**
  * Provides the toast context, portaled viewport, and stacked notification cards.
- * Doesn't render its own HTML element.
+ * Renders a portaled `<div>` viewport.
  *
  * Pass a manager from `createToastManager()` and trigger notifications via `createToast(manager)`.
  * Defaults to a 5000ms timeout, a stack limit of 3, and F6 focus navigation.

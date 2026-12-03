@@ -78,8 +78,9 @@ type PasswordFieldToggleProps = {
 }
 
 /**
- * An inline-end icon button that toggles password visibility; requires `aria-label`.
- * Renders a `<div>` element.
+ * An inline-end add-on containing an icon button that toggles password visibility; requires
+ * `aria-label`.
+ * Renders a `<div>` element containing a `<button>`.
  */
 function PasswordFieldToggle({ disabled, ...props }: PasswordFieldToggleProps) {
   const { visible, setVisible, disabled: rootDisabled } = usePasswordFieldContext()

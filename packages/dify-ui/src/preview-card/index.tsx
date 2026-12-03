@@ -11,7 +11,8 @@ import { resolveClassName } from '../internal/resolve-class-name'
  * Doesn't render its own HTML element.
  *
  * Keep the preview non-interactive and duplicate any essential content at the linked destination,
- * since touch and screen-reader users cannot reach it.
+ * since touch and screen-reader users cannot reach it. Use `Popover` when opening the popup is
+ * the trigger's purpose or when its content must be accessible across input modes.
  *
  * Upstream: [Base UI Preview Card](https://base-ui.com/react/components/preview-card)
  */

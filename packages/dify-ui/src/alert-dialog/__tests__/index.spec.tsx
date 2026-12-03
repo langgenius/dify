@@ -444,12 +444,12 @@ describe('AlertDialog wrapper', () => {
         },
         rules: [
           {
-            // Known design-token contrast gaps:
-            // - `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` on `-bg` (3.88:1 dark) and `-bg-hover` (4.44:1 light).
-            // - Dark-mode `AlertDialogConfirmButton` (`Button variant="primary" tone="destructive"`) uses `components-button-destructive-primary-text` on `#d92d20` (4.49:1).
+            // Known dark-mode design-token contrast gaps:
+            // - `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` on `-bg` (3.88:1 dark).
+            // - `AlertDialogConfirmButton` (`Button variant="primary" tone="destructive"`) uses `components-button-destructive-primary-text` on `#d92d20` (4.49:1 dark).
             id: 'color-contrast',
             selector:
-              '*:not(button[aria-haspopup="dialog"]):not(html[data-theme="dark"] button.bg-components-button-destructive-primary-bg)',
+              '*:not(html[data-theme="dark"] button[aria-haspopup="dialog"]):not(html[data-theme="dark"] button.bg-components-button-destructive-primary-bg)',
           },
         ],
       })
