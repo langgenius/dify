@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
 from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from inspect import unwrap
@@ -10,15 +9,16 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
-from flask import Flask, Response
+from flask import Blueprint, Flask
+from redis import Redis
 from sqlalchemy import Engine, event
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import InternalServerError
 from werkzeug.test import TestResponse
 
+from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.app import audio as audio_module
-from controllers.console.app import wraps as app_wraps_module
 from controllers.console.app.audio import (
     ChatMessageAudioApi,
     ChatMessageTextApi,
@@ -38,13 +38,23 @@ from controllers.console.app.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
+from controllers.console.wraps import _is_setup_completed
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from extensions.ext_application_services import application_services
+from enums import DeploymentEdition
+from extensions.ext_application_services import application_services, build_application_services
+from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from extensions.ext_redis import RedisClientWrapper
 from graphon.model_runtime.errors.invoke import InvokeError
-from models import Account, AppModelConfig
+from libs.datetime_utils import naive_utc_now
+from libs.external_api import ExternalApi
+from libs.passport import PassportService
+from libs.token import _real_cookie_name, generate_csrf_token
+from models import Account, AppModelConfig, DifySetup, Message, Tenant, TenantAccountJoin
 from models import App as _audio_App
 from models import AppMode as _audio_AppMode
+from models.account import AccountStatus, TenantAccountRole
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+from models.engine import db
 from models.enums import ConversationFromSource
 from models.model import App as _agent_audio_readonly_App
 from models.model import AppMode as _agent_audio_readonly_AppMode
@@ -61,6 +71,7 @@ from services.errors.audio import (
     UnsupportedAudioTypeServiceError,
 )
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
+from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 
@@ -351,17 +362,13 @@ def _account(account_id: str = "account-1") -> Account:
 
 class TestAudioCases:
     @staticmethod
-    def test_console_audio_api_success(app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls: dict[str, object] = {}
-
-        def fake_transcript_asr(**kwargs: object) -> dict[str, str]:
-            calls.update(kwargs)
-            return {"text": "ok"}
-
-        monkeypatch.setattr(AudioService, "transcript_asr", fake_transcript_asr)
+    def test_console_audio_api_success(
+        app: Flask, sqlite_session: Session, audio_runtime: AudioRuntimeObservations
+    ) -> None:
+        app_model = _seed_chat_app(sqlite_session, app_id=str(uuid4()), commit=False)
+        audio_runtime.speech_to_text_result = "ok"
         api = ChatMessageAudioApi()
         handler = unwrap(api.post)
-        app_model = _app()
 
         with app.test_request_context(
             "/console/api/apps/app/audio-to-text", method="POST", data={"file": _file_data()}
@@ -369,7 +376,7 @@ class TestAudioCases:
             response = handler(api, sqlite_session, app_model=app_model)
 
         assert response == {"text": "ok"}
-        assert calls["session"] is sqlite_session
+        assert audio_runtime.speech_to_text_calls == [b"audio"]
 
     @staticmethod
     def test_console_audio_api_accepts_published_agent_apps() -> None:
@@ -653,37 +660,13 @@ class TestAudioCases:
             assert isinstance(response, list)
 
 
-def _unwrap_to_controller_session(handler: Callable[..., object]) -> Callable[..., object]:
-    """Unwrap auth decorators down to `@with_session` and verify `@get_app_model` sits directly below it."""
-
-    def is_controller_session_layer(candidate: Callable[..., object]) -> bool:
-        return os.path.normpath(candidate.__code__.co_filename).endswith(
-            os.path.join("controllers", "common", "session.py")
-        )
-
-    method: Callable[..., object] = unwrap(handler, stop=is_controller_session_layer)
-    assert is_controller_session_layer(method)
-    wrapped_view = vars(method)["__wrapped__"]
-    assert callable(wrapped_view)
-    assert os.path.normpath(wrapped_view.__code__.co_filename).endswith(
-        os.path.join("controllers", "console", "app", "wraps.py")
-    )
-    return method
-
-
-def _forbid_scoped_app_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _fail(_app_id: str) -> None:
-        raise AssertionError("scoped db.session app lookup must not run for @with_session handlers")
-
-    monkeypatch.setattr(app_wraps_module, "_load_app_model_from_scoped_session", _fail)
-
-
 def _seed_chat_app(
     sqlite_session: Session,
     *,
     app_id: str,
     tenant_id: str = "tenant-1",
     speech_to_text_enabled: bool = True,
+    commit: bool = True,
 ) -> _audio_App:
     config = AppModelConfig(
         app_id=app_id,
@@ -695,42 +678,121 @@ def _seed_chat_app(
     model = make_app(app_id=app_id, tenant_id=tenant_id, mode=_audio_AppMode.CHAT)
     model.app_model_config_id = config.id
     sqlite_session.add(model)
-    sqlite_session.commit()
+    if commit:
+        sqlite_session.commit()
+    else:
+        sqlite_session.flush()
     return model
 
 
 class TestConsoleAudioSessionBoundary:
+    @pytest.fixture
     @staticmethod
-    def test_audio_to_text_shares_request_session_across_app_lookup_and_service(
-        app: Flask,
-        sqlite_session: Session,
-        sqlite_engine: Engine,
-        audio_runtime: AudioRuntimeObservations,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        app_id = str(uuid4())
-        user = _account()
-        _seed_chat_app(sqlite_session, app_id=app_id, speech_to_text_enabled=True)
-        _forbid_scoped_app_lookup(monkeypatch)
-        monkeypatch.setattr(app_wraps_module, "current_account_with_tenant", lambda: (user, "tenant-1"))
-        audio_runtime.speech_to_text_result = "hello from sqlite"
+    def console_audio_harness(
+        sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
+    ) -> Iterator[Harness]:
+        with (
+            Redis() as redis_client,
+            config_overrides_context(
+                DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+                RBAC_ENABLED=False,
+                LOGIN_DISABLED=False,
+                INIT_PASSWORD="",
+                SECRET_KEY="console-audio-test-secret-at-least-32-bytes",
+                CONSOLE_API_URL="https://console.example.test",
+                SERVICE_API_URL="https://api.example.test/v1",
+            ),
+        ):
+            flask_app = Flask(__name__)
+            flask_app.config.update(
+                TESTING=True,
+                SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url),
+                RESTX_MASK_HEADER="X-Fields",
+            )
+            db.init_app(flask_app)
+            redis = RedisClientWrapper()
+            redis.initialize(redis_client)
+            services = build_application_services(
+                database_client=sqlite_session_factory,
+                deployment_edition=DeploymentEdition.COMMUNITY,
+                initialization_password="",
+                redis=redis,
+            )
+            flask_app.extensions["application_services"] = services
+            bind_account_loader(flask_app, services.accounts.identity.load_user)
+            manager = DifyLoginManager()
+            manager.request_loader(load_user_from_request)
+            manager.unauthorized_handler(unauthorized_handler)
+            manager.init_app(flask_app)
+            blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+            api = ExternalApi(blueprint)
+            api.add_resource(ChatMessageAudioApi, "/apps/<uuid:app_id>/audio-to-text")
+            api.add_resource(ChatMessageTextApi, "/apps/<uuid:app_id>/text-to-audio")
+            flask_app.register_blueprint(blueprint)
 
-        observed_same_session: list[bool] = []
-        original_asr = AudioService.transcript_asr
+            now = naive_utc_now()
+            with sqlite_session_factory.begin() as session:
+                account = Account(
+                    email="console-audio@example.com",
+                    name="Owner",
+                    status=AccountStatus.ACTIVE,
+                    initialized_at=now,
+                )
+                account.last_active_at = now
+                tenant = Tenant(name="Workspace")
+                session.add_all([account, tenant, DifySetup(version="test")])
+                session.flush()
+                session.add(
+                    TenantAccountJoin(
+                        tenant_id=tenant.id,
+                        account_id=account.id,
+                        role=TenantAccountRole.OWNER,
+                        current=True,
+                    )
+                )
+                account_id, tenant_id = account.id, tenant.id
 
-        def spy_asr(
-            app_model: _audio_App,
-            file: FileStorage | None,
-            *,
-            session: Session,
-            end_user: str | None = None,
-        ) -> dict[str, str]:
-            observed_same_session.append(object_session(app_model) is session)
-            return original_asr(app_model, file, session=session, end_user=end_user)
+            with flask_app.app_context():
+                _is_setup_completed.reset_success()
+                assert _is_setup_completed()
+                db.session.remove()
 
-        monkeypatch.setattr(AudioService, "transcript_asr", spy_asr)
+            client = flask_app.test_client()
+            csrf = generate_csrf_token(account_id)
+            client.set_cookie(_real_cookie_name("csrf_token"), csrf)
+            headers = {
+                "Authorization": f"Bearer {PassportService().issue({'user_id': account_id})}",
+                HEADER_NAME_CSRF_TOKEN: csrf,
+            }
+            try:
+                yield Harness(client, sqlite_session_factory, account_id, tenant_id, headers)
+            finally:
+                _is_setup_completed.reset_success()
+                with flask_app.app_context():
+                    db.session.remove()
+                    db.engine.dispose()
 
-        writes: list[str] = []
+    @pytest.fixture
+    @staticmethod
+    def orm_query_sessions() -> Iterator[list[tuple[type[object], Session]]]:
+        observed: list[tuple[type[object], Session]] = []
+        tracked_models = (_audio_App, AppModelConfig, Message)
+
+        def record_orm_execute(execute_state: ORMExecuteState) -> None:
+            mapper = execute_state.bind_mapper
+            if mapper is not None and mapper.class_ in tracked_models:
+                observed.append((mapper.class_, execute_state.session))
+
+        event.listen(Session, "do_orm_execute", record_orm_execute)
+        try:
+            yield observed
+        finally:
+            event.remove(Session, "do_orm_execute", record_orm_execute)
+
+    @pytest.fixture
+    @staticmethod
+    def persistence_events(sqlite_engine: Engine) -> Iterator[list[str]]:
+        observed: list[str] = []
 
         def record_statement(
             _connection: object,
@@ -742,77 +804,100 @@ class TestConsoleAudioSessionBoundary:
         ) -> None:
             operation = statement.lstrip().split(maxsplit=1)[0].upper()
             if operation in {"INSERT", "UPDATE", "DELETE"}:
-                writes.append(operation)
+                observed.append(operation)
 
         def record_commit(_session: Session) -> None:
-            writes.append("COMMIT")
+            observed.append("COMMIT")
 
         event.listen(sqlite_engine, "before_cursor_execute", record_statement)
         event.listen(Session, "before_commit", record_commit)
         try:
-            method = _unwrap_to_controller_session(ChatMessageAudioApi.post)
-            app.config["RESTX_MASK_HEADER"] = "X-Fields"
-            with app.test_request_context(
-                f"/console/api/apps/{app_id}/audio-to-text",
-                method="POST",
-                data={"file": (io.BytesIO(b"uploaded audio"), "test.mp3", "audio/mp3")},
-            ):
-                result = method(ChatMessageAudioApi(), app_id=app_id)
+            yield observed
         finally:
             event.remove(sqlite_engine, "before_cursor_execute", record_statement)
             event.remove(Session, "before_commit", record_commit)
 
-        assert result == {"text": "hello from sqlite"}
-        assert observed_same_session == [True]
+    @staticmethod
+    def test_audio_to_text_shares_request_session_across_app_lookup_and_service(
+        console_audio_harness: Harness,
+        sqlite_session: Session,
+        audio_runtime: AudioRuntimeObservations,
+        orm_query_sessions: list[tuple[type[object], Session]],
+        persistence_events: list[str],
+    ) -> None:
+        app_id = str(uuid4())
+        _seed_chat_app(sqlite_session, app_id=app_id, tenant_id=console_audio_harness.tenant_id)
+        audio_runtime.speech_to_text_result = "hello from sqlite"
+        orm_query_sessions.clear()
+        persistence_events.clear()
+
+        response = console_audio_harness.client.post(
+            f"/console/api/apps/{app_id}/audio-to-text",
+            headers=console_audio_harness.headers,
+            data={"file": (io.BytesIO(b"uploaded audio"), "test.mp3", "audio/mp3")},
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.get_json() == {"text": "hello from sqlite"}
         assert audio_runtime.speech_to_text_calls == [b"uploaded audio"]
-        assert writes == []
+        assert persistence_events == []
+        queried_models = {model for model, _ in orm_query_sessions}
+        assert {_audio_App, AppModelConfig} <= queried_models
+        assert len({session for _, session in orm_query_sessions}) == 1
+        assert not db.session.registry.has()
 
     @staticmethod
     def test_audio_to_text_rejects_disabled_stt_through_request_session(
-        app: Flask,
+        console_audio_harness: Harness,
         sqlite_session: Session,
         audio_runtime: AudioRuntimeObservations,
-        monkeypatch: pytest.MonkeyPatch,
+        orm_query_sessions: list[tuple[type[object], Session]],
+        persistence_events: list[str],
     ) -> None:
         app_id = str(uuid4())
-        user = _account()
-        _seed_chat_app(sqlite_session, app_id=app_id, speech_to_text_enabled=False)
-        _forbid_scoped_app_lookup(monkeypatch)
-        monkeypatch.setattr(app_wraps_module, "current_account_with_tenant", lambda: (user, "tenant-1"))
+        _seed_chat_app(
+            sqlite_session,
+            app_id=app_id,
+            tenant_id=console_audio_harness.tenant_id,
+            speech_to_text_enabled=False,
+        )
+        orm_query_sessions.clear()
+        persistence_events.clear()
 
-        method = _unwrap_to_controller_session(ChatMessageAudioApi.post)
-        with app.test_request_context(
+        response = console_audio_harness.client.post(
             f"/console/api/apps/{app_id}/audio-to-text",
-            method="POST",
+            headers=console_audio_harness.headers,
             data={"file": (io.BytesIO(b"uploaded audio"), "test.mp3", "audio/mp3")},
-        ):
-            with pytest.raises(SpeechToTextDisabledError):
-                method(ChatMessageAudioApi(), app_id=app_id)
+        )
 
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.get_json()["code"] == SpeechToTextDisabledError.error_code
         assert audio_runtime.resolutions == []
         assert audio_runtime.daemon_calls == []
+        assert persistence_events == []
+        assert len({session for _, session in orm_query_sessions}) == 1
+        assert not db.session.registry.has()
 
     @staticmethod
     @pytest.mark.parametrize("owner", ["current", "other-app", "other-account"])
     def test_text_to_audio_shares_request_session_and_scopes_owned_message(
         owner: str,
-        app: Flask,
+        console_audio_harness: Harness,
         sqlite_session: Session,
-        sqlite_engine: Engine,
         audio_runtime: AudioRuntimeObservations,
-        monkeypatch: pytest.MonkeyPatch,
+        orm_query_sessions: list[tuple[type[object], Session]],
+        persistence_events: list[str],
     ) -> None:
         app_id = str(uuid4())
         other_app_id = str(uuid4())
         message_id = str(uuid4())
-        user = _account(account_id="account-1")
-        _seed_chat_app(sqlite_session, app_id=app_id)
+        _seed_chat_app(sqlite_session, app_id=app_id, tenant_id=console_audio_harness.tenant_id)
         conversation = make_conversation(
             conversation_id=None,
             app_id=other_app_id if owner == "other-app" else app_id,
             mode=_audio_AppMode.CHAT,
             from_source=ConversationFromSource.CONSOLE,
-            from_account_id="account-2" if owner == "other-account" else user.id,
+            from_account_id="account-2" if owner == "other-account" else console_audio_harness.account_id,
         )
         message = make_message(
             message_id=message_id,
@@ -827,81 +912,32 @@ class TestConsoleAudioSessionBoundary:
         sqlite_session.add_all([conversation, message])
         sqlite_session.commit()
 
-        _forbid_scoped_app_lookup(monkeypatch)
-        monkeypatch.setattr(app_wraps_module, "current_account_with_tenant", lambda: (user, "tenant-1"))
         audio_runtime.tts_result = b"ID3audio"
+        orm_query_sessions.clear()
+        persistence_events.clear()
 
-        observed_same_session: list[bool] = []
-        original_tts = AudioService.transcript_tts
-
-        def spy_tts(
-            app_model: _audio_App,
-            *,
-            session: Session,
-            text: str | None = None,
-            voice: str | None = None,
-            end_user: str | None = None,
-            message_ref: MessageRef | None = None,
-            is_draft: bool = False,
-        ) -> Response | None:
-            observed_same_session.append(object_session(app_model) is session)
-            return original_tts(
-                app_model,
-                session=session,
-                text=text,
-                voice=voice,
-                end_user=end_user,
-                message_ref=message_ref,
-                is_draft=is_draft,
-            )
-
-        monkeypatch.setattr(AudioService, "transcript_tts", spy_tts)
-
-        writes: list[str] = []
-
-        def record_statement(
-            _connection: object,
-            _cursor: object,
-            statement: str,
-            _parameters: object,
-            _context: object,
-            _executemany: bool,
-        ) -> None:
-            operation = statement.lstrip().split(maxsplit=1)[0].upper()
-            if operation in {"INSERT", "UPDATE", "DELETE"}:
-                writes.append(operation)
-
-        def record_commit(_session: Session) -> None:
-            writes.append("COMMIT")
-
-        event.listen(sqlite_engine, "before_cursor_execute", record_statement)
-        event.listen(Session, "before_commit", record_commit)
+        response = console_audio_harness.client.post(
+            f"/console/api/apps/{app_id}/text-to-audio",
+            headers=console_audio_harness.headers,
+            json={"text": "fallback", "voice": "echo", "message_id": message_id},
+            buffered=True,
+        )
         try:
-            method = _unwrap_to_controller_session(ChatMessageTextApi.post)
-            with (
-                app.test_request_context(
-                    f"/console/api/apps/{app_id}/text-to-audio",
-                    method="POST",
-                    json={"text": "fallback", "voice": "echo", "message_id": message_id},
-                ),
-                patch("controllers.console.app.audio.current_user", user),
-            ):
-                result = method(ChatMessageTextApi(), app_id=app_id)
-                if owner == "current":
-                    assert isinstance(result, Response)
-                    try:
-                        assert result.get_data() == b"ID3audio"
-                        assert result.content_type == "audio/mpeg"
-                    finally:
-                        result.close()
-                else:
-                    assert result is None
+            assert response.status_code == HTTPStatus.OK
+            if owner == "current":
+                assert response.get_data() == b"ID3audio"
+                assert response.content_type == "audio/mpeg"
+            else:
+                assert response.mimetype == "application/json"
+                assert response.get_data().strip() == b"null"
         finally:
-            event.remove(sqlite_engine, "before_cursor_execute", record_statement)
-            event.remove(Session, "before_commit", record_commit)
+            response.close()
 
-        assert observed_same_session == [True]
-        assert writes == []
+        queried_models = {model for model, _ in orm_query_sessions}
+        assert {_audio_App, Message} <= queried_models
+        assert len({session for _, session in orm_query_sessions}) == 1
+        assert persistence_events == []
+        assert not db.session.registry.has()
         if owner == "current":
             assert audio_runtime.tts_calls == [{"content_text": "persisted console answer", "voice": "echo"}]
         else:
