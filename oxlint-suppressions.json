@@ -1146,14 +1146,6 @@
   "web/app/components/datasets/common/image-uploader/image-uploader-in-chunk/__tests__/upload.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 4
-    },
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/create-from-pipeline/__tests__/footer.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
     }
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/hooks/__tests__/use-dsl-import.spec.tsx": {
@@ -1171,11 +1163,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/create-from-pipeline/list/template-card/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/create-from-pipeline/list/template-card/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
@@ -1189,11 +1176,6 @@
   "web/app/components/datasets/create/embedding-process/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/create/file-uploader/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 7
     }
   },
   "web/app/components/datasets/create/index.tsx": {
@@ -1232,11 +1214,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/create/website/jina-reader/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/create/website/jina-reader/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -1251,11 +1228,6 @@
   "web/app/components/datasets/create/website/jina-reader/options.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/create/website/watercrawl/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/datasets/create/website/watercrawl/index.tsx": {
@@ -1274,29 +1246,9 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/__tests__/delete-document.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/datasets/documents/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/app/components/datasets/documents/components/__tests__/operations.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/documents/components/list.tsx": {
     "typescript/no-misused-promises": {
       "count": 7
-    }
-  },
-  "web/app/components/datasets/documents/create-from-pipeline/data-source/local-file/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 9
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/data-source/online-documents/index.tsx": {
@@ -1341,11 +1293,6 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/documents/create-from-pipeline/process-documents/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/documents/create-from-pipeline/process-documents/form.tsx": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -1364,29 +1311,9 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/app/components/datasets/documents/detail/batch-modal/__tests__/csv-uploader.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
   "web/app/components/datasets/documents/detail/batch-modal/csv-uploader.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/__tests__/new-child-segment.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/__tests__/permissions.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/completed/child-segment-list.tsx": {
@@ -1394,19 +1321,9 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/completed/common/__tests__/action-buttons.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/common/batch-action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/components/__tests__/menu-bar.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/completed/components/drawer-group.tsx": {
@@ -1452,11 +1369,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/settings/pipeline-settings/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 8
-    }
-  },
   "web/app/components/datasets/documents/detail/settings/pipeline-settings/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 6
@@ -1480,24 +1392,9 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/external-api/external-api-modal/__tests__/index.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 7
-    }
-  },
-  "web/app/components/datasets/external-api/external-knowledge-api-card/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 11
-    }
-  },
   "web/app/components/datasets/external-knowledge-base/connector/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/external-knowledge-base/create/__tests__/ExternalApiSelection.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
     }
   },
   "web/app/components/datasets/extra-info/api-access/card.tsx": {
@@ -1518,16 +1415,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/list/dataset-card/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/datasets/list/dataset-card/components/__tests__/operations-menu.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/list/dataset-card/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1536,11 +1423,6 @@
   "web/app/components/datasets/list/datasets.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/metadata/edit-metadata-batch/__tests__/modal.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/datasets/metadata/edit-metadata-batch/input-combined.tsx": {
@@ -1561,11 +1443,6 @@
   "web/app/components/datasets/metadata/metadata-dataset/dataset-metadata-picker.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/metadata/metadata-document/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/datasets/metadata/metadata-document/index.tsx": {
@@ -2395,21 +2272,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/__tests__/rag-pipeline-main.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 11
-    }
-  },
-  "web/app/components/rag-pipeline/components/__tests__/update-dsl-modal.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
-  "web/app/components/rag-pipeline/components/__tests__/version-mismatch-modal.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
   "web/app/components/rag-pipeline/components/export-confirm-modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2502,11 +2364,6 @@
   "web/app/components/rag-pipeline/components/rag-pipeline-header/run-mode.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-nodes-sync-draft.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/rag-pipeline/hooks/use-pipeline-init.ts": {
