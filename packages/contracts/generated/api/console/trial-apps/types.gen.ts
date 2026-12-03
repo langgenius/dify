@@ -63,9 +63,12 @@ export type AgentAppComposerResponse = {
   agent_soul: AgentSoulConfig
   app_id?: string | null
   backing_app_id?: string | null
+  candidate_operation?: ComposerCandidateReceipt | null
   chat_endpoint?: string | null
+  config_revision?: string
   draft?: AgentConfigDraftSummaryResponse | null
   hidden_app_backed?: boolean
+  readonly invalid_call_agent_ids: Array<string>
   save_options: Array<ComposerSaveStrategy>
   validation?: ComposerValidationFindingsResponse | null
   variant: 'agent_app'
@@ -864,8 +867,10 @@ export type AgentComposerAgentResponse = {
 }
 
 export type AgentSoulConfig = {
+  allow_temporary_agents?: boolean
   app_features?: AgentSoulAppFeaturesConfig
   app_variables?: Array<AppVariableConfig>
+  call_agents?: Array<AgentCallCandidateRef>
   config_files?: Array<AgentConfigFileRefConfig>
   config_note?: string
   config_skills?: Array<AgentConfigSkillRefConfig>
@@ -881,6 +886,14 @@ export type AgentSoulConfig = {
   tools?: AgentSoulToolsConfig
 }
 
+export type ComposerCandidateReceipt = {
+  applied: boolean
+  candidate_agent_id: string
+  candidate_kind?: AgentCallCandidateKind
+  config_revision: string
+  idempotency_key: string
+}
+
 export type AgentConfigDraftSummaryResponse = {
   account_id?: string | null
   agent_id: string
@@ -894,6 +907,7 @@ export type AgentConfigDraftSummaryResponse = {
 }
 
 export type ComposerSaveStrategy =
+  | 'add_call_agent'
   | 'node_job_only'
   | 'save_as_new_agent'
   | 'save_as_new_version'
@@ -1025,6 +1039,11 @@ export type AppVariableConfig = {
   type: string
 }
 
+export type AgentCallCandidateRef = {
+  agent_id: string
+  kind: AgentCallCandidateKind
+}
+
 export type AgentConfigFileRefConfig = {
   file_id?: string
   file_kind: 'tool_file' | 'upload_file'
@@ -1088,6 +1107,8 @@ export type AgentSoulToolsConfig = {
   cli_tools?: Array<AgentCliToolConfig>
   dify_tools?: Array<AgentSoulDifyToolConfig>
 }
+
+export type AgentCallCandidateKind = 'dify' | 'external'
 
 export type AgentConfigDraftType = 'debug_build' | 'draft'
 
@@ -1477,6 +1498,23 @@ export type AgentKnowledgeMetadataCondition = {
   metadata_id?: string | null
   name: string
   value?: string | Array<string> | number | null
+}
+
+export type AgentAppComposerResponseWritable = {
+  active_config_is_published: boolean
+  active_config_snapshot?: AgentConfigSnapshotSummaryResponse | null
+  agent: AgentComposerAgentResponse
+  agent_soul: AgentSoulConfig
+  app_id?: string | null
+  backing_app_id?: string | null
+  candidate_operation?: ComposerCandidateReceipt | null
+  chat_endpoint?: string | null
+  config_revision?: string
+  draft?: AgentConfigDraftSummaryResponse | null
+  hidden_app_backed?: boolean
+  save_options: Array<ComposerSaveStrategy>
+  validation?: ComposerValidationFindingsResponse | null
+  variant: 'agent_app'
 }
 
 export type SiteWritable = {

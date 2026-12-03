@@ -233,8 +233,11 @@ export type AgentBuildDraftResponse = {
 export type ComposerSavePayload = {
   agent_soul?: AgentSoulConfig | null
   binding?: ComposerBindingPayload | null
+  candidate_agent_id?: string | null
+  candidate_kind?: AgentCallCandidateKind
   client_revision_id?: string | null
   description?: string | null
+  expected_config_revision?: string | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: AgentIconType | null
@@ -311,9 +314,12 @@ export type AgentAppComposerResponse = {
   agent_soul: AgentSoulConfig
   app_id?: string | null
   backing_app_id?: string | null
+  candidate_operation?: ComposerCandidateReceipt | null
   chat_endpoint?: string | null
+  config_revision?: string
   draft?: AgentConfigDraftSummaryResponse | null
   hidden_app_backed?: boolean
+  readonly invalid_call_agent_ids: Array<string>
   save_options: Array<ComposerSaveStrategy>
   validation?: ComposerValidationFindingsResponse | null
   variant: 'agent_app'
@@ -1042,8 +1048,10 @@ export type AgentInviteOptionResponse = {
 }
 
 export type AgentSoulConfig = {
+  allow_temporary_agents?: boolean
   app_features?: AgentSoulAppFeaturesConfig
   app_variables?: Array<AppVariableConfig>
+  call_agents?: Array<AgentCallCandidateRef>
   config_files?: Array<AgentConfigFileRefConfig>
   config_note?: string
   config_skills?: Array<AgentConfigSkillRefConfig>
@@ -1077,6 +1085,8 @@ export type ComposerBindingPayload = {
   current_snapshot_id?: string | null
 }
 
+export type AgentCallCandidateKind = 'dify' | 'external'
+
 export type AgentIconType = 'emoji' | 'image' | 'link'
 
 export type WorkflowNodeJobConfig = {
@@ -1093,6 +1103,7 @@ export type WorkflowNodeJobConfig = {
 }
 
 export type ComposerSaveStrategy =
+  | 'add_call_agent'
   | 'node_job_only'
   | 'save_as_new_agent'
   | 'save_as_new_version'
@@ -1133,6 +1144,14 @@ export type AgentComposerAgentResponse = {
   scope: AgentScope
   source?: AgentSource | null
   status: AgentStatus
+}
+
+export type ComposerCandidateReceipt = {
+  applied: boolean
+  candidate_agent_id: string
+  candidate_kind?: AgentCallCandidateKind
+  config_revision: string
+  idempotency_key: string
 }
 
 export type ComposerValidationFindingsResponse = {
@@ -1726,6 +1745,11 @@ export type AppVariableConfig = {
   name: string
   required?: boolean
   type: string
+}
+
+export type AgentCallCandidateRef = {
+  agent_id: string
+  kind: AgentCallCandidateKind
 }
 
 export type AgentConfigFileRefConfig = {
@@ -2770,8 +2794,11 @@ export type AgentAppDetailWithSiteWritable = {
 export type ComposerSavePayloadWritable = {
   agent_soul?: AgentSoulConfig | null
   binding?: ComposerBindingPayload | null
+  candidate_agent_id?: string | null
+  candidate_kind?: AgentCallCandidateKind
   client_revision_id?: string | null
   description?: string | null
+  expected_config_revision?: string | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: AgentIconType | null
@@ -2783,6 +2810,23 @@ export type ComposerSavePayloadWritable = {
   soul_lock?: ComposerSoulLockPayload
   variant: ComposerVariant
   version_note?: string | null
+}
+
+export type AgentAppComposerResponseWritable = {
+  active_config_is_published: boolean
+  active_config_snapshot?: AgentConfigSnapshotSummaryResponse | null
+  agent: AgentComposerAgentResponse
+  agent_soul: AgentSoulConfig
+  app_id?: string | null
+  backing_app_id?: string | null
+  candidate_operation?: ComposerCandidateReceipt | null
+  chat_endpoint?: string | null
+  config_revision?: string
+  draft?: AgentConfigDraftSummaryResponse | null
+  hidden_app_backed?: boolean
+  save_options: Array<ComposerSaveStrategy>
+  validation?: ComposerValidationFindingsResponse | null
+  variant: 'agent_app'
 }
 
 export type AgentAppPartialWritable = {
@@ -3477,6 +3521,7 @@ export type PutAgentByAgentIdComposerErrors = {
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
+  409: AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 

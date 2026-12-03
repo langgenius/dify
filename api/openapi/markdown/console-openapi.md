@@ -904,6 +904,7 @@ Stop a running Agent App chat message generation
 | 200 | Agent app composer saved | **application/json**: [AgentAppComposerResponse](#agentappcomposerresponse)<br> |
 | 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/composer/candidates
@@ -5863,7 +5864,7 @@ Submit human input form preview for workflow
 | 200 | Workflow agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
 | 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -15241,7 +15242,7 @@ Returns an SSE event stream with loop progress and results.
 | 200 | Snippet agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
 | 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -22030,9 +22031,12 @@ Response body for adding platform contacts.
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string, <br>**Default:** 0 |  | No |
 | draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | No |
 | hidden_app_backed | boolean |  | No |
+| invalid_call_agent_ids | [ string ] | Mark retained prompt references whose candidate was removed. | Yes |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
 | validation | [ComposerValidationFindingsResponse](#composervalidationfindingsresponse) |  | No |
 | variant | string |  | Yes |
@@ -22264,6 +22268,21 @@ The retained Build Sandbox is no longer available.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | AgentBuildSandboxNotFoundError |  | The retained Build Sandbox is no longer available. |  |
+
+#### AgentCallCandidateKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentCallCandidateKind | string |  |  |
+
+#### AgentCallCandidateRef
+
+A stable candidate reference inside one Agent configuration.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
 
 #### AgentCliToolAuthorizationStatus
 
@@ -23671,8 +23690,10 @@ Visibility and lifecycle scope of an Agent record.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| allow_temporary_agents | boolean |  | No |
 | app_features | [AgentSoulAppFeaturesConfig](#agentsoulappfeaturesconfig) |  | No |
 | app_variables | [ [AppVariableConfig](#appvariableconfig) ] |  | No |
+| call_agents | [ [AgentCallCandidateRef](#agentcallcandidateref) ] |  | No |
 | config_files | [ [AgentConfigFileRefConfig](#agentconfigfilerefconfig) ] |  | No |
 | config_note | string |  | No |
 | config_skills | [ [AgentConfigSkillRefConfig](#agentconfigskillrefconfig) ] |  | No |
@@ -26579,6 +26600,18 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | human_roster_available | boolean |  | No |
 
+#### ComposerCandidateReceipt
+
+Original outcome of one candidate addition, separate from current draft state.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| applied | boolean |  | Yes |
+| candidate_agent_id | string |  | Yes |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
+| config_revision | string |  | Yes |
+| idempotency_key | string |  | Yes |
+
 #### ComposerKnowledgePlaceholderResponse
 
 | Name | Type | Description | Required |
@@ -26592,8 +26625,11 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) | For Agent draft saves and workflow node_job_only updates, omit config_files to preserve the latest server-managed files. An explicit list replaces the files, including an empty list to clear them. | No |
 | binding | [ComposerBindingPayload](#composerbindingpayload) |  | No |
+| candidate_agent_id | string |  | No |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
 | client_revision_id | string |  | No |
 | description | string |  | No |
+| expected_config_revision | string |  | No |
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | [AgentIconType](#agenticontype) |  | No |
@@ -42284,13 +42320,16 @@ How a workflow node is bound to an Agent.
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
 | binding | [AgentComposerBindingResponse](#agentcomposerbindingresponse) |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string, <br>**Default:** 0 |  | No |
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | No |
 | debug_conversation_message_count | integer |  | No |
 | effective_declared_outputs | [ [DeclaredOutputConfig](#declaredoutputconfig) ] |  | No |
 | hidden_app_backed | boolean |  | No |
 | impact_summary | [AgentComposerImpactResponse](#agentcomposerimpactresponse) |  | No |
+| invalid_call_agent_ids | [ string ] | Mark retained prompt references whose candidate was removed. | Yes |
 | node_id | string |  | No |
 | node_job | [WorkflowNodeJobConfig](#workflownodejobconfig) |  | Yes |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |

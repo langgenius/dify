@@ -1079,6 +1079,11 @@ export const zComposerBindingPayload = z.object({
 })
 
 /**
+ * AgentCallCandidateKind
+ */
+export const zAgentCallCandidateKind = z.enum(['dify', 'external'])
+
+/**
  * AgentIconType
  *
  * Supported icon storage formats for Agent roster entries.
@@ -1089,6 +1094,7 @@ export const zAgentIconType = z.enum(['emoji', 'image', 'link'])
  * ComposerSaveStrategy
  */
 export const zComposerSaveStrategy = z.enum([
+  'add_call_agent',
   'node_job_only',
   'save_as_new_agent',
   'save_as_new_version',
@@ -1129,6 +1135,19 @@ export const zAgentConfigSnapshotSummaryResponse = z.object({
  */
 export const zAgentConfigSnapshotListResponse = z.object({
   data: z.array(zAgentConfigSnapshotSummaryResponse),
+})
+
+/**
+ * ComposerCandidateReceipt
+ *
+ * Original outcome of one candidate addition, separate from current draft state.
+ */
+export const zComposerCandidateReceipt = z.object({
+  applied: z.boolean(),
+  candidate_agent_id: z.string(),
+  candidate_kind: zAgentCallCandidateKind.optional().default('external'),
+  config_revision: z.string(),
+  idempotency_key: z.string(),
 })
 
 /**
@@ -1779,6 +1798,16 @@ export const zAppVariableConfig = z.object({
   name: z.string().min(1).max(255),
   required: z.boolean().optional().default(false),
   type: z.string().min(1).max(64),
+})
+
+/**
+ * AgentCallCandidateRef
+ *
+ * A stable candidate reference inside one Agent configuration.
+ */
+export const zAgentCallCandidateRef = z.object({
+  agent_id: z.string(),
+  kind: zAgentCallCandidateKind,
 })
 
 /**
@@ -3905,8 +3934,10 @@ export const zAgentSoulKnowledgeConfig = z.object({
  * AgentSoulConfig
  */
 export const zAgentSoulConfig = z.object({
+  allow_temporary_agents: z.boolean().optional().default(false),
   app_features: zAgentSoulAppFeaturesConfig.optional(),
   app_variables: z.array(zAppVariableConfig).optional(),
+  call_agents: z.array(zAgentCallCandidateRef).optional(),
   config_files: z.array(zAgentConfigFileRefConfig).optional(),
   config_note: z.string().optional().default(''),
   config_skills: z.array(zAgentConfigSkillRefConfig).optional(),
@@ -3937,8 +3968,11 @@ export const zAgentBuildDraftResponse = z.object({
 export const zComposerSavePayload = z.object({
   agent_soul: zAgentSoulConfig.nullish(),
   binding: zComposerBindingPayload.nullish(),
+  candidate_agent_id: z.uuid().nullish(),
+  candidate_kind: zAgentCallCandidateKind.optional().default('external'),
   client_revision_id: z.string().nullish(),
   description: z.string().nullish(),
+  expected_config_revision: z.string().min(1).max(36).nullish(),
   icon: z.string().max(255).nullish(),
   icon_background: z.string().max(255).nullish(),
   icon_type: zAgentIconType.nullish(),
@@ -3962,9 +3996,12 @@ export const zAgentAppComposerResponse = z.object({
   agent_soul: zAgentSoulConfig,
   app_id: z.string().nullish(),
   backing_app_id: z.string().nullish(),
+  candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
+  config_revision: z.string().optional().default('0'),
   draft: zAgentConfigDraftSummaryResponse.nullish(),
   hidden_app_backed: z.boolean().optional().default(false),
+  invalid_call_agent_ids: z.array(z.string()).readonly(),
   save_options: z.array(zComposerSaveStrategy),
   validation: zComposerValidationFindingsResponse.nullish(),
   variant: z.literal('agent_app'),
@@ -4108,6 +4145,26 @@ export const zMessageInfiniteScrollPaginationResponse = z.object({
   data: z.array(zMessageDetailResponse),
   has_more: z.boolean(),
   limit: z.int(),
+})
+
+/**
+ * AgentAppComposerResponse
+ */
+export const zAgentAppComposerResponseWritable = z.object({
+  active_config_is_published: z.boolean(),
+  active_config_snapshot: zAgentConfigSnapshotSummaryResponse.nullish(),
+  agent: zAgentComposerAgentResponse,
+  agent_soul: zAgentSoulConfig,
+  app_id: z.string().nullish(),
+  backing_app_id: z.string().nullish(),
+  candidate_operation: zComposerCandidateReceipt.nullish(),
+  chat_endpoint: z.string().nullish(),
+  config_revision: z.string().optional().default('0'),
+  draft: zAgentConfigDraftSummaryResponse.nullish(),
+  hidden_app_backed: z.boolean().optional().default(false),
+  save_options: z.array(zComposerSaveStrategy),
+  validation: zComposerValidationFindingsResponse.nullish(),
+  variant: z.literal('agent_app'),
 })
 
 /**
@@ -4256,8 +4313,11 @@ export const zWorkflowNodeJobConfigWritable = z.object({
 export const zComposerSavePayloadWritable = z.object({
   agent_soul: zAgentSoulConfig.nullish(),
   binding: zComposerBindingPayload.nullish(),
+  candidate_agent_id: z.uuid().nullish(),
+  candidate_kind: zAgentCallCandidateKind.optional().default('external'),
   client_revision_id: z.string().nullish(),
   description: z.string().nullish(),
+  expected_config_revision: z.string().min(1).max(36).nullish(),
   icon: z.string().max(255).nullish(),
   icon_background: z.string().max(255).nullish(),
   icon_type: zAgentIconType.nullish(),
