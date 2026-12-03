@@ -58,8 +58,9 @@ from repositories.conversation_repository import ConversationRepository
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.message_query_adapters import MessageFileResolver
+from services.retention import log_export_storage as log_export_storage_module
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
-from services.retention.log_export_storage import open_log_export_csv, store_log_export_csv
+from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
 from services.retention.log_export_task import (
     ConversationLogExportStatus,
     ConversationLogExportTask,
@@ -70,7 +71,8 @@ from services.retention.log_export_task import (
 )
 from services.retention.log_export_task_cache import RedisLogExportTasks
 from tasks.log_export_tasks import dispatch_log_export_head
-from tests.helpers.unit.log_export_fixtures import LogExportRedisIo, LogExportStorageIo
+from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.log_export_fixtures import LogExportArchiveStorageIo, LogExportRedisIo, LogExportStorageIo
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
 
 type _Kind = Literal["chat", "completion"]
@@ -237,7 +239,7 @@ def harness(
             ),
             dispatch=state.dispatch,
             storage_prefix="conversation-log-exports",
-            store_csv=store_log_export_csv,
+            store_csv=store_console_log_export_csv,
             write_csv=ConversationLogCsvWriter(logs=conversations).write_csv,
             open_csv=open_log_export_csv,
         ),
@@ -706,9 +708,10 @@ def test_prepare_conversation_log_export_includes_the_end_of_the_local_day(
 
     log_export_storage.save_from_path.side_effect = save_from_path
     services: _Services = harness.app.extensions["application_services"]
-    prepared = services.conversation_log_exports.prepare_task(
-        tenant_id=harness.tenant.id, app_id=harness.target.id, task_id=response.get_json()["task_id"]
-    )
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY):
+        prepared = services.conversation_log_exports.prepare_task(
+            tenant_id=harness.tenant.id, app_id=harness.target.id, task_id=response.get_json()["task_id"]
+        )
 
     assert prepared is not None
     assert prepared.status is ConversationLogExportStatus.READY
@@ -898,17 +901,17 @@ def test_get_conversation_log_export_status_checks_access_before_redis(
     harness.redis.get.assert_not_called()
 
 
-def test_download_conversation_log_export_redirects_to_storage(
+def test_download_conversation_log_export_redirects_to_cloud_archive_storage(
     harness: _Harness,
     created_export: tuple[str, ConversationLogExportTask],
     log_export_storage: LogExportStorageIo,
-    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Authorize the navigation and sign the stored key without reading the CSV."""
-    config_overrides(STORAGE_TYPE=StorageType.S3)
     key, task = created_export
     storage_key = "private/export.csv"
-    url = "https://storage.example.test/export.csv?signature=signed"
+    archive_storage = LogExportArchiveStorageIo()
+    monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
     harness.redis.get.return_value = task.model_copy(
         update={
             "status": ConversationLogExportStatus.READY,
@@ -916,20 +919,18 @@ def test_download_conversation_log_export_redirects_to_storage(
             "expires_at": task.created_at + timedelta(days=7),
         }
     ).model_dump_json()
-    log_export_storage.generate_presigned_url.return_value = url
-
     response = harness.get_export_file(task.task_id)
 
     assert response.status_code == 302
-    assert response.headers["Location"] == url
+    assert (
+        response.headers["Location"] == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
+    )
     assert response.cache_control.no_store
     harness.redis.get.assert_called_once_with(key)
-    log_export_storage.generate_presigned_url.assert_called_once_with(
-        storage_key,
-        expires_in=3600,
-        content_type="text/csv; charset=utf-8",
-        download_filename=f"conversation-logs-{task.task_id}.csv",
-    )
+    assert archive_storage.signing_requests == [
+        (storage_key, 3600, f"conversation-logs-{task.task_id}.csv", "text/csv; charset=utf-8")
+    ]
+    log_export_storage.generate_presigned_url.assert_not_called()
     log_export_storage.load.assert_not_called()
 
 

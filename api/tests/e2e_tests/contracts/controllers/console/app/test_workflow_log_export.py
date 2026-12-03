@@ -35,8 +35,9 @@ from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode, DifySetup
 from models.workflow import WorkflowAppLogCreatedFrom, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
+from services.retention import log_export_storage as log_export_storage_module
 from services.retention.log_export_email import LogExportEmailNotifications
-from services.retention.log_export_storage import open_log_export_csv, store_log_export_csv
+from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
 from services.retention.log_export_task import (
     LogExportKind,
     LogExportStatus,
@@ -50,7 +51,7 @@ from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tasks.log_export_tasks import dispatch_log_export_head, prepare_log_export_task
 from tasks.mail_log_export_task import dispatch_log_export_email
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.log_export_fixtures import LogExportRedisIo, LogExportStorageIo
+from tests.helpers.unit.log_export_fixtures import LogExportArchiveStorageIo, LogExportRedisIo, LogExportStorageIo
 from tests.helpers.unit.model_factories import make_account, make_app
 
 
@@ -73,6 +74,7 @@ class _ExportClient:
     paid: MagicMock
     publish: MagicMock
     storage: LogExportStorageIo
+    archive_storage: LogExportArchiveStorageIo
     files: dict[str, str]
     run_id: str
 
@@ -106,6 +108,7 @@ def export_client(
     log_export_redis: LogExportRedisIo,
     log_export_publish: MagicMock,
     log_export_storage: LogExportStorageIo,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[_ExportClient]:
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
@@ -178,6 +181,8 @@ def export_client(
     publish = log_export_publish
     files: dict[str, str] = {}
     storage = log_export_storage
+    archive_storage = LogExportArchiveStorageIo(files=files)
+    monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
 
     def save_from_path(key: str, path: Path) -> None:
         """Read the completed file while it is available for upload."""
@@ -197,7 +202,7 @@ def export_client(
             ),
             dispatch=partial(dispatch_log_export_head, redis=redis.client),
             storage_prefix="workflow-log-exports",
-            store_csv=store_log_export_csv,
+            store_csv=store_console_log_export_csv,
             write_csv=WorkflowLogCsvWriter(logs=logs).write_csv,
             open_csv=open_log_export_csv,
         ),
@@ -232,6 +237,7 @@ def export_client(
             paid,
             publish,
             storage,
+            archive_storage,
             files,
             run.id,
         )
@@ -436,10 +442,7 @@ def test_workflow_export_worker_uploads_once_and_marks_task_ready(export_client:
         {"task_id": task_id, "status": "pending", "estimated_rows": 3, "progress": None},
     )
     arguments = export_client.publish.call_args.kwargs["kwargs"]
-    with (
-        export_client.client.application.app_context(),
-        config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY),
-    ):
+    with export_client.client.application.app_context():
         prepare_log_export_task.run(**arguments)
         prepare_log_export_task.run(**arguments)
 
@@ -474,7 +477,8 @@ def test_workflow_export_worker_uploads_once_and_marks_task_ready(export_client:
     assert row["account_id"] == export_client.account_id
     assert row["created_at"] == "2026-01-02T00:00:01+00:00"
     assert json.loads(row["app_response"]) == {"result": "ready"}
-    export_client.storage.save_from_path.assert_called_once()
+    assert export_client.archive_storage.uploads == [task.storage_key]
+    export_client.storage.save_from_path.assert_not_called()
     ready = export_client.get_status(task_id)
     assert (ready.status_code, ready.json) == (
         200,
@@ -603,20 +607,21 @@ def test_cancel_workflow_export_frees_the_app_for_a_new_submission(export_client
     assert export_client.client.post(export_client.path, headers=export_client.headers, json={}).status_code == 202
 
 
-@pytest.fixture
-def ready_export(export_client: _ExportClient) -> WorkflowLogExportTask:
+def _prepare_export(export_client: _ExportClient) -> WorkflowLogExportTask:
     """Create an export and run the worker so the file and task are available for download."""
     submitted = export_client.client.post(export_client.path, headers=export_client.headers, json={})
     assert submitted.status_code == 202
-    with (
-        export_client.client.application.app_context(),
-        config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY),
-    ):
+    with export_client.client.application.app_context():
         prepare_log_export_task.run(**export_client.publish.call_args.kwargs["kwargs"])
     task_key = export_client.task_key(submitted.get_json()["task_id"])
     task = WorkflowLogExportTask.model_validate_json(export_client.redis.get(task_key))
     assert task.status is LogExportStatus.READY
     return task
+
+
+@pytest.fixture
+def ready_export(export_client: _ExportClient) -> WorkflowLogExportTask:
+    return _prepare_export(export_client)
 
 
 def test_cancel_workflow_export_conflicts_after_completion(
@@ -627,41 +632,40 @@ def test_cancel_workflow_export_conflicts_after_completion(
     assert (canceled.status_code, canceled.get_json()["code"]) == (409, "log_export_task_not_cancelable")
 
 
-def test_workflow_export_download_signs_cloud_s3_file(
+def test_workflow_export_download_signs_cloud_archive_file(
     export_client: _ExportClient,
     ready_export: WorkflowLogExportTask,
-    config_overrides: Callable[..., None],
 ) -> None:
-    config_overrides(STORAGE_TYPE=StorageType.S3)
     key = export_client.task_key(ready_export.task_id)
     ttl = export_client.redis.client.ttl(key)
     task = ready_export.model_copy(update={"expires_at": utc_now() + timedelta(minutes=2)})
     export_client.redis.client.setex(key, ttl, task.model_dump_json())
-    url = "https://storage.example.test/workflow-logs.csv?signature=signed"
-    export_client.storage.generate_presigned_url.return_value = url
 
     response = export_client.get_file(task.task_id)
 
     assert response.status_code == 302
-    assert response.headers["Location"] == url
+    assert response.headers["Location"] == (
+        f"https://storage.example.test/archive-exports/{task.storage_key}?signature=signed"
+    )
     assert response.cache_control.no_store
-    expires_in = export_client.storage.generate_presigned_url.call_args.kwargs["expires_in"]
+    assert len(export_client.archive_storage.signing_requests) == 1
+    key, expires_in, filename, content_type = export_client.archive_storage.signing_requests[0]
     assert 0 < expires_in <= 120
-    export_client.storage.generate_presigned_url.assert_called_once_with(
+    assert (key, filename, content_type) == (
         task.storage_key,
-        expires_in=expires_in,
-        content_type="text/csv; charset=utf-8",
-        download_filename=f"workflow-logs-{task.task_id}.csv",
+        f"workflow-logs-{task.task_id}.csv",
+        "text/csv; charset=utf-8",
     )
     export_client.storage.load.assert_not_called()
+    export_client.storage.generate_presigned_url.assert_not_called()
 
 
 def test_workflow_export_download_streams_for_self_hosted_s3(
     export_client: _ExportClient,
-    ready_export: WorkflowLogExportTask,
     config_overrides: Callable[..., None],
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, STORAGE_TYPE=StorageType.S3)
+    ready_export = _prepare_export(export_client)
     assert ready_export.storage_key is not None
     payload = export_client.files[ready_export.storage_key].encode("utf-8-sig")
     closed = False
@@ -689,7 +693,10 @@ def test_workflow_export_download_streams_for_self_hosted_s3(
 
     assert closed
     export_client.storage.load.assert_called_once_with(ready_export.storage_key, stream=True)
+    export_client.storage.save_from_path.assert_called_once()
     export_client.storage.generate_presigned_url.assert_not_called()
+    assert not export_client.archive_storage.uploads
+    assert not export_client.archive_storage.signing_requests
 
 
 def test_workflow_export_download_requires_login_and_ready_task(export_client: _ExportClient) -> None:
@@ -701,7 +708,7 @@ def test_workflow_export_download_requires_login_and_ready_task(export_client: _
     export_client.redis.get.assert_not_called()
     response = export_client.get_file(task_id)
     assert (response.status_code, response.get_json()["code"]) == (409, "workflow_log_export_task_not_ready")
-    export_client.storage.generate_presigned_url.assert_not_called()
+    assert not export_client.archive_storage.signing_requests
     export_client.storage.load.assert_not_called()
 
 
@@ -722,13 +729,11 @@ def test_workflow_export_download_reports_missing_file(
 def test_workflow_export_download_propagates_signing_failure(
     export_client: _ExportClient,
     ready_export: WorkflowLogExportTask,
-    config_overrides: Callable[..., None],
 ) -> None:
-    config_overrides(STORAGE_TYPE=StorageType.S3)
-    export_client.storage.generate_presigned_url.side_effect = NoCredentialsError
+    export_client.archive_storage.signing_error = NoCredentialsError()
 
     response = export_client.get_file(ready_export.task_id)
 
     assert response.status_code == 500
-    export_client.storage.generate_presigned_url.assert_called_once()
+    assert len(export_client.archive_storage.signing_requests) == 1
     export_client.storage.load.assert_not_called()

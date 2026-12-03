@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -204,6 +205,26 @@ class LogExportStorageIo:
     load: MagicMock
     save_from_path: MagicMock
     generate_presigned_url: MagicMock
+
+
+@dataclass
+class LogExportArchiveStorageIo:
+    files: dict[str, str] = field(default_factory=dict)
+    uploads: list[str] = field(default_factory=list)
+    signing_requests: list[tuple[str, int, str | None, str | None]] = field(default_factory=list)
+    signing_error: Exception | None = None
+
+    def upload_file(self, key: str, filename: str) -> None:
+        self.uploads.append(key)
+        self.files[key] = Path(filename).read_text(encoding="utf-8-sig")
+
+    def generate_presigned_url(
+        self, key: str, *, expires_in: int, filename: str | None = None, content_type: str | None = None
+    ) -> str:
+        self.signing_requests.append((key, expires_in, filename, content_type))
+        if self.signing_error is not None:
+            raise self.signing_error
+        return f"https://storage.example.test/archive-exports/{key}?signature=signed"
 
 
 @pytest.fixture

@@ -265,7 +265,7 @@ from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_command import LogExportCommandService
 from services.retention.log_export_email import LogExportEmailNotifications
-from services.retention.log_export_storage import open_log_export_csv, store_log_export_csv
+from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
 from services.retention.log_export_task import (
     AgentLogExportTask,
     ConversationLogExportTask,
@@ -853,7 +853,7 @@ def build_application_services(
         ),
         dispatch=partial(dispatch_log_export_head, redis=redis),
         storage_prefix="conversation-log-exports",
-        store_csv=store_log_export_csv,
+        store_csv=store_console_log_export_csv,
         write_csv=conversation_log_csv.write_csv,
         open_csv=open_log_export_csv,
     )
@@ -975,7 +975,7 @@ def build_application_services(
             tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
             dispatch=partial(dispatch_log_export_head, redis=redis),
             storage_prefix="agent-log-exports",
-            store_csv=store_log_export_csv,
+            store_csv=store_console_log_export_csv,
             write_csv=agent_log_csv.write_csv,
             open_csv=open_log_export_csv,
         ),
@@ -1190,7 +1190,7 @@ def build_application_services(
             tasks=RedisLogExportTasks(redis=redis, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW),
             dispatch=partial(dispatch_log_export_head, redis=redis),
             storage_prefix="workflow-log-exports",
-            store_csv=store_log_export_csv,
+            store_csv=store_console_log_export_csv,
             write_csv=workflow_log_csv.write_csv,
             open_csv=open_log_export_csv,
         ),
