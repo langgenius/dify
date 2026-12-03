@@ -21,11 +21,14 @@ from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.helper import encrypter
 from core.helper.name_generator import generate_incremental_name
 from core.helper.provider_cache import NoOpProviderCredentialCache
+from core.logging.context import get_request_id
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.exc import PluginInvokeError
 from core.tools.utils.encryption import ProviderConfigCache, ProviderConfigEncrypter, create_provider_encrypter
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from models.enums import PermissionEnum
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
 from models.provider_ids import DatasourceProviderID
@@ -62,6 +65,24 @@ def get_current_user():
     if not isinstance(user_object, (Account, EndUser)):
         raise TypeError(f"current_user must be Account or EndUser, got {type(user_object).__name__}")
     return current_user
+
+
+def _credential_validation_message(error: Exception) -> str:
+    """Extract a single-line validation message and keep the plugin envelope out of the response."""
+    detail = ""
+    if isinstance(error, PluginInvokeError):
+        parsed_message = error.get_error_message()
+        if isinstance(parsed_message, str) and parsed_message not in ("unknown", error.description):
+            detail = parsed_message.strip()
+    elif isinstance(error, CredentialsValidateFailedError):
+        detail = str(error).strip()
+
+    if not detail or not detail.isprintable() or "Traceback (most recent call last):" in detail:
+        detail = "Try again later."
+    message = f"Failed to validate credentials. {detail}"
+    if request_id := get_request_id():
+        return f"{message} (Request ID: {request_id})"
+    return message
 
 
 class DatasourceProviderService:
@@ -707,7 +728,7 @@ class DatasourceProviderService:
                         plugin_unique_identifier=provider_declaration.plugin_unique_identifier,
                     )
                 except Exception as e:
-                    raise ValueError(f"Failed to validate credentials: {str(e)}") from e
+                    raise ValueError(_credential_validation_message(e)) from e
 
                 provider_credential_secret_variables = self.extract_secret_variables(
                     tenant_id=tenant_id,
@@ -1070,7 +1091,7 @@ class DatasourceProviderService:
                         plugin_unique_identifier=provider_declaration.plugin_unique_identifier,
                     )
                 except Exception as e:
-                    raise ValueError(f"Failed to validate credentials: {str(e)}") from e
+                    raise ValueError(_credential_validation_message(e)) from e
 
                 encrypted_credentials = {}
                 for key, value in new_credentials.items():
