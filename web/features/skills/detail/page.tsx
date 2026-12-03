@@ -52,9 +52,13 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const draftMutationCoordinator = useMemo<SkillDraftMutationCoordinator>(
     () => ({
       latestDetail: undefined,
-      // Every draft write (file, tag or name) becomes the detail the page shows.
+      // A file write returns the whole draft, which becomes the detail the page shows. A tag or
+      // name write returns the skill without its files; its PATCH policy merges it into the
+      // cached detail and refetches it, so the page goes back to the cache.
       onMutationResult: (nextDetail) =>
-        setDraftDetailOverride(deriveSkillDetailFromDraftFiles(nextDetail)),
+        setDraftDetailOverride(
+          nextDetail.files ? deriveSkillDetailFromDraftFiles(nextDetail) : undefined,
+        ),
       queue: Promise.resolve(),
       skillId,
     }),

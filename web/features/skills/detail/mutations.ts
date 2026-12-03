@@ -10,7 +10,8 @@ export type SkillDraftMutationCoordinator = {
   /**
    * Receives each successful mutation's result. The queue runs mutations one at a time, so each
    * result is the newest draft, even when it carries the same second-precision `updated_at` as
-   * the one before it, which a later refetch cannot tell apart.
+   * the one before it, which a later refetch cannot tell apart. Metadata writes return the skill
+   * without its files.
    */
   onMutationResult?: (detail: SkillDetailResponse) => void
   queue: Promise<void>

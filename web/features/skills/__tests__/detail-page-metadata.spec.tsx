@@ -340,11 +340,12 @@ describe('SkillDetailPage metadata', () => {
         return mocks.skillDetail
       },
     )
-    // Tag bindings do not advance the skill's `updated_at`.
+    // Tag bindings do not advance the skill's `updated_at`, and the response omits the files.
     mocks.skillMetadataMutationFn.mockImplementation(
       async ({ body }: { body: { tags: string[] } }) => {
         mocks.skillDetail = { ...mocks.skillDetail!, tags: body.tags }
-        return mocks.skillDetail
+        const { files: _files, ...skill } = mocks.skillDetail
+        return skill
       },
     )
     renderSkillDetailPage()
@@ -369,6 +370,7 @@ describe('SkillDetailPage metadata', () => {
     await waitFor(() => expect(mocks.skillMetadataMutationFn).toHaveBeenCalledOnce())
     await waitFor(() => expect(screen.queryByText('Search')).not.toBeInTheDocument())
     expect(screen.getByText('Productivity')).toBeInTheDocument()
+    expect(getFileTreeButton('prompt.md')).toBeInTheDocument()
     expect(getSourceEditor().value).toContain('Saved before the tag change')
   })
 
