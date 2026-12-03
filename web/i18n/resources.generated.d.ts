@@ -7629,6 +7629,8 @@ export default interface Resources {
     'panel.helpLink': 'View Docs'
     'panel.locateNodeNotFound': 'Node not found: {{nodeId}}'
     'panel.locateNodeSuccess': 'Located node: {{title}}'
+    'panel.longestPath': 'Longest path ({{depth}}/{{limit}})'
+    'panel.longestPathOverLimit': 'Shorten this path to {{limit}} nodes or fewer to publish.'
     'panel.nextStep': 'Next Step'
     'panel.nodePanel': 'Node configuration panel'
     'panel.openWorkflow': 'Open Workflow'

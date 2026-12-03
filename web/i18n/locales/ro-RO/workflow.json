@@ -686,6 +686,8 @@
   "panel.helpLink": "Ajutor",
   "panel.locateNodeNotFound": "Nod negăsit: {{nodeId}}",
   "panel.locateNodeSuccess": "Nod localizat: {{title}}",
+  "panel.longestPath": "Cea mai lungă cale ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "Pentru a publica, scurtează această cale la cel mult {{limit}} noduri.",
   "panel.nextStep": "Pasul următor",
   "panel.nodePanel": "Panoul de configurare a nodului",
   "panel.openWorkflow": "Deschide fluxul de lucru",
