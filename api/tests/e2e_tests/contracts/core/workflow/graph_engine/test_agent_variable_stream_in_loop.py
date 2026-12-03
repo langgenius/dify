@@ -36,6 +36,7 @@ def _agent_node(node_id: str, *, parent_id: str | None = None) -> dict[str, Any]
             "agent_strategy_provider_name": "mock-provider",
             "agent_strategy_name": "mock-strategy",
             "agent_strategy_label": "Mock",
+            "output_schema": {"type": "object", "properties": {"result": {"type": "string"}}},
         },
     }
     if parent_id is not None:
@@ -82,7 +83,7 @@ def _container_graph_config(container_type: str) -> dict[str, Any]:
     settings = (
         {"loop_count": 2, "break_conditions": [], "logical_operator": "and"}
         if container_type == BuiltinNodeTypes.LOOP
-        else {"iterator_selector": ["start", "payload", "items"], "output_selector": [_CHILD_ANSWER_ID, "answer"]}
+        else {"iterator_selector": ["start", "payload", "items"], "output_selector": [_AGENT_ID, "result"]}
     )
     return {
         "edges": [
