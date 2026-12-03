@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { noop } from 'es-toolkit/function'
 import { useEffect, useRef, useState } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType } from '@/service/share'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
@@ -122,17 +123,21 @@ function Conversation({
   )
 
   return surface === 'published' ? (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <ChatWithHistoryContext.Provider value={{ ...historyDefaults, ...value }}>
+    <ContextSelectorProvider
+      context={ChatWithHistoryContext}
+      value={{ ...historyDefaults, ...value }}
+    >
       {actions}
       <HistoryInputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
-    </ChatWithHistoryContext.Provider>
+    </ContextSelectorProvider>
   ) : (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <EmbeddedChatbotContext.Provider value={{ ...embeddedDefaults, ...value }}>
+    <ContextSelectorProvider
+      context={EmbeddedChatbotContext}
+      value={{ ...embeddedDefaults, ...value }}
+    >
       {actions}
       <EmbeddedInputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
-    </EmbeddedChatbotContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

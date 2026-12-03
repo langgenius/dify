@@ -8,6 +8,7 @@ import { StrictMode } from 'react'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { submitHumanInputForm as submitWebAppHumanInputForm } from '@/service/share'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
@@ -145,10 +146,9 @@ const createContext = (
 
 const renderSubject = (formVersion: HumanInputFormData['form_version']) => {
   renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <ChatWithHistoryContext.Provider value={createContext(formVersion)}>
+    <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext(formVersion)}>
       <ChatWrapper />
-    </ChatWithHistoryContext.Provider>,
+    </ContextSelectorProvider>,
   )
   return userEvent.setup()
 }
@@ -195,10 +195,9 @@ describe('ChatWithHistory human-input submission', () => {
   it('reconnects the paused workflow stream after StrictMode effect cleanup and submits', async () => {
     renderWithConsoleQuery(
       <StrictMode>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <ChatWithHistoryContext.Provider value={createContext('2')}>
+        <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext('2')}>
           <ChatWrapper />
-        </ChatWithHistoryContext.Provider>
+        </ContextSelectorProvider>
       </StrictMode>,
     )
     const user = userEvent.setup()
@@ -233,18 +232,16 @@ describe('ChatWithHistory human-input submission', () => {
   it('synchronizes chat state and resumes when paused history arrives after the initial render', async () => {
     const initialContext = { ...createContext('2'), appPrevChatTree: [] }
     const view = renderWithConsoleQuery(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <ChatWithHistoryContext.Provider value={initialContext}>
+      <ContextSelectorProvider context={ChatWithHistoryContext} value={initialContext}>
         <ChatWrapper />
-      </ChatWithHistoryContext.Provider>,
+      </ContextSelectorProvider>,
     )
     expect(workflowEvents).not.toHaveBeenCalled()
 
     view.rerender(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <ChatWithHistoryContext.Provider value={createContext('2')}>
+      <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext('2')}>
         <ChatWrapper />
-      </ChatWithHistoryContext.Provider>,
+      </ContextSelectorProvider>,
     )
 
     const user = userEvent.setup()
@@ -309,23 +306,23 @@ describe('ChatWithHistory human-input submission', () => {
       },
     ]
     const view = renderWithConsoleQuery(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <ChatWithHistoryContext.Provider
+      <ContextSelectorProvider
+        context={ChatWithHistoryContext}
         value={{ ...createContext('2'), appPrevChatTree: cachedTree }}
       >
         <ChatWrapper />
-      </ChatWithHistoryContext.Provider>,
+      </ContextSelectorProvider>,
     )
     expect(screen.getByText('Earlier answer')).toBeVisible()
     expect(workflowEvents).not.toHaveBeenCalled()
 
     view.rerender(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <ChatWithHistoryContext.Provider
+      <ContextSelectorProvider
+        context={ChatWithHistoryContext}
         value={{ ...createContext('2'), appPrevChatTree: refreshedTree }}
       >
         <ChatWrapper />
-      </ChatWithHistoryContext.Provider>,
+      </ContextSelectorProvider>,
     )
 
     const user = userEvent.setup()

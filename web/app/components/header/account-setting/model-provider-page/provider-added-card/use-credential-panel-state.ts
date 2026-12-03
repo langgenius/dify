@@ -65,7 +65,7 @@ function deriveVariant(
   return 'api-required-add'
 }
 
-export function useCredentialPanelState(
+export function useCredentialPanel(
   provider: ModelProvider | ModelProviderSummaryResponse | undefined,
 ): CredentialPanelState {
   const { data: deploymentEdition } = useSuspenseQuery({

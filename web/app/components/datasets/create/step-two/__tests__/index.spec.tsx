@@ -11,6 +11,7 @@ import { assert } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -120,8 +121,7 @@ async function setup(
   const onSave = vi.fn()
   const onCancel = vi.fn()
   const tree = (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts require their Provider rather than React 19 context rendering.
-    <DatasetDetailContext.Provider value={{ dataset }}>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
       <AppToaster timeout={0} />
       <StepTwo
         dataSourceType={DataSourceType.FILE}
@@ -134,7 +134,7 @@ async function setup(
         datasetId={dataset?.id}
         {...props}
       />
-    </DatasetDetailContext.Provider>
+    </ContextSelectorProvider>
   )
   const root = strictMode ? <StrictMode>{tree}</StrictMode> : tree
   const view = await act(async () =>

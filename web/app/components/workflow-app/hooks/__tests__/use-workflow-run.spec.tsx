@@ -202,8 +202,7 @@ async function setup() {
         <EditorResourceScope
           resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
         >
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider API. */}
-          <WorkflowContext.Provider value={store}>
+          <WorkflowContext value={store}>
             <FeaturesContext value={features}>
               <EventEmitterContextProvider>
                 <ReactFlowProvider>
@@ -216,7 +215,7 @@ async function setup() {
                 </ReactFlowProvider>
               </EventEmitterContextProvider>
             </FeaturesContext>
-          </WorkflowContext.Provider>
+          </WorkflowContext>
         </EditorResourceScope>
       </ConsoleProvider>
     )

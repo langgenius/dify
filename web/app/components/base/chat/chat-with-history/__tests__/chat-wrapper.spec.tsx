@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event'
 import { registerWebAppEventTracker } from '@/app/components/base/amplitude/web-app-event'
 import { InstalledAppConnectionsContext } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import {
   fetchChatList,
   fetchSuggestedQuestions,
@@ -203,10 +204,9 @@ function renderChat(
   let context = createHistoryContextValue(overrides)
   const tree = () => {
     const chat = (
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <ChatWithHistoryContext.Provider value={context}>
+      <ContextSelectorProvider context={ChatWithHistoryContext} value={context}>
         <ChatWrapper />
-      </ChatWithHistoryContext.Provider>
+      </ContextSelectorProvider>
     )
     if (connections && 'installedAppId' in connections)
       return (

@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType, submitHumanInputForm } from '@/service/share'
 import { submitHumanInputForm as submitInstalledHumanInput } from '@/service/workflow'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -115,10 +116,9 @@ const renderSubject = (
     ...overrides,
   })
   renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <EmbeddedChatbotContext.Provider value={context}>
+    <ContextSelectorProvider context={EmbeddedChatbotContext} value={context}>
       <ChatWrapper />
-    </EmbeddedChatbotContext.Provider>,
+    </ContextSelectorProvider>,
   )
   return userEvent.setup()
 }
@@ -249,24 +249,23 @@ describe('EmbeddedChatbot human-input submission', () => {
       appPrevChatList: cachedList,
     })
     const view = renderWithConsoleQuery(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <EmbeddedChatbotContext.Provider value={baseContext}>
+      <ContextSelectorProvider context={EmbeddedChatbotContext} value={baseContext}>
         <ChatWrapper />
-      </EmbeddedChatbotContext.Provider>,
+      </ContextSelectorProvider>,
     )
     expect(screen.getByText('Earlier answer')).toBeVisible()
     expect(workflowEvents).not.toHaveBeenCalled()
 
     view.rerender(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <EmbeddedChatbotContext.Provider
+      <ContextSelectorProvider
+        context={EmbeddedChatbotContext}
         value={{
           ...baseContext,
           appPrevChatList: refreshedList,
         }}
       >
         <ChatWrapper />
-      </EmbeddedChatbotContext.Provider>,
+      </ContextSelectorProvider>,
     )
 
     const user = userEvent.setup()

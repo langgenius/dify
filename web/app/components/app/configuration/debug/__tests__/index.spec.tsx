@@ -15,6 +15,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -170,8 +171,8 @@ function setup({
     const [configs, setConfigs] = useState(models)
     return (
       <NuqsTestingAdapter>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider. */}
-        <ConfigContext.Provider
+        <ContextSelectorProvider
+          context={ConfigContext}
           value={{ ...initial, inputs, setInputs, formattingChanged, setFormattingChanged }}
         >
           <FeaturesProvider
@@ -200,7 +201,7 @@ function setup({
               <AppToaster manager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
-        </ConfigContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>
     )
   }
