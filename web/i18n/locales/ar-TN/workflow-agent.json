@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "أدخل رقماً صالحاً.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "أدخل كائن JSON.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "القيمة الافتراضية",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "أدخل قيمة افتراضية تطابق النوع المصرّح به.",
   "nodes.agent.outputVars.delete": "حذف {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "الوصف",
   "nodes.agent.outputVars.descriptionPlaceholder": "إضافة وصف",

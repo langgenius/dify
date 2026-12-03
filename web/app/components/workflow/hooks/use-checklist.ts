@@ -19,6 +19,7 @@ import type { ToolIconSources } from './use-tool-icon'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
+import { safe } from '@orpc/client'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import isDeepEqual from 'fast-deep-equal'
 import { useAtomValue } from 'jotai'
@@ -50,6 +51,7 @@ import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/w
 import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { fetchDatasets } from '@/service/datasets'
+import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
@@ -128,7 +130,7 @@ const withResourceKind = (
   resourceKind: EditorResource['kind'],
 ) => {
   return {
-    ...(moreDataForCheckValid ?? {}),
+    ...moreDataForCheckValid,
     resourceKind,
   }
 }
@@ -311,11 +313,11 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     [externalAgentIds],
   )
   const combineExternalAgents = useCallback(
-    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; isError: boolean }[]) =>
+    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; error: unknown }[]) =>
       Object.fromEntries(
         queries.map((query, index) => [
           externalAgentIds[index]!,
-          { overview: query.data, detailFailed: !query.data && query.isError },
+          { overview: query.data, error: query.error },
         ]),
       ),
     [externalAgentIds],
@@ -512,7 +514,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           externalCapabilities.data?.enabled ?? (externalCapabilities.isError ? false : undefined),
           map[node.id]!.availableVars,
           externalCapabilities.data?.input_file_modes,
-          agent?.detailFailed,
+          agent?.error,
         )
         const errorMessages = getExternalAgentValidationMessages({ issues, variableIssues }, t)
         const unConnected = shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)
@@ -589,7 +591,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }
@@ -1010,20 +1012,24 @@ export const useChecklistBeforePublish = () => {
             consoleQuery.externalAgents.capabilities.get.queryOptions(),
           )
           const agentId = node.data.agent_binding?.agent_id
-          const overview = agentId
-            ? await queryClient.query(
-                consoleQuery.externalAgents.byAgentId.get.queryOptions({
-                  input: { params: { agent_id: agentId } },
-                  select: toExternalAgentOverview,
-                }),
+          const agent = agentId
+            ? await safe(
+                queryClient.query(
+                  consoleQuery.externalAgents.byAgentId.get.queryOptions({
+                    input: { params: { agent_id: agentId } },
+                    select: toExternalAgentOverview,
+                  }),
+                ),
               )
             : undefined
+          if (agent?.error && !isNotFoundError(agent.error)) throw agent.error
           const validation = getExternalAgentNodeIssues(
             node.data,
-            overview,
+            agent?.data,
             capabilities.enabled,
             map[node.id]!.availableVars,
             capabilities.input_file_modes,
+            agent?.error,
           )
           errorMessage = getExternalAgentValidationMessages(validation, t)[0]
         } catch {
@@ -1111,7 +1117,7 @@ export const useChecklistBeforePublish = () => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }

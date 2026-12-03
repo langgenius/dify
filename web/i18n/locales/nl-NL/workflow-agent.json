@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Voer een geldig getal in.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Voer een JSON-object in.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Standaardwaarde",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Voer een standaardwaarde in die overeenkomt met het gedeclareerde type.",
   "nodes.agent.outputVars.delete": "{{name}} verwijderen",
   "nodes.agent.outputVars.descriptionLabel": "Beschrijving",
   "nodes.agent.outputVars.descriptionPlaceholder": "Beschrijving toevoegen",

@@ -333,7 +333,10 @@ it('unpadded embedded Base64 preserves pixels and works through CLI check and fi
       write(root, `${length}-${attribute.replace(':', '-')}.svg`, svg)
     }
   }
-  assert.deepEqual([...padding].sort(), [0, 1, 2])
+  assert.deepEqual(
+    [...padding].sort((a, b) => a - b),
+    [0, 1, 2],
+  )
   git(['add', '*.svg'], root)
   const checked = cli(['--all'])
   assert.equal(checked.status, 1, checked.stderr)

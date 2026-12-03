@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Введите корректное число.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Введите JSON-объект.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Значение по умолчанию",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Введите значение по умолчанию, соответствующее объявленному типу.",
   "nodes.agent.outputVars.delete": "Удалить {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Описание",
   "nodes.agent.outputVars.descriptionPlaceholder": "Добавить описание",

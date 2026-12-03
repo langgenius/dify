@@ -3025,7 +3025,7 @@ describe('RetrievalTestPage', () => {
     )
     const progress = screen.getByRole('progressbar')
     expect(progress).toHaveAttribute('aria-valuenow', '0')
-    const { onUploadProgress } = apiMock.uploadFile.mock.calls[0]?.[1].context
+    const { onUploadProgress } = apiMock.uploadFile.mock.calls[0]![1].context
     act(() => onUploadProgress({ loaded: 449, total: 1000 }))
     expect(progress).toHaveAttribute('aria-valuenow', '45')
     act(() => onUploadProgress({ loaded: 0, total: 0 }))

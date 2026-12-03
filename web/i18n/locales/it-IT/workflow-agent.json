@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Inserisci un numero valido.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Inserisci un oggetto JSON.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Valore predefinito",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Inserisci un valore predefinito che corrisponda al tipo dichiarato.",
   "nodes.agent.outputVars.delete": "Elimina {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Descrizione",
   "nodes.agent.outputVars.descriptionPlaceholder": "Aggiungi descrizione",

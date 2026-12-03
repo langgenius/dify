@@ -14,6 +14,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useInfiniteScroll } from 'ahooks'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
@@ -183,10 +184,10 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
 
               {spaces.length > 0 && (
                 <div ref={listRef} className="max-h-71.5 overflow-y-auto">
-                  <fieldset className="min-w-0 space-y-1">
-                    <legend className="sr-only">
+                  <Fieldset className="space-y-1">
+                    <FieldsetLegend className="sr-only">
                       {t(($) => $['nodes.knowledgeRetrievalV2.selectTitle'], { ns: 'workflow' })}
-                    </legend>
+                    </FieldsetLegend>
                     {spaces.map((space) => {
                       const summary = toControlSpaceSummary(space)
                       const selected = draftIds.includes(summary.control_space_id)
@@ -237,7 +238,7 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                         </label>
                       )
                     })}
-                  </fieldset>
+                  </Fieldset>
                   {spacesQuery.isFetchingNextPage && <LoadingPlaceholder />}
                   {spacesQuery.isFetchNextPageError && !spacesQuery.isFetchingNextPage && (
                     <div

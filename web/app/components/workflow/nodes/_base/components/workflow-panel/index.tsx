@@ -41,6 +41,7 @@ import {
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
+import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old-version-label'
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
@@ -354,9 +355,13 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     isPaused,
   })
   const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
+  const externalBindingEpoch = externalRun
+    ? (externalRun.agent_binding?.binding_epoch ?? null)
+    : undefined
   useExternalAgentSingleRunCompletion({
     resource,
     nodeId: id,
+    bindingEpoch: externalBindingEpoch,
     executionId: externalRun?._externalSingleRunExecutionId,
     createdAt: externalRun?._externalSingleRunCreatedAt,
     onCompleted: completeExternalRun,
@@ -668,6 +673,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         }
       >
         <NodePanelEditingFrame editor={latestEditor} />
+        <OldVersionLabel data={data} compact />
         <div className="shrink-0 border-b-[0.5px] border-divider-regular bg-components-panel-bg">
           <div className="flex items-center px-4 pt-4 pb-1">
             {!isStartPlaceholderPanel && (
@@ -833,7 +839,10 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         {!isStartPlaceholderPanel && (
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
             <LastRun
+              key={externalBindingEpoch ?? undefined}
               nodeId={id}
+              externalAgentId={externalRun?.agent_binding?.agent_id}
+              externalBindingEpoch={externalBindingEpoch}
               pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
               canSingleRun={isSupportSingleRun}
               runningStatus={runningStatus}
