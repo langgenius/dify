@@ -89,7 +89,7 @@ it('parses added suppression comments across unified=0 diffs with accurate line 
     '+// oxlint-disable-next-line no-console -- CLI output',
     '+console.log(1)',
     '+// An ordinary comment mentioning oxlint-disable is ignored',
-    '@@ -25 +28 @@',
+    '@@ -25 +28,3 @@',
     '-// @ts-expect-error old',
     '+++count',
     '+/* eslint-disable no-debugger -- temp */',
@@ -218,6 +218,69 @@ it('preserves multiline block-comment context in both diff-only and full-source 
       line: 8,
       kind: 'oxlint-disable',
       text: 'oxlint-disable-next-line no-console -- inserted inside existing opener',
+    },
+  ])
+})
+
+it('detects single-line and multiline Markdown HTML suppression comments while skipping fenced code', () => {
+  const markdown = [
+    '# Guide',
+    '<!-- eslint-disable-next-line markdown/no-html -- custom badge -->',
+    '<span>Badge</span>',
+    '```md',
+    '<!-- eslint-disable-next-line markdown/no-html -- example inside fence -->',
+    '```',
+    'Inline `<!-- eslint-disable-next-line markdown/no-html -- inline code -->` sample.',
+    '<!--',
+    '  eslint-disable markdown/no-missing-label-refs -- multiline directive',
+    '-->',
+  ].join('\n')
+
+  expect(
+    findSuppressionsInSource(markdown, 'packages/tooling/README.md', new Set([2, 5, 7, 8, 9, 10])),
+  ).toEqual([
+    {
+      file: 'packages/tooling/README.md',
+      line: 2,
+      kind: 'eslint-disable',
+      text: '<!-- eslint-disable-next-line markdown/no-html -- custom badge -->',
+    },
+    {
+      file: 'packages/tooling/README.md',
+      line: 9,
+      kind: 'eslint-disable',
+      text: 'eslint-disable markdown/no-missing-label-refs -- multiline directive',
+    },
+  ])
+})
+
+it('does not mistake added hunk lines starting with "++ " for unified diff file headers', () => {
+  const diff = [
+    'diff --git a/web/app/template.ts b/web/app/template.ts',
+    'index 1111111..2222222 100644',
+    '--- a/web/app/template.ts',
+    '+++ b/web/app/template.ts',
+    '@@ -10,0 +11,4 @@',
+    '+const note = `',
+    '+++ header-like line inside template literal',
+    '+`',
+    '+// oxlint-disable-next-line no-console -- same hunk after header-like line',
+    '@@ -30,0 +35,1 @@',
+    '+// oxlint-disable-next-line no-alert -- later hunk in same file',
+  ].join('\n')
+
+  expect(parseDiffForSuppressions(diff)).toEqual([
+    {
+      file: 'web/app/template.ts',
+      line: 14,
+      kind: 'oxlint-disable',
+      text: '// oxlint-disable-next-line no-console -- same hunk after header-like line',
+    },
+    {
+      file: 'web/app/template.ts',
+      line: 35,
+      kind: 'oxlint-disable',
+      text: '// oxlint-disable-next-line no-alert -- later hunk in same file',
     },
   ])
 })

@@ -41,9 +41,14 @@ const TS_DIRECTIVE_PATTERN = /^(@ts-(?:expect-error|ignore|nocheck))\b/
 
 const JS_TS_FILE_PATTERN = /\.[cm]?[jt]sx?$/u
 const JSX_FILE_PATTERN = /\.(?:[jt]sx|js)$/u
+const MARKDOWN_FILE_PATTERN = /\.mdx?$/u
 
 function isHashCommentFile(filePath: string) {
   return filePath.endsWith('.yml') || filePath.endsWith('.yaml') || filePath.endsWith('.sh')
+}
+
+function isMarkdownFile(filePath: string) {
+  return MARKDOWN_FILE_PATTERN.test(filePath)
 }
 
 function classifyDirective(token: string): SuppressionKind {
@@ -149,8 +154,106 @@ function scanFallbackComments(source: string): CommentSpan[] {
   return comments
 }
 
+function scanMarkdownComments(source: string): CommentSpan[] {
+  const comments: CommentSpan[] = []
+  const lines = source.split(/\r?\n/u)
+  let fenceChar: '`' | '~' | null = null
+  let fenceLength = 0
+  let activeComment: { startLine: number; parts: string[] } | null = null
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex]!
+    const lineNum = lineIndex + 1
+
+    if (activeComment === null) {
+      const fenceMatch = /^\s{0,3}(`{3,}|~{3,})/u.exec(line)
+      if (fenceMatch) {
+        const marker = fenceMatch[1]!
+        const markerChar = marker[0] as '`' | '~'
+        if (fenceChar === null) {
+          fenceChar = markerChar
+          fenceLength = marker.length
+          continue
+        }
+        if (
+          markerChar === fenceChar &&
+          marker.length >= fenceLength &&
+          line.slice(fenceMatch[0].length).trim() === ''
+        ) {
+          fenceChar = null
+          fenceLength = 0
+          continue
+        }
+      }
+
+      if (fenceChar !== null) continue
+    }
+
+    let index = 0
+    while (index < line.length) {
+      if (activeComment !== null) {
+        const closeIndex = line.indexOf('-->', index)
+        if (closeIndex === -1) {
+          activeComment.parts.push(line.slice(index))
+          break
+        }
+        activeComment.parts.push(line.slice(index, closeIndex))
+        comments.push({
+          isBlock: true,
+          startLine: activeComment.startLine,
+          body: activeComment.parts.join('\n'),
+        })
+        activeComment = null
+        index = closeIndex + 3
+        continue
+      }
+
+      if (line[index] === '`') {
+        let tickEnd = index
+        while (tickEnd < line.length && line[tickEnd] === '`') tickEnd++
+        const delimiter = line.slice(index, tickEnd)
+        const closeTick = line.indexOf(delimiter, tickEnd)
+        if (closeTick === -1) {
+          index = tickEnd
+        } else {
+          index = closeTick + delimiter.length
+        }
+        continue
+      }
+
+      if (line.startsWith('<!--', index)) {
+        const closeIndex = line.indexOf('-->', index + 4)
+        if (closeIndex === -1) {
+          activeComment = { startLine: lineNum, parts: [line.slice(index + 4)] }
+          break
+        }
+        comments.push({
+          isBlock: true,
+          startLine: lineNum,
+          body: line.slice(index + 4, closeIndex),
+        })
+        index = closeIndex + 3
+        continue
+      }
+
+      index++
+    }
+  }
+
+  if (activeComment !== null) {
+    comments.push({
+      isBlock: true,
+      startLine: activeComment.startLine,
+      body: activeComment.parts.join('\n'),
+    })
+  }
+
+  return comments
+}
+
 function scanSourceComments(source: string, filePath: string): CommentSpan[] {
   if (isHashCommentFile(filePath)) return scanHashComments(source)
+  if (isMarkdownFile(filePath)) return scanMarkdownComments(source)
 
   if (!filePath || JS_TS_FILE_PATTERN.test(filePath)) {
     try {
@@ -295,6 +398,8 @@ export function parseDiffForSuppressions(
   const files = new Map<string, FileDiffRecord>()
   let currentFile: string | null = null
   let newLine: number | null = null
+  let remainingOldLines = 0
+  let remainingNewLines = 0
   let activeChunk: { startLine: number; lines: string[] } | null = null
 
   const flushChunk = () => {
@@ -302,61 +407,86 @@ export function parseDiffForSuppressions(
   }
 
   for (const rawLine of diffText.split(/\r?\n/u)) {
-    if (rawLine.startsWith('diff --git ')) {
-      flushChunk()
-      currentFile = null
-      newLine = null
+    const inHunk = remainingOldLines > 0 || remainingNewLines > 0
+
+    if (!inHunk) {
+      if (rawLine.startsWith('diff --git ')) {
+        flushChunk()
+        currentFile = null
+        newLine = null
+        continue
+      }
+
+      if (rawLine === '+++ /dev/null') {
+        flushChunk()
+        currentFile = null
+        continue
+      }
+
+      if (rawLine.startsWith('+++ b/')) {
+        flushChunk()
+        currentFile = rawLine.slice('+++ b/'.length)
+        if (!files.has(currentFile))
+          files.set(currentFile, { addedLines: new Set(), addedChunks: [] })
+        continue
+      }
+
+      if (rawLine.startsWith('+++ ')) {
+        flushChunk()
+        currentFile = null
+        continue
+      }
+
+      if (rawLine.startsWith('@@ ')) {
+        flushChunk()
+        const hunkMatch = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(rawLine)
+        if (hunkMatch) {
+          remainingOldLines = hunkMatch[1] === undefined ? 1 : Number.parseInt(hunkMatch[1], 10)
+          newLine = Number.parseInt(hunkMatch[2]!, 10)
+          remainingNewLines = hunkMatch[3] === undefined ? 1 : Number.parseInt(hunkMatch[3], 10)
+        } else {
+          remainingOldLines = 0
+          remainingNewLines = 0
+          newLine = null
+        }
+        continue
+      }
+
       continue
     }
 
-    if (rawLine === '+++ /dev/null') {
-      flushChunk()
-      currentFile = null
-      continue
-    }
-
-    if (rawLine.startsWith('+++ b/')) {
-      flushChunk()
-      currentFile = rawLine.slice('+++ b/'.length)
-      if (!files.has(currentFile))
-        files.set(currentFile, { addedLines: new Set(), addedChunks: [] })
-      continue
-    }
-
-    if (rawLine.startsWith('+++ ')) {
-      flushChunk()
-      currentFile = null
-      continue
-    }
-
-    if (rawLine.startsWith('@@ ')) {
-      flushChunk()
-      const hunkMatch = /\+(\d+)(?:,\d+)?\s+@@/u.exec(rawLine)
-      newLine = hunkMatch ? Number.parseInt(hunkMatch[1]!, 10) : null
-      continue
-    }
-
-    if (currentFile === null || newLine === null) continue
+    if (rawLine.startsWith('\\')) continue
 
     if (rawLine.startsWith(' ')) {
       flushChunk()
-      newLine++
+      if (remainingOldLines > 0) remainingOldLines--
+      if (remainingNewLines > 0) remainingNewLines--
+      if (newLine !== null) newLine++
       continue
     }
 
-    if (!rawLine.startsWith('+')) {
+    if (rawLine.startsWith('-')) {
       flushChunk()
+      if (remainingOldLines > 0) remainingOldLines--
       continue
     }
 
-    const record = files.get(currentFile)!
-    record.addedLines.add(newLine)
-    if (activeChunk === null) {
-      activeChunk = { startLine: newLine, lines: [] }
-      record.addedChunks.push(activeChunk)
+    if (rawLine.startsWith('+')) {
+      if (remainingNewLines > 0) remainingNewLines--
+      if (currentFile !== null && newLine !== null) {
+        const record = files.get(currentFile)!
+        record.addedLines.add(newLine)
+        if (activeChunk === null) {
+          activeChunk = { startLine: newLine, lines: [] }
+          record.addedChunks.push(activeChunk)
+        }
+        activeChunk.lines.push(rawLine.slice(1))
+        newLine++
+      }
+      continue
     }
-    activeChunk.lines.push(rawLine.slice(1))
-    newLine++
+
+    flushChunk()
   }
 
   const findings: SuppressionFinding[] = []
