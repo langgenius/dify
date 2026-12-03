@@ -16,21 +16,13 @@ from tests.helpers.workflow.mock_nodes import MockAgentNode
 from tests.helpers.workflow.table_runner import TableTestRunner
 
 _AGENT_ID = "agent"
-_LOOP_ID = "loop"
-_IN_LOOP_ANSWER_ID = "answer-in-loop"
+_CONTAINER_ID = "container"
+_CHILD_ANSWER_ID = "child-answer"
 _OUTER_ANSWER_ID = "answer"
-
-_NODE_TYPES = {
-    "start": "start",
-    _AGENT_ID: "agent",
-    _LOOP_ID: "loop",
-    "loop-start": "loop-start",
-    _IN_LOOP_ANSWER_ID: "answer",
-    _OUTER_ANSWER_ID: "answer",
-}
 
 
 def _agent_node(node_id: str, *, parent_id: str | None = None) -> dict[str, Any]:
+    """Place a v1 plugin Agent at the root or inside the given container."""
     node: dict[str, Any] = {
         "id": node_id,
         "data": {
@@ -44,35 +36,15 @@ def _agent_node(node_id: str, *, parent_id: str | None = None) -> dict[str, Any]
     }
     if parent_id is not None:
         node["parentId"] = parent_id
-        node["data"].update({"isInLoop": True, "loop_id": parent_id})
     return node
 
 
-def _edge(source: str, target: str, *, loop_id: str | None = None) -> dict[str, Any]:
-    data: dict[str, Any] = {
-        "sourceType": _NODE_TYPES[source],
-        "targetType": _NODE_TYPES[target],
-        "isInLoop": loop_id is not None,
-        "isInIteration": False,
-    }
-    if loop_id is not None:
-        data["loop_id"] = loop_id
-    return {
-        "id": f"{source}-{target}",
-        "source": source,
-        "sourceHandle": "source",
-        "target": target,
-        "targetHandle": "target",
-        "type": "custom",
-        "data": data,
-    }
-
-
 def _root_graph_config() -> dict[str, Any]:
+    """Build a chatflow that replies with the root Agent's custom output."""
     return {
         "edges": [
-            _edge("start", _AGENT_ID),
-            _edge(_AGENT_ID, _OUTER_ANSWER_ID),
+            {"source": "start", "target": _AGENT_ID},
+            {"source": _AGENT_ID, "target": _OUTER_ANSWER_ID},
         ],
         "nodes": [
             {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
@@ -90,58 +62,44 @@ def _root_graph_config() -> dict[str, Any]:
     }
 
 
-def _loop_graph_config() -> dict[str, Any]:
+def _container_graph_config(container_type: str) -> dict[str, Any]:
+    """Run the Agent and child Answer for each loop pass or input item, then echo the query."""
+    settings = (
+        {"loop_count": 2, "break_conditions": [], "logical_operator": "and"}
+        if container_type == BuiltinNodeTypes.LOOP
+        else {"iterator_selector": ["start", "items"], "output_selector": [_CHILD_ANSWER_ID, "answer"]}
+    )
     return {
         "edges": [
-            _edge("start", _LOOP_ID),
-            {
-                "id": "loop-start-agent",
-                "source": "loop-start",
-                "sourceHandle": "source",
-                "target": _AGENT_ID,
-                "targetHandle": "target",
-                "type": "custom",
-                "data": {
-                    "sourceType": "loop-start",
-                    "targetType": "agent",
-                    "isInLoop": True,
-                    "loop_id": _LOOP_ID,
-                    "isInIteration": False,
-                },
-            },
-            _edge(_AGENT_ID, _IN_LOOP_ANSWER_ID, loop_id=_LOOP_ID),
-            _edge(_LOOP_ID, _OUTER_ANSWER_ID),
+            {"source": "start", "target": _CONTAINER_ID},
+            {"source": "container-start", "target": _AGENT_ID},
+            {"source": _AGENT_ID, "target": _CHILD_ANSWER_ID},
+            {"source": _CONTAINER_ID, "target": _OUTER_ANSWER_ID},
         ],
         "nodes": [
             {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
             {
-                "id": _LOOP_ID,
+                "id": _CONTAINER_ID,
                 "data": {
-                    "type": "loop",
-                    "title": "Loop",
-                    "loop_count": 1,
-                    "break_conditions": [],
-                    "loop_variables": [],
-                    "start_node_id": "loop-start",
-                    "error_handle_mode": "terminated",
-                    "logical_operator": "and",
+                    "type": container_type,
+                    "title": "Container",
+                    "start_node_id": "container-start",
+                    **settings,
                 },
             },
             {
-                "id": "loop-start",
-                "parentId": _LOOP_ID,
-                "data": {"type": "loop-start", "title": "", "isInLoop": True, "loop_id": _LOOP_ID},
+                "id": "container-start",
+                "parentId": _CONTAINER_ID,
+                "data": {"type": f"{container_type}-start", "title": "Container start"},
             },
-            _agent_node(_AGENT_ID, parent_id=_LOOP_ID),
+            _agent_node(_AGENT_ID, parent_id=_CONTAINER_ID),
             {
-                "id": _IN_LOOP_ANSWER_ID,
-                "parentId": _LOOP_ID,
+                "id": _CHILD_ANSWER_ID,
+                "parentId": _CONTAINER_ID,
                 "data": {
                     "type": "answer",
                     "title": "Answer",
                     "answer": "HEAD{{#agent.result#}}TAIL",
-                    "isInLoop": True,
-                    "loop_id": _LOOP_ID,
                     "variables": [],
                 },
             },
@@ -187,11 +145,15 @@ def _run_with_real_transformer(self: MockAgentNode) -> Generator[NodeEventPayloa
 def _run_workflow(
     monkeypatch: pytest.MonkeyPatch,
     graph_config: dict[str, Any],
+    *,
+    inputs: dict[str, Any] | None = None,
 ) -> list[EngineEvent]:
+    """Run the graph with the supplied start inputs and return its filtered events on success."""
     monkeypatch.setattr(MockAgentNode, "_run", _run_with_real_transformer)
     graph, graph_runtime_state = TableTestRunner().workflow_runner.create_graph_from_fixture(
         fixture_data={"workflow": {"graph": graph_config}},
         query="hello",
+        inputs=inputs,
         use_mock_factory=True,
     )
     engine = Engine(
@@ -199,47 +161,36 @@ def _run_workflow(
         runtime_state=graph_runtime_state,
         command_channel=InMemoryChannel(),
     )
-    return list(iter_dify_graph_engine_events(engine))
+    events = list(iter_dify_graph_engine_events(engine))
+    assert isinstance(events[-1], GraphRunSucceededEvent)
+    return events
 
 
-def _streamed_reply(events: list[EngineEvent], answer_node_id: str) -> str:
-    """Concatenate the answer's text segments and the variable chunks the response stream substitutes."""
-    return "".join(
-        event.chunk
-        for event in events
-        if isinstance(event, NodeRunStreamChunkEvent)
-        and event.selector in ([answer_node_id, "answer"], [_AGENT_ID, "result"])
-    )
-
-
-def _agent_variable_stream(events: list[EngineEvent]) -> list[NodeRunStreamChunkEvent]:
-    return [
-        event
-        for event in events
-        if isinstance(event, NodeRunStreamChunkEvent) and event.selector == [_AGENT_ID, "result"]
-    ]
+def _streamed_reply(events: list[EngineEvent]) -> str:
+    """Join the filtered text chunks in the order Dify forwards them to the reply queue."""
+    return "".join(event.chunk for event in events if isinstance(event, NodeRunStreamChunkEvent))
 
 
 def test_non_streamed_custom_output_reaches_the_streamed_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A single Agent assignment must appear between the two literal parts of the reply."""
     events = _run_workflow(monkeypatch, _root_graph_config())
 
-    assert [event for event in events if isinstance(event, GraphRunSucceededEvent)]
-    # The response stream substitutes buffered chunks for the referenced variable, so a closing
-    # chunk for a variable that never streamed replaces FINAL with an empty string.
-    assert _streamed_reply(events, _OUTER_ANSWER_ID) == "HEADFINALTAIL"
+    assert _streamed_reply(events) == "HEADFINALTAIL"
 
 
-def test_non_streamed_custom_output_survives_the_loop_container(
+@pytest.mark.parametrize("container_type", [BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION])
+def test_non_streamed_custom_output_reaches_each_container_reply(
     monkeypatch: pytest.MonkeyPatch,
+    container_type: str,
 ) -> None:
-    events = _run_workflow(monkeypatch, _loop_graph_config())
-
-    in_loop_answers = [
+    """Both child replies must reach the user in full before the outer Answer echoes the query."""
+    events = _run_workflow(monkeypatch, _container_graph_config(container_type), inputs={"items": ["one", "two"]})
+    child_answers = [
         event.node_run_result.outputs["answer"]
         for event in events
-        if isinstance(event, NodeRunSucceededEvent) and event.node_id == _IN_LOOP_ANSWER_ID
+        if isinstance(event, NodeRunSucceededEvent) and event.node_id == _CHILD_ANSWER_ID
     ]
-    assert in_loop_answers == ["HEADFINALTAIL"]
-    assert _agent_variable_stream(events) == []
+    assert child_answers == ["HEADFINALTAIL", "HEADFINALTAIL"]
+    assert _streamed_reply(events) == "HEADFINALTAILHEADFINALTAILhello"
