@@ -913,7 +913,8 @@ class AgentSoulConfig(BaseModel):
     app_variables: list[AppVariableConfig] = Field(default_factory=list)
     misc_legacy: AgentSoulAppFeaturesConfig = Field(default_factory=AgentSoulAppFeaturesConfig)
     call_agents: list[AgentCallCandidateRef] = Field(default_factory=list)
-    allow_temporary_agents: bool = False
+    # Apply the default on the backend without making older clients supply it.
+    allow_temporary_agents: bool = Field(default_factory=bool)
 
     @field_validator("call_agents")
     @classmethod

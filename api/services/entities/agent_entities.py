@@ -27,7 +27,7 @@ class ComposerCandidateReceipt(BaseModel):
 
     idempotency_key: str
     candidate_agent_id: str
-    candidate_kind: AgentCallCandidateKind = AgentCallCandidateKind.EXTERNAL
+    candidate_kind: AgentCallCandidateKind = Field(default_factory=lambda: AgentCallCandidateKind.EXTERNAL)
     applied: bool
     config_revision: str
 
@@ -65,7 +65,7 @@ class ComposerSavePayload(BaseModel):
     client_revision_id: str | None = None
     expected_config_revision: str | None = Field(default=None, min_length=1, max_length=36)
     candidate_agent_id: UUID | None = None
-    candidate_kind: AgentCallCandidateKind = AgentCallCandidateKind.EXTERNAL
+    candidate_kind: AgentCallCandidateKind = Field(default_factory=lambda: AgentCallCandidateKind.EXTERNAL)
     new_agent_name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
     role: str | None = Field(default=None, max_length=255)

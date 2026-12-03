@@ -1434,7 +1434,7 @@ export const zAgentCallCandidateKind = z.enum(['dify', 'external'])
 export const zComposerCandidateReceipt = z.object({
   applied: z.boolean(),
   candidate_agent_id: z.string(),
-  candidate_kind: zAgentCallCandidateKind.optional().default('external'),
+  candidate_kind: zAgentCallCandidateKind.optional(),
   config_revision: z.string(),
   idempotency_key: z.string(),
 })
@@ -2151,7 +2151,7 @@ export const zAgentSoulKnowledgeConfig = z.object({
  * AgentSoulConfig
  */
 export const zAgentSoulConfig = z.object({
-  allow_temporary_agents: z.boolean().optional().default(false),
+  allow_temporary_agents: z.boolean().optional(),
   app_features: zAgentSoulAppFeaturesConfig.optional(),
   app_variables: z.array(zAppVariableConfig).optional(),
   call_agents: z.array(zAgentCallCandidateRef).optional(),
@@ -2182,7 +2182,7 @@ export const zAgentAppComposerResponse = z.object({
   backing_app_id: z.string().nullish(),
   candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
-  config_revision: z.string().optional().default('0'),
+  config_revision: z.string().optional(),
   draft: zAgentConfigDraftSummaryResponse.nullish(),
   hidden_app_backed: z.boolean().optional().default(false),
   invalid_call_agent_ids: z.array(z.string()).readonly().optional(),
@@ -2203,7 +2203,7 @@ export const zAgentAppComposerResponseWritable = z.object({
   backing_app_id: z.string().nullish(),
   candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
-  config_revision: z.string().optional().default('0'),
+  config_revision: z.string().optional(),
   draft: zAgentConfigDraftSummaryResponse.nullish(),
   hidden_app_backed: z.boolean().optional().default(false),
   save_options: z.array(zComposerSaveStrategy),

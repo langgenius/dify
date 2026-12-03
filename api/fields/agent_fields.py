@@ -375,7 +375,7 @@ class ComposerDraftResponse(ResponseModel):
     """Return current draft state separately from the original candidate operation receipt."""
 
     agent_soul: AgentSoulConfig
-    config_revision: str = "0"
+    config_revision: str = Field(default_factory=lambda: "0")
     candidate_operation: ComposerCandidateReceipt | None = None
     invalid_call_agent_ids: list[str] = Field(default_factory=list, json_schema_extra={"readOnly": True})
 

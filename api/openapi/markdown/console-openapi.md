@@ -22033,7 +22033,7 @@ Response body for adding platform contacts.
 | backing_app_id | string |  | No |
 | candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
-| config_revision | string, <br>**Default:** 0 |  | No |
+| config_revision | string |  | No |
 | draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | No |
 | hidden_app_backed | boolean |  | No |
 | invalid_call_agent_ids | [ string ] |  | No |
@@ -42322,7 +42322,7 @@ How a workflow node is bound to an Agent.
 | binding | [AgentComposerBindingResponse](#agentcomposerbindingresponse) |  | No |
 | candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
-| config_revision | string, <br>**Default:** 0 |  | No |
+| config_revision | string |  | No |
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | No |
 | debug_conversation_message_count | integer |  | No |

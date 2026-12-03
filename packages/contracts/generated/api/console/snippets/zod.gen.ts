@@ -533,7 +533,7 @@ export const zAgentCallCandidateKind = z.enum(['dify', 'external'])
 export const zComposerCandidateReceipt = z.object({
   applied: z.boolean(),
   candidate_agent_id: z.string(),
-  candidate_kind: zAgentCallCandidateKind.optional().default('external'),
+  candidate_kind: zAgentCallCandidateKind.optional(),
   config_revision: z.string(),
   idempotency_key: z.string(),
 })
@@ -1764,7 +1764,7 @@ export const zAgentSoulKnowledgeConfig = z.object({
  * AgentSoulConfig
  */
 export const zAgentSoulConfig = z.object({
-  allow_temporary_agents: z.boolean().optional().default(false),
+  allow_temporary_agents: z.boolean().optional(),
   app_features: zAgentSoulAppFeaturesConfig.optional(),
   app_variables: z.array(zAppVariableConfig).optional(),
   call_agents: z.array(zAgentCallCandidateRef).optional(),
@@ -1795,7 +1795,7 @@ export const zWorkflowAgentComposerResponse = z.object({
   binding: zAgentComposerBindingResponse.nullish(),
   candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
-  config_revision: z.string().optional().default('0'),
+  config_revision: z.string().optional(),
   debug_conversation_has_messages: z.boolean().optional().default(false),
   debug_conversation_id: z.string().nullish(),
   debug_conversation_message_count: z.int().optional().default(0),
@@ -1819,7 +1819,7 @@ export const zComposerSavePayload = z.object({
   agent_soul: zAgentSoulConfig.nullish(),
   binding: zComposerBindingPayload.nullish(),
   candidate_agent_id: z.uuid().nullish(),
-  candidate_kind: zAgentCallCandidateKind.optional().default('external'),
+  candidate_kind: zAgentCallCandidateKind.optional(),
   client_revision_id: z.string().nullish(),
   description: z.string().nullish(),
   expected_config_revision: z.string().min(1).max(36).nullish(),
@@ -1868,7 +1868,7 @@ export const zWorkflowAgentComposerResponseWritable = z.object({
   binding: zAgentComposerBindingResponse.nullish(),
   candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
-  config_revision: z.string().optional().default('0'),
+  config_revision: z.string().optional(),
   debug_conversation_has_messages: z.boolean().optional().default(false),
   debug_conversation_id: z.string().nullish(),
   debug_conversation_message_count: z.int().optional().default(0),
@@ -1891,7 +1891,7 @@ export const zComposerSavePayloadWritable = z.object({
   agent_soul: zAgentSoulConfig.nullish(),
   binding: zComposerBindingPayload.nullish(),
   candidate_agent_id: z.uuid().nullish(),
-  candidate_kind: zAgentCallCandidateKind.optional().default('external'),
+  candidate_kind: zAgentCallCandidateKind.optional(),
   client_revision_id: z.string().nullish(),
   description: z.string().nullish(),
   expected_config_revision: z.string().min(1).max(36).nullish(),
