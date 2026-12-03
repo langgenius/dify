@@ -78,7 +78,13 @@ vi.mock('@/app/components/base/chat/chat', () => ({
       {suggestedQuestions?.map((question) => (
         <p key={question}>{question}</p>
       ))}
-      <button type="button" disabled={inputDisabled} onClick={() => onSend?.('hello', [])}>
+      <button
+        type="button"
+        disabled={inputDisabled}
+        onClick={() => {
+          void onSend?.('hello', [])
+        }}
+      >
         send-chat
       </button>
       <button type="button" onClick={() => onRegenerate?.(chatList.at(-1)!)}>

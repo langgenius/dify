@@ -1,18 +1,20 @@
 import type { FC } from 'react'
+import type { ToolIconSources } from './hooks/use-tool-icon'
+import type { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
-import AppIcon from '@/app/components/base/app-icon'
+import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { API_PREFIX } from '@/config'
 import { BlockEnum } from './types'
 
 type BlockIconSize = 'xs' | 'sm' | 'md'
 
-type BlockIconProps = {
+type BlockIconProps = ToolIconSources & {
   type: BlockEnum
   size?: BlockIconSize
   className?: string
   iconClassName?: string
-  toolIcon?: string | { content: string; background: string }
+  pluginCategory?: PluginCategoryEnum
 }
 const ICON_CONTAINER_CLASSNAME_SIZE_MAP: Record<BlockIconSize, string> = {
   xs: 'w-4 h-4 rounded-[5px] shadow-xs',
@@ -111,19 +113,21 @@ const ICON_CONTAINER_BG_COLOR_MAP: Record<string, string> = {
   [BlockEnum.TriggerWebhook]: 'bg-util-colors-blue-blue-500',
   [BlockEnum.TriggerPlugin]: 'bg-util-colors-blue-blue-500',
 }
-const BlockIcon: FC<BlockIconProps> = ({
-  type,
-  size = 'sm',
-  className,
-  iconClassName,
-  toolIcon,
-}) => {
+const pluginCategories: Partial<Record<BlockEnum, PluginCategoryEnum>> = {
+  [BlockEnum.Tool]: 'tool',
+  [BlockEnum.DataSource]: 'datasource',
+  [BlockEnum.TriggerPlugin]: 'trigger',
+}
+
+const artworkSizes = { xs: 16, sm: 20, md: 24 } as const
+
+const BlockIcon: FC<BlockIconProps> = (props) => {
+  const { type, size = 'sm', className, iconClassName, toolIcon, toolIconDark } = props
   const isStart = type === BlockEnum.Start
   const isStartPlaceholder = type === BlockEnum.StartPlaceholder
-  const isToolOrDataSourceOrTriggerPlugin =
-    type === BlockEnum.Tool || type === BlockEnum.DataSource || type === BlockEnum.TriggerPlugin
-  const showDefaultIcon = !isToolOrDataSourceOrTriggerPlugin || !toolIcon
-  const resolvedToolIcon = typeof toolIcon === 'string' ? normalizeToolIconUrl(toolIcon) : toolIcon
+  const pluginCategory =
+    props.pluginCategory ??
+    (type === BlockEnum.Tool && props.toolProviderType === 'mcp' ? 'mcp' : pluginCategories[type])
 
   if (isStart) {
     return (
@@ -172,33 +176,23 @@ const BlockIcon: FC<BlockIconProps> = ({
       className={cn(
         'flex items-center justify-center border-[0.5px] border-white/2 text-white',
         ICON_CONTAINER_CLASSNAME_SIZE_MAP[size],
-        showDefaultIcon && ICON_CONTAINER_BG_COLOR_MAP[type],
-        toolIcon && 'shadow-none!',
+        pluginCategory ? '[container-type:size] shadow-none!' : ICON_CONTAINER_BG_COLOR_MAP[type],
         className,
       )}
     >
-      {showDefaultIcon && getIcon(type, cn(ICON_CLASSNAME_SIZE_MAP[size], iconClassName))}
-      {!showDefaultIcon && (
-        <>
-          {typeof resolvedToolIcon === 'string' ? (
-            <div
-              className="size-full shrink-0 rounded-md bg-cover bg-center"
-              style={{
-                backgroundImage: `url(${resolvedToolIcon})`,
-              }}
-            ></div>
-          ) : (
-            <AppIcon
-              className="size-full! shrink-0"
-              size="tiny"
-              icon={{
-                icon_type: 'emoji',
-                icon: resolvedToolIcon?.content,
-                icon_background: resolvedToolIcon?.background,
-              }}
-            />
-          )}
-        </>
+      {pluginCategory ? (
+        <PluginIdentityArtwork
+          size={artworkSizes[size]}
+          emojiSize="min(16px, 100cqmin)"
+          className="shrink-0 overflow-hidden rounded-md"
+          src={typeof toolIcon === 'string' ? normalizeToolIconUrl(toolIcon) : toolIcon}
+          darkSrc={
+            typeof toolIconDark === 'string' ? normalizeToolIconUrl(toolIconDark) : toolIconDark
+          }
+          category={pluginCategory}
+        />
+      ) : (
+        getIcon(type, cn(ICON_CLASSNAME_SIZE_MAP[size], iconClassName))
       )}
     </div>
   )

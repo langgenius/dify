@@ -50,6 +50,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   fetchBuiltInToolList,
   fetchCustomCollection,
@@ -149,9 +150,9 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       return
     }
     // Schema edits change the actions the settings drawer reads from this query.
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.toolProvider.api.tools.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.toolProvider.api.tools.get.key(),
+    ])
     onRefreshData()
     await getCustomProvider()
     // Use fresh data from form submission to avoid race condition with collection.labels
@@ -200,12 +201,10 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       reportRequestError(error)
       return
     }
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.toolProvider.workflow.tools.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
+      consoleQuery.workspaces.current.toolProvider.workflow.tools.get.key(),
+    ])
     onRefreshData()
     getWorkflowToolProvider()
     setWorkflowToolDrawerOpen(false)
@@ -291,7 +290,11 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
               <div className="flex h-full flex-col p-4">
                 <div className="shrink-0">
                   <div className="mb-3 flex">
-                    <Icon src={collection.icon} />
+                    <Icon
+                      src={collection.icon}
+                      darkSrc={collection.icon_dark}
+                      category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
+                    />
                     <div className="ms-3 w-0 grow">
                       <div className="flex h-5 items-center">
                         <Title title={collection.label[language]!} />
@@ -502,16 +505,18 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     </>
                   )}
                 </div>
-                {isShowEditCollectionToolModal && canManageTools && (
+                {canManageTools && (
                   <EditCustomToolModal
+                    open={isShowEditCollectionToolModal}
                     payload={customCollection}
                     onHide={() => setIsShowEditCustomCollectionModal(false)}
                     onEdit={doUpdateCustomToolCollection}
                     onRemove={() => setShowConfirmDelete(true)}
                   />
                 )}
-                {workflowToolDrawerOpen && canManageTools && (
+                {canManageTools && (
                   <WorkflowToolDrawer
+                    open={workflowToolDrawerOpen}
                     payload={customCollection as unknown as WorkflowToolDrawerPayload}
                     onHide={() => setWorkflowToolDrawerOpen(false)}
                     onRemove={() => setShowConfirmDelete(true)}

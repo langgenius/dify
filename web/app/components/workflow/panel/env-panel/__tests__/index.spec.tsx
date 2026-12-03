@@ -1,7 +1,7 @@
 import type { ReactFlowInstance } from 'reactflow'
 import type { ModelParameterRule } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
+import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store/store'
 import type { CodeNodeType } from '@/app/components/workflow/nodes/code/types'
 import type { LLMNodeType } from '@/app/components/workflow/nodes/llm/types'
 import type { Shape } from '@/app/components/workflow/store/workflow'
@@ -929,47 +929,62 @@ describe('EnvPanel container', () => {
     )
   })
 
-  it.each([false, true])(
-    'reports a follower save failure only if the server did not commit it (committed: %s)',
-    async (committed) => {
-      const user = userEvent.setup()
-      const notifyError = vi.spyOn(toast, 'error')
-      notifyError.mockClear()
-      vi.spyOn(console, 'error').mockImplementation(() => {})
-      await connectCollaboration('follower')
-      const env = oldModelEnv()
-      const savedEnv = oldModelEnv({
-        value: { provider: 'new-provider', name: 'new-model', mode: 'chat' },
-      })
-      const message = committed ? 'Response lost' : 'You do not have permission to edit this app.'
-      mockFetchWorkflowDraft.mockResolvedValue({ environment_variables: [env] })
-      mockUpdateEnvironmentVariables.mockImplementationOnce(async (payload) => {
-        if (committed)
-          mockFetchWorkflowDraft.mockResolvedValue({
-            environment_variables: payload.environmentVariables,
-          })
-        throw new Error(message)
-      })
-      const llmNode = createLLMNode({ data: { model_selector: ['env', env.name] } })
-      const { store, getNodes } = renderPanel({
-        nodes: [llmNode],
-        initialStoreState: { environmentVariables: [env], envSecrets: {} },
-      })
+  async function attemptFollowerModelEnvSaveFailure(
+    committed: boolean,
+    message: string,
+    expectedEnv: ReturnType<typeof oldModelEnv>,
+  ) {
+    const user = userEvent.setup()
+    const notifyError = vi.spyOn(toast, 'error')
+    notifyError.mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await connectCollaboration('follower')
+    const env = oldModelEnv()
+    mockFetchWorkflowDraft.mockResolvedValue({ environment_variables: [env] })
+    mockUpdateEnvironmentVariables.mockImplementationOnce(async (payload) => {
+      if (committed)
+        mockFetchWorkflowDraft.mockResolvedValue({
+          environment_variables: payload.environmentVariables,
+        })
+      throw new Error(message)
+    })
+    const llmNode = createLLMNode({ data: { model_selector: ['env', env.name] } })
+    const { store, getNodes } = renderPanel({
+      nodes: [llmNode],
+      initialStoreState: { environmentVariables: [env], envSecrets: {} },
+    })
 
-      await changeExistingModel(user, env.name)
+    await changeExistingModel(user, env.name)
 
-      await waitFor(() => expect(mockFetchWorkflowDraft).toHaveBeenCalled())
-      await waitFor(() =>
-        expect(store.getState().environmentVariables).toMatchObject([committed ? savedEnv : env]),
-      )
-      if (committed) expect(notifyError).not.toHaveBeenCalled()
-      else {
-        await waitFor(() => expect(notifyError).toHaveBeenCalledExactlyOnceWith(message))
-        expect(getNodes()[0]?.data).toEqual(llmNode.data)
-      }
-      expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
-    },
-  )
+    await waitFor(() => expect(mockFetchWorkflowDraft).toHaveBeenCalled())
+    await waitFor(() => expect(store.getState().environmentVariables).toMatchObject([expectedEnv]))
+    return { notifyError, getNodes, llmNode }
+  }
+
+  it('does not report a follower save failure when the server already committed it', async () => {
+    const savedEnv = oldModelEnv({
+      value: { provider: 'new-provider', name: 'new-model', mode: 'chat' },
+    })
+    const { notifyError } = await attemptFollowerModelEnvSaveFailure(
+      true,
+      'Response lost',
+      savedEnv,
+    )
+    expect(notifyError).not.toHaveBeenCalled()
+    expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+  })
+
+  it('reports a follower save failure and preserves node data when the server did not commit it', async () => {
+    const message = 'You do not have permission to edit this app.'
+    const { notifyError, getNodes, llmNode } = await attemptFollowerModelEnvSaveFailure(
+      false,
+      message,
+      oldModelEnv(),
+    )
+    await waitFor(() => expect(notifyError).toHaveBeenCalledExactlyOnceWith(message))
+    expect(getNodes()[0]?.data).toEqual(llmNode.data)
+    expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+  })
 
   it('preserves the shared model and nodes when model rules cannot be fetched', async () => {
     const user = userEvent.setup()

@@ -105,7 +105,7 @@ it('uses one field error for the duplicate-email 409 and keeps the draft for cor
   const email = screen.getByRole('textbox', { name: 'contacts.external.email' })
   expect(email).toHaveAttribute('aria-invalid', 'true')
   expect(email).toHaveAccessibleDescription('contacts.external.result.duplicate_external_contact')
-  expect(screen.getAllByText(duplicate.textContent!)).toHaveLength(1)
+  expect(screen.getAllByText(duplicate.textContent)).toHaveLength(1)
   expect(email).toHaveValue('alice@example.com')
   await user.clear(email)
   await user.type(email, 'corrected@example.com')

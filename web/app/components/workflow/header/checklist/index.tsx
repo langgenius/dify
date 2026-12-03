@@ -11,13 +11,13 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEdges } from 'reactflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { useChecklist } from '../../hooks/use-checklist'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { ChecklistNodeGroup } from './node-group'
 import { ChecklistPluginGroup } from './plugin-group'
 
@@ -29,7 +29,6 @@ type WorkflowChecklistProps = {
 
 const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowChecklistProps) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const [open, setOpen] = useState(false)
   const edges = useEdges<CommonEdgeType>()
   const nodes = useNodes()
   const needWarningNodes = useChecklist(nodes, edges)
@@ -53,11 +52,10 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
       handleNodeSelect(item.id)
       if (item.openInlineAgentPanel) setOpenInlineAgentPanelNodeId(item.id)
     }
-    setOpen(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={(newOpen) => !disabled && setOpen(newOpen)}>
+    <Popover>
       <Tooltip>
         <TooltipTrigger
           render={

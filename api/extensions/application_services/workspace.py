@@ -5,6 +5,9 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.external_agent_lifecycle import (
+    fence_external_workspace as _fence_external_workspace,
+)
 from extensions.ext_redis import RedisClientWrapper
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.app.console_repository import ConsoleAppRepository
@@ -134,6 +137,7 @@ def build_workspace_services(
                 revoke_keys_after_commit=partial(ApiTokenCache.delete_after_commit, scope="dataset"),
             ),
             agent_resources=WorkspaceResourceCleanupRepository(session_factory=database_client),
+            external_cleanup=_fence_external_workspace,
         ),
         plugin_parameters=PluginParameterService(
             credentials=credentials,

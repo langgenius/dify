@@ -7,9 +7,10 @@ import type { UpdatePluginPayload } from '@/app/components/plugins/types'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { PluginSource } from '../../../types'
 import {
   beginGitHubPluginIntent,
@@ -48,9 +49,9 @@ export const usePluginOperations = ({
   const { category, name } = detail.declaration || detail
   const handlePluginUpdated = useCallback(
     async (isDelete?: boolean) => {
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      })
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+      ])
       await onUpdate?.(isDelete)
     },
     [onUpdate, queryClient],

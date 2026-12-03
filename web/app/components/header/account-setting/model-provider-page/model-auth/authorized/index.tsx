@@ -25,7 +25,7 @@ import { noop } from '@tanstack/react-query'
 import { Fragment, memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { useAuth } from '../hooks'
+import { useAuth } from '../hooks/use-auth'
 import AuthorizedItem from './authorized-item'
 
 type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> & {

@@ -115,21 +115,24 @@ describe('TextGenerationMenu', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
-  it.each([undefined, 'https://example.com/privacy'])(
-    'only links to a configured privacy policy (%s)',
-    async (privacy_policy) => {
-      const user = userEvent.setup()
-      renderMenu({ data: { ...siteInfo, privacy_policy } })
-      await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
-      const link = screen.queryByRole('menuitem', { name: 'share.chat.privacyPolicyMiddle' })
-      if (privacy_policy) {
-        expect(link).toHaveAttribute('href', privacy_policy)
-        expect(link).toHaveAttribute('target', '_blank')
-      } else {
-        expect(link).not.toBeInTheDocument()
-      }
-    },
-  )
+  it('omits the privacy policy link when privacy_policy is undefined', async () => {
+    const user = userEvent.setup()
+    renderMenu({ data: { ...siteInfo, privacy_policy: undefined } })
+    await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+    expect(
+      screen.queryByRole('menuitem', { name: 'share.chat.privacyPolicyMiddle' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('links to a configured privacy policy when provided', async () => {
+    const user = userEvent.setup()
+    const privacy_policy = 'https://example.com/privacy'
+    renderMenu({ data: { ...siteInfo, privacy_policy } })
+    await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+    const link = screen.getByRole('menuitem', { name: 'share.chat.privacyPolicyMiddle' })
+    expect(link).toHaveAttribute('href', privacy_policy)
+    expect(link).toHaveAttribute('target', '_blank')
+  })
 
   it('hides logout when requested', async () => {
     const user = userEvent.setup()

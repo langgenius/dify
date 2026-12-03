@@ -18,6 +18,7 @@ import { getSkillErrorCode, getSkillErrorDetailString } from '../error'
 import { useSkillPermissions } from '../permissions'
 import { SkillGrid } from './grid'
 import { ImportSkillDialogForm } from './import-dialog'
+import { skillsListInfiniteOptions } from './queries'
 import { skillKeywordQueryParser, skillQueryParamNames, skillTagQueryParser } from './query-params'
 import { SkillsToolbar } from './toolbar'
 
@@ -28,8 +29,6 @@ const TagManagementDialog = dynamic(
     ),
   { ssr: false },
 )
-
-const SKILLS_PAGE_SIZE = 20
 
 export default function SkillsPage() {
   const titleId = useId()
@@ -53,21 +52,12 @@ export default function SkillsPage() {
       meta: { errorToast: false },
     }),
   )
-  const skillsQuery = useInfiniteQuery({
-    ...consoleQuery.workspaces.current.skills.get.infiniteOptions({
-      input: (pageParam) => ({
-        query: {
-          limit: SKILLS_PAGE_SIZE,
-          page: Number(pageParam),
-          ...(debouncedKeyword ? { keyword: debouncedKeyword } : {}),
-          ...(selectedTags.length > 0 ? { tag: selectedTags } : {}),
-        },
-      }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? (lastPage.page ?? 1) + 1 : undefined),
-      initialPageParam: 1,
+  const skillsQuery = useInfiniteQuery(
+    skillsListInfiniteOptions({
+      keyword: debouncedKeyword,
+      selectedTags,
     }),
-    refetchOnMount: 'always',
-  })
+  )
   const skills = skillsQuery.data?.pages.flatMap((page) => page.data ?? []) ?? []
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = skillsQuery
 

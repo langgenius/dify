@@ -1,5 +1,6 @@
 [importlinter]
 root_packages =
+    adapters
     core
     constants
     context
@@ -17,12 +18,34 @@ root_packages =
     services
 include_external_packages = True
 
+[importlinter:contract:external-agents-application]
+name = External Agent application services use consumer ports and plain records
+type = forbidden
+source_modules =
+    services.external_agents
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    enterprise
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:domain-boundary]
 name = Domain code depends on no application, persistence, framework, configuration, queue, transport, or legacy kernel code
 type = forbidden
 source_modules =
     domain
 forbidden_modules =
+    adapters
     celery
     configs
     controllers
@@ -81,6 +104,14 @@ layers =
 # error makes this list shrink whenever a legacy dependency is removed.
 unmatched_ignore_imports_alerting = error
 ignore_imports =
+    # Legacy workflow composition selects the External adapter; application
+    # policy/state stays in the framework-neutral external_agents slice.
+    core.workflow.node_factory -> extensions.ext_application_services
+    core.workflow.node_factory -> adapters.external_agents.workflow_node
+    core.workflow.workflow_entry -> extensions.ext_application_services
+    core.workflow.workflow_entry -> adapters.external_agents.workflow_budget
+    core.workflow.nodes.agent_v2.validators -> services.external_agents.workflow_runtime
+    core.workflow.nodes.agent_v2.validators -> adapters.external_agents.workflow_node
     # The Dify node factory composes the Human Input runtime for workflow execution.
     core.workflow.node_factory -> services.human_input_v2.composition
     # Legacy generators delegate configured file defaults to the application owner during core migration.
@@ -92,7 +123,6 @@ ignore_imports =
     core.app.apps.advanced_chat.app_generator -> services.errors.conversation
     core.app.apps.advanced_chat.app_generator -> services.workflow_draft_variable_service
     core.app.apps.agent_app.app_generator -> services.agent.composer_service
-    core.app.apps.agent_app.app_generator -> services.agent.workspace_service
     core.app.apps.agent_app.app_generator -> services.conversation_service
     # KnowledgeFS agent glue lives in services; agent runners only project its config and citations.
     core.app.apps.agent_app.app_runner -> services.agent.knowledge_citations
@@ -147,7 +177,6 @@ ignore_imports =
     core.workflow.nodes.agent.message_transformer -> services
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
     core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
-    core.workflow.nodes.agent_v2.agent_node -> services.agent.workspace_service
     core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
@@ -679,7 +708,6 @@ type = forbidden
 source_modules =
     repositories.conversation_repository
     repositories.conversation.lifecycle
-    repositories.agent.agent_workspace_repository
 forbidden_modules =
     services.conversation_service
     services.agent.workspace_service
@@ -1075,6 +1103,34 @@ forbidden_modules =
     repositories
     sqlalchemy
     werkzeug
+
+[importlinter:contract:file-transfer-module-boundary]
+name = File transfer module imports only the standard library, libs and its own files
+type = forbidden
+source_modules =
+    services.file_transfer
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+
+[importlinter:contract:file-transfer-transport-boundary]
+name = File transfer transport reaches persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi._transfer
+    controllers.openapi.transfers
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
 
 [importlinter:contract:account-activation-service-boundary]
 name = Account activation application service is framework and persistence neutral
@@ -2132,6 +2188,70 @@ forbidden_modules =
     services.agent.roster_service
 allow_indirect_imports = True
 
+[importlinter:contract:agent-workspace-allocation-service-boundary]
+name = Agent Workspace allocation uses its store and allocator contracts
+type = forbidden
+source_modules =
+    services.agent.workspace_service
+    services.agent.workspace_binding_store
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    extensions
+    flask
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-resource-collection-service-boundary]
+name = Agent resource collection uses detached contracts and injected infrastructure
+type = forbidden
+source_modules =
+    services.agent.resource_collection_service
+    services.agent.resource_collection_store
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    core
+    dify_agent
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-workspace-repository-boundary]
+name = Agent Workspace persistence does not depend on service implementations
+type = forbidden
+source_modules =
+    repositories.agent.agent_workspace_repository
+forbidden_modules =
+    services.agent.resource_collection_service
+    services.agent.workspace_service
+    services.conversation_service
+allow_indirect_imports = True
+
+[importlinter:contract:agent-resource-collection-task-boundary]
+name = Agent resource collection task delegates persistence to its services
+type = forbidden
+source_modules =
+    tasks.collect_agent_resources_task
+forbidden_modules =
+    models
+    repositories
+    services.agent.workspace_service
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:agent-app-composer-service-boundary]
 name = Agent App Composer depends on injected persistence and tool discovery
 type = forbidden
@@ -2151,5 +2271,47 @@ forbidden_modules =
     repositories
     sqlalchemy
     tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-composer-store-boundary]
+name = Workflow Composer query contracts use detached, framework-neutral values
+type = forbidden
+source_modules =
+    services.agent.workflow_composer_store
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models.agent
+    models.workflow
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-composer-repository-boundary]
+name = Workflow Composer persistence does not depend on Composer service implementations
+type = forbidden
+source_modules =
+    repositories.workflow_agent_composer_queries
+forbidden_modules =
+    controllers
+    services.agent.composer_service
+    services.agent.roster_service
+    services.agent.workflow_composer_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:run-job-boundary]
+name = Run jobs do not import controllers, repositories, extensions, configs, Flask or Werkzeug
+type = forbidden
+source_modules =
+    services.run_job
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    repositories
     werkzeug
 allow_indirect_imports = True

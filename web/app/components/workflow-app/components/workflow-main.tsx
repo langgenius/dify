@@ -20,13 +20,13 @@ import { Workflow } from '@/app/components/workflow'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { useCollaboration } from '@/app/components/workflow/collaboration/hooks/use-collaboration'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store'
+import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useInspectVarsCrudCommon as useInspectVarsCrud } from '@/app/components/workflow/hooks/use-inspect-vars-crud-common'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import HumanInputMigrationProvider from '@/app/components/workflow/nodes/human-input-v2/migration/provider'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -38,7 +38,7 @@ import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
 import { useWorkflowRunByCanEdit } from '../hooks/use-workflow-run'
-import { useWorkflowStartRunByCanEdit } from '../hooks/use-workflow-start-run'
+import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
 import WorkflowChildren from './workflow-children'
 import WorkflowPanel from './workflow-panel'
 
@@ -205,7 +205,11 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
           nextEnvSecrets[environmentVariable.id] =
             environmentVariable.value === HIDDEN_SECRET_VALUE
               ? envSecrets[environmentVariable.id] || HIDDEN_SECRET_VALUE
-              : String(environmentVariable.value)
+              : typeof environmentVariable.value === 'string' ||
+                  typeof environmentVariable.value === 'number' ||
+                  typeof environmentVariable.value === 'boolean'
+                ? String(environmentVariable.value)
+                : JSON.stringify(environmentVariable.value)
           return { ...environmentVariable, value: HIDDEN_SECRET_VALUE }
         })
         setEnvSecrets(nextEnvSecrets)
@@ -438,7 +442,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowTriggerWebhookRunInWorkflow,
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
-  } = useWorkflowStartRunByCanEdit(appACLCapabilities.canEdit)
+  } = useWorkflowStartRun(handleRun, doSyncWorkflowDraft)
   const availableNodesMetaData = useWorkflowNodeCatalog()
   const { exportCheck, handleExportDSL, isExporting } = useDSLByCanEdit(appACLCapabilities.canEdit)
 

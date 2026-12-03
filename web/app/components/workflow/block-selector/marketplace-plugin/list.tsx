@@ -1,5 +1,4 @@
 'use client'
-import type { RefObject } from 'react'
 import type { Plugin, PluginCategoryEnum } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -47,7 +46,7 @@ function List({
 
   const { handleScroll, scrollPosition } = useStickyScroll({
     wrapElemRef,
-    nextToStickyELemRef: nextToStickyELemRef as RefObject<HTMLElement>,
+    nextToStickyELemRef,
   })
   const stickyClassName = useMemo(() => {
     switch (scrollPosition) {

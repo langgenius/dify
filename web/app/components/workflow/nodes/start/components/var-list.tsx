@@ -52,7 +52,7 @@ const VarList: FC<Props> = ({ readonly, list, onChange }) => {
         return true
       }
     },
-    [list, onChange],
+    [list, onChange, t],
   )
 
   const handleVarRemove = useCallback(

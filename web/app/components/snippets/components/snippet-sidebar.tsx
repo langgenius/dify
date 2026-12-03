@@ -31,7 +31,7 @@ type SnippetSidebarContentProps = SnippetSidebarProps & {
 
 const toWorkflowInputVar = (field: PipelineInputVar): InputVar => ({
   ...field,
-  type: field.type as InputVar['type'],
+  type: field.type,
 })
 
 const toSnippetInputField = (field: InputVar): PipelineInputVar => ({

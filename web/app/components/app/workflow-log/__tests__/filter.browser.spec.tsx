@@ -1,6 +1,6 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { QueryParam } from '../index'
+import type { QueryParam } from '../list-query'
 import { useState } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -48,52 +48,64 @@ it.each(['running', 'paused', 'scheduled'] as const)(
   },
 )
 
+async function expectPeriodResetBehavior(
+  screen: Awaited<ReturnType<typeof setup>>,
+  list: ReturnType<Awaited<ReturnType<typeof setup>>['getByRole']>,
+  cleared: 'today' | 'allTime',
+) {
+  await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
+  await expect
+    .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
+    .toBeVisible()
+  await screen
+    .getByRole('button', {
+      name: 'common.operation.clear appLog.filter.period.today',
+      exact: true,
+    })
+    .click()
+  await expect
+    .element(screen.getByRole('combobox', { name: `appLog.filter.period.${cleared}`, exact: true }))
+    .toBeVisible()
+  await expect.element(screen.getByRole('combobox', { name: 'appLog.status.failed' })).toBeVisible()
+  await expect
+    .element(screen.getByRole('searchbox', { name: 'common.operation.search' }))
+    .toHaveValue('invoice')
+}
+
+it('restricts periods and uses today reset for CLOUD sandbox', async () => {
+  const screen = await setup({
+    edition: 'CLOUD',
+    plan: 'sandbox',
+    initial: { keyword: 'invoice', status: 'failed' },
+  })
+  await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
+  const list = screen.getByRole('listbox')
+  await expect
+    .element(list.getByRole('option', { name: 'appLog.filter.period.last30days' }))
+    .toBeVisible()
+  await expect
+    .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
+    .not.toBeInTheDocument()
+  expect(list.getByRole('option').elements()).toHaveLength(3)
+  await expectPeriodResetBehavior(screen, list, 'today')
+})
+
 it.each([
-  { edition: 'CLOUD', plan: 'sandbox', restricted: true, cleared: 'today' },
-  { edition: 'COMMUNITY', plan: 'sandbox', restricted: false, cleared: 'allTime' },
-  { edition: 'CLOUD', plan: 'professional', restricted: false, cleared: 'allTime' },
-] as const)(
-  'uses the $cleared reset and supported periods for $edition $plan',
-  async ({ edition, plan, restricted, cleared }) => {
-    const screen = await setup({ edition, plan, initial: { keyword: 'invoice', status: 'failed' } })
-    await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
-    const list = screen.getByRole('listbox')
-    if (restricted) {
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.last30days' }))
-        .toBeVisible()
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
-        .not.toBeInTheDocument()
-      expect(list.getByRole('option').elements()).toHaveLength(3)
-    } else {
-      await expect
-        .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
-        .toBeVisible()
-    }
-    await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
-    await expect
-      .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
-      .toBeVisible()
-    await screen
-      .getByRole('button', {
-        name: 'common.operation.clear appLog.filter.period.today',
-        exact: true,
-      })
-      .click()
-    await expect
-      .element(
-        screen.getByRole('combobox', { name: `appLog.filter.period.${cleared}`, exact: true }),
-      )
-      .toBeVisible()
-    await expect
-      .element(screen.getByRole('combobox', { name: 'appLog.status.failed' }))
-      .toBeVisible()
-    await expect
-      .element(screen.getByRole('searchbox', { name: 'common.operation.search' }))
-      .toHaveValue('invoice')
-  },
-)
+  { edition: 'COMMUNITY', plan: 'sandbox' },
+  { edition: 'CLOUD', plan: 'professional' },
+] as const)('allows allTime period and reset for $edition $plan', async ({ edition, plan }) => {
+  const screen = await setup({
+    edition,
+    plan,
+    initial: { keyword: 'invoice', status: 'failed' },
+  })
+  await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
+  const list = screen.getByRole('listbox')
+  await expect
+    .element(list.getByRole('option', { name: 'appLog.filter.period.allTime' }))
+    .toBeVisible()
+  await expectPeriodResetBehavior(screen, list, 'allTime')
+})
 
 it('edits and clears the keyword without changing the selected status or period', async () => {
   const screen = await setup({ initial: { keyword: 'existing', status: 'failed', period: '3' } })
