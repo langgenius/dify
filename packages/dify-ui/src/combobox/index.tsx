@@ -30,6 +30,15 @@ type ComboboxOpenChangeEventDetails = BaseCombobox.Root.OpenChangeEventDetails
 type ComboboxHighlightEventReason = BaseCombobox.Root.HighlightEventReason
 type ComboboxHighlightEventDetails = BaseCombobox.Root.HighlightEventDetails
 
+/**
+ * Groups all parts of a filterable combobox for selecting one or multiple predefined options.
+ * Doesn't render its own HTML element.
+ *
+ * Supports inline input triggers, popup search inputs via `ComboboxTrigger`, and external surfaces
+ * via `inline`.
+ *
+ * Upstream: [Base UI Combobox](https://base-ui.com/react/components/combobox)
+ */
 function Combobox<Value, Multiple extends boolean | undefined = false, Item = Value>(
   props: ComboboxProps<Value, Multiple, Item>,
 ): React.JSX.Element {
@@ -101,7 +110,11 @@ const comboboxItemClassName = [
 
 type ComboboxTriggerProps = BaseCombobox.Trigger.Props
 
-// Owns the focus indicator only. The caller owns the appearance, directly or through `render`.
+/**
+ * Opens the combobox popup; carries only focus-ring styles so callers own its appearance directly
+ * or via `render`.
+ * Renders a `<button>` element.
+ */
 function ComboboxTrigger({ className, type = 'button', ...props }: ComboboxTriggerProps) {
   return (
     <BaseCombobox.Trigger

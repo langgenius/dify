@@ -19,6 +19,15 @@ const sizeClassNames = {
   lg: { trigger: 'size-4 before:-inset-1', icon: 'size-4' },
 } as const
 
+/**
+ * Groups an icon button trigger and an accessible explanation popover.
+ * Doesn't render its own HTML element.
+ *
+ * Opens on hover, click, touch, or keyboard activation and supports interactive content such as
+ * links.
+ *
+ * Upstream: [Base UI Popover](https://base-ui.com/react/components/popover)
+ */
 const Infotip = BasePopover.Root
 const InfotipTitle = BasePopover.Title
 type InfotipActions = BasePopover.Root.Actions
@@ -40,6 +49,11 @@ type InfotipTriggerProps<Payload = unknown> = Omit<
     size?: keyof typeof sizeClassNames
   }
 
+/**
+ * An icon button that opens the infotip on hover or click and stops click propagation; requires
+ * `aria-label` or `aria-labelledby`.
+ * Renders a `<button>` element.
+ */
 function InfotipTrigger<Payload = unknown>({
   className,
   iconVariant = 'question',

@@ -86,6 +86,13 @@ const defaultLabels: DateTimePickerLabels = {
   unavailable: 'This date or time is unavailable.',
 }
 
+/**
+ * Groups all parts of a date-and-time picker storing a `Date` instant formatted in `timeZone`.
+ * Doesn't render its own HTML element.
+ *
+ * Popup edits stay in a draft until confirmed with the apply button; also commits on clearing or
+ * form reset.
+ */
 function DateTimePicker({
   value: valueProp,
   defaultValue = null,

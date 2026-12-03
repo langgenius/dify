@@ -109,6 +109,13 @@ function getSectorPath(size: number, percentage: number | null) {
   `
 }
 
+/**
+ * Displays task completion as a circular pie indicator; requires `aria-label` or
+ * `aria-labelledby`.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Progress](https://base-ui.com/react/components/progress)
+ */
 function ProgressCircle({
   className,
   color = 'blue',

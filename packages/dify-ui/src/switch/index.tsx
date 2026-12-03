@@ -80,6 +80,15 @@ type SwitchProps = Omit<BaseSwitch.Root.Props, 'checked' | 'children' | 'default
     loading?: boolean
   }
 
+/**
+ * A toggle switch control supporting controlled, uncontrolled, and loading states.
+ * Renders a `<span>` element and a hidden `<input>` beside.
+ *
+ * Pair with a visible `FieldLabel` or `<label>`; setting `loading` disables interaction, sets
+ * `aria-busy`, and shows a spinner at `md` and `lg` sizes.
+ *
+ * Upstream: [Base UI Switch](https://base-ui.com/react/components/switch)
+ */
 function Switch({
   checked,
   size = 'md',

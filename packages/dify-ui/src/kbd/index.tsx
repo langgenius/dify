@@ -30,6 +30,10 @@ type KbdColor = NonNullable<NonNullableVariantProps<typeof kbdVariants>['color']
 type KbdProps = Omit<React.ComponentProps<'kbd'>, 'color'> &
   NonNullableVariantProps<typeof kbdVariants>
 
+/**
+ * Displays a single keyboard key or key-like token.
+ * Renders a `<kbd>` element.
+ */
 function Kbd({ className, color, disabled, ...props }: KbdProps) {
   return (
     <kbd
@@ -42,6 +46,10 @@ function Kbd({ className, color, disabled, ...props }: KbdProps) {
 
 type KbdGroupProps = React.ComponentProps<'span'>
 
+/**
+ * Groups multiple `Kbd` elements inline without replacing their individual `<kbd>` semantics.
+ * Renders a `<span>` element.
+ */
 function KbdGroup({ className, ...props }: KbdGroupProps) {
   return (
     <span

@@ -27,6 +27,10 @@ type PasswordFieldProps = InputGroupProps & {
   disabled?: boolean
 }
 
+/**
+ * A compound password input with a built-in visibility toggle on the `InputGroup` surface.
+ * Renders a `<div>` element.
+ */
 function PasswordField({ disabled = false, ...props }: PasswordFieldProps) {
   const [visible, setVisible] = React.useState(false)
   const contextValue = React.useMemo(() => ({ visible, setVisible, disabled }), [visible, disabled])
@@ -45,6 +49,11 @@ type PasswordFieldInputProps = Omit<
   autoComplete: 'current-password' | 'new-password'
 }
 
+/**
+ * The password input inside `PasswordField`; requires `autoComplete` (`'current-password'` or
+ * `'new-password'`).
+ * Renders an `<input>` element.
+ */
 function PasswordFieldInput({ className, disabled, ...props }: PasswordFieldInputProps) {
   const { visible, disabled: rootDisabled } = usePasswordFieldContext()
 
@@ -68,6 +77,10 @@ type PasswordFieldToggleProps = {
   disabled?: boolean
 }
 
+/**
+ * An inline-end icon button that toggles password visibility; requires `aria-label`.
+ * Renders a `<div>` element.
+ */
 function PasswordFieldToggle({ disabled, ...props }: PasswordFieldToggleProps) {
   const { visible, setVisible, disabled: rootDisabled } = usePasswordFieldContext()
 

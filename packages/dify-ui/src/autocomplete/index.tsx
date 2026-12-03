@@ -34,6 +34,12 @@ type AutocompleteFlatProps<ItemValue> = Omit<AutocompleteProps<ItemValue>, 'item
   items?: readonly ItemValue[]
 }
 
+/**
+ * Groups all parts of an autocomplete for free-form text inputs with suggestions.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Autocomplete](https://base-ui.com/react/components/autocomplete)
+ */
 function Autocomplete<Items extends readonly { items: readonly unknown[] }[]>(
   props: AutocompleteGroupedProps<Items>,
 ): React.JSX.Element
