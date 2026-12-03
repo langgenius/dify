@@ -87,6 +87,37 @@ When(
   },
 )
 
+/**
+ * Deletes the visitor's conversation through the web API with the visitor's own credentials, as
+ * another tab of the same visitor would. Later messages to it fail on the server without a model.
+ */
+When('the conversation is deleted in another tab', async function (this: DifyWorld) {
+  const pendingResponse = sentChatResponses.get(this)
+  if (!pendingResponse) throw new Error('No chat message was sent in this scenario.')
+  const sent = (await pendingResponse).request()
+  // The visitor's credentials travel in headers and cookies; the body headers do not apply.
+  const headers = Object.fromEntries(
+    Object.entries(await sent.allHeaders()).filter(
+      ([name]) => !['content-length', 'content-type'].includes(name),
+    ),
+  )
+  const apiURL = new URL('.', sent.url())
+  const request = this.getPage().request
+
+  const listResponse = await request.get(new URL('conversations?limit=20', apiURL).href, {
+    headers,
+  })
+  expect(listResponse.status(), 'the visitor should be able to list conversations').toBe(200)
+  const { data: conversations } = (await listResponse.json()) as { data: { id: string }[] }
+  expect(conversations, 'the scenario should have started one conversation').toHaveLength(1)
+
+  const deleteResponse = await request.delete(
+    new URL(`conversations/${conversations[0]!.id}`, apiURL).href,
+    { headers },
+  )
+  expect(deleteResponse.ok(), 'the visitor should be able to delete the conversation').toBe(true)
+})
+
 Then('the failed answer should show the generic failure reason', async function (this: DifyWorld) {
   const reason = getLatestAnswerAlert(this)
   await expect(reason).toHaveText(GENERIC_FAILURE_REASON, { timeout: 30_000 })

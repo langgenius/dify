@@ -12,7 +12,10 @@ Feature: Published chat answer failures
       | chatflow |
 
   Scenario: A failure reported by the server shows the server's reason
-    Given a shared "chatbot" app has been created via API
+    Given a shared "chatflow" app has been created via API
     When I open the shared app URL
-    And I send "server-reason-marker" to the published chat
+    And I send "before-deletion-marker" to the published chat
+    Then the published Chatflow should answer "Echo: before-deletion-marker"
+    When the conversation is deleted in another tab
+    And I send "after-deletion-marker" to the published chat
     Then the failed answer should show the reason the server returned
