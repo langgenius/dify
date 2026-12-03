@@ -49,7 +49,7 @@ const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
             <button
               type="button"
               aria-label={t(($) => $['operation.add'], { ns: 'common' })}
-              className="me-4 flex size-5 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="me-4 flex size-5 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={handleAddLoopVariable}
             >
               <RiAddLine className="size-4 text-text-tertiary" aria-hidden />

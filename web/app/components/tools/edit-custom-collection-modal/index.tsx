@@ -427,7 +427,7 @@ function EditCustomCollectionModalContent({
               </div>
               <button
                 type="button"
-                className="flex h-9 w-full items-center justify-between rounded-lg border-0 bg-components-input-bg-normal px-2.5 text-start outline-hidden focus-visible:ring-1 focus-visible:ring-components-input-border-active"
+                className="flex h-9 w-full items-center justify-between rounded-lg border-0 bg-components-input-bg-normal px-2.5 text-start outline-hidden focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={() => setCredentialsModalShow(true)}
               >
                 <div className="system-xs-regular text-text-primary">

@@ -44,7 +44,7 @@ const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) 
         <button
           type="button"
           aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
-          className="flex text-text-quaternary hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex text-text-quaternary hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={() => onDelete(data as unknown as RecipientItem)}
         >
           <RiCloseCircleFill className="size-4" aria-hidden />

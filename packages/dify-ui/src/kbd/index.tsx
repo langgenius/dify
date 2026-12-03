@@ -9,10 +9,18 @@ const kbdVariants = cva(
   'pointer-events-none inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-sm px-px font-sans system-kbd capitalize not-italic select-none',
   {
     variants: {
+      /**
+       * The background and text color of the key.
+       * @default 'gray'
+       */
       color: {
         gray: 'bg-components-kbd-bg-gray text-text-tertiary',
         white: 'bg-components-kbd-bg-white text-text-primary-on-surface',
       },
+      /**
+       * Whether the key is dimmed, such as for a shortcut that is currently unavailable.
+       * @default false
+       */
       disabled: {
         true: 'opacity-30',
         false: '',

@@ -53,6 +53,10 @@ const meterIndicatorVariants = cva(
 type MeterTone = NonNullable<VariantProps<typeof meterIndicatorVariants>['tone']>
 
 type MeterIndicatorProps = BaseMeter.Indicator.Props & {
+  /**
+   * The color of the indicator, conveying how critical the measured value is.
+   * @default 'neutral'
+   */
   tone?: MeterTone
 }
 

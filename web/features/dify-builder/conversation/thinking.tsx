@@ -32,7 +32,7 @@ const ThinkingDetails = ({
       className="group min-h-8"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex h-8 cursor-pointer list-none items-center gap-2 text-[13px] leading-4 font-medium text-text-tertiary outline-hidden focus-visible:ring-1 focus-visible:ring-state-accent-solid">
+      <summary className="flex h-8 cursor-pointer list-none items-center gap-2 text-[13px] leading-4 font-medium text-text-tertiary outline-hidden focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid">
         <span aria-hidden className="i-custom-public-app-builder-thinking size-4.5 shrink-0" />
         <span>{label}</span>
         <span className="grow" />

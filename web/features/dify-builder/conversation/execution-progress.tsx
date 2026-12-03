@@ -115,7 +115,7 @@ export const ExecutionProgress = memo(
         open={open}
         onToggle={(event) => setOpen(event.currentTarget.open)}
       >
-        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 py-2 text-[13px] leading-4 font-medium text-text-tertiary outline-hidden focus-visible:ring-1 focus-visible:ring-state-accent-solid">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 py-2 text-[13px] leading-4 font-medium text-text-tertiary outline-hidden focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid">
           <ActivityIcon state={summaryActivity?.state ?? 'stopped'} />
           <span
             className="min-w-0 flex-1 wrap-anywhere"

@@ -74,7 +74,7 @@ const CardWrapperContent = ({
     return (
       <Link
         href={getPluginDetailPath(plugin)}
-        className="block rounded-xl focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => {
           trackMarketplaceSiteCardClick({
             itemId,
@@ -102,13 +102,13 @@ const CardWrapperContent = ({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
       ) : (
         <button
           type="button"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={showMarketplaceDetail}
         />
       )}

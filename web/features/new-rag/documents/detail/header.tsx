@@ -19,7 +19,7 @@ export function DocumentDetailHeader({
     <>
       <div className="flex h-6 items-center">
         <Link
-          className="inline-flex w-fit items-center gap-1 system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:rounded focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="inline-flex w-fit items-center gap-1 system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           href={backPath}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-4" />
@@ -30,7 +30,7 @@ export function DocumentDetailHeader({
         <div className="min-w-0">
           <h1
             id={DOCUMENT_DETAIL_TITLE_ID}
-            className="truncate title-2xl-semi-bold text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="truncate title-2xl-semi-bold text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             tabIndex={-1}
           >
             {title}

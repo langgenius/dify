@@ -109,7 +109,7 @@ const SchemaNode: FC<SchemaNodeProps> = ({
               onClick={handleExpand}
               aria-label={name}
               aria-expanded={isExpanded}
-              className="rounded-sm py-0.5 text-text-tertiary hover:text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="rounded-sm py-0.5 text-text-tertiary hover:text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             >
               {isExpanded ? (
                 <span aria-hidden className="i-ri-arrow-drop-down-line size-4" />

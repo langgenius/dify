@@ -3292,7 +3292,7 @@ describe('DocumentDetailPage', () => {
     expect(tree).toHaveAttribute('aria-activedescendant', last.id)
     expect(last).toHaveAttribute('aria-posinset', '100')
     expect(last).toHaveAttribute('aria-setsize', '100')
-    expect(last).toHaveClass('ring-state-accent-solid')
+    expect(last).toHaveClass('outline-state-accent-solid')
     fireEvent.keyDown(tree, { key: 'Home' })
     expect(tree).toHaveAttribute('aria-activedescendant', first.id)
   })

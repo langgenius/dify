@@ -301,7 +301,7 @@ function useSkillMarkdownComponents(onOpenReference?: (path: string) => void) {
             type="button"
             data-reference-path={referencePath}
             title={referencePath}
-            className="inline-flex flex-col items-start px-0.5 py-px align-baseline outline-hidden focus-visible:rounded-[5px] focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="inline-flex flex-col items-start px-0.5 py-px align-baseline outline-hidden focus-visible:rounded-[5px] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => onOpenReference?.(referencePath)}
           >
             <span className="inline-flex min-w-4.5 items-center overflow-hidden rounded-[5px] border border-state-accent-hover-alt bg-state-accent-hover py-px ps-px pe-1 text-text-accent shadow-xs">
@@ -463,7 +463,7 @@ export function ReferenceFilesPicker({
         {currentDirectory && (
           <button
             type="button"
-            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={onBack}
           >
             <span
@@ -484,7 +484,7 @@ export function ReferenceFilesPicker({
                 key={referenceFile.path}
                 type="button"
                 className={cn(
-                  'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                  'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   selected && 'bg-state-base-hover',
                 )}
                 onMouseEnter={() => onSelectIndex(index)}
@@ -547,7 +547,7 @@ export function EditableMetadataField({
   valuePlaceholder?: string
 }) {
   const controlClassName =
-    'w-full resize-none rounded-md border-0 bg-transparent px-1 py-0.5 text-[14px]/5 text-text-primary outline-hidden transition-[background-color,box-shadow] placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:shadow-xs focus:inset-ring-1 focus:inset-ring-components-input-border-active'
+    'w-full resize-none rounded-md border-0 bg-transparent px-1 py-0.5 text-[14px]/5 text-text-primary outline-hidden transition-[background-color,box-shadow] placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:shadow-xs focus:outline-1 focus:-outline-offset-1 focus:outline-components-input-border-active focus:outline-solid'
 
   return (
     <div className="flex w-full flex-col gap-0.5" onBlurCapture={onBlurCapture}>
@@ -560,7 +560,7 @@ export function EditableMetadataField({
           <input
             aria-label={label}
             value={label}
-            className="field-sizing-content max-w-[calc(100%-28px)] min-w-0 rounded-[5px] border-0 bg-transparent px-1 py-0.5 system-sm-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus:bg-components-input-bg-active focus:text-text-placeholder focus:shadow-xs focus:inset-ring-1 focus:inset-ring-components-input-border-active"
+            className="field-sizing-content max-w-[calc(100%-28px)] min-w-0 rounded-[5px] border-0 bg-transparent px-1 py-0.5 system-sm-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus:bg-components-input-bg-active focus:text-text-placeholder focus:shadow-xs focus:outline-1 focus:-outline-offset-1 focus:outline-components-input-border-active focus:outline-solid"
             onChange={(event) => onLabelChange(event.target.value)}
           />
         )}
@@ -568,7 +568,7 @@ export function EditableMetadataField({
           <button
             type="button"
             aria-label={`Remove ${label}`}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={onRemove}
           >
             <span aria-hidden className="i-ri-delete-bin-line size-3.5" />
@@ -937,7 +937,7 @@ export function MarkdownLiveBodyEditor({
           aria-label={placeholder}
           aria-multiline="true"
           tabIndex={0}
-          className="relative z-2 min-h-90 cursor-text outline-none focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="relative z-2 min-h-90 cursor-text outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClickCapture={(event) => {
             if (!(event.target instanceof HTMLElement)) return
             const anchor = event.target.closest<HTMLAnchorElement>('a[href]')

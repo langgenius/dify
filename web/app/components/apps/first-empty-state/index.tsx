@@ -143,7 +143,7 @@ function BuilderEmptyActions({ onCreateTemplate, onImportDSL }: EmptyActionsProp
                 type="button"
                 aria-controls={moreTypesId}
                 aria-expanded={moreTypesExpanded}
-                className="flex h-6 w-full items-center gap-1 rounded-lg py-1 text-start system-xs-medium-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="flex h-6 w-full items-center gap-1 rounded-lg py-1 text-start system-xs-medium-uppercase text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => setMoreTypesExpanded((value) => !value)}
               >
                 <span

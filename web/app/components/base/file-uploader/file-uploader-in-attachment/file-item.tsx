@@ -71,7 +71,7 @@ const FileInAttachmentItem = ({
         {canOpenNewPage ? (
           <button
             type="button"
-            className="flex min-w-0 grow items-center rounded-s-lg border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex min-w-0 grow items-center rounded-s-lg border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => window.open(fileUrl, '_blank')}
           >
             {fileInfoContent}

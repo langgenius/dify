@@ -106,7 +106,13 @@ function DialogPopup({ className, ...props }: DialogPopupProps) {
 }
 
 type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
+  /**
+   * The dialog content, rendered inside the popup.
+   */
   children: React.ReactNode
+  /**
+   * Props for the backdrop rendered behind the popup.
+   */
   backdropProps?: DialogBackdropProps
 }
 
@@ -150,6 +156,9 @@ function DialogHeader({ className, ...props }: DialogHeaderProps) {
 }
 
 type DialogHeaderCloseButtonProps = Omit<DialogCloseProps, 'render' | 'children' | 'className'> & {
+  /**
+   * Names the close button for assistive technology.
+   */
   'aria-label': string
 }
 

@@ -138,7 +138,7 @@ function NodeActionsMenuContent(props: NodeActionsContentProps) {
                   render={
                     <PopoverTrigger
                       nativeButton={false}
-                      className="focus-visible:ring-0"
+                      className="focus-visible:outline-none"
                       render={<div />}
                     />
                   }

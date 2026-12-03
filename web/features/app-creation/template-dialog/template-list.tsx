@@ -248,7 +248,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
                 <IconButton
                   size="sm"
                   aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:ring-inset"
+                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:-outline-offset-2"
                   onClick={handleClearSearch}
                 >
                   <span aria-hidden className="i-ri-close-circle-fill size-3.5" />

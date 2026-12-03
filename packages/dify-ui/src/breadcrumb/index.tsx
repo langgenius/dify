@@ -1,22 +1,25 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { mergeProps } from '../merge-props'
 import { useRender } from '../use-render'
 
-type BreadcrumbName =
-  | { 'aria-label': string; 'aria-labelledby'?: never }
-  | { 'aria-label'?: never; 'aria-labelledby': string }
-
 type BreadcrumbProps = Omit<React.ComponentProps<'nav'>, 'aria-label' | 'aria-labelledby'> &
-  BreadcrumbName
+  AccessibleName
 type BreadcrumbListProps = React.ComponentProps<'ol'>
 type BreadcrumbItemProps = React.ComponentProps<'li'>
 type BreadcrumbLinkProps = useRender.ComponentProps<'a'>
 type BreadcrumbPageProps = React.ComponentProps<'span'>
-type BreadcrumbSeparatorProps = React.ComponentProps<'li'>
+type BreadcrumbSeparatorProps = React.ComponentProps<'li'> & {
+  /**
+   * The separator content.
+   * @default '/'
+   */
+  children?: React.ReactNode
+}
 
 /**
  * A navigation landmark displaying the current page's location within a hierarchy.

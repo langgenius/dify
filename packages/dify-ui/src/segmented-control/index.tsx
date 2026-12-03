@@ -8,14 +8,8 @@ import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 type SegmentedControlSelectionProps<Value> =
-  | {
-      value: Value
-      defaultValue?: never
-    }
-  | {
-      value?: never
-      defaultValue: Value
-    }
+  | (Required<Pick<BaseRadioGroup.Props<Value>, 'value'>> & { defaultValue?: never })
+  | (Required<Pick<BaseRadioGroup.Props<Value>, 'defaultValue'>> & { value?: never })
 
 type SegmentedControlProps<Value = string> = Omit<
   BaseRadioGroup.Props<Value>,
@@ -144,7 +138,17 @@ function SegmentedControl<Value = string>({
   )
 }
 
-type SegmentedControlItemProps<Value = string> = BaseRadio.Root.Props<Value>
+type SegmentedControlItemProps<Value = string> = Omit<
+  BaseRadio.Root.Props<Value>,
+  'nativeButton'
+> & {
+  /**
+   * Whether the component renders a native `<button>` element when replacing it via the `render`
+   * prop. Set to `false` if the rendered element is not a button.
+   * @default true
+   */
+  nativeButton?: BaseRadio.Root.Props<Value>['nativeButton']
+}
 
 /**
  * An individual option inside `SegmentedControl`.

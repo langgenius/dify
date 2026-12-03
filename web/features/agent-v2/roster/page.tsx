@@ -58,7 +58,7 @@ export default function RosterPage() {
             href={docLink('/use-dify/build/new-agent/overview')}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden sm:size-auto sm:gap-0.5"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:size-auto sm:gap-0.5"
           >
             <span className="sr-only sm:not-sr-only">{t(($) => $['roster.learnMore'])}</span>
             <span aria-hidden className="i-ri-book-open-line size-4 sm:hidden" />

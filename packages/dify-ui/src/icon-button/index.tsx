@@ -1,6 +1,7 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
@@ -52,6 +53,10 @@ const iconButtonVariants = cva(
         default: '',
         destructive: '',
       },
+      /**
+       * The square size of the button.
+       * @default 'md'
+       */
       size: {
         xs: 'size-4 rounded-sm p-0',
         sm: 'size-5 rounded-md',
@@ -117,16 +122,6 @@ const iconButtonVariants = cva(
   },
 )
 
-type AccessibleName =
-  | {
-      'aria-label': string
-      'aria-labelledby'?: never
-    }
-  | {
-      'aria-label'?: never
-      'aria-labelledby': string
-    }
-
 type IconButtonVariantProps = NonNullableVariantProps<typeof iconButtonVariants>
 type AccentIconButtonVariant = 'secondary-accent' | 'ghost-accent'
 type DestructiveCapableIconButtonVariant = Exclude<
@@ -136,7 +131,16 @@ type DestructiveCapableIconButtonVariant = Exclude<
 
 type IconButtonAppearanceProps =
   | {
+      /**
+       * The visual emphasis of the button.
+       * The accent variants cannot be combined with `tone="destructive"`.
+       * @default 'default'
+       */
       variant?: DestructiveCapableIconButtonVariant | undefined
+      /**
+       * Whether the button represents a destructive action.
+       * @default 'default'
+       */
       tone?: NonNullable<IconButtonVariantProps['tone']> | undefined
     }
   | {
@@ -148,6 +152,9 @@ type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' |
   AccessibleName &
   Omit<IconButtonVariantProps, 'variant' | 'tone'> &
   IconButtonAppearanceProps & {
+    /**
+     * A single decorative icon element. Hide it from assistive technology with `aria-hidden`.
+     */
     children: React.ReactElement
   }
 
@@ -155,8 +162,7 @@ type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' |
  * An icon-only command button that requires a single icon element and an accessible name.
  * Renders a `<button>` element.
  *
- * Defaults to `type="button"`, `variant="default"`, and `size="md"`. Requires `aria-label` or
- * `aria-labelledby`.
+ * Requires `aria-label` or `aria-labelledby`.
  *
  * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
  */

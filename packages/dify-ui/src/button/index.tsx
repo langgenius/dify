@@ -20,6 +20,7 @@ const buttonVariants = cva(
           'hover:bg-components-button-primary-bg-hover hover:shadow-xs hover:shadow-shadow-shadow-3 hover:inset-ring-components-button-primary-border-hover',
           // The fill is the focus ring's color, so a band of the text color separates the two.
           // It sits inside the ring so the indicator does not grow and get clipped by a container.
+          // oxlint-disable-next-line dify/no-focus-ring -- Primary button paints a 1px inner contrast separator inside the outer 2px outline.
           'focus-visible:inset-ring-1 focus-visible:inset-ring-components-button-primary-text',
           'data-disabled:bg-components-button-primary-bg-disabled data-disabled:text-components-button-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-primary-border-disabled',
         ],
@@ -49,6 +50,10 @@ const buttonVariants = cva(
           'data-disabled:text-components-button-secondary-accent-text-disabled',
         ],
       },
+      /**
+       * The height, padding, and type scale of the button.
+       * @default 'medium'
+       */
       size: {
         small: 'h-6 gap-1 rounded-md px-2.25 text-xs font-medium',
         medium: 'h-8 gap-1 rounded-lg px-3.5 text-[13px] leading-4 font-medium',
@@ -71,6 +76,7 @@ const buttonVariants = cva(
         class: [
           'bg-components-button-destructive-primary-bg text-components-button-destructive-primary-text inset-ring-components-button-destructive-primary-border',
           'hover:bg-components-button-destructive-primary-bg-hover hover:inset-ring-components-button-destructive-primary-border-hover',
+          // oxlint-disable-next-line dify/no-focus-ring -- Destructive primary button recolors the 1px inner contrast separator inside the outer 2px outline.
           'focus-visible:inset-ring-components-button-destructive-primary-text',
           'data-disabled:bg-components-button-destructive-primary-bg-disabled data-disabled:text-components-button-destructive-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-destructive-primary-bg-disabled',
         ],
@@ -122,7 +128,16 @@ type DestructiveCapableButtonVariant = Exclude<
 
 type ButtonAppearanceProps =
   | {
+      /**
+       * The visual emphasis of the button.
+       * The accent variants cannot be combined with `tone="destructive"`.
+       * @default 'secondary'
+       */
       variant?: DestructiveCapableButtonVariant | undefined
+      /**
+       * Whether the button represents a destructive action.
+       * @default 'default'
+       */
       tone?: NonNullable<ButtonVariantProps['tone']> | undefined
     }
   | {
@@ -145,8 +160,7 @@ type ButtonProps = BaseButton.Props &
  * A styled button that triggers an action.
  * Renders a `<button>` element.
  *
- * Defaults to `type="button"`, `variant="secondary"`, and `size="medium"`. Setting `loading`
- * disables activation and keeps the button focusable by default.
+ * Setting `loading` disables activation and keeps the button focusable by default.
  *
  * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
  */

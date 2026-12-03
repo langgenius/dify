@@ -96,7 +96,7 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
           <AddBlock
             renderTrigger={addBlockTrigger}
             // The menu row owns the focus treatment, so the trigger adds no ring.
-            triggerClassName="focus-visible:ring-0"
+            triggerClassName="focus-visible:outline-none"
             onClose={(details) => {
               if (details?.reason !== 'outside-press') onClose()
             }}
