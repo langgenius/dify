@@ -22,6 +22,7 @@ import type { CRDTProvider } from './crdt-provider'
 import { cloneDeep } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { v4 as uuid4 } from 'uuid'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { EventEmitter } from './event-emitter'
 import {
   emitWithAuthGuard,
@@ -29,6 +30,28 @@ import {
   isUnauthorizedAck,
   webSocketClient,
 } from './websocket-manager'
+
+const externalAgentSingleRunFields = new Set([
+  '_singleRunningStatus',
+  '_isSingleRun',
+  '_externalSingleRunExecutionId',
+  '_externalSingleRunCreatedAt',
+])
+
+function getLocalNodeDataEntries(data: Node['data'], localData: Node['data']) {
+  const externalBindingChanged =
+    isExternalAgentWorkflowPreviewData(data) &&
+    isExternalAgentWorkflowPreviewData(localData) &&
+    ((data.agent_binding?.agent_id ?? null) !== (localData.agent_binding?.agent_id ?? null) ||
+      (data.agent_binding?.binding_epoch ?? null) !==
+        (localData.agent_binding?.binding_epoch ?? null))
+
+  return Object.entries(localData).filter(
+    ([key]) =>
+      key === 'selected' ||
+      (key.startsWith('_') && !(externalBindingChanged && externalAgentSingleRunFields.has(key))),
+  )
+}
 
 type CrdtRuntime = (typeof import('./crdt-runtime'))['crdtRuntime']
 
@@ -1456,15 +1479,11 @@ export class CollaborationManager {
             },
           }
           const clonedNodeData = clonedNode.data as CommonNodeType & Record<string, unknown>
-          // Keep the previous node's private data properties (starting with _)
           const previousNode = previousNodeMap.get(clonedNode.id)
           if (previousNode?.data) {
-            const previousData = previousNode.data as Record<string, unknown>
-            Object.entries(previousData)
-              .filter(([key]) => key.startsWith('_'))
-              .forEach(([key, value]) => {
-                if (!(key in clonedNodeData)) clonedNodeData[key] = value
-              })
+            for (const [key, value] of getLocalNodeDataEntries(node.data, previousNode.data)) {
+              if (key !== 'selected' && !(key in clonedNodeData)) clonedNodeData[key] = value
+            }
           }
 
           if (selectedIds.has(clonedNode.id)) clonedNode.data.selected = true
@@ -1600,12 +1619,10 @@ export class CollaborationManager {
       const nextNode = cloneDeep(node)
       const nextData = { ...nextNode.data } as Node['data']
       const nextDataRecord = nextData as Record<string, unknown>
-      const localData = localNode.data as Record<string, unknown> | undefined
-
-      if (localData) {
-        Object.entries(localData).forEach(([key, value]) => {
-          if (key === 'selected' || key.startsWith('_')) nextDataRecord[key] = value
-        })
+      if (localNode.data) {
+        for (const [key, value] of getLocalNodeDataEntries(node.data, localNode.data)) {
+          nextDataRecord[key] = value
+        }
       }
 
       if (

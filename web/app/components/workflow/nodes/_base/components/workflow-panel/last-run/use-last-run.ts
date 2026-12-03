@@ -155,13 +155,18 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     oneStepRunParams.id,
     oneStepRunParams.data,
   )
-  const [isRunAfterSingleRun, setIsRunAfterSingleRun] = useState(false)
 
   const { id, resource, data } = oneStepRunParams
   const flowStore = useStoreApi()
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const externalSubmissionRef = useRef<string | undefined>(undefined)
   const externalScope = getExternalAgentSingleRunScope(resource, id, data)
+  const [singleRunTab, setSingleRunTab] = useState<{ scope: typeof externalScope }>()
+  const isRunAfterSingleRun = !!singleRunTab && singleRunTab.scope === externalScope
+  const setIsRunAfterSingleRun = useCallback(
+    (value: boolean) => setSingleRunTab(value ? { scope: externalScope } : undefined),
+    [externalScope],
+  )
   const getCurrentData = () =>
     flowStore
       .getState()
@@ -327,7 +332,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   }
 
   const handleTabClicked = useCallback((type: TabType) => {
-    setIsRunAfterSingleRun(false)
+    setSingleRunTab(undefined)
     setTabType(type)
   }, [])
 
