@@ -2775,16 +2775,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow-app/components/__tests__/workflow-main.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow-app/components/__tests__/workflow-panel.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 8
-    }
-  },
   "web/app/components/workflow-app/components/workflow-children.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -2796,31 +2786,13 @@
       "count": 2
     }
   },
-  "web/app/components/workflow-app/components/workflow-header/__tests__/chat-variable-trigger.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow-app/components/workflow-header/features-trigger.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
-  "web/app/components/workflow-app/hooks/__tests__/use-nodes-sync-draft.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
   "web/app/components/workflow-app/hooks/__tests__/use-workflow-refresh-draft.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 4
-    }
-  },
-  "web/app/components/workflow-app/hooks/__tests__/use-workflow-run.spec.tsx": {
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },
@@ -2862,16 +2834,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/__tests__/candidate-node-main.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/__tests__/node-contextmenu.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 7
-    }
-  },
   "web/app/components/workflow/__tests__/workflow-edge-events.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2889,16 +2851,6 @@
   },
   "web/app/components/workflow/block-selector/featured-triggers.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/snippets/__tests__/use-insert-snippet.hitl-v2.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/app/components/workflow/block-selector/snippets/__tests__/use-insert-snippet.spec.tsx": {
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },
@@ -2928,16 +2880,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/collaboration/core/__tests__/collaboration-manager.socket-and-subscriptions.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 7
-    }
-  },
-  "web/app/components/workflow/collaboration/core/__tests__/crdt-provider.test.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 4
     }
   },
   "web/app/components/workflow/collaboration/core/collaboration-manager.ts": {
@@ -2994,24 +2936,9 @@
       "count": 6
     }
   },
-  "web/app/components/workflow/hooks/__tests__/use-checklist.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/hooks/__tests__/use-locate-node.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 9
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-nodes-interactions.hitl-v2.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-nodes-interactions.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-nodes-sync-draft.spec.ts": {
@@ -3097,26 +3024,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/node-actions-menu/__tests__/context-menu-content.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/node-actions-menu/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/__tests__/lazy-panel.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/switch-plugin-version.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/add-variable-popup-with-position.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -3200,11 +3107,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/workflow-panel/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -3214,11 +3116,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/workflow-panel/last-run/__tests__/use-last-run.hitl-v2.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 10
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/last-run/index.tsx": {
@@ -3234,11 +3131,6 @@
       "count": 4
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/hooks/__tests__/use-one-step-run.spec.ts": {
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },
@@ -3270,16 +3162,6 @@
   },
   "web/app/components/workflow/nodes/agent-v2/__tests__/hooks.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/agent-v2/__tests__/panel-bindings.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/agent-v2/components/__tests__/agent-output-routes.spec.tsx": {
-    "vitest/no-conditional-expect": {
       "count": 3
     }
   },
@@ -3356,11 +3238,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/nodes/end/__tests__/node.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/http/components/key-value/key-value-edit/item.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -3374,16 +3251,6 @@
   "web/app/components/workflow/nodes/http/use-config.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/human-input-v2/__tests__/message-template.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/human-input-v2/__tests__/recipients.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/index.tsx": {
@@ -3449,11 +3316,6 @@
   "web/app/components/workflow/nodes/list-operator/components/filter-condition.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/llm/components/__tests__/panel-memory-section.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/llm/components/config-prompt.tsx": {
@@ -3634,11 +3496,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/trigger-schedule/__tests__/panel.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/trigger-webhook/panel.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3647,11 +3504,6 @@
   "web/app/components/workflow/nodes/utils.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/variable-assigner/__tests__/use-config.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/variable-assigner/components/var-group-item.tsx": {
@@ -3669,17 +3521,9 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/note-node/note-editor/plugins/link-editor-plugin/__tests__/focus.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
   "web/app/components/workflow/note-node/note-editor/plugins/link-editor-plugin/__tests__/hooks.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/workflow/operator/control.tsx": {
@@ -3708,21 +3552,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/panel/__tests__/inputs-panel.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 4
-    }
-  },
-  "web/app/components/workflow/panel/__tests__/record.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/panel/__tests__/workflow-preview.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/workflow/panel/chat-record/index.tsx": {
@@ -3756,24 +3585,11 @@
   "web/app/components/workflow/panel/debug-and-preview/__tests__/chat-wrapper.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/components.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/panel/debug-and-preview/__tests__/debug-and-preview.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/app/components/workflow/panel/debug-and-preview/__tests__/hooks/handle-resume.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/hooks/misc.spec.ts": {
@@ -3802,11 +3618,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/panel/env-panel/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/panel/env-panel/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3826,9 +3637,6 @@
   "web/app/components/workflow/panel/version-history-panel/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 4
     }
   },
   "web/app/components/workflow/panel/version-history-panel/index.tsx": {
@@ -3847,16 +3655,6 @@
       "count": 10
     },
     "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
-  "web/app/components/workflow/run/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/run/__tests__/workflow-tool-tracing.spec.tsx": {
-    "vitest/no-conditional-expect": {
       "count": 3
     }
   },
@@ -3898,11 +3696,6 @@
   "web/app/components/workflow/shortcuts/use-workflow-hotkeys.ts": {
     "typescript/no-floating-promises": {
       "count": 8
-    }
-  },
-  "web/app/components/workflow/simple-node/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
     }
   },
   "web/app/components/workflow/store/workflow/debug/inspect-vars-slice.ts": {

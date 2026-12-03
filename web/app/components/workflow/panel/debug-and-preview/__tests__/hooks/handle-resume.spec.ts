@@ -188,10 +188,9 @@ describe('useChat – handleResume', () => {
     }
   }
 
-  async function setupResumeWithTree(
+  async function runInitialSendBeforeResume(
     config: Parameters<typeof useChat>[0] = {},
     initialStoreState: Partial<WorkflowStoreShape> = {},
-    resumeCallbacks: ResumeCallbacks = {},
   ) {
     let sendCallbacks: SSECallbacks
     mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
@@ -220,15 +219,37 @@ describe('useChat – handleResume', () => {
       await sendCallbacks.onCompleted(false)
     })
 
-    if (initialStoreState.workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
-      await waitFor(() => expect(fetchAllInspectVars).toHaveBeenCalledTimes(1))
-      await waitFor(() =>
-        expect(hook.queryClient.getQueryData(hook.lastRunKey)).toEqual({
-          id: 'last-run-before',
-          status: 'succeeded',
-        }),
-      )
-    }
+    return hook
+  }
+
+  async function setupResumeWithTree(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Partial<WorkflowStoreShape> = {},
+    resumeCallbacks: ResumeCallbacks = {},
+  ) {
+    const hook = await runInitialSendBeforeResume(config, initialStoreState)
+
+    await waitFor(() => expect(fetchAllInspectVars).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(hook.queryClient.getQueryData(hook.lastRunKey)).toEqual({
+        id: 'last-run-before',
+        status: 'succeeded',
+      }),
+    )
+
+    act(() => {
+      hook.result.current.handleResume('msg-resume', 'wfr-1', resumeCallbacks)
+    })
+
+    return hook
+  }
+
+  async function setupPausedResumeWithTree(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Partial<WorkflowStoreShape> = {},
+    resumeCallbacks: ResumeCallbacks = {},
+  ) {
+    const hook = await runInitialSendBeforeResume(config, initialStoreState)
 
     act(() => {
       hook.result.current.handleResume('msg-resume', 'wfr-1', resumeCallbacks)
@@ -488,7 +509,7 @@ describe('useChat – handleResume', () => {
     })
 
     it('preserves inspector and last-run data when the workflow remains paused', async () => {
-      const { lastRunKey, queryClient, store } = await setupResumeWithTree(
+      const { lastRunKey, queryClient, store } = await setupPausedResumeWithTree(
         {},
         {
           workflowRunningData: baseRunningData({
