@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import override
 
+import httpx
+
 from tests.e2e_tests.agent_composer.candidate_retry_acceptance import Acceptance, require
 
 
@@ -233,8 +235,9 @@ class FullConfigAcceptance(Acceptance):
             app_id = path.split("/")[2]
             self.request("POST", f"/apps/{app_id}/workflows/publish", payload={"marked_name": "Composer e2e"})
             published = self.request("GET", f"/apps/{app_id}/workflows/publish")
-            node = next(node for node in published["graph"]["nodes"] if node["id"] == "composer-agent")
-            version_id = node["data"]["agent_binding"]["current_snapshot_id"]
+            # Published Workflow GET returns the stored graph. The authoritative
+            # frozen binding is independently checked by the read-only SQL observer.
+            version_id = state["binding"]["current_snapshot_id"]
             read_path = f"{path}?snapshot_id={version_id}"
             frozen = self.request("GET", read_path)["agent_soul"]
         require(frozen == state["agent_soul"], "Published version changed delegation configuration")
@@ -253,16 +256,26 @@ class FullConfigAcceptance(Acceptance):
             self.request("PUT", path, payload=stale, expected=409, editor=True)
             self.assert_unchanged(path, restored)
             self.check("agent_app:version_restore_preserves_delegation_and_fences_old_revision")
-        self.report["versions"].append({"variant": variant, "path": path, "snapshot_id": version_id})
+        version_receipt = {"variant": variant, "path": path, "snapshot_id": version_id}
+        if variant == "workflow":
+            version_receipt["published_workflow_id"] = published["id"]
+        self.report["versions"].append(version_receipt)
         self.check(f"{variant}:published_version_retains_candidates_permission_and_exact_prompt")
 
-    def stream(self, path: str, payload: dict) -> None:
+    def stream(self, path: str, payload: dict, *, service_client: httpx.Client | None = None) -> None:
         """Consume actual SSE, retain event names only and require fixture completion."""
         events = []
         text = []
-        with self.client.stream("POST", path, json=payload, timeout=120) as response:
+        client = service_client or self.client
+        reported_path = f"/v1{path}" if service_client is not None else path
+        with client.stream("POST", path, json=payload, timeout=120) as response:
             self.report["requests"].append(
-                {"actor": "A", "method": "POST", "path": path, "status": response.status_code}
+                {
+                    "actor": "EndUser" if service_client is not None else "A",
+                    "method": "POST",
+                    "path": reported_path,
+                    "status": response.status_code,
+                }
             )
             require(response.status_code == 200, f"POST {path}: expected 200, got {response.status_code}")
             for line in response.iter_lines():
@@ -282,17 +295,32 @@ class FullConfigAcceptance(Acceptance):
                     text.append(str(event["data"].get("outputs", {}).get("text", "")))
         require(any(name in {"message_end", "workflow_finished"} for name in events), "Runtime never completed")
         require(self.fixture_config["expected_marker"] in "".join(text), "Runtime fixture marker was absent")
-        self.report["runtime"].append({"path": path, "event_names": events, "expected_marker_observed": True})
+        self.report["runtime"].append({"path": reported_path, "event_names": events, "expected_marker_observed": True})
 
     def exercise_runtime_and_builder(self, native: str) -> None:
         """Run delegation-free parents and Apply a real personal Builder draft with a checkpoint."""
         app_path, app_state = self.create_target("agent_app")
         agent_id = app_state["agent"]["id"]
         self.request("POST", f"/agent/{agent_id}/publish", payload={})
-        self.stream(
-            f"/agent/{agent_id}/chat-messages",
-            {"inputs": {}, "query": "Return the fixture success marker.", "response_mode": "streaming"},
-        )
+        access = self.request("GET", f"/agent/{agent_id}/api-access")
+        if not access["enabled"]:
+            self.request("POST", f"/agent/{agent_id}/api-enable", payload={"enable_api": True})
+        key = self.request("POST", f"/agent/{agent_id}/api-keys", payload={}, expected=201)
+        with httpx.Client(
+            base_url=str(self.client.base_url.copy_with(path="/v1")),
+            headers={"Authorization": "Bearer " + key["token"]},
+            trust_env=False,
+        ) as service_client:
+            self.stream(
+                "/chat-messages",
+                {
+                    "inputs": {},
+                    "query": "Return the fixture success marker.",
+                    "response_mode": "streaming",
+                    "user": f"composer-{self.run_id}",
+                },
+                service_client=service_client,
+            )
         self.check("agent_app:empty_candidates_and_disabled_temporary_agents_still_execute")
         workflow_path, workflow_state = self.create_target("workflow")
         app_id = workflow_path.split("/")[2]
@@ -369,6 +397,17 @@ class FullConfigAcceptance(Acceptance):
         self.check("agent_app:actual_builder_apply_preserves_latest_manual_removal_and_permission")
 
         # A changed raw token after checkout makes this personal draft stale.
+        # Successful Apply consumes the previous personal draft and binding.
+        self.request("POST", build_path + "/checkout", payload={"force": True})
+        self.stream(
+            f"/agent/{agent_id}/chat-messages",
+            {
+                "inputs": {},
+                "query": "Return the fixture success marker.",
+                "response_mode": "streaming",
+                "draft_type": "debug_build",
+            },
+        )
         current = self.request("GET", app_path, editor=True)
         changed = copy.deepcopy(current["agent_soul"])
         changed["prompt"]["system_prompt"] = changed["prompt"]["system_prompt"].replace("Protected", "Newer")

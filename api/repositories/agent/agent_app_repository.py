@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any, Protocol, cast
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -93,6 +93,7 @@ from repositories.app.console_repository import (
 )
 from repositories.app.response import app_record
 from repositories.file.upload_file_repository import lock_added_upload_file_references
+from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from repositories.tag_repository import TagRepository
 from services.agent.agent_app_contracts import (
@@ -157,14 +158,6 @@ from services.entities.app_entities import (
     CreateAppParams,
     UpdateAppParams,
 )
-
-
-class StageAgentPublicationBindings(Protocol):
-    def __call__(
-        self, session: Session, *, tenant_id: str, account_id: str, app_id: str, control_space_ids: list[str]
-    ) -> None:
-        """Stage previously authorized KnowledgeFS bindings in the same publication transaction."""
-        ...
 
 
 class AgentAppRepository:

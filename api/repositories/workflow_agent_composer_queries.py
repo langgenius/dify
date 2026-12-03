@@ -1,8 +1,14 @@
 """Tenant-scoped Workflow and Snippet Composer persistence."""
 
+from __future__ import annotations
+
+import json
 import logging
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -14,6 +20,7 @@ from domain.workflow.agent_node import is_dify_agent_node_data
 from models.agent import (
     Agent,
     AgentConfigDraftType,
+    AgentConfigRevisionOperation,
     AgentConfigSnapshot,
     AgentKind,
     AgentScope,
@@ -22,49 +29,108 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, effective_declared_outputs
+from models.agent_soul_state import agent_soul_has_model
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowDraftVariable
 from repositories.agent.agent_app_composer_queries import (
     composer_identity,
     composer_snapshot,
+    find_composer_agent,
     read_composer_dataset_labels,
+    read_composer_state,
+    require_native_composer_agent,
 )
 from repositories.agent.agent_debug_conversations import count_agent_debug_conversation_messages
-from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_drafts import (
+    create_composer_snapshot,
+    find_agent_snapshot,
+    preserve_omitted_config_files,
+    rebase_workflow_only_normal_draft,
+)
 from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_workflow_only_agent, get_or_create_agent_build_conversation
-from repositories.agent.agent_skill_bindings import copy_agent_bindings
+from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
 from repositories.agent.composer_candidate_repository import (
+    INITIAL_REVISION,
+    add_call_candidate,
+    advance_composer_revision,
     agent_composer_scope,
+    check_composer_revision,
+    delegation_config_changed,
+    load_candidate_receipt,
+    merge_composer_call_agents,
     read_composer_revision,
+    record_candidate_receipt,
     workflow_composer_scope,
 )
+from repositories.agent.workflow_composer_roster import prepare_roster_save, stage_roster_save
 from repositories.app.console_repository import find_console_app
+from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.composer_candidate_contracts import ComposerCandidateUnavailableError, ComposerRevisionConflictError
+from services.agent.session_policy import (
+    apply_workflow_agent_session_policy_to_node_data,
+    merge_workflow_agent_session_policy,
+)
 from services.agent.workflow_composer_store import (
     WorkflowAgentImpact,
     WorkflowAgentReference,
     WorkflowComposerAppMissingError,
     WorkflowComposerBinding,
+    WorkflowComposerBindingChangedError,
     WorkflowComposerCandidateSource,
     WorkflowComposerCopyRejectedError,
+    WorkflowComposerRosterSaved,
+    WorkflowComposerRosterSource,
     WorkflowComposerSnippetMissingError,
     WorkflowComposerSourceSnapshotChangedError,
     WorkflowComposerState,
     WorkflowComposerTarget,
     WorkflowComposerTargetKind,
 )
+from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
+from services.entities.app_entities import AppCreationSettings
+
+if TYPE_CHECKING:
+    from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
 
 logger = logging.getLogger(__name__)
 
 
-class WorkflowComposerRepository:
-    """Own the transactions for Composer metadata, impact, and roster-to-inline copies."""
+@dataclass(frozen=True, slots=True)
+class _ComposerDraftWrite:
+    """Keep the locked draft and pre-edit node metadata inside one repository operation."""
 
-    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
-        """Use the supplied factory for each independently committed operation."""
+    session: Session
+    workflow: Workflow
+    binding: WorkflowAgentNodeBinding | None
+    previous_node_job: WorkflowNodeJobConfig | None
+    previous_node_job_payload: dict[str, object] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _DelegationSave:
+    """Track the locked source revision separately from a replacement binding's new scope."""
+
+    payload: ComposerSavePayload
+    scope: str | None
+    writes_source: bool
+    changed: bool
+
+
+class WorkflowComposerRepository:
+    """Own Composer read, save, and roster-to-inline copy transactions."""
+
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        stage_publication_bindings: StageAgentPublicationBindings | None = None,
+    ) -> None:
+        """Use bounded sessions and stage authorized KnowledgeFS bindings with version writes."""
         self._sessions = session_factory
+        self._stage_publication_bindings = stage_publication_bindings
 
     def get(
         self,
@@ -86,6 +152,318 @@ class WorkflowComposerRepository:
                 account_id=account_id,
                 snapshot_id=snapshot_id,
             )
+
+    def save_node_job(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+    ) -> WorkflowComposerState:
+        """Commit the admitted job, inline configuration, editor conversation, and graph together."""
+        with self._write_draft(tenant_id=tenant_id, target=target, node_id=node_id) as draft:
+            delegation = _prepare_delegation_save(draft, payload)
+            payload = delegation.payload
+            binding = stage_workflow_node_job(
+                session=draft.session,
+                tenant_id=tenant_id,
+                app_id=draft.workflow.app_id,
+                workflow_id=draft.workflow.id,
+                node_id=node_id,
+                account_id=account_id,
+                binding=draft.binding,
+                payload=payload,
+            )
+            _advance_delegation_save(draft, binding, delegation)
+            return _finish_save(draft, binding=binding, account_id=account_id, payload=payload)
+
+    def add_call_agent(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+    ) -> WorkflowComposerState:
+        """Commit a narrow typed Add and its receipt atomically, or replay without restoring removal."""
+        with self._write_draft(tenant_id=tenant_id, target=target, node_id=node_id) as draft:
+            session, binding = draft.session, draft.binding
+            if binding is None or binding.binding_type != WorkflowAgentBindingType.INLINE_AGENT:
+                raise ComposerCandidateUnavailableError("Configure Call agents on an inline or source Agent.")
+            agent = require_native_composer_agent(
+                session=session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=True
+            )
+            if (
+                agent.scope != AgentScope.WORKFLOW_ONLY
+                or agent.status != AgentStatus.ACTIVE
+                or agent.app_id != draft.workflow.app_id
+                or agent.workflow_id != draft.workflow.id
+                or agent.workflow_node_id != node_id
+            ):
+                raise ComposerCandidateUnavailableError("The inline Agent does not belong to this workflow node.")
+            if (
+                payload.candidate_agent_id is None
+                or payload.idempotency_key is None
+                or payload.expected_config_revision is None
+            ):
+                raise ComposerCandidateUnavailableError("Adding a Call agent requires a target, key and revision.")
+            scope = workflow_composer_scope(binding.id)
+            receipt = load_candidate_receipt(
+                session,
+                tenant_id=tenant_id,
+                scope=scope,
+                account_id=account_id,
+                operation_key=payload.idempotency_key,
+                candidate_agent_id=str(payload.candidate_agent_id),
+                candidate_kind=payload.candidate_kind,
+                expected_revision=payload.expected_config_revision,
+            )
+            if receipt is None:
+                check_composer_revision(
+                    session, tenant_id=tenant_id, scope=scope, expected=payload.expected_config_revision
+                )
+                version = find_agent_snapshot(
+                    session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=binding.current_snapshot_id
+                )
+                if version is None:
+                    raise AgentComposerSnapshotMissingError
+                current = AgentSoulConfig.model_validate(
+                    _read_workflow_agent_soul(session, agent=agent, version=version, include_draft_files=True)
+                )
+                soul, applied = add_call_candidate(
+                    session,
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    parent_agent_id=agent.id,
+                    soul=current,
+                    candidate_agent_id=str(payload.candidate_agent_id),
+                    candidate_kind=payload.candidate_kind,
+                )
+                if applied:
+                    binding = stage_workflow_node_job(
+                        session=session,
+                        tenant_id=tenant_id,
+                        app_id=draft.workflow.app_id,
+                        workflow_id=draft.workflow.id,
+                        node_id=node_id,
+                        account_id=account_id,
+                        binding=binding,
+                        payload=ComposerSavePayload(
+                            variant=ComposerVariant.WORKFLOW,
+                            save_strategy=ComposerSaveStrategy.NODE_JOB_ONLY,
+                            agent_soul=soul,
+                        ),
+                    )
+                revision = advance_composer_revision(session, tenant_id=tenant_id, scope=scope, managed=True)
+                receipt = record_candidate_receipt(
+                    session,
+                    tenant_id=tenant_id,
+                    scope=scope,
+                    account_id=account_id,
+                    operation_key=payload.idempotency_key,
+                    candidate_agent_id=str(payload.candidate_agent_id),
+                    candidate_kind=payload.candidate_kind,
+                    expected_revision=payload.expected_config_revision,
+                    applied=applied,
+                    revision=revision,
+                )
+            state = _finish_save(draft, binding=binding, account_id=account_id, payload=payload)
+            return replace(state, candidate_operation=receipt)
+
+    def version_publication_app_id(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, payload: ComposerSavePayload
+    ) -> str | None:
+        """Resolve the owned version source before its publication authorization, without writing."""
+        with self._sessions() as session:
+            _workflow, binding = _read_save_draft(
+                session, tenant_id=tenant_id, target=target, node_id=node_id, for_update=False
+            )
+            agent, _snapshot, _soul = _read_version_save(
+                session, tenant_id=tenant_id, binding=binding, payload=payload, for_update=False
+            )
+            return _version_publication_app_id(agent)
+
+    def save_version(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+        expected_publication_app_id: str | None,
+    ) -> WorkflowComposerState:
+        """Commit the authorized version and its Skill, KnowledgeFS, and draft graph changes together.
+
+        The publication App must still match preflight under the Workflow,
+        binding, and Agent locks. An inline Agent has no publication App.
+        """
+        with self._write_draft(tenant_id=tenant_id, target=target, node_id=node_id) as draft:
+            delegation = _prepare_delegation_save(draft, payload)
+            payload = delegation.payload
+            binding = draft.binding
+            if binding is None:
+                raise ValueError("Workflow agent binding not found")
+            self._stage_version_save(
+                draft.session,
+                tenant_id=tenant_id,
+                account_id=account_id,
+                binding=binding,
+                payload=payload,
+                expected_publication_app_id=expected_publication_app_id,
+            )
+            _advance_delegation_save(draft, binding, delegation)
+            return _finish_save(draft, binding=binding, account_id=account_id, payload=payload)
+
+    def roster_save_source(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, payload: ComposerSavePayload
+    ) -> WorkflowComposerRosterSource:
+        """Read the owned draft and detached creation inputs for authorization and App preparation."""
+        with self._sessions() as session:
+            workflow, binding = _read_save_draft(
+                session, tenant_id=tenant_id, target=target, node_id=node_id, for_update=False
+            )
+            delegation = _prepare_delegation_save(
+                _ComposerDraftWrite(session, workflow, binding, None, None), payload, for_update=False
+            )
+            return prepare_roster_save(
+                session, tenant_id=tenant_id, workflow_id=workflow.id, binding=binding, payload=delegation.payload
+            )
+
+    def save_roster(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+        source: WorkflowComposerRosterSource,
+        settings: AppCreationSettings,
+        default_model: tuple[str, str] | None,
+    ) -> WorkflowComposerRosterSaved:
+        """Create and bind the authorized roster Agent and return the committed notification data."""
+        with self._write_draft(tenant_id=tenant_id, target=target, node_id=node_id) as draft:
+            delegation = _prepare_delegation_save(draft, payload)
+            payload = delegation.payload
+            latest = prepare_roster_save(
+                draft.session,
+                tenant_id=tenant_id,
+                workflow_id=draft.workflow.id,
+                binding=draft.binding,
+                payload=payload,
+            )
+            if latest != source:
+                raise WorkflowComposerBindingChangedError
+            if self._stage_publication_bindings is None:
+                raise RuntimeError("Workflow Composer publication requires a KnowledgeFS binding participant")
+            previous = draft.binding
+            displaced = (
+                previous.agent_id
+                if previous is not None and previous.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+                else None
+            )
+            binding, created_app = stage_roster_save(
+                draft.session,
+                tenant_id=tenant_id,
+                app_id=draft.workflow.app_id,
+                workflow_id=draft.workflow.id,
+                node_id=node_id,
+                account_id=account_id,
+                binding=previous,
+                payload=payload,
+                source=source,
+                settings=settings,
+                default_model=default_model,
+                stage_publication_bindings=self._stage_publication_bindings,
+            )
+            _advance_delegation_save(draft, binding, delegation)
+            return WorkflowComposerRosterSaved(
+                state=_finish_save(draft, binding=binding, account_id=account_id, payload=payload),
+                created_app=created_app,
+                displaced_inline_agent_id=displaced,
+            )
+
+    @contextmanager
+    def _write_draft(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str
+    ) -> Generator[_ComposerDraftWrite]:
+        """Lock the owned draft and binding before a save and roll back on any staging failure."""
+        with self._sessions.begin() as session, session.no_autoflush:
+            workflow, binding = _read_save_draft(
+                session, tenant_id=tenant_id, target=target, node_id=node_id, for_update=True
+            )
+            previous_node_job_payload = binding.node_job_config_dict if binding is not None else None
+            previous_node_job = (
+                WorkflowNodeJobConfig.model_validate(previous_node_job_payload)
+                if previous_node_job_payload is not None
+                else None
+            )
+            yield _ComposerDraftWrite(
+                session=session,
+                workflow=workflow,
+                binding=binding,
+                previous_node_job=previous_node_job,
+                previous_node_job_payload=previous_node_job_payload,
+            )
+
+    def _stage_version_save(
+        self,
+        session: Session,
+        *,
+        tenant_id: str,
+        account_id: str,
+        binding: WorkflowAgentNodeBinding,
+        payload: ComposerSavePayload,
+        expected_publication_app_id: str | None,
+    ) -> None:
+        """Append a snapshot under the Agent lock and stage publication in the caller's transaction."""
+        agent, snapshot, soul = _read_version_save(
+            session, tenant_id=tenant_id, binding=binding, payload=payload, for_update=True
+        )
+        publication_app_id = _version_publication_app_id(agent)
+        if publication_app_id != expected_publication_app_id:
+            raise WorkflowComposerBindingChangedError
+        operation = (
+            AgentConfigRevisionOperation.SAVE_CURRENT_VERSION
+            if payload.save_strategy == ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION
+            else AgentConfigRevisionOperation.SAVE_NEW_VERSION
+        )
+        version = create_composer_snapshot(
+            session,
+            tenant_id=tenant_id,
+            agent_id=agent.id,
+            account_id=account_id,
+            agent_soul=soul,
+            operation=operation,
+            version_note=payload.version_note,
+            previous_snapshot_id=snapshot.id,
+            home_snapshot_id=snapshot.home_snapshot_id,
+        )
+        agent.active_config_snapshot_id = version.id
+        agent.active_config_has_model = agent_soul_has_model(soul)
+        agent.active_config_is_published = True
+        agent.updated_by = account_id
+        if publication_app_id is not None:
+            if self._stage_publication_bindings is None:
+                raise RuntimeError("Workflow Composer publication requires a KnowledgeFS binding participant")
+            self._stage_publication_bindings(
+                session,
+                tenant_id=tenant_id,
+                account_id=account_id,
+                app_id=publication_app_id,
+                control_space_ids=[space.control_space_id for space in soul.knowledge.spaces],
+            )
+        publish_agent_bindings(
+            session, tenant_id=tenant_id, agent_id=agent.id, snapshot_id=version.id, user_id=account_id
+        )
+        binding.current_snapshot_id = version.id
+        if payload.node_job is not None:
+            binding.node_job_config = payload.node_job
+        binding.updated_by = account_id
 
     def copy_from_roster(
         self,
@@ -114,7 +492,7 @@ class WorkflowComposerRepository:
                 raise ValueError("Workflow agent binding not found")
 
             if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and idempotency_key:
-                agent = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+                agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
                 version = (
                     find_agent_snapshot(
                         session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=binding.current_snapshot_id
@@ -130,6 +508,14 @@ class WorkflowComposerRepository:
                     account_id=account_id,
                     source_agent_id=source_agent_id,
                     source_snapshot_id=source_snapshot_id,
+                )
+                advance_composer_revision(
+                    session,
+                    tenant_id=tenant_id,
+                    scope=workflow_composer_scope(binding.id),
+                    managed=delegation_config_changed(
+                        AgentSoulConfig(), AgentSoulConfig.model_validate(version.config_snapshot_dict)
+                    ),
                 )
 
             return project_workflow_composer_state(
@@ -217,6 +603,229 @@ class WorkflowComposerRepository:
             )
 
 
+def _prepare_delegation_save(
+    draft: _ComposerDraftWrite, payload: ComposerSavePayload, *, for_update: bool = True
+) -> _DelegationSave:
+    """Resolve delegation against the latest owned source before staging any configuration write.
+
+    The command path owns Workflow, binding and Agent locks. Read-only roster
+    preflight prepares the same merged Soul without claiming a revision; its
+    result and revision are rechecked by the later command transaction.
+    """
+    session, workflow, binding = draft.session, draft.workflow, draft.binding
+    tenant_id = workflow.tenant_id
+    inline = binding is not None and binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+    source_write = (
+        binding is not None
+        and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        and payload.save_strategy
+        in (ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION, ComposerSaveStrategy.SAVE_AS_NEW_VERSION)
+    )
+    replaces_source = (
+        binding is not None
+        and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        and (
+            payload.save_strategy in (ComposerSaveStrategy.SAVE_AS_NEW_AGENT, ComposerSaveStrategy.SAVE_TO_ROSTER)
+            or (
+                payload.binding is not None
+                and payload.binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT.value
+            )
+        )
+    )
+    scope = None
+    agent = None
+    current = AgentSoulConfig()
+    if binding is not None and (inline or source_write or replaces_source):
+        agent = require_native_composer_agent(
+            session=session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=for_update
+        )
+        scope = workflow_composer_scope(binding.id) if inline else agent_composer_scope(agent.id)
+        if for_update:
+            check_composer_revision(
+                session, tenant_id=tenant_id, scope=scope, expected=payload.expected_config_revision
+            )
+        start_scratch = (
+            payload.binding is not None
+            and payload.binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT.value
+            and not inline
+        )
+        if not start_scratch:
+            snapshot = find_agent_snapshot(
+                session=session,
+                tenant_id=tenant_id,
+                agent_id=agent.id,
+                version_id=agent.active_config_snapshot_id if source_write else binding.current_snapshot_id,
+            )
+            if snapshot is None:
+                raise AgentComposerSnapshotMissingError
+            current = AgentSoulConfig.model_validate(
+                _read_workflow_agent_soul(session, agent=agent, version=snapshot, include_draft_files=inline)
+            )
+            if source_write:
+                editable = AgentSoulConfig.model_validate(read_composer_state(session, agent=agent).agent_soul)
+                if delegation_config_changed(current, editable):
+                    raise ComposerRevisionConflictError
+    changed = False
+    if payload.agent_soul is not None and (binding is None or inline or source_write or replaces_source):
+        resolved, changed = merge_composer_call_agents(
+            session,
+            tenant_id=tenant_id,
+            parent_agent_id=agent.id if agent is not None and (inline or source_write) else None,
+            current=current,
+            proposed=payload.agent_soul,
+        )
+        if source_write and changed:
+            raise ComposerCandidateUnavailableError("Edit delegation settings in the source Agent Composer.")
+        payload = payload.model_copy(update={"agent_soul": resolved})
+    if for_update:
+        if scope is not None and changed:
+            check_composer_revision(
+                session,
+                tenant_id=tenant_id,
+                scope=scope,
+                expected=payload.expected_config_revision,
+                require_expected=True,
+            )
+        elif (
+            scope is None
+            and binding is None
+            and (
+                (changed and payload.expected_config_revision is None)
+                or (
+                    payload.expected_config_revision is not None
+                    and payload.expected_config_revision != INITIAL_REVISION
+                )
+            )
+        ):
+            raise ComposerRevisionConflictError
+    return _DelegationSave(payload, scope, inline or source_write, changed)
+
+
+def _advance_delegation_save(
+    draft: _ComposerDraftWrite, binding: WorkflowAgentNodeBinding, delegation: _DelegationSave
+) -> None:
+    """Advance every modified configuration scope within the same draft transaction."""
+    session, tenant_id = draft.session, draft.workflow.tenant_id
+    if delegation.scope is not None and delegation.writes_source:
+        advance_composer_revision(session, tenant_id=tenant_id, scope=delegation.scope, managed=delegation.changed)
+    new_scope = (
+        workflow_composer_scope(binding.id)
+        if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        else agent_composer_scope(binding.agent_id)
+        if binding.agent_id
+        else None
+    )
+    independent_roster_job = (
+        delegation.payload.save_strategy == ComposerSaveStrategy.NODE_JOB_ONLY
+        and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+    )
+    if new_scope is not None and new_scope != delegation.scope and not independent_roster_job:
+        agent = require_native_composer_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
+        snapshot = find_agent_snapshot(
+            session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=binding.current_snapshot_id
+        )
+        if snapshot is None:
+            raise AgentComposerSnapshotMissingError
+        soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+        advance_composer_revision(
+            session, tenant_id=tenant_id, scope=new_scope, managed=delegation_config_changed(AgentSoulConfig(), soul)
+        )
+
+
+def _read_save_draft(
+    session: Session,
+    *,
+    tenant_id: str,
+    target: WorkflowComposerTarget,
+    node_id: str,
+    for_update: bool,
+) -> tuple[Workflow, WorkflowAgentNodeBinding | None]:
+    """Read the admitted draft and its binding, acquiring locks in that order for a write."""
+    app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
+    workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id, for_update=for_update)
+    binding = find_workflow_composer_binding(
+        session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id, for_update=for_update
+    )
+    return workflow, binding
+
+
+def _read_version_save(
+    session: Session,
+    *,
+    tenant_id: str,
+    binding: WorkflowAgentNodeBinding | None,
+    payload: ComposerSavePayload,
+    for_update: bool,
+) -> tuple[Agent, AgentConfigSnapshot, AgentSoulConfig]:
+    """Require the version edit's Soul and owned snapshot, then optionally lock its native Agent."""
+    if binding is None:
+        raise ValueError("Workflow agent binding not found")
+    soul = payload.agent_soul
+    if payload.save_strategy == ComposerSaveStrategy.SAVE_AS_NEW_VERSION and (not binding.agent_id or soul is None):
+        raise ValueError("agent_id and agent_soul are required")
+    if soul is None:
+        raise ValueError("agent_soul is required")
+    snapshot = (
+        find_agent_snapshot(
+            session=session, tenant_id=tenant_id, agent_id=binding.agent_id, version_id=binding.current_snapshot_id
+        )
+        if binding.agent_id
+        else None
+    )
+    if snapshot is None:
+        raise AgentComposerSnapshotMissingError
+    agent = require_native_composer_agent(
+        session=session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=for_update
+    )
+    return agent, snapshot, soul
+
+
+def _version_publication_app_id(agent: Agent) -> str | None:
+    """Return the existing roster App whose published KnowledgeFS bindings follow this version."""
+    if agent.scope != AgentScope.ROSTER or not agent.app_id:
+        return None
+    return agent.backing_app_id or agent.app_id
+
+
+def _finish_save(
+    draft: _ComposerDraftWrite,
+    *,
+    binding: WorkflowAgentNodeBinding,
+    account_id: str,
+    payload: ComposerSavePayload,
+) -> WorkflowComposerState:
+    """Synchronize session policy and file references, then detach state in the caller's write transaction."""
+    session = draft.session
+    tenant_id = draft.workflow.tenant_id
+    binding.node_job_config = merge_workflow_agent_session_policy(
+        previous=draft.previous_node_job,
+        node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
+        requested_enabled=(
+            payload.node_job.continue_agent_session
+            if payload.node_job is not None and "continue_agent_session" in payload.node_job.model_fields_set
+            else None
+        ),
+    )
+    stage_workflow_session_policy(workflow=draft.workflow, binding=binding)
+    lock_added_upload_file_references(
+        session=session,
+        tenant_id=tenant_id,
+        previous=draft.previous_node_job_payload,
+        current=binding.node_job_config_dict,
+    )
+    session.flush()
+    agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, snapshot_id=None)
+    return project_workflow_composer_state(
+        session,
+        binding=binding,
+        agent=agent,
+        version=version,
+        account_id=account_id,
+        include_draft_files=True,
+    )
+
+
 def _read_candidate_node_job(binding: WorkflowAgentNodeBinding) -> WorkflowNodeJobConfig | None:
     """Read an available job, falling back to recorded variables for malformed historical jobs."""
     try:
@@ -230,7 +839,7 @@ def _read_candidate_soul(
     session: Session, *, tenant_id: str, binding: WorkflowAgentNodeBinding
 ) -> AgentSoulConfig | None:
     """Return the binding's tenant-owned snapshot Soul or None when missing or malformed."""
-    agent = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
     if agent is None:
         return None
     snapshot = find_agent_snapshot(
@@ -264,6 +873,186 @@ def _read_candidate_variables(
     return variables
 
 
+def stage_workflow_node_job(
+    *,
+    session: Session,
+    tenant_id: str,
+    app_id: str,
+    workflow_id: str,
+    node_id: str,
+    account_id: str,
+    binding: WorkflowAgentNodeBinding | None,
+    payload: ComposerSavePayload,
+) -> WorkflowAgentNodeBinding:
+    """Stage a node job in its locked draft, preserving current inline files and rebasing its draft."""
+    if binding:
+        if (
+            binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+            and payload.binding is not None
+            and payload.binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT.value
+        ):
+            return _switch_roster_binding_to_inline_agent(
+                session=session,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                workflow_id=workflow_id,
+                node_id=node_id,
+                account_id=account_id,
+                binding=binding,
+                payload=payload,
+            )
+        if payload.agent_soul is not None and binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT:
+            agent = require_native_composer_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
+            session.flush([agent])
+            agent = require_native_composer_agent(
+                session=session,
+                tenant_id=tenant_id,
+                agent_id=binding.agent_id,
+                for_update=True,
+            )
+            if agent.scope != AgentScope.WORKFLOW_ONLY:
+                raise ValueError("Inline workflow agent binding must point to a workflow-only agent")
+            binding = find_workflow_composer_binding(
+                session,
+                tenant_id=tenant_id,
+                workflow_id=workflow_id,
+                node_id=node_id,
+                for_update=True,
+            )
+            if binding is None:
+                raise ValueError("Workflow agent binding not found")
+            if binding.agent_id != agent.id or binding.binding_type != WorkflowAgentBindingType.INLINE_AGENT:
+                raise WorkflowComposerBindingChangedError
+            current_snapshot = find_agent_snapshot(
+                session=session,
+                tenant_id=tenant_id,
+                agent_id=agent.id,
+                version_id=binding.current_snapshot_id,
+            )
+            if current_snapshot is None:
+                raise AgentComposerSnapshotMissingError
+            normal_draft = find_agent_draft(
+                session=session,
+                tenant_id=tenant_id,
+                agent_id=agent.id,
+                draft_type=AgentConfigDraftType.DRAFT,
+                account_id=None,
+                for_update=True,
+            )
+            current_soul = AgentSoulConfig.model_validate(
+                normal_draft.config_snapshot_dict
+                if normal_draft is not None and normal_draft.base_snapshot_id == current_snapshot.id
+                else current_snapshot.config_snapshot_dict
+            )
+            agent_soul = preserve_omitted_config_files(payload.agent_soul, current_soul)
+            version = create_composer_snapshot(
+                session=session,
+                tenant_id=current_snapshot.tenant_id,
+                agent_id=current_snapshot.agent_id,
+                previous_snapshot_id=current_snapshot.id,
+                home_snapshot_id=current_snapshot.home_snapshot_id,
+                account_id=account_id,
+                agent_soul=agent_soul,
+                operation=AgentConfigRevisionOperation.SAVE_CURRENT_VERSION,
+                version_note=payload.version_note,
+            )
+            agent.active_config_snapshot_id = version.id
+            agent.active_config_has_model = agent_soul_has_model(agent_soul)
+            agent.active_config_is_published = True
+            agent.updated_by = account_id
+            binding.current_snapshot_id = version.id
+            if normal_draft is not None and rebase_workflow_only_normal_draft(
+                session=session,
+                tenant_id=tenant_id,
+                agent=agent,
+                draft=normal_draft,
+                snapshot=version,
+                updated_by=account_id,
+            ):
+                session.flush()
+        if payload.node_job is not None:
+            binding.node_job_config = payload.node_job
+        binding.updated_by = account_id
+        return binding
+
+    agent_soul = payload.agent_soul or AgentSoulConfig()
+    agent, snapshot = create_workflow_only_agent(
+        session=session,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id=workflow_id,
+        node_id=node_id,
+        account_id=account_id,
+        agent_soul=agent_soul,
+    )
+    binding = WorkflowAgentNodeBinding(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id=workflow_id,
+        workflow_version=Workflow.VERSION_DRAFT,
+        node_id=node_id,
+        binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+        agent_id=agent.id,
+        current_snapshot_id=snapshot.id,
+        node_job_config=payload.node_job or WorkflowNodeJobConfig(),
+        created_by=account_id,
+        updated_by=account_id,
+    )
+    session.add(binding)
+    session.flush()
+    return binding
+
+
+def _switch_roster_binding_to_inline_agent(
+    *,
+    session: Session,
+    tenant_id: str,
+    app_id: str,
+    workflow_id: str,
+    node_id: str,
+    account_id: str,
+    binding: WorkflowAgentNodeBinding,
+    payload: ComposerSavePayload,
+) -> WorkflowAgentNodeBinding:
+    """Stage a fresh inline Agent for the admitted roster binding in the caller's transaction."""
+    if payload.binding and (payload.binding.agent_id or payload.binding.current_snapshot_id):
+        raise ValueError("Start from Scratch must not provide an existing inline agent binding.")
+
+    agent_soul = payload.agent_soul or AgentSoulConfig()
+    agent, snapshot = create_workflow_only_agent(
+        session=session,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id=workflow_id,
+        node_id=node_id,
+        account_id=account_id,
+        agent_soul=agent_soul,
+    )
+    binding.binding_type = WorkflowAgentBindingType.INLINE_AGENT
+    binding.agent_id = agent.id
+    binding.current_snapshot_id = snapshot.id
+    binding.node_job_config = payload.node_job or binding.node_job_config
+    binding.updated_by = account_id
+    session.flush()
+    return binding
+
+
+def stage_workflow_session_policy(*, workflow: Workflow, binding: WorkflowAgentNodeBinding) -> None:
+    """Write a saved node's session policy into the same locked draft graph.
+
+    Preconditions: workflow and binding share the admitted owner and the
+    owning draft is locked. Postconditions: matching node session fields
+    equal the trusted job; other graph data and session resources remain
+    unchanged. Missing graph nodes do not create new nodes.
+    """
+    node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
+    graph = workflow.graph_dict
+    for node in graph.get("nodes", []):
+        if isinstance(node, dict) and node.get("id") == binding.node_id and isinstance(node.get("data"), dict):
+            apply_workflow_agent_session_policy_to_node_data(node_data=node["data"], node_job=node_job)
+    workflow.graph = json.dumps(graph)
+
+
 def _copy_roster_snapshot_to_binding(
     session: Session,
     *,
@@ -280,7 +1069,7 @@ def _copy_roster_snapshot_to_binding(
     if binding.agent_id != source_agent_id:
         raise WorkflowComposerCopyRejectedError("Source agent does not match the current workflow node binding.")
 
-    source = find_workflow_composer_agent(
+    source = find_composer_agent(
         session, tenant_id=tenant_id, agent_id=source_agent_id, agent_kind=AgentKind.DIFY_AGENT
     )
     if source is None:
@@ -389,30 +1178,6 @@ def find_workflow_composer_binding(
     return session.scalar(stmt.limit(1))
 
 
-def find_workflow_composer_agent(
-    session: Session,
-    *,
-    tenant_id: str,
-    agent_id: str | None,
-    agent_kind: AgentKind | None = None,
-    for_update: bool = False,
-) -> Agent | None:
-    """Load the tenant's Agent, or return None when the ID is absent or unavailable.
-
-    Native Composer mutations pass a kind to exclude external Agents.
-    Before a write the caller may lock and refresh the Agent without flushing
-    pending changes. The caller owns the session and its transaction.
-    """
-    if not agent_id:
-        return None
-    stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
-    if agent_kind is not None:
-        stmt = stmt.where(Agent.agent_kind == agent_kind)
-    if for_update:
-        stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
-    return session.scalar(stmt.limit(1))
-
-
 def read_workflow_composer_state(
     *,
     session: Session,
@@ -425,9 +1190,7 @@ def read_workflow_composer_state(
     """Materialize the owned draft node in the caller's transaction, staging any needed Build conversation.
 
     The caller admits the App or Snippet and owns commit and rollback. Explicit
-    snapshots must belong to the bound Agent and its expected scope. A current
-    read holds the same draft lock as Composer writes so its Soul, node job and
-    revision describe one state even under READ COMMITTED isolation.
+    snapshots must belong to the bound Agent and its expected scope.
     """
     workflow = require_workflow_composer_draft(
         session, tenant_id=tenant_id, app_id=app_id, for_update=snapshot_id is None
@@ -446,9 +1209,7 @@ def read_workflow_composer_state(
             effective_declared_outputs=_composer_outputs(node_job),
         )
 
-    agent = find_workflow_composer_agent(
-        session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=snapshot_id is None
-    )
+    agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=snapshot_id is None)
     version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, snapshot_id)
     return project_workflow_composer_state(
         session,
@@ -542,12 +1303,14 @@ def project_workflow_composer_state(
         debug_conversation_id=conversation_id,
         debug_conversation_message_count=message_count,
         config_revision=read_composer_revision(
-            session, tenant_id=binding.tenant_id, scope=workflow_composer_scope(binding.id)
-        )
-        if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
-        else read_composer_revision(session, tenant_id=binding.tenant_id, scope=agent_composer_scope(agent.id))
-        if agent is not None and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
-        else "0",
+            session,
+            tenant_id=binding.tenant_id,
+            scope=workflow_composer_scope(binding.id)
+            if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+            else agent_composer_scope(agent.id)
+            if agent is not None
+            else workflow_composer_scope(binding.id),
+        ),
     )
 
 

@@ -178,6 +178,90 @@ def test_inline_native_add_receipt_rejects_kind_reuse(
     )
 
 
+def test_inline_validation_uses_new_and_preserved_merged_candidates(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Warnings reflect inferred and preserved candidates rather than the unmerged request defaults."""
+    target = node_composer_target
+    initial = _inline_composer(harness, target)
+    candidate_id = _external_candidate(harness)
+    prompt = f"[§agent:{candidate_id}:Connected§]"
+    revision = initial["config_revision"]
+    for text in (prompt, "New prose. " + prompt):
+        response = harness.client.put(
+            target.path,
+            headers=harness.headers,
+            json={
+                "variant": "workflow",
+                "save_strategy": "node_job_only",
+                "expected_config_revision": revision,
+                "agent_soul": {"prompt": {"system_prompt": text}},
+            },
+        )
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        saved = response.get_json()
+        assert saved["agent_soul"]["call_agents"] == [{"agent_id": candidate_id, "kind": "external"}]
+        assert saved["validation"]["warnings"] == []
+        assert saved["invalid_call_agent_ids"] == []
+        revision = saved["config_revision"]
+
+
+@pytest.mark.usefixtures("composer_backends")
+def test_start_scratch_reused_binding_id_fences_old_add_but_recovers_its_receipt(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """A replacement inline incarnation retains removals despite an original Add retry."""
+    target = node_composer_target
+    initial = _inline_composer(harness, target)
+    candidate_id = _external_candidate(harness)
+    original = _add_payload(candidate_id, initial["config_revision"])
+    response = harness.client.put(target.path, headers=harness.headers, json=original)
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    added = response.get_json()
+    roster = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "save_to_roster",
+            "soul_lock": {"locked": False},
+            "new_agent_name": f"Replaced source {uuid4()}",
+            "agent_soul": added["agent_soul"],
+            "expected_config_revision": added["config_revision"],
+        },
+    )
+    assert roster.status_code == HTTPStatus.OK, roster.get_json()
+    scratch = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "binding": {"binding_type": "inline_agent"},
+            "soul_lock": {"locked": False},
+            "agent_soul": {"prompt": {"system_prompt": "New inline incarnation"}},
+            "expected_config_revision": roster.get_json()["config_revision"],
+        },
+    )
+    assert scratch.status_code == HTTPStatus.OK, scratch.get_json()
+    current = scratch.get_json()
+    assert current["binding"]["id"] == initial["binding"]["id"]
+    assert current["agent"]["id"] != initial["agent"]["id"]
+    assert current["config_revision"] != added["config_revision"]
+    assert current["agent_soul"]["call_agents"] == []
+    replay = harness.client.put(target.path, headers=harness.headers, json=original)
+    assert replay.status_code == HTTPStatus.OK, replay.get_json()
+    assert replay.get_json()["candidate_operation"] == added["candidate_operation"]
+    assert replay.get_json()["agent_soul"]["call_agents"] == []
+    assert replay.get_json()["config_revision"] == current["config_revision"]
+    stale = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json=_add_payload(candidate_id, added["config_revision"], key="unknown-old-incarnation"),
+    )
+    assert stale.status_code == HTTPStatus.CONFLICT
+
+
 def test_inline_add_replay_cas_and_later_remove_share_the_real_api(
     harness: Harness, node_composer_target: NodeComposerTarget
 ) -> None:
@@ -311,7 +395,7 @@ def test_inline_candidate_write_rolls_back_if_receipt_cannot_be_committed(
     def fail_receipt(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("receipt unavailable")
 
-    monkeypatch.setattr("services.agent.composer_service.record_candidate_receipt", fail_receipt)
+    monkeypatch.setattr("repositories.workflow_agent_composer_queries.record_candidate_receipt", fail_receipt)
     failed = harness.client.put(
         target.path, headers=harness.headers, json=_add_payload(candidate_id, initial["config_revision"])
     )
@@ -487,7 +571,12 @@ def test_managed_roster_source_requires_revision_but_allows_independent_node_job
     task = harness.client.put(
         target.path,
         headers=harness.headers,
-        json={"variant": "workflow", "save_strategy": "node_job_only", "node_job": {"workflow_prompt": "New task"}},
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "expected_config_revision": "stale-source-revision-is-independent",
+            "node_job": {"workflow_prompt": "New task"},
+        },
     )
     assert task.status_code == HTTPStatus.OK, task.get_json()
     assert task.get_json()["node_job"]["workflow_prompt"] == "New task"

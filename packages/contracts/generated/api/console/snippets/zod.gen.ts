@@ -1802,7 +1802,7 @@ export const zWorkflowAgentComposerResponse = z.object({
   effective_declared_outputs: z.array(zDeclaredOutputConfig).optional(),
   hidden_app_backed: z.boolean().optional().default(false),
   impact_summary: zAgentComposerImpactResponse.nullish(),
-  invalid_call_agent_ids: z.array(z.string()).readonly(),
+  invalid_call_agent_ids: z.array(z.string()).readonly().optional(),
   node_id: z.string().nullish(),
   node_job: zWorkflowNodeJobConfig,
   save_options: z.array(zComposerSaveStrategy),

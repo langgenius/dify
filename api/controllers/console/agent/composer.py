@@ -46,7 +46,9 @@ from services.agent.errors import (
 from services.agent.workflow_composer import WorkflowComposerDatasetsMissingError
 from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
+    WorkflowComposerBindingChangedError,
     WorkflowComposerCopyRejectedError,
+    WorkflowComposerRosterNameConflictError,
     WorkflowComposerSnippetMissingError,
     WorkflowComposerSourceSnapshotChangedError,
     WorkflowComposerTarget,
@@ -92,13 +94,15 @@ def _workflow_composer_errors() -> Generator[None]:
         raise AppNotFoundError(*exc.args) from exc
     except WorkflowComposerSnippetMissingError as exc:
         raise SnippetNotFoundError from exc
+    except WorkflowComposerRosterNameConflictError as exc:
+        raise AgentNameConflictError from exc
     except AgentComposerAgentMissingError as exc:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
     except (WorkflowComposerCopyRejectedError, WorkflowComposerDatasetsMissingError) as exc:
         raise InvalidComposerConfigError(*exc.args) from exc
-    except WorkflowComposerSourceSnapshotChangedError as exc:
+    except (WorkflowComposerBindingChangedError, WorkflowComposerSourceSnapshotChangedError) as exc:
         raise AgentVersionConflictError from exc
     except ComposerRevisionConflictError as exc:
         raise AgentVersionConflictError from exc
@@ -240,7 +244,7 @@ class WorkflowAgentComposerValidateApi(Resource):
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.validate(
+            result = application_services().workflow_composer.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), payload=req_data
             )
         return dump_response(AgentComposerValidateResponse, result)
@@ -256,7 +260,7 @@ class WorkflowAgentComposerCandidatesApi(Resource):
     def get(self, context: RequestContext, app_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.candidates(
+            result = application_services().workflow_composer.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), node_id=node_id
             )
         return dump_response(AgentComposerCandidatesResponse, result)
@@ -290,6 +294,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -413,7 +418,7 @@ class SnippetAgentComposerValidateApi(Resource):
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.validate(
+            result = application_services().workflow_composer.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), payload=req_data
             )
         return dump_response(AgentComposerValidateResponse, result)
@@ -428,7 +433,7 @@ class SnippetAgentComposerCandidatesApi(Resource):
     def get(self, context: RequestContext, snippet_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.candidates(
+            result = application_services().workflow_composer.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), node_id=node_id
             )
         return dump_response(AgentComposerCandidatesResponse, result)
@@ -461,6 +466,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,

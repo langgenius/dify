@@ -4001,7 +4001,7 @@ export const zAgentAppComposerResponse = z.object({
   config_revision: z.string().optional().default('0'),
   draft: zAgentConfigDraftSummaryResponse.nullish(),
   hidden_app_backed: z.boolean().optional().default(false),
-  invalid_call_agent_ids: z.array(z.string()).readonly(),
+  invalid_call_agent_ids: z.array(z.string()).readonly().optional(),
   save_options: z.array(zComposerSaveStrategy),
   validation: zComposerValidationFindingsResponse.nullish(),
   variant: z.literal('agent_app'),

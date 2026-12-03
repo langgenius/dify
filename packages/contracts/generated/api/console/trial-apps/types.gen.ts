@@ -68,7 +68,7 @@ export type AgentAppComposerResponse = {
   config_revision?: string
   draft?: AgentConfigDraftSummaryResponse | null
   hidden_app_backed?: boolean
-  readonly invalid_call_agent_ids: Array<string>
+  readonly invalid_call_agent_ids?: Array<string>
   save_options: Array<ComposerSaveStrategy>
   validation?: ComposerValidationFindingsResponse | null
   variant: 'agent_app'
