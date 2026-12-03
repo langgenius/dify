@@ -172,7 +172,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
               )}
             </div>
           ) : (
-            <ScrollArea className="relative max-h-[240px] overflow-hidden">
+            <ScrollArea className="max-h-[240px] overflow-hidden">
               <ScrollAreaViewport ref={viewportRef}>
                 <ScrollAreaContent
                   className="p-1"

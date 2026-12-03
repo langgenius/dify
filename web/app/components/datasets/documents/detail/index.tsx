@@ -474,7 +474,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
               (isBelowSm ? (
                 metadataPanel
               ) : (
-                <ScrollArea className="relative mt-3 min-h-0 shrink-0 overflow-hidden">
+                <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
                   <ScrollAreaViewport className="overscroll-contain">
                     {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
                     <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>

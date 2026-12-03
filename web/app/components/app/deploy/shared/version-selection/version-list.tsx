@@ -159,7 +159,7 @@ export function VersionList({
   })
 
   return (
-    <ScrollArea className="relative min-h-0 flex-1 overflow-hidden">
+    <ScrollArea className="min-h-0 flex-1 overflow-hidden">
       <ScrollAreaViewport
         ref={rootRef}
         aria-label={label}
