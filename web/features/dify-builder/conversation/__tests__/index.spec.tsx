@@ -837,7 +837,7 @@ describe('DifyBuilderConversation test data form', () => {
     const outputs = within(card).getByRole('region', {
       name: 'difyBuilder.testResult.terminalOutputs',
     })
-    for (const value of ['null', 'false', '0', '\"\"', '[]', '{}', '<script>alert(1)</script>'])
+    for (const value of ['null', 'false', '0', '""', '[]', '{}', '<script>alert(1)</script>'])
       expect(within(outputs).getByText(value, { exact: true })).toBeInTheDocument()
     expect(card.querySelector('script')).toBeNull()
     expect(within(card).getByText('Inspect the answer against the requested goal.')).toBeVisible()

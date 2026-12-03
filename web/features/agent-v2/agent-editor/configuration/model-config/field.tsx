@@ -42,7 +42,7 @@ export function AgentModelField({ currentModel, onSelect }: AgentModelFieldProps
 
   return (
     <Fieldset className="grid gap-1 py-3">
-      <FieldsetLegend className="mb-0 w-fit py-1 system-sm-semibold-uppercase! text-text-secondary">
+      <FieldsetLegend className="w-fit py-1 system-sm-semibold-uppercase! text-text-secondary">
         {t(($) => $['agentDetail.configure.model.label'])}
       </FieldsetLegend>
       {readOnly ? (

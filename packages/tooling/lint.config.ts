@@ -3,26 +3,41 @@
 import type { OxlintConfig } from 'vite-plus/lint'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import tanstackQuery from '@tanstack/eslint-plugin-query'
+import regexp from 'eslint-plugin-regexp'
+import storybook from 'eslint-plugin-storybook'
+import { codeLintIgnores } from './ignores.ts'
 import { repositoryRoot } from './paths.ts'
 
 const rootDir = repositoryRoot
 const difyUiPackageJson = path.resolve(rootDir, 'packages/dify-ui/package.json')
 const enableTailwindCanonicalClasses = process.env.TAILWIND_CANONICAL_CLASSES === 'true'
 
+type RuleEntry = NonNullable<OxlintConfig['rules']>[string]
+type RestrictedGlobal = { name: string; message: string }
+type RestrictedProperty = { object?: string; property: string; message: string }
+type RestrictedImportPath = { name: string; importNames?: string[]; message: string }
+type RestrictedImportPattern = { group: string[]; allowTypeImports?: boolean; message: string }
+type RestrictedImportOptions = {
+  paths?: RestrictedImportPath[]
+  patterns?: RestrictedImportPattern[]
+}
+
 const handwrittenApiMessage =
   'Use generated consoleClient/consoleQuery APIs. New special transports need a scoped lint exception with a concrete reason.'
-const rawHttpGlobals = ['fetch', 'XMLHttpRequest'].map((name) => ({
+const rawHttpGlobals: RestrictedGlobal[] = ['fetch', 'XMLHttpRequest'].map((name) => ({
   name,
   message: handwrittenApiMessage,
 }))
-const rawHttpProperties = ['window', 'globalThis', 'global', 'self'].flatMap((object) =>
-  ['fetch', 'XMLHttpRequest'].map((property) => ({
-    object,
-    property,
-    message: handwrittenApiMessage,
-  })),
+const rawHttpProperties: RestrictedProperty[] = ['window', 'globalThis', 'global', 'self'].flatMap(
+  (object) =>
+    ['fetch', 'XMLHttpRequest'].map((property) => ({
+      object,
+      property,
+      message: handwrittenApiMessage,
+    })),
 )
-const rawHttpImports = {
+const rawHttpImports: RestrictedImportPattern = {
   group: [
     'axios',
     'ky',
@@ -54,68 +69,94 @@ const handwrittenApiScope = {
   ],
 }
 
-const webRestrictedImports = [
-  'error',
-  {
-    paths: [
-      {
-        name: 'next',
-        message: 'Import Next APIs from the corresponding @/next module instead of next.',
-      },
-      {
-        name: 'ahooks',
-        importNames: ['useLocalStorageState'],
-        message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
-      },
-      {
-        name: 'next-themes',
-        message: 'Use the @/features/theme module instead of next-themes.',
-      },
-    ],
-    patterns: [
-      {
-        group: ['next/image'],
-        message: 'Do not import next/image. Use native img tags instead.',
-      },
-      {
-        group: ['next/font', 'next/font/*'],
-        message: 'Do not import next/font. Use the project font styles instead.',
-      },
-      {
-        // next/dynamic must be imported directly for compiler-generated preload metadata.
-        group: [
-          'next/*',
-          '!next/dynamic',
-          '!next/font',
-          '!next/font/*',
-          '!next/image',
-          '!next/image/*',
-        ],
-        message: 'Import Next APIs from the corresponding @/next/* module instead of next/*.',
-      },
-      {
-        group: ['@base-ui/react', '@base-ui/react/*'],
-        message:
-          'Do not import Base UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
-      },
-      {
-        group: ['@floating-ui/*'],
-        message:
-          'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
-      },
-      {
-        group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],
-        message:
-          'Do not import legacy service/base fetch helpers. Use generated service clients or feature-specific service modules instead.',
-      },
-      {
-        group: ['@/service/fetch', '@/service/fetch/*', '**/service/fetch', '**/service/fetch/*'],
-        message:
-          'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
-      },
-    ],
-  },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
+const webBaseRestrictedImports: RestrictedImportOptions = {
+  paths: [
+    {
+      name: 'next',
+      message: 'Import Next APIs from the corresponding @/next module instead of next.',
+    },
+    {
+      name: 'ahooks',
+      importNames: ['useLocalStorageState'],
+      message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
+    },
+  ],
+  patterns: [
+    {
+      group: ['next/image'],
+      message: 'Do not import next/image. Use native img tags instead.',
+    },
+    {
+      group: ['next/font', 'next/font/*'],
+      message: 'Do not import next/font. Use the project font styles instead.',
+    },
+    {
+      // next/dynamic must be imported directly for compiler-generated preload metadata.
+      group: [
+        'next/*',
+        '!next/dynamic',
+        '!next/font',
+        '!next/font/*',
+        '!next/image',
+        '!next/image/*',
+      ],
+      message: 'Import Next APIs from the corresponding @/next/* module instead of next/*.',
+    },
+    {
+      group: ['@base-ui/react', '@base-ui/react/*'],
+      message:
+        'Do not import Base UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
+    },
+    {
+      group: ['@floating-ui/*'],
+      message:
+        'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
+    },
+    {
+      group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],
+      message:
+        'Do not import legacy service/base fetch helpers. Use generated service clients or feature-specific service modules instead.',
+    },
+    {
+      group: ['@/service/fetch', '@/service/fetch/*', '**/service/fetch', '**/service/fetch/*'],
+      message:
+        'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
+    },
+  ],
+}
+
+const nextThemesRestrictedImport: RestrictedImportOptions = {
+  paths: [
+    {
+      name: 'next-themes',
+      message: 'Use the @/features/theme module instead of next-themes.',
+    },
+  ],
+}
+
+const serviceRelativeRestrictedImports: RestrictedImportOptions = {
+  patterns: [
+    {
+      group: ['./base', './base/*', '../base', '../base/*', '../../base', '../../base/*'],
+      message:
+        'Do not import legacy service/base fetch helpers. Use generated service clients or feature-specific service modules instead.',
+    },
+    {
+      group: ['./fetch', './fetch/*', '../fetch', '../fetch/*', '../../fetch', '../../fetch/*'],
+      message:
+        'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
+    },
+  ],
+}
+
+const restrictImports = (...configs: readonly RestrictedImportOptions[]) =>
+  [
+    'error',
+    {
+      paths: configs.flatMap((config) => config.paths ?? []),
+      patterns: configs.flatMap((config) => config.patterns ?? []),
+    },
+  ] satisfies RuleEntry
 
 const marketplaceBoundaryFiles = [
   'web/env.ts',
@@ -127,124 +168,37 @@ const marketplaceBoundaryFiles = [
   'web/app/components/workflow/block-selector/marketplace-plugin/**',
 ]
 
-const serviceRestrictedImports = [
-  'error',
-  {
-    paths: [
-      {
-        name: 'next',
-        message: 'Import Next APIs from the corresponding @/next module instead of next.',
-      },
-      {
-        name: 'ahooks',
-        importNames: ['useLocalStorageState'],
-        message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
-      },
-    ],
-    patterns: [
-      {
-        group: ['next/image'],
-        message: 'Do not import next/image. Use native img tags instead.',
-      },
-      {
-        group: ['next/font', 'next/font/*'],
-        message: 'Do not import next/font. Use the project font styles instead.',
-      },
-      {
-        // next/dynamic must be imported directly for compiler-generated preload metadata.
-        group: [
-          'next/*',
-          '!next/dynamic',
-          '!next/font',
-          '!next/font/*',
-          '!next/image',
-          '!next/image/*',
-        ],
-        message: 'Import Next APIs from the corresponding @/next/* module instead of next/*.',
-      },
-      {
-        group: ['@base-ui/react', '@base-ui/react/*'],
-        message:
-          'Do not import Base UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
-      },
-      {
-        group: ['@floating-ui/*'],
-        message:
-          'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
-      },
-      {
-        group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],
-        message:
-          'Do not import legacy service/base fetch helpers. Use generated service clients or feature-specific service modules instead.',
-      },
-      {
-        group: ['@/service/fetch', '@/service/fetch/*', '**/service/fetch', '**/service/fetch/*'],
-        message:
-          'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
-      },
-      {
-        group: ['./base', './base/*', '../base', '../base/*', '../../base', '../../base/*'],
-        message:
-          'Do not import legacy service/base fetch helpers. Use generated service clients or feature-specific service modules instead.',
-      },
-      {
-        group: ['./fetch', './fetch/*', '../fetch', '../fetch/*', '../../fetch', '../../fetch/*'],
-        message:
-          'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
-      },
-    ],
-  },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
+const defaultRestrictedGlobals: RestrictedGlobal[] = [
+  { message: 'Use `globalThis` instead.', name: 'global' },
+  { message: 'Use `globalThis` instead.', name: 'self' },
+]
 
-const defaultRestrictedGlobals = [
-  'error',
-  {
-    message: 'Use `globalThis` instead.',
-    name: 'global',
-  },
-  {
-    message: 'Use `globalThis` instead.',
-    name: 'self',
-  },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
-
-const storageRestrictedGlobals = [
-  'error',
+const storageRestrictedGlobals: RestrictedGlobal[] = [
   {
     name: 'localStorage',
     message:
       'Do not use localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
   },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
+]
 
-const defaultRestrictedProperties = [
-  'error',
+const restrictGlobals = (...lists: readonly RestrictedGlobal[][]) =>
+  ['error', ...defaultRestrictedGlobals, ...lists.flat()] satisfies RuleEntry
+
+const defaultRestrictedProperties: RestrictedProperty[] = [
   {
     message: 'Use `Object.getPrototypeOf` or `Object.setPrototypeOf` instead.',
     property: '__proto__',
   },
-  {
-    message: 'Use `Object.defineProperty` instead.',
-    property: '__defineGetter__',
-  },
-  {
-    message: 'Use `Object.defineProperty` instead.',
-    property: '__defineSetter__',
-  },
-  {
-    message: 'Use `Object.getOwnPropertyDescriptor` instead.',
-    property: '__lookupGetter__',
-  },
-  {
-    message: 'Use `Object.getOwnPropertyDescriptor` instead.',
-    property: '__lookupSetter__',
-  },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
+  { message: 'Use `Object.defineProperty` instead.', property: '__defineGetter__' },
+  { message: 'Use `Object.defineProperty` instead.', property: '__defineSetter__' },
+  { message: 'Use `Object.getOwnPropertyDescriptor` instead.', property: '__lookupGetter__' },
+  { message: 'Use `Object.getOwnPropertyDescriptor` instead.', property: '__lookupSetter__' },
+]
 
 // `crypto.randomUUID` exists only in secure contexts, so it is undefined on
 // self-hosted consoles opened over plain HTTP. Matching the property alone also
 // catches `globalThis.crypto.randomUUID` and optional-call forms.
-const insecureContextRestrictedProperties = [
+const insecureContextRestrictedProperties: RestrictedProperty[] = [
   {
     property: 'randomUUID',
     message:
@@ -252,8 +206,7 @@ const insecureContextRestrictedProperties = [
   },
 ]
 
-const storageRestrictedProperties = [
-  'error',
+const storageRestrictedProperties: RestrictedProperty[] = [
   {
     object: 'window',
     property: 'localStorage',
@@ -266,7 +219,18 @@ const storageRestrictedProperties = [
     message:
       'Do not use globalThis.localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
   },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
+]
+
+const difyUiTestRestrictedProperties: RestrictedProperty[] = [
+  {
+    property: 'toHaveClass',
+    message:
+      'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui/docs/testing.md).',
+  },
+]
+
+const restrictProperties = (...lists: readonly RestrictedProperty[][]) =>
+  ['error', ...defaultRestrictedProperties, ...lists.flat()] satisfies RuleEntry
 
 const focusIndicatorOverrides = [
   'ring-w',
@@ -598,23 +562,11 @@ const jsxInteractionHandlers = [
 ]
 
 export const jsxA11yRules = {
-  'jsx-a11y/alt-text': 'error',
   'jsx-a11y/anchor-ambiguous-text': 'off',
-  'jsx-a11y/anchor-has-content': 'error',
-  'jsx-a11y/anchor-is-valid': 'error',
-  'jsx-a11y/aria-activedescendant-has-tabindex': 'error',
-  'jsx-a11y/aria-props': 'error',
-  'jsx-a11y/aria-proptypes': 'error',
-  'jsx-a11y/aria-role': 'error',
-  'jsx-a11y/aria-unsupported-elements': 'error',
-  'jsx-a11y/autocomplete-valid': 'error',
-  'jsx-a11y/click-events-have-key-events': 'error',
   // The native rule cannot resolve names supplied by Base UI render composition.
   'jsx-a11y/control-has-associated-label': 'off',
-  'jsx-a11y/heading-has-content': 'error',
-  'jsx-a11y/html-has-lang': 'error',
-  'jsx-a11y/iframe-has-title': 'error',
-  'jsx-a11y/img-redundant-alt': 'error',
+  // Custom ARIA components intentionally use `role` attributes with custom styling.
+  'jsx-a11y/prefer-tag-over-role': 'off',
   'jsx-a11y/interactive-supports-focus': [
     'error',
     {
@@ -625,13 +577,6 @@ export const jsxA11yRules = {
     'error',
     { controlComponents: ['Checkbox', 'Textarea'] },
   ],
-  'jsx-a11y/lang': 'error',
-  'jsx-a11y/media-has-caption': 'error',
-  'jsx-a11y/mouse-events-have-key-events': 'error',
-  'jsx-a11y/no-access-key': 'error',
-  'jsx-a11y/no-aria-hidden-on-focusable': 'error',
-  'jsx-a11y/no-autofocus': 'error',
-  'jsx-a11y/no-distracting-elements': 'error',
   'jsx-a11y/no-interactive-element-to-noninteractive-role': [
     'error',
     {
@@ -679,31 +624,25 @@ export const jsxA11yRules = {
       handlers: jsxInteractionHandlers,
     },
   ],
-  'jsx-a11y/role-has-required-aria-props': 'error',
-  'jsx-a11y/role-supports-aria-props': 'error',
-  'jsx-a11y/scope': 'error',
-  'jsx-a11y/tabindex-no-positive': 'error',
 } satisfies NonNullable<OxlintConfig['rules']>
 
-const coreTypeAwareTypeScriptRules = {
-  'no-implied-eval': 'off',
-  'no-throw-literal': 'off',
-  'prefer-promise-reject-errors': 'off',
-  'typescript/await-thenable': 'error',
-  'typescript/no-array-delete': 'error',
-  'typescript/no-base-to-string': 'error',
-  'typescript/no-duplicate-type-constituents': 'error',
-  'typescript/no-floating-promises': 'error',
-  'typescript/no-for-in-array': 'error',
-  'typescript/no-implied-eval': 'error',
-  'typescript/no-misused-promises': 'error',
-  'typescript/no-redundant-type-constituents': 'error',
-  'typescript/no-unnecessary-type-assertion': 'error',
-  'typescript/only-throw-error': 'error',
-  'typescript/prefer-promise-reject-errors': 'error',
-  'typescript/restrict-plus-operands': 'error',
-  'typescript/restrict-template-expressions': 'error',
-  'typescript/switch-exhaustiveness-check': 'error',
+const regexpRules = Object.fromEntries(
+  Object.entries(regexp.configs['flat/recommended'].rules).filter(([name]) =>
+    name.startsWith('regexp/'),
+  ),
+) satisfies NonNullable<OxlintConfig['rules']>
+
+const storybookStoryRules = Object.fromEntries(
+  storybook.configs['flat/recommended']
+    .filter((config) => config.name !== 'storybook:recommended:main-rules')
+    .flatMap((config) => Object.entries(config.rules ?? {}))
+    .filter(([name]) => name.startsWith('storybook/')),
+) as NonNullable<OxlintConfig['rules']>
+
+const tanstackQueryRules = {
+  ...tanstackQuery.configs['flat/recommended'][0]!.rules,
+  '@tanstack/query/no-rest-destructuring': 'error',
+  '@tanstack/query/prefer-query-options': 'error',
 } satisfies NonNullable<OxlintConfig['rules']>
 
 const allowedInlineDisableRules = [
@@ -773,7 +712,7 @@ const productionBanTsCommentRule = [
     'ts-nocheck': true,
     'ts-check': false,
   },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
+] satisfies RuleEntry
 
 const testBanTsCommentRule = [
   'error',
@@ -784,7 +723,7 @@ const testBanTsCommentRule = [
     'ts-check': false,
     minimumDescriptionLength: 10,
   },
-] satisfies NonNullable<OxlintConfig['rules']>[string]
+] satisfies RuleEntry
 
 const testAndTypeContractFiles = [
   '**/*.{spec,test,test-d}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
@@ -795,13 +734,9 @@ const testAndTypeContractFiles = [
   'sdks/nodejs-client/tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
 ]
 
-/**
- * Oxlint equivalent of the ESLint configurations that were active before the migration.
- * Keep rules explicit so changes in upstream presets do not silently alter the lint baseline.
- */
 export const lintConfig = {
   categories: {
-    correctness: 'off',
+    correctness: 'error',
   },
   env: {
     builtin: true,
@@ -809,39 +744,7 @@ export const lintConfig = {
     browser: true,
     node: true,
   },
-  ignorePatterns: [
-    '.agents/**',
-    '.claude/**',
-    '.devcontainer/**',
-    '.github/**',
-    '.vscode/**',
-    'api/**',
-    'cli/context/**',
-    'cli/coverage/**',
-    'cli/dist/**',
-    'cli/docs/**',
-    'dify-agent/**',
-    'docker/**',
-    'docs/**',
-    'scripts/**/*',
-    'sdks/php-client/**',
-    'sdks/python-client/**',
-    '**/.next/**',
-    '**/.vinext/**',
-    '**/coverage/**',
-    '**/dist/**',
-    '**/*.d.{ts,cts,mts}',
-    '**/storybook-static/**',
-    'e2e/.auth/**',
-    'e2e/cucumber-report/**',
-    'packages/contracts/**',
-    // Its content mapper composes the console OpenAPI from the Python API; `type-check:contracts` covers it.
-    'packages/openapi-content-mapper/examples/repository/**',
-    'web/next/**',
-    'web/next-env.d.ts',
-    'web/public/**',
-    'web/types/doc-paths.ts',
-  ],
+  ignorePatterns: codeLintIgnores,
   plugins: ['import', 'jsdoc', 'jsx-a11y', 'node', 'react', 'typescript', 'unicorn', 'vitest'],
   // Keep JavaScript plugins ordered by rule namespace. The `-js` aliases distinguish
   // plugins that supplement an active native Oxlint plugin with the same namespace.
@@ -902,7 +805,6 @@ export const lintConfig = {
     'antfu/no-top-level-await': 'error',
     'array-callback-return': 'error',
     'block-scoped-var': 'error',
-    'constructor-super': 'error',
     'default-case-last': 'error',
     eqeqeq: ['error', 'smart'],
     'new-cap': [
@@ -915,11 +817,6 @@ export const lintConfig = {
     ],
     'no-alert': 'error',
     'no-array-constructor': 'error',
-    'no-async-promise-executor': 'error',
-    'no-caller': 'error',
-    'no-case-declarations': 'error',
-    'no-class-assign': 'error',
-    'no-compare-neg-zero': 'error',
     'no-cond-assign': ['error', 'always'],
     'no-console': [
       'error',
@@ -927,32 +824,16 @@ export const lintConfig = {
         allow: ['warn', 'error'],
       },
     ],
-    'no-const-assign': 'error',
     'no-control-regex': 'off',
-    'no-debugger': 'error',
-    'no-delete-var': 'error',
-    'no-dupe-class-members': 'error',
-    'no-dupe-keys': 'error',
-    'no-duplicate-case': 'error',
     'no-empty': [
       'error',
       {
         allowEmptyCatch: true,
       },
     ],
-    'no-empty-pattern': 'error',
-    'no-eval': 'error',
-    'no-ex-assign': 'error',
     'no-extend-native': 'error',
     'no-extra-bind': 'error',
-    'no-extra-boolean-cast': 'error',
     'no-fallthrough': 'error',
-    'no-func-assign': 'error',
-    'no-global-assign': 'error',
-    'no-implied-eval': 'error',
-    'no-import-assign': 'error',
-    'no-irregular-whitespace': 'error',
-    'no-iterator': 'error',
     'no-labels': [
       'error',
       {
@@ -961,14 +842,10 @@ export const lintConfig = {
       },
     ],
     'no-lone-blocks': 'error',
-    'no-loss-of-precision': 'error',
-    'no-misleading-character-class': 'error',
     'no-multi-str': 'error',
     'no-new': 'error',
     'no-new-func': 'error',
-    'no-new-native-nonconstructor': 'error',
     'no-new-wrappers': 'error',
-    'no-obj-calls': 'error',
     'no-proto': 'error',
     'no-prototype-builtins': 'error',
     'no-redeclare': [
@@ -978,8 +855,8 @@ export const lintConfig = {
       },
     ],
     'no-regex-spaces': 'error',
-    'no-restricted-globals': defaultRestrictedGlobals,
-    'no-restricted-properties': defaultRestrictedProperties,
+    'no-restricted-globals': restrictGlobals(),
+    'no-restricted-properties': restrictProperties(),
     'no-self-assign': [
       'error',
       {
@@ -988,10 +865,7 @@ export const lintConfig = {
     ],
     'no-self-compare': 'error',
     'no-sequences': 'error',
-    'no-shadow-restricted-names': 'error',
-    'no-sparse-arrays': 'error',
     'no-template-curly-in-string': 'error',
-    'no-this-before-super': 'error',
     'no-throw-literal': 'error',
     'no-unexpected-multiline': 'error',
     'no-unmodified-loop-condition': 'error',
@@ -1001,9 +875,6 @@ export const lintConfig = {
         defaultAssignment: false,
       },
     ],
-    'no-unreachable': 'error',
-    'no-unsafe-finally': 'error',
-    'no-unsafe-negation': 'error',
     'no-unused-expressions': [
       'error',
       {
@@ -1036,13 +907,10 @@ export const lintConfig = {
       },
     ],
     'no-useless-call': 'error',
-    'no-useless-catch': 'error',
     'no-useless-computed-key': 'error',
     'no-useless-constructor': 'error',
-    'no-useless-rename': 'error',
     'no-useless-return': 'error',
     'no-var': 'error',
-    'no-with': 'error',
     'object-shorthand': [
       'error',
       'always',
@@ -1093,7 +961,19 @@ export const lintConfig = {
     ],
     'vars-on-top': 'error',
     yoda: ['error', 'never'],
+    'unicorn/consistent-empty-array-spread': 'error',
+    'unicorn/error-message': 'error',
+    'unicorn/escape-case': 'error',
+    'unicorn/new-for-builtins': 'error',
     'unicorn/no-abusive-eslint-disable': 'error',
+    'unicorn/no-instanceof-builtins': 'error',
+    'unicorn/no-new-buffer': 'error',
+    'unicorn/prefer-dom-node-text-content': 'error',
+    'unicorn/prefer-includes': 'error',
+    'unicorn/prefer-node-protocol': 'error',
+    'unicorn/prefer-number-properties': 'error',
+    'unicorn/prefer-type-error': 'error',
+    'unicorn/throw-new-error': 'error',
     'dify/no-file-wide-disable': 'error',
     'dify/no-restricted-disable': [
       'error',
@@ -1130,114 +1010,99 @@ export const lintConfig = {
     'antfu/no-import-dist': 'error',
     'antfu/no-import-node-modules-by-path': 'error',
     'import/consistent-type-specifier-style': ['error', 'prefer-top-level'],
+    // TypeScript validates default and namespace exports with full module resolution.
+    'import/default': 'off',
     'import/first': 'error',
+    'import/namespace': 'off',
     'import/no-duplicates': 'error',
     'import/no-mutable-exports': 'error',
     'import/no-named-default': 'error',
-    'regexp/confusing-quantifier': 'warn',
-    'regexp/control-character-escape': 'error',
-    'regexp/match-any': 'error',
-    'regexp/negation': 'error',
-    'regexp/no-contradiction-with-assertion': 'error',
-    'regexp/no-dupe-characters-character-class': 'error',
-    'regexp/no-dupe-disjunctions': 'error',
-    'regexp/no-empty-alternative': 'warn',
-    'regexp/no-empty-capturing-group': 'error',
-    'regexp/no-empty-character-class': 'error',
-    'regexp/no-empty-group': 'error',
-    'regexp/no-empty-lookarounds-assertion': 'error',
-    'regexp/no-empty-string-literal': 'error',
-    'regexp/no-escape-backspace': 'error',
-    'regexp/no-extra-lookaround-assertions': 'error',
-    'regexp/no-invalid-regexp': 'error',
-    'regexp/no-invisible-character': 'error',
-    'regexp/no-lazy-ends': 'warn',
-    'regexp/no-legacy-features': 'error',
-    'regexp/no-misleading-capturing-group': 'error',
-    'regexp/no-misleading-unicode-character': 'error',
-    'regexp/no-missing-g-flag': 'error',
-    'regexp/no-non-standard-flag': 'error',
-    'regexp/no-obscure-range': 'error',
-    'regexp/no-optional-assertion': 'error',
-    'regexp/no-potentially-useless-backreference': 'warn',
-    'regexp/no-super-linear-backtracking': 'error',
-    'regexp/no-trivially-nested-assertion': 'error',
-    'regexp/no-trivially-nested-quantifier': 'error',
-    'regexp/no-unused-capturing-group': 'error',
-    'regexp/no-useless-assertions': 'error',
-    'regexp/no-useless-backreference': 'error',
-    'regexp/no-useless-character-class': 'error',
-    'regexp/no-useless-dollar-replacements': 'error',
-    'regexp/no-useless-escape': 'error',
-    'regexp/no-useless-flag': 'warn',
-    'regexp/no-useless-lazy': 'error',
-    'regexp/no-useless-non-capturing-group': 'error',
-    'regexp/no-useless-quantifier': 'error',
-    'regexp/no-useless-range': 'error',
-    'regexp/no-useless-set-operand': 'error',
-    'regexp/no-useless-string-literal': 'error',
-    'regexp/no-useless-two-nums-quantifier': 'error',
-    'regexp/no-zero-quantifier': 'error',
-    'regexp/optimal-lookaround-quantifier': 'warn',
-    'regexp/optimal-quantifier-concatenation': 'error',
-    'regexp/prefer-character-class': 'error',
-    'regexp/prefer-d': 'error',
-    'regexp/prefer-plus-quantifier': 'error',
-    'regexp/prefer-predefined-assertion': 'error',
-    'regexp/prefer-question-quantifier': 'error',
-    'regexp/prefer-range': 'error',
-    'regexp/prefer-set-operation': 'error',
-    'regexp/prefer-star-quantifier': 'error',
-    'regexp/prefer-unicode-codepoint-escapes': 'error',
-    'regexp/prefer-w': 'error',
-    'regexp/simplify-set-operations': 'error',
-    'regexp/sort-flags': 'error',
-    'regexp/strict': 'error',
-    'regexp/use-ignore-case': 'error',
+    'node/handle-callback-err': ['error', '^(err|error)$'],
+    'node/no-exports-assign': 'error',
+    'node/no-new-require': 'error',
+    'node/no-path-concat': 'error',
+    'node-js/no-deprecated-api': 'error',
+    'node-js/prefer-global/buffer': ['error', 'never'],
+    'node-js/process-exit-as-throw': 'error',
+    'jsdoc/check-access': 'warn',
+    'jsdoc/check-property-names': 'warn',
+    // Files use tool tags such as `@vitest-environment` and `@fileoverview`.
+    'jsdoc/check-tag-names': 'off',
+    'jsdoc/empty-tags': 'warn',
+    'jsdoc/implements-on-classes': 'warn',
+    'jsdoc/no-defaults': 'warn',
+    'jsdoc/require-param-name': 'warn',
+    'jsdoc/require-property': 'warn',
+    'jsdoc/require-property-description': 'warn',
+    'jsdoc/require-property-name': 'warn',
+    'jsdoc/require-returns-description': 'warn',
+    // TypeScript return types already document yielded generator values.
+    'jsdoc/require-yields': 'off',
+    'jsdoc-js/check-param-names': 'warn',
+    'jsdoc-js/check-types': 'warn',
+    'jsdoc-js/no-multi-asterisks': 'warn',
+    'jsdoc-js/require-returns-check': 'warn',
+    'jsdoc-js/require-yields-check': 'warn',
+    // React Compiler rules are not adopted yet.
+    'react/globals': 'off',
+    'react/immutability': 'off',
+    'react/incompatible-library': 'off',
+    'react/preserve-manual-memoization': 'off',
+    'react/refs': 'off',
+    'react/void-use-memo': 'off',
+    // Covered by active `eslint-react/*` rules until the dedicated native React migration.
+    'react/error-boundaries': 'off',
+    'react/jsx-key': 'off',
+    'react/no-children-prop': 'off',
+    'react/no-danger-with-children': 'off',
+    'react/no-did-mount-set-state': 'off',
+    'react/no-did-update-set-state': 'off',
+    'react/no-find-dom-node': 'off',
+    'react/no-render-return-value': 'off',
+    'react/no-unsafe': 'off',
+    'react/no-will-update-set-state': 'off',
+    'react/purity': 'off',
+    'react/set-state-in-effect': 'off',
+    'react/set-state-in-render': 'off',
+    'react/static-components': 'off',
+    'react/use-memo': 'off',
+    'react/void-dom-elements-no-children': 'off',
+    // Legacy runtime payloads rely on defensive default assignments on non-optional TS fields.
+    'typescript/no-useless-default-assignment': 'off',
+    // Enforced only in strict packages (`packages/dify-ui` and `sdks/nodejs-client`).
+    'typescript/unbound-method': 'off',
+    // Vitest assertion-placement rules belong only to test files; non-test test helpers use `off` here.
+    'vitest/expect-expect': 'off',
+    'vitest/no-conditional-tests': 'off',
+    'vitest/no-disabled-tests': 'off',
+    'vitest/no-standalone-expect': 'off',
+    'vitest/require-mock-type-parameters': 'off',
+    'vitest/require-to-throw-message': 'off',
+    'vitest/valid-title': 'off',
+    ...jsxA11yRules,
+    ...regexpRules,
     'no-undef': 'error',
   },
   overrides: [
     ...(enableTailwindCanonicalClasses ? [tailwindCanonicalClassesOverride] : []),
     tailwindLogicalPropertiesOverride,
     {
-      files: ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+      // Plain JavaScript files lack TS annotations; disable type-checked TS rules like disableTypeChecked.
+      files: ['**/*.{js,cjs,mjs,jsx}'],
       rules: {
-        'node/handle-callback-err': ['error', '^(err|error)$'],
-        'node/no-exports-assign': 'error',
-        'node/no-new-require': 'error',
-        'node/no-path-concat': 'error',
-        'jsdoc/check-access': 'warn',
-        'jsdoc/check-property-names': 'warn',
-        'jsdoc/empty-tags': 'warn',
-        'jsdoc/implements-on-classes': 'warn',
-        'jsdoc/no-defaults': 'warn',
-        'jsdoc/require-param-name': 'warn',
-        'jsdoc/require-property': 'warn',
-        'jsdoc/require-property-description': 'warn',
-        'jsdoc/require-property-name': 'warn',
-        'jsdoc/require-returns-description': 'warn',
-        'unicorn/consistent-empty-array-spread': 'error',
-        'unicorn/error-message': 'error',
-        'unicorn/escape-case': 'error',
-        'unicorn/new-for-builtins': 'error',
-        'unicorn/no-instanceof-builtins': 'error',
-        'unicorn/no-new-array': 'error',
-        'unicorn/no-new-buffer': 'error',
-        'unicorn/prefer-dom-node-text-content': 'error',
-        'unicorn/prefer-includes': 'error',
-        'unicorn/prefer-node-protocol': 'error',
-        'unicorn/prefer-number-properties': 'error',
-        'unicorn/prefer-string-starts-ends-with': 'error',
-        'unicorn/prefer-type-error': 'error',
-        'unicorn/throw-new-error': 'error',
-        'node-js/no-deprecated-api': 'error',
-        'node-js/prefer-global/buffer': ['error', 'never'],
-        'node-js/process-exit-as-throw': 'error',
-        'jsdoc-js/check-param-names': 'warn',
-        'jsdoc-js/check-types': 'warn',
-        'jsdoc-js/no-multi-asterisks': 'warn',
-        'jsdoc-js/require-returns-check': 'warn',
-        'jsdoc-js/require-yields-check': 'warn',
+        'typescript/await-thenable': 'off',
+        'typescript/no-array-delete': 'off',
+        'typescript/no-base-to-string': 'off',
+        'typescript/no-duplicate-type-constituents': 'off',
+        'typescript/no-floating-promises': 'off',
+        'typescript/no-for-in-array': 'off',
+        'typescript/no-implied-eval': 'off',
+        'typescript/no-meaningless-void-operator': 'off',
+        'typescript/no-misused-spread': 'off',
+        'typescript/no-redundant-type-constituents': 'off',
+        'typescript/no-unsafe-unary-minus': 'off',
+        'typescript/require-array-sort-compare': 'off',
+        'typescript/restrict-template-expressions': 'off',
       },
     },
     {
@@ -1249,68 +1114,21 @@ export const lintConfig = {
         'no-const-assign': 'off',
         'no-dupe-keys': 'off',
         'no-func-assign': 'off',
+        'no-implied-eval': 'off',
         'no-import-assign': 'off',
         'no-new-native-nonconstructor': 'off',
         'no-obj-calls': 'off',
         'no-redeclare': 'off',
         'no-setter-return': 'off',
         'no-this-before-super': 'off',
+        'no-throw-literal': 'off',
+        'no-undef': 'off',
         'no-unreachable': 'off',
         'no-unsafe-negation': 'off',
-        'no-with': 'off',
-        'prefer-const': [
-          'error',
-          {
-            destructuring: 'all',
-            ignoreReadBeforeAssign: true,
-          },
-        ],
-        'no-unused-expressions': [
-          'error',
-          {
-            allowShortCircuit: true,
-            allowTaggedTemplates: true,
-            allowTernary: true,
-          },
-        ],
         'no-useless-constructor': 'off',
-        'no-use-before-define': [
-          'error',
-          {
-            classes: false,
-            functions: false,
-            variables: true,
-          },
-        ],
+        'no-with': 'off',
+        'prefer-promise-reject-errors': 'off',
         'typescript/ban-ts-comment': productionBanTsCommentRule,
-        'typescript/no-duplicate-enum-values': 'error',
-        'typescript/no-dynamic-delete': 'off',
-        'typescript/no-empty-object-type': [
-          'error',
-          {
-            allowInterfaces: 'always',
-          },
-        ],
-        'typescript/no-explicit-any': 'error',
-        'typescript/no-extra-non-null-assertion': 'error',
-        'typescript/no-extraneous-class': 'off',
-        'typescript/no-invalid-void-type': 'off',
-        'typescript/no-misused-new': 'error',
-        'typescript/no-namespace': 'error',
-        'typescript/no-non-null-asserted-nullish-coalescing': 'error',
-        'typescript/no-non-null-asserted-optional-chain': 'error',
-        'typescript/no-non-null-assertion': 'off',
-        'typescript/no-require-imports': 'error',
-        'typescript/no-this-alias': 'error',
-        'typescript/no-unnecessary-type-constraint': 'error',
-        'typescript/no-unsafe-declaration-merging': 'error',
-        'typescript/no-unsafe-function-type': 'error',
-        'typescript/no-wrapper-object-types': 'error',
-        'typescript/prefer-as-const': 'error',
-        'typescript/prefer-literal-enum-member': 'error',
-        'typescript/prefer-namespace-keyword': 'error',
-        'typescript/triple-slash-reference': 'off',
-        'typescript/unified-signatures': 'off',
         'typescript/consistent-type-definitions': ['error', 'type'],
         'typescript/consistent-type-imports': [
           'error',
@@ -1320,9 +1138,6 @@ export const lintConfig = {
             prefer: 'type-imports',
           },
         ],
-        'typescript/method-signature-style': ['error', 'property'],
-        'typescript/no-import-type-side-effects': 'error',
-        'no-undef': 'off',
         'typescript/dot-notation': [
           'error',
           {
@@ -1330,8 +1145,24 @@ export const lintConfig = {
             allowPattern: '',
           },
         ],
-        ...coreTypeAwareTypeScriptRules,
+        'typescript/method-signature-style': ['error', 'property'],
         'typescript/no-deprecated': 'error',
+        'typescript/no-empty-object-type': [
+          'error',
+          {
+            allowInterfaces: 'always',
+          },
+        ],
+        'typescript/no-explicit-any': 'error',
+        'typescript/no-import-type-side-effects': 'error',
+        'typescript/no-misused-promises': 'error',
+        'typescript/no-require-imports': 'error',
+        'typescript/only-throw-error': 'error',
+        'typescript/prefer-literal-enum-member': 'error',
+        'typescript/prefer-promise-reject-errors': 'error',
+        'typescript/restrict-plus-operands': 'error',
+        'typescript/switch-exhaustiveness-check': 'error',
+        'typescript/triple-slash-reference': 'off',
       },
     },
     {
@@ -1357,10 +1188,7 @@ export const lintConfig = {
             additionalTestBlockFunctions: ['describeVisual'],
           },
         ],
-        'vitest/hoisted-apis-on-top': 'error',
-        'vitest/no-conditional-expect': 'error',
         'vitest/no-duplicate-hooks': 'error',
-        'vitest/no-focused-tests': 'error',
         'vitest/no-identical-title': 'error',
         'vitest/no-import-node-test': 'error',
         'vitest/no-standalone-expect': [
@@ -1370,28 +1198,25 @@ export const lintConfig = {
           },
         ],
         'vitest/prefer-hooks-in-order': 'error',
-        'vitest/prefer-lowercase-title': 'off',
-        'vitest/require-awaited-expect-poll': 'error',
-        'vitest/require-local-test-context-for-concurrent-snapshots': 'error',
-        'vitest/valid-describe-callback': 'error',
         'vitest/valid-expect': [
           'error',
           {
             maxArgs: 2,
           },
         ],
-        'vitest/valid-expect-in-promise': 'error',
         'antfu/no-top-level-await': 'off',
         'no-unused-expressions': 'off',
-        'typescript/explicit-function-return-type': 'off',
       },
     },
     {
-      files: ['**/scripts/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+      files: [
+        '**/scripts/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        '**/*.config.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        '**/*.config.*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
       rules: {
         'antfu/no-top-level-await': 'off',
         'no-console': 'off',
-        'typescript/explicit-function-return-type': 'off',
       },
     },
     {
@@ -1428,131 +1253,24 @@ export const lintConfig = {
       rules: {
         'antfu/no-import-dist': 'off',
         'antfu/no-import-node-modules-by-path': 'off',
-      },
-    },
-    {
-      files: ['**/*.d.{ts,cts,mts}'],
-      rules: {
-        'no-unused-vars': 'off',
-      },
-    },
-    {
-      files: ['**/*.js', '**/*.cjs'],
-      rules: {
-        'typescript/no-require-imports': 'off',
-      },
-    },
-    {
-      files: [
-        '**/*.config.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        '**/*.config.*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-      ],
-      rules: {
         'antfu/no-top-level-await': 'off',
-        'no-console': 'off',
-        'typescript/explicit-function-return-type': 'off',
       },
     },
     {
-      files: ['web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+      files: ['cli/src/**/*.ts'],
       rules: {
-        'no-barrel-files/no-barrel-files': 'error',
-        '@tanstack/query/exhaustive-deps': 'error',
-        '@tanstack/query/no-rest-destructuring': 'error',
-        '@tanstack/query/stable-query-client': 'error',
-        '@tanstack/query/no-unstable-deps': 'error',
-        '@tanstack/query/infinite-query-property-order': 'error',
-        '@tanstack/query/no-void-query-fn': 'error',
-        '@tanstack/query/mutation-property-order': 'error',
-        '@tanstack/query/prefer-query-options': 'error',
-        'dify/no-query-data-type-parameters': 'error',
-        'react/exhaustive-deps': 'error',
-        'react/no-array-index-key': 'warn',
-        'react/no-clone-element': 'warn',
-        'react/no-direct-mutation-state': 'error',
-        'react/rules-of-hooks': 'error',
-        'react/jsx-no-comment-textnodes': 'error',
-        'react/only-export-components': [
+        'no-restricted-imports': [
           'error',
           {
-            allowConstantExport: true,
-            allowExportNames: ['generateMetadata', 'viewport'],
-          },
-        ],
-      },
-    },
-    {
-      files: ['web/**/*.{jsx,tsx}', 'packages/dify-ui/**/*.{jsx,tsx}'],
-      rules: jsxA11yRules,
-    },
-    {
-      files: ['web/**/*.{jsx,tsx}'],
-      rules: stylingContractRules,
-    },
-    {
-      files: ['packages/dify-ui/**/*.stories.{jsx,tsx}'],
-      rules: storyStylingContractRules,
-    },
-    {
-      files: ['web/**/*.tsx'],
-      rules: {
-        'dify/prefer-tailwind-icons': [
-          'warn',
-          {
-            prefix: 'i-',
-            propMappings: {
-              size: 'size',
-              width: 'w',
-              height: 'h',
-            },
-            libraries: [
+            patterns: [
               {
-                source: '^@remixicon/react$',
-                name: '^(?<set>Ri)(?<name>.+)$',
-              },
-              {
-                source: '^@(?<set>heroicons)/react/24/outline$',
-                name: '^(?<name>.*)Icon$',
-              },
-              {
-                source: '^@(?<set>heroicons)/react/24/(?<variant>solid)$',
-                name: '^(?<name>.*)Icon$',
-              },
-              {
-                source: '^@(?<set>heroicons)/react/(?<variant>\\d+/(?:solid|outline))$',
-                name: '^(?<name>.*)Icon$',
+                group: ['../**', './*/**', '..'],
+                message:
+                  'Use the @/ (or @test/) alias for parent-directory or nested relative imports; keep ./ only for same-folder siblings.',
               },
             ],
           },
         ],
-      },
-    },
-    {
-      files: ['web/**/*.{ts,cts,mts}', 'web/**/*.tsx'],
-      rules: {
-        'no-restricted-imports': webRestrictedImports,
-      },
-    },
-    {
-      files: ['web/service/**/*.ts', 'web/service/**/*.tsx'],
-      rules: {
-        'no-restricted-imports': serviceRestrictedImports,
-      },
-    },
-    {
-      files: ['web/**/*.{ts,cts,mts}', 'web/**/*.tsx'],
-      excludeFiles: [
-        'web/**/__tests__/**',
-        'web/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        'web/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        'web/**/*.bench.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        'web/**/*.benchmark.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        'web/vitest.setup.ts',
-        'web/instrumentation-client.ts',
-      ],
-      rules: {
-        'no-restricted-globals': storageRestrictedGlobals,
-        'no-restricted-properties': storageRestrictedProperties,
       },
     },
     {
@@ -1561,6 +1279,10 @@ export const lintConfig = {
         'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       ],
       rules: {
+        'react/jsx-no-comment-textnodes': 'error',
+        'react/no-array-index-key': 'warn',
+        'react/no-clone-element': 'warn',
+        'react/rules-of-hooks': 'error',
         'eslint-react/no-children-count': 'warn',
         'eslint-react/no-children-for-each': 'warn',
         'eslint-react/no-children-map': 'warn',
@@ -1623,6 +1345,59 @@ export const lintConfig = {
       },
     },
     {
+      files: ['web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+      rules: {
+        'no-barrel-files/no-barrel-files': 'error',
+        ...tanstackQueryRules,
+        'dify/no-query-data-type-parameters': 'error',
+        'react/only-export-components': [
+          'error',
+          {
+            allowConstantExport: true,
+            allowExportNames: ['generateMetadata', 'viewport'],
+          },
+        ],
+      },
+    },
+    {
+      files: ['web/**/*.{jsx,tsx}'],
+      rules: stylingContractRules,
+    },
+    {
+      files: ['web/**/*.tsx'],
+      rules: {
+        'dify/prefer-tailwind-icons': [
+          'warn',
+          {
+            prefix: 'i-',
+            propMappings: {
+              size: 'size',
+              width: 'w',
+              height: 'h',
+            },
+            libraries: [
+              {
+                source: '^@remixicon/react$',
+                name: '^(?<set>Ri)(?<name>.+)$',
+              },
+              {
+                source: '^@(?<set>heroicons)/react/24/outline$',
+                name: '^(?<name>.*)Icon$',
+              },
+              {
+                source: '^@(?<set>heroicons)/react/24/(?<variant>solid)$',
+                name: '^(?<name>.*)Icon$',
+              },
+              {
+                source: '^@(?<set>heroicons)/react/(?<variant>\\d+/(?:solid|outline))$',
+                name: '^(?<name>.*)Icon$',
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
       files: ['web/**/*.{jsx,tsx}'],
       excludeFiles: ['web/**/__tests__/**', 'web/**/*.spec.{jsx,tsx}', 'web/**/*.test.{jsx,tsx}'],
       rules: {
@@ -1641,6 +1416,47 @@ export const lintConfig = {
       ],
       rules: {
         'eslint-react/no-unnecessary-use-prefix': 'off',
+      },
+    },
+    {
+      files: ['web/**/*.{ts,cts,mts,tsx}'],
+      rules: {
+        'no-restricted-imports': restrictImports(
+          webBaseRestrictedImports,
+          nextThemesRestrictedImport,
+        ),
+        // Large Web unions (such as BlockEnum and Locale) use `default` intentionally as a fallback;
+        // switches without `default` remain strictly checked for exhaustiveness.
+        'typescript/switch-exhaustiveness-check': [
+          'error',
+          { considerDefaultExhaustiveForUnions: true },
+        ],
+      },
+    },
+    {
+      files: ['web/service/**/*.{ts,cts,mts,tsx}'],
+      rules: {
+        'no-restricted-imports': restrictImports(
+          webBaseRestrictedImports,
+          nextThemesRestrictedImport,
+          serviceRelativeRestrictedImports,
+        ),
+      },
+    },
+    {
+      files: ['web/**/*.{ts,cts,mts,tsx}'],
+      excludeFiles: [
+        'web/**/__tests__/**',
+        'web/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'web/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'web/**/*.bench.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'web/**/*.benchmark.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'web/vitest.setup.ts',
+        'web/instrumentation-client.ts',
+      ],
+      rules: {
+        'no-restricted-globals': restrictGlobals(storageRestrictedGlobals),
+        'no-restricted-properties': restrictProperties(storageRestrictedProperties),
       },
     },
     {
@@ -1675,12 +1491,6 @@ export const lintConfig = {
             additionalHooks: 'useIsoLayoutEffect',
           },
         ],
-        'react/no-array-index-key': 'warn',
-        'react/no-clone-element': 'warn',
-        'react/no-direct-mutation-state': 'error',
-        'react/rules-of-hooks': 'error',
-        'react/jsx-no-comment-textnodes': 'error',
-        'react/only-export-components': 'off',
         'eslint-react/no-context-provider': 'off',
         'eslint-react/no-use-context': 'off',
       },
@@ -1694,27 +1504,18 @@ export const lintConfig = {
         'typescript/no-unsafe-enum-comparison': 'error',
         'typescript/no-unsafe-member-access': 'error',
         'typescript/no-unsafe-return': 'error',
-        'typescript/no-unsafe-unary-minus': 'error',
         'typescript/require-await': 'error',
         'typescript/unbound-method': 'error',
       },
     },
     {
-      files: [
-        'packages/dify-ui/**/*.stories.{js,cjs,mjs,jsx,ts,tsx}',
-        'packages/dify-ui/**/*.story.{js,cjs,mjs,jsx,ts,tsx}',
-      ],
+      files: ['packages/dify-ui/**/*.stories.{jsx,tsx}'],
+      rules: storyStylingContractRules,
+    },
+    {
+      files: ['packages/dify-ui/**/*.{stories,story}.{js,cjs,mjs,jsx,ts,tsx}'],
       rules: {
-        'storybook/await-interactions': 'error',
-        'storybook/context-in-play-function': 'error',
-        'storybook/default-exports': 'error',
-        'storybook/hierarchy-separator': 'warn',
-        'storybook/no-redundant-story-name': 'warn',
-        'storybook/no-renderer-packages': 'error',
-        'storybook/prefer-pascal-case': 'warn',
-        'storybook/story-exports': 'error',
-        'storybook/use-storybook-expect': 'error',
-        'storybook/use-storybook-testing-library': 'error',
+        ...storybookStoryRules,
         'import/no-anonymous-default-export': 'off',
         'react/rules-of-hooks': 'off',
       },
@@ -1722,12 +1523,7 @@ export const lintConfig = {
     {
       files: ['packages/dify-ui/**/.storybook/main.{js,cjs,mjs,ts}'],
       rules: {
-        'storybook/no-uninstalled-addons': [
-          'error',
-          {
-            packageJsonLocation: difyUiPackageJson,
-          },
-        ],
+        'storybook/no-uninstalled-addons': ['error', { packageJsonLocation: difyUiPackageJson }],
       },
     },
     {
@@ -1737,72 +1533,31 @@ export const lintConfig = {
         'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       ],
       rules: {
-        'no-restricted-properties': [
-          ...defaultRestrictedProperties,
-          {
-            property: 'toHaveClass',
-            message:
-              'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui/docs/testing.md).',
-          },
-        ],
-      },
-    },
-    {
-      files: ['cli/bin/**'],
-      rules: {
-        'antfu/no-top-level-await': 'off',
-      },
-    },
-    {
-      files: ['cli/src/**/*.ts'],
-      rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            patterns: [
-              {
-                group: ['../**', './*/**', '..'],
-                message:
-                  'Use the @/ (or @test/) alias for parent-directory or nested relative imports; keep ./ only for same-folder siblings.',
-              },
-            ],
-          },
-        ],
-      },
-    },
-    {
-      files: ['web/**/*.{ts,cts,mts,tsx}'],
-      rules: {
-        // Large Web unions (such as BlockEnum and Locale) use `default` intentionally as a fallback;
-        // switches without `default` remain strictly checked for exhaustiveness.
-        'typescript/switch-exhaustiveness-check': [
-          'error',
-          { considerDefaultExhaustiveForUnions: true },
-        ],
+        'no-restricted-properties': restrictProperties(difyUiTestRestrictedProperties),
       },
     },
     // Apply after the existing Web overrides and preserve their unrelated restrictions.
     {
       ...handwrittenApiScope,
       rules: {
-        'no-restricted-globals': [...defaultRestrictedGlobals, ...rawHttpGlobals],
-        'no-restricted-properties': [
-          ...defaultRestrictedProperties,
-          ...rawHttpProperties,
-          ...insecureContextRestrictedProperties,
-        ],
-        'no-restricted-imports': [
-          'error',
-          {
-            ...webRestrictedImports[1],
-            patterns: [...webRestrictedImports[1].patterns, rawHttpImports],
-          },
-        ],
+        'no-restricted-globals': restrictGlobals(rawHttpGlobals),
+        'no-restricted-properties': restrictProperties(
+          rawHttpProperties,
+          insecureContextRestrictedProperties,
+        ),
+        'no-restricted-imports': restrictImports(
+          webBaseRestrictedImports,
+          nextThemesRestrictedImport,
+          { patterns: [rawHttpImports] },
+        ),
+        'dify/no-module-scope-clock': 'error',
+        'dify/no-mutation-policy-bypass': 'error',
+        'dify/prefer-text-link': 'error',
       },
     },
     {
       ...handwrittenApiScope,
-      files: ['web/**/*.{ts,cts,mts}', 'web/**/*.tsx'],
+      files: ['web/**/*.{ts,cts,mts,tsx}'],
       excludeFiles: [
         ...handwrittenApiScope.excludeFiles,
         'web/**/*.bench.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
@@ -1810,38 +1565,39 @@ export const lintConfig = {
         'web/instrumentation-client.ts',
       ],
       rules: {
-        'no-restricted-globals': [...storageRestrictedGlobals, ...rawHttpGlobals],
-        'no-restricted-properties': [
-          ...storageRestrictedProperties,
-          ...rawHttpProperties,
-          ...insecureContextRestrictedProperties,
-        ],
+        'no-restricted-globals': restrictGlobals(storageRestrictedGlobals, rawHttpGlobals),
+        'no-restricted-properties': restrictProperties(
+          storageRestrictedProperties,
+          rawHttpProperties,
+          insecureContextRestrictedProperties,
+        ),
       },
     },
     {
       ...handwrittenApiScope,
-      files: ['web/service/**/*.ts', 'web/service/**/*.tsx'],
+      files: ['web/service/**/*.{ts,cts,mts,tsx}'],
       rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            ...serviceRestrictedImports[1],
-            patterns: [...serviceRestrictedImports[1].patterns, rawHttpImports],
-          },
-        ],
+        'no-restricted-imports': restrictImports(
+          webBaseRestrictedImports,
+          nextThemesRestrictedImport,
+          serviceRelativeRestrictedImports,
+          { patterns: [rawHttpImports] },
+        ),
       },
     },
     {
-      files: ['web/features/theme/*.{ts,tsx}'],
+      files: ['web/features/theme/**/*.{ts,tsx}'],
       rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            ...webRestrictedImports[1],
-            paths: webRestrictedImports[1].paths.filter((path) => path.name !== 'next-themes'),
-            patterns: [...webRestrictedImports[1].patterns, rawHttpImports],
-          },
-        ],
+        'no-restricted-imports': restrictImports(webBaseRestrictedImports),
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      files: ['web/features/theme/**/*.{ts,tsx}'],
+      rules: {
+        'no-restricted-imports': restrictImports(webBaseRestrictedImports, {
+          patterns: [rawHttpImports],
+        }),
       },
     },
     {
@@ -1849,14 +1605,6 @@ export const lintConfig = {
       excludeFiles: [...handwrittenApiScope.excludeFiles, ...marketplaceBoundaryFiles],
       rules: {
         'dify/marketplace-boundary': 'error',
-      },
-    },
-    {
-      ...handwrittenApiScope,
-      rules: {
-        'dify/no-module-scope-clock': 'error',
-        'dify/no-mutation-policy-bypass': 'error',
-        'dify/prefer-text-link': 'error',
       },
     },
     {

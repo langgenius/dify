@@ -34,7 +34,7 @@ const WeekdaySelector = ({ selectedDays, onChange, disabled }: WeekdaySelectorPr
 
   return (
     <Fieldset className="space-y-2">
-      <FieldsetLegend className="mb-2 py-0 text-xs font-medium text-text-tertiary">
+      <FieldsetLegend className="mb-2 text-xs font-medium text-text-tertiary">
         {t(($) => $['nodes.triggerSchedule.weekdays'], { ns: 'workflow' })}
       </FieldsetLegend>
       <div className="flex gap-1.5">

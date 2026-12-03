@@ -39,7 +39,7 @@ const MonthlyDaysSelector = ({ selectedDays, onChange, disabled }: MonthlyDaysSe
 
   return (
     <Fieldset className="space-y-2">
-      <FieldsetLegend className="mb-2 py-0 text-xs font-medium text-text-tertiary">
+      <FieldsetLegend className="mb-2 text-xs font-medium text-text-tertiary">
         {t(($) => $['nodes.triggerSchedule.days'], { ns: 'workflowIntegrations' })}
       </FieldsetLegend>
 

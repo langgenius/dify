@@ -2143,11 +2143,6 @@
       "count": 9
     }
   },
-  "web/app/components/workflow/hooks/__tests__/use-nodes-sync-draft.spec.ts": {
-    "typescript/no-floating-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/hooks/__tests__/use-schedule-draft-save.spec.ts": {
     "typescript/no-floating-promises": {
       "count": 3
@@ -3158,7 +3153,7 @@
   },
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 4
+      "count": 3
     }
   },
   "web/features/dify-builder/__tests__/attachment-lifecycle.spec.tsx": {
@@ -3186,21 +3181,6 @@
   },
   "web/features/dify-builder/editor/__tests__/canvas-navigation-fixture.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/editor/use-run-events.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/features/dify-builder/editor/use-workflow-event-dispatch.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "web/features/dify-builder/i18n/__tests__/interaction-localization.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -3232,11 +3212,6 @@
   "web/features/dify-builder/session/__tests__/attachments.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 2
-    }
-  },
-  "web/features/dify-builder/session/__tests__/mock-console.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/features/dify-builder/session/__tests__/use-session-controller.draft-sync.spec.tsx": {

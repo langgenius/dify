@@ -42,9 +42,7 @@ export function SourceTypeSelector({
 
   return (
     <Fieldset disabled={disabled}>
-      <FieldsetLegend
-        className={cn('py-0 system-sm-medium', appearance === 'embedded' ? 'mb-1.25' : 'mb-1.5')}
-      >
+      <FieldsetLegend className={appearance === 'embedded' ? 'mb-1.25' : 'mb-1.5'}>
         {t(($) => $.sourceTypeLabel, { ns: 'knowledgeSources' })}
       </FieldsetLegend>
       <RadioGroup<NewKnowledgeSourceType>
@@ -222,9 +220,7 @@ export function SourceProviderSelector({
           appearance === 'embedded' ? 'mb-2' : 'mb-1.5',
         )}
       >
-        <FieldsetLegend className="py-0 system-sm-medium">
-          {t(($) => $.providerLabel)}
-        </FieldsetLegend>
+        <FieldsetLegend>{t(($) => $.providerLabel)}</FieldsetLegend>
         <Link
           aria-disabled={disabled || undefined}
           className={cn(

@@ -870,7 +870,7 @@ it('updates single-run authorization when a Reuse source is removed from and res
         <output aria-label="Run authorization">{disabledReason ?? 'Ready'}</output>
         <button
           onClick={() => {
-            void graph.deleteElements({ nodes: [{ id: source.id }] })
+            graph.deleteElements({ nodes: [{ id: source.id }] })
           }}
         >
           Delete source

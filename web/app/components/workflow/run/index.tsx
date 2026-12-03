@@ -190,7 +190,7 @@ function RunSession({
             value="RESULT"
             className="py-3 system-sm-semibold-uppercase!"
             onClick={() => {
-              if (currentTab === 'RESULT') void switchTab('RESULT')
+              if (currentTab === 'RESULT') switchTab('RESULT')
             }}
           >
             {t(($) => $.result, { ns: 'runLog' })}
@@ -200,7 +200,7 @@ function RunSession({
           value="DETAIL"
           className="py-3 system-sm-semibold-uppercase!"
           onClick={() => {
-            if (currentTab === 'DETAIL') void switchTab('DETAIL')
+            if (currentTab === 'DETAIL') switchTab('DETAIL')
           }}
         >
           {t(($) => $.detail, { ns: 'runLog' })}
@@ -209,7 +209,7 @@ function RunSession({
           value="TRACING"
           className="py-3 system-sm-semibold-uppercase!"
           onClick={() => {
-            if (currentTab === 'TRACING') void switchTab('TRACING')
+            if (currentTab === 'TRACING') switchTab('TRACING')
           }}
         >
           {t(($) => $.tracing, { ns: 'runLog' })}
@@ -255,7 +255,7 @@ function RunSession({
               externalTrace={
                 appId ? { appId, kind: 'workflow', workflowRunId: runDetail.id } : undefined
               }
-              onOpenTracingTab={() => void switchTab('TRACING')}
+              onOpenTracingTab={() => switchTab('TRACING')}
             />
           )}
           {!loading && !runDetail && isListening && (

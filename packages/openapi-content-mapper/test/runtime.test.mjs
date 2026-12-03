@@ -71,14 +71,12 @@ test('document sidecar automatically binds only API and query exports in Node', 
       file,
       JSON.stringify({
         openapi: '3.1.0',
-        paths: {
-          ...Object.fromEntries(
-            ['then', 'api', 'query', 'default'].map((operationId, index) => [
-              index ? `/pets/${operationId}` : '/pets',
-              { get: { operationId, responses: { 200: { description: 'OK' } } } },
-            ]),
-          ),
-        },
+        paths: Object.fromEntries(
+          ['then', 'api', 'query', 'default'].map((operationId, index) => [
+            index ? `/pets/${operationId}` : '/pets',
+            { get: { operationId, responses: { 200: { description: 'OK' } } } },
+          ]),
+        ),
       }),
     )
     await writeFile(
