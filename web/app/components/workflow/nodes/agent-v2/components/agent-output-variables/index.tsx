@@ -7,6 +7,7 @@ import type {
   EditingState,
 } from './utils'
 import { Button } from '@langgenius/dify-ui/button'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -277,7 +278,7 @@ export function AgentOutputVariables({
   }
   return (
     <OutputVars collapsed={isCollapsed} onCollapse={handleCollapseChange}>
-      <fieldset disabled={disabled} className="min-w-0 pb-2">
+      <Fieldset disabled={disabled} className="pb-2">
         <div className="flex flex-col">
           {outputs.map((output, index) => {
             const editable = !reservedOutputNames.has(output.name)
@@ -359,7 +360,7 @@ export function AgentOutputVariables({
             </div>
           )}
         </div>
-      </fieldset>
+      </Fieldset>
     </OutputVars>
   )
 }
