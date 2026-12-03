@@ -1,6 +1,7 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import { Progress as BaseProgress } from '@base-ui/react/progress'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -32,24 +33,7 @@ type SpinnerIconProps = SpinnerAppearanceProps
 
 type SpinnerProps = SpinnerAppearanceProps &
   Pick<React.ComponentProps<'div'>, 'id' | 'aria-describedby'> &
-  (
-    | {
-        /**
-         * Names the spinner for assistive technology.
-         * Pass either this or `aria-labelledby`.
-         */
-        'aria-label': string
-        'aria-labelledby'?: never
-      }
-    | {
-        'aria-label'?: never
-        /**
-         * Identifies the element that names the spinner.
-         * Pass either this or `aria-label`.
-         */
-        'aria-labelledby': string
-      }
-  )
+  AccessibleName
 
 /**
  * A decorative loading spinner graphic hidden from assistive technology.

@@ -1,4 +1,5 @@
 import type { VariantProps } from 'class-variance-authority'
+import type { AccessibleName } from '../internal/accessible-name'
 import { Progress as BaseProgress } from '@base-ui/react/progress'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -54,29 +55,11 @@ const progressCircleSizeValues = {
   large: 20,
 } as const satisfies Record<ProgressCircleSize, number>
 
-type ProgressCircleAccessibleNameProps =
-  | {
-      /**
-       * Names the indicator for assistive technology.
-       * Pass either this or `aria-labelledby`.
-       */
-      'aria-label': string
-      'aria-labelledby'?: never
-    }
-  | {
-      'aria-label'?: never
-      /**
-       * Identifies the element that names the indicator.
-       * Pass either this or `aria-label`.
-       */
-      'aria-labelledby': string
-    }
-
 type ProgressCircleProps = Omit<
   BaseProgress.Root.Props,
   'children' | 'aria-label' | 'aria-labelledby'
 > &
-  ProgressCircleAccessibleNameProps & {
+  AccessibleName & {
     /**
      * The color scheme of the indicator.
      * @default 'blue'

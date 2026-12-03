@@ -1,6 +1,7 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { cn } from '../cn'
 import { iconButtonVariants } from '../icon-button'
@@ -47,24 +48,7 @@ type InfotipTriggerProps<Payload = unknown> = Omit<
   | 'openOnHover'
   | 'closeDelay'
 > &
-  (
-    | {
-        /**
-         * Names the trigger for assistive technology.
-         * Pass either this or `aria-labelledby`.
-         */
-        'aria-label': string
-        'aria-labelledby'?: never
-      }
-    | {
-        'aria-label'?: never
-        /**
-         * Identifies the element that names the trigger.
-         * Pass either this or `aria-label`.
-         */
-        'aria-labelledby': string
-      }
-  ) & {
+  AccessibleName & {
     /**
      * The icon shown in the trigger.
      * @default 'question'

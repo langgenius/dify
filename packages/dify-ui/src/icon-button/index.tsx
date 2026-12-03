@@ -1,6 +1,7 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
@@ -120,24 +121,6 @@ const iconButtonVariants = cva(
     },
   },
 )
-
-type AccessibleName =
-  | {
-      /**
-       * Names the button for assistive technology.
-       * Pass either this or `aria-labelledby`.
-       */
-      'aria-label': string
-      'aria-labelledby'?: never
-    }
-  | {
-      'aria-label'?: never
-      /**
-       * Identifies the element that names the button.
-       * Pass either this or `aria-label`.
-       */
-      'aria-labelledby': string
-    }
 
 type IconButtonVariantProps = NonNullableVariantProps<typeof iconButtonVariants>
 type AccentIconButtonVariant = 'secondary-accent' | 'ghost-accent'
