@@ -373,6 +373,35 @@ def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
     assert page.total == 1
 
 
+def test_published_filter_only_matches_versioned_apps_with_a_published_version(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    published = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Published")
+    draft_only = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Draft only")
+    persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
+    workflow = Workflow(
+        id=str(uuid4()),
+        tenant_id=WORKSPACE,
+        app_id=published.id,
+        type=WorkflowType.WORKFLOW,
+        version="2026-11-06 00:00:00",
+        graph=json.dumps({"nodes": [], "edges": []}),
+        _features="{}",
+        created_by=ACTOR,
+    )
+    sqlite_session.add(workflow)
+    published.workflow_id = workflow.id
+    sqlite_session.commit()
+
+    published_page = repository.list_apps(CONTEXT, AppListParams(published=True))
+    draft_page = repository.list_apps(CONTEXT, AppListParams(published=False))
+
+    assert [app.id for app in published_page.data] == [published.id]
+    assert [app.id for app in draft_page.data] == [draft_only.id]
+    assert published_page.total == 1
+    assert draft_page.total == 1
+
+
 def test_trace_settings_default(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
     app = persist_app(sqlite_session)
     assert repository.get_trace(CONTEXT, app.id) == AppTraceSettings()

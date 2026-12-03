@@ -73,6 +73,7 @@ class AppListParams(AppListBaseParams):
     status: str | None = None
     openapi_visible: bool = False
     agent_is_published: bool | None = None
+    published: bool | None = None
 
 
 class StarredAppListParams(AppListBaseParams):
