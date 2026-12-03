@@ -1,0 +1,68 @@
+---
+title: Breadcrumb
+description: A navigation landmark that shows where the current page sits in a hierarchy.
+---
+
+<Demo src="./demos/hero.tsx" />
+
+## Usage guidelines
+
+- Use `Breadcrumb` to show the path from a top-level section to the current page, such as a document inside a knowledge base. Use `Tabs` to switch between sibling views and `Pagination` to move through a long list.
+- Name the landmark with `aria-label` or `aria-labelledby`; the types require exactly one. Pass the consumer's localized text.
+- End the trail with `BreadcrumbPage` for static current text. When the current item stays clickable, use `BreadcrumbLink` with `aria-current="page"` instead.
+- Place a `BreadcrumbSeparator` between items. It renders a decorative `/` that assistive technology skips; pass children to swap the glyph.
+- Route links through `BreadcrumbLink` with `render`, for example a router link. The rendered component must forward props and its ref to an anchor.
+- The component does not infer routes, truncate or collapse. Constrain an item's width and truncate its text, or move ancestors into a `Menu`, at the call site.
+
+## Anatomy
+
+```tsx
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@langgenius/dify-ui/breadcrumb'
+```
+
+```tsx
+<Breadcrumb>
+  <BreadcrumbList>
+    <BreadcrumbItem>
+      <BreadcrumbLink />
+    </BreadcrumbItem>
+    <BreadcrumbSeparator />
+    <BreadcrumbItem>
+      <BreadcrumbPage />
+    </BreadcrumbItem>
+  </BreadcrumbList>
+</Breadcrumb>
+```
+
+`BreadcrumbList` sets the row layout and typography; set a text class on it to restyle every item together.
+
+## Examples
+
+### Current page as a link
+
+The last item keeps its link and marks itself with `aria-current="page"`, so it stays focusable and clickable.
+
+<Demo src="./demos/current-link.tsx" />
+
+### Truncated label
+
+Constrain an ancestor item with a max width and truncate the text inside its link. The link keeps its full accessible name and focus ring. Keep the current page untruncated.
+
+<Demo src="./demos/truncated-label.tsx" />
+
+### Collapsed ancestors
+
+Collapse the middle of a deep path into a `Menu`, keeping the first item and the last two in place. The trigger carries its own accessible name, and each hidden ancestor stays a link through `MenuLinkItem`.
+
+<Demo src="./demos/collapsed-ancestors.tsx" />
+
+## API reference
+
+<ApiReference module="breadcrumb" />

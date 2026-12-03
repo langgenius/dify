@@ -33,7 +33,7 @@ export function DialogHeroDemo() {
         </DialogBody>
         <DialogFooter>
           <DialogClose render={<Button />}>Skip for now</DialogClose>
-          <Button variant="primary">Start setup</Button>
+          <DialogClose render={<Button variant="primary" />}>Start setup</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,6 +1,8 @@
+import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -11,22 +13,27 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import * as React from 'react'
 
-function archiveApp() {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, 1200)
+function archiveApp({ fail }: { fail: boolean }) {
+  return new Promise<void>((resolve, reject) => {
+    setTimeout(() => (fail ? reject(new Error('Archive failed')) : resolve()), 1200)
   })
 }
 
 export function DialogAsyncCloseDemo() {
   const [open, setOpen] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
   const [isPending, startTransition] = React.useTransition()
 
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && isPending) details.cancel()
-        else setOpen(nextOpen)
+        if (!nextOpen && isPending) {
+          details.cancel()
+          return
+        }
+        if (nextOpen) setError(null)
+        setOpen(nextOpen)
       }}
     >
       <DialogTrigger render={<Button />}>Archive app</DialogTrigger>
@@ -37,6 +44,13 @@ export function DialogAsyncCloseDemo() {
             The app stops serving requests. You can restore it from the archive at any time.
           </DialogDescription>
         </DialogHeader>
+        {error && (
+          <DialogBody>
+            <Alert type="error">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          </DialogBody>
+        )}
         <DialogFooter>
           <DialogClose render={<Button disabled={isPending} />}>Cancel</DialogClose>
           <Button
@@ -44,8 +58,13 @@ export function DialogAsyncCloseDemo() {
             loading={isPending}
             onClick={() => {
               startTransition(async () => {
-                await archiveApp()
-                setOpen(false)
+                try {
+                  // The first attempt fails so the demo shows the retry path.
+                  await archiveApp({ fail: error === null })
+                  startTransition(() => setOpen(false))
+                } catch {
+                  startTransition(() => setError('The app could not be archived. Try again.'))
+                }
               })
             }}
           >

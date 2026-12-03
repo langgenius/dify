@@ -1,0 +1,58 @@
+---
+title: Checkbox
+description: A checkbox for one boolean field value, with an indeterminate state.
+---
+
+<Demo src="./demos/hero.tsx" />
+
+## Usage guidelines
+
+- Use `Checkbox` for one boolean field value saved with its form, or for one option inside `CheckboxGroup`. Use `CheckboxGroup` for several values from a visible set, `Switch` for an on/off setting that takes effect immediately, and `Toggle` for the pressed state of a button.
+- Label the checkbox with a visible `FieldLabel` that wraps it, so clicking the text toggles it. Use `aria-label` only when no visible label exists, because a non-blank `aria-label` overrides the associated label.
+- Use `indeterminate` when the checkbox summarizes a partial selection. It is controlled by the owner, which clears it once the user decides. Inside `CheckboxGroup`, a `parent` checkbox derives the mixed state on its own.
+- `Checkbox` renders a `<span>` with a hidden `<input>` beside it. Set `name`, `value` and `uncheckedValue` for native form submission.
+- Use `disabled` for a value the user cannot change, and say why in `FieldDescription`. `readOnly` keeps the value visible and focusable without allowing changes.
+
+## Anatomy
+
+```tsx
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
+```
+
+```tsx
+<Field>
+  <FieldLabel>
+    <Checkbox />
+    Label
+  </FieldLabel>
+  <FieldDescription />
+</Field>
+```
+
+`Checkbox` owns its indicator: a check mark when checked and a dash when indeterminate.
+
+## Examples
+
+### Indeterminate
+
+`indeterminate` shows the mixed state and sets `aria-checked="mixed"`. The owner turns it off when the user picks a side.
+
+<Demo src="./demos/indeterminate.tsx" />
+
+### Disabled
+
+Set `disabled` on `Field` to disable the checkbox and its label together. The description explains why the value is fixed.
+
+<Demo src="./demos/disabled.tsx" />
+
+## Keyboard
+
+| Key     | Action                                                           |
+| ------- | ---------------------------------------------------------------- |
+| `Space` | Toggles the focused checkbox.                                    |
+| `Tab`   | Moves focus to the next control. A disabled checkbox is skipped. |
+
+## API reference
+
+<ApiReference module="checkbox" />

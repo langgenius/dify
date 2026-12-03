@@ -20,6 +20,9 @@ export function ButtonVariantsDemo() {
         <Button variant="secondary" tone="destructive">
           Remove member
         </Button>
+        <Button variant="tertiary" tone="destructive">
+          Revoke
+        </Button>
         <Button variant="ghost" tone="destructive">
           Discard
         </Button>

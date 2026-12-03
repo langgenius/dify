@@ -19,6 +19,7 @@ type Region = (typeof regions)[number]['value']
 
 export function SelectTypedValueDemo() {
   const [region, setRegion] = React.useState<Region>('us-east')
+  const regionLabel = regions.find((item) => item.value === region)?.label
 
   return (
     <div className="flex flex-col items-start gap-2">
@@ -41,7 +42,7 @@ export function SelectTypedValueDemo() {
           ))}
         </SelectContent>
       </Select>
-      <p className="system-xs-regular text-text-tertiary">Deploying to {region}</p>
+      <p className="system-xs-regular text-text-tertiary">Deploying to {regionLabel}</p>
     </div>
   )
 }

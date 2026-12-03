@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import * as React from 'react'
 
 const providers = [
   {
@@ -38,16 +39,18 @@ export function SelectGroupsDemo() {
       </SelectTrigger>
       <SelectContent>
         {providers.map((provider, index) => (
-          <SelectGroup key={provider.name}>
+          <React.Fragment key={provider.name}>
             {index > 0 && <SelectSeparator />}
-            <SelectGroupLabel>{provider.name}</SelectGroupLabel>
-            {provider.models.map((model) => (
-              <SelectItem key={model.value} value={model.value} disabled={model.disabled}>
-                <SelectItemText>{model.label}</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-            ))}
-          </SelectGroup>
+            <SelectGroup>
+              <SelectGroupLabel>{provider.name}</SelectGroupLabel>
+              {provider.models.map((model) => (
+                <SelectItem key={model.value} value={model.value} disabled={model.disabled}>
+                  <SelectItemText>{model.label}</SelectItemText>
+                  <SelectItemIndicator />
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </React.Fragment>
         ))}
       </SelectContent>
     </Select>

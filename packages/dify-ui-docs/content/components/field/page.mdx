@@ -1,0 +1,73 @@
+---
+title: Field
+description: A form row that ties one control to its label, description and error.
+---
+
+<Demo src="./demos/hero.tsx" />
+
+## Usage guidelines
+
+- Use `Field` when one control needs a shared `name`, a label, a description, validation or an error. Group several related controls with [`Fieldset`](/components/fieldset), and submit fields together with a [`Form`](/components/form).
+- A `Field` describes one control. A composite that renders its own controls, such as a picker with controls in its popup, does not go inside one.
+- Name the control with a visible `FieldLabel`: text inputs, `Textarea`, input-based `Combobox` and `Autocomplete`, a single `Checkbox`, `Switch` and `NumberField`. `Select`, `Slider` and the date and time pickers use their own label parts. A `placeholder` or a tooltip is never the only name.
+- `FieldDescription` and `FieldError` describe the control through `aria-describedby`. Do not add a second label or a competing description to the control.
+- Set `name` on the `Field`. It keys the value in the submitted form values and the server errors that `Form` maps back to the field.
+- Pick one source of validity per rule: native constraint attributes such as `required`, `type` and `minLength`; a `validate` function; or `Form` `errors` from the server. When application code owns validity, set `invalid` on the `Field` and render `FieldError match` only while it is invalid.
+
+See the [forms guide](/guides/forms) for the full model.
+
+## Anatomy
+
+```tsx
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldItem,
+  FieldLabel,
+  FieldValidity,
+} from '@langgenius/dify-ui/field'
+import { Input } from '@langgenius/dify-ui/input'
+```
+
+```tsx
+<Field>
+  <FieldLabel />
+  <Input />
+  <FieldDescription />
+  <FieldError />
+  <FieldValidity />
+</Field>
+```
+
+The control is any dify-ui form control, such as `Input`, `Textarea`, `Checkbox` or `Switch`; it reads its ID, name and validity from the surrounding `Field`. `FieldItem` wraps each checkbox or radio option inside a group, see [Fieldset](/components/fieldset). `FieldValidity` passes the current validity state to a render function for custom feedback.
+
+## Examples
+
+### Errors for native constraints
+
+Native attributes set the control's validity. Each `FieldError` with a `match` key shows for one `ValidityState` flag, so the message stays in your own words. With `validationMode="onBlur"` the field validates when focus leaves it, and typing hides the error until the next blur. A `required` control is not marked until the user empties it or the form is submitted, and browsers apply `minLength` only to text the user typed.
+
+<Demo src="./demos/constraints.tsx" />
+
+### Custom validation
+
+`validate` runs after the native constraints pass. Return a message for an invalid value and `null` for a valid one; a `FieldError` without children shows the returned message. This field uses `validationMode="onChange"`, so it checks every keystroke: try `sys` or `User Query`. Add `validationDebounceTime` when the check is a request.
+
+<Demo src="./demos/custom-validation.tsx" />
+
+### Validity owned by the application
+
+When a form library or other application code decides validity, pass `invalid` to the `Field` and render `FieldError` with `match` while the field is invalid. `match` without a validity key shows the message regardless of state, so the condition belongs to the application. Replace the key here to clear the error.
+
+<Demo src="./demos/external-invalid.tsx" />
+
+### Checkbox or switch label
+
+For a single checkbox or switch, wrap the control in `FieldLabel` so the whole label toggles it. The description still describes the control.
+
+<Demo src="./demos/switch.tsx" />
+
+## API reference
+
+<ApiReference module="field" />

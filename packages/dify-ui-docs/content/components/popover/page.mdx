@@ -1,0 +1,76 @@
+---
+title: Popover
+description: A floating panel anchored to a trigger for explanatory, structured or interactive content.
+---
+
+<Demo src="./demos/hero.tsx" />
+
+## Usage guidelines
+
+- Use `Popover` for explanatory, structured or interactive content that users must reach on touch and with assistive technology. Use `Tooltip` for a short visual hint on a control that already has its own action and name, `Infotip` when an information icon only opens an explanation, `PreviewCard` for a non-interactive preview of a link destination, and `Dialog` when the task needs a modal surface with focus containment and scroll locking.
+- Give the popup a `PopoverTitle`; it names the dialog role the popup exposes. Add a `PopoverDescription` when a sentence of context helps.
+- Name the trigger. Visible text names a text trigger; an icon-only trigger renders `IconButton` through `render` and carries its own `aria-label`.
+- Put a dedicated opener under the root as `PopoverTrigger`. When the trigger has to live outside the root, connect both with a handle from `createPopoverHandle`; `handle.open(triggerId)` opens the popover anchored to the registered trigger with that `id`.
+- Several triggers can share one root. Each trigger passes its item as `payload`, and the root's function child reads the payload of the trigger that opened it.
+- Control `open` only when another owner must observe or coordinate the open state. Analytics or cleanup alone does not need a controlled root.
+- `openOnHover` adds hover on top of click and keyboard. Content that matters still has to work for users who never hover.
+- Use `PopoverClose` with `render` for actions that finish the task, such as Cancel or Send.
+
+## Anatomy
+
+```tsx
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
+```
+
+```tsx
+<Popover>
+  <PopoverTrigger />
+  <PopoverContent>
+    <PopoverTitle />
+    <PopoverDescription />
+    <PopoverClose />
+  </PopoverContent>
+</Popover>
+```
+
+`PopoverContent` bundles the portal, positioner and styled popup and takes `side`, `align` and their offsets. Compose `PopoverPortal`, `PopoverPositioner` and `PopoverPopup` directly, with `PopoverBackdrop`, `PopoverArrow` or `PopoverViewport`, only when a surface needs more than those options.
+
+## Examples
+
+### Opening on hover
+
+`openOnHover` on the trigger also opens the popover on hover after `delay`. Click, tap and keyboard still open it.
+
+<Demo src="./demos/open-on-hover.tsx" />
+
+### Trigger outside the root
+
+The trigger sits in a toolbar while the root lives elsewhere, connected by a shared handle. The button in the hint calls `handle.open(triggerId)` to open the popover anchored to the toolbar trigger.
+
+<Demo src="./demos/detached-trigger.tsx" />
+
+### Multiple triggers
+
+One root serves several triggers. Each trigger carries its item as `payload`, and the popover anchors to the trigger that opened it.
+
+<Demo src="./demos/multiple-triggers.tsx" />
+
+## Keyboard
+
+| Key              | Action                                                                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Enter`, `Space` | Opens the popover from a focused trigger and moves focus to the first control inside it.                                            |
+| `Tab`            | Moves to the next control in the popover. Past the last control, closes the popover and continues to the element after the trigger. |
+| `Shift` + `Tab`  | Moves to the previous control. From the first control, returns focus to the trigger and keeps the popover open.                     |
+| `Escape`         | Closes the popover and returns focus to the trigger.                                                                                |
+
+## API reference
+
+<ApiReference module="popover" />

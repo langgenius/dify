@@ -60,7 +60,7 @@ Long content scrolls inside `DialogBody` while the header and footer stay in pla
 
 ### Closing after a request
 
-Control `open` to close the dialog when an async action succeeds. While the request is pending, `onOpenChange` cancels the close so the outcome stays visible.
+Control `open` to close the dialog when an async action succeeds. While the request is pending, `onOpenChange` cancels the close so the outcome stays visible. A failed request keeps the dialog open with the error so the user can retry; the first attempt in this demo fails.
 
 <Demo src="./demos/async-close.tsx" />
 

@@ -1,0 +1,62 @@
+---
+title: Fieldset
+description: A native fieldset that names a group of related form controls.
+---
+
+<Demo src="./demos/hero.tsx" />
+
+## Usage guidelines
+
+- Use `Fieldset` when one question is answered by several controls: a checkbox or radio group, a multi-thumb slider, or a section of related inputs. A single control uses [`Field`](/components/field) alone.
+- Name the group with `FieldsetLegend`, and keep a label on every control in it. For checkbox and radio options, wrap each option in a `FieldItem` with its own `FieldLabel`.
+- Render the group primitive through `render`, as in `render={<CheckboxGroup />}`, so the group element carries the legend name. Pass `value`, `defaultValue`, `disabled` and change handlers to the group primitive; `Fieldset` owns the semantics, not the state.
+- Every `Radio` belongs to a `RadioGroup`. Do not render a standalone `Radio`.
+- Wrap a checkbox or radio group in a `Field` with a `name` when the group is one form value. The `Field` submits the selected values and carries the group's `validate` and `FieldError`; see [Form](/components/form) for the flow.
+
+## Anatomy
+
+```tsx
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+```
+
+```tsx
+<Field>
+  <Fieldset render={<CheckboxGroup />}>
+    <FieldsetLegend />
+    <FieldItem>
+      <FieldLabel>
+        <Checkbox />
+      </FieldLabel>
+    </FieldItem>
+  </Fieldset>
+</Field>
+```
+
+A section of separate inputs uses `Fieldset` without `render` and without an outer `Field`; each input keeps its own `Field`.
+
+## Examples
+
+### Radio options with descriptions
+
+A `FieldItem` scopes a label and a description to one option, so each radio is named by its label and described by its own text. Arrow keys move the selection inside the `RadioGroup`.
+
+<Demo src="./demos/radio-group.tsx" />
+
+### Section of related inputs
+
+A plain `Fieldset` groups separate fields under one legend. Each input keeps its own `Field`, label and error.
+
+<Demo src="./demos/section.tsx" />
+
+### Disabled group
+
+Disable the options through the group primitive. A `FieldDescription` in the outer `Field` explains why and describes every option.
+
+<Demo src="./demos/disabled.tsx" />
+
+## API reference
+
+<ApiReference module="fieldset" />

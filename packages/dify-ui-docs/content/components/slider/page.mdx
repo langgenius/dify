@@ -1,0 +1,78 @@
+---
+title: Slider
+description: A track and thumb that picks a number or range by dragging.
+---
+
+<Demo src="./demos/hero.tsx" />
+
+## Usage guidelines
+
+- Use `Slider` for a number or range picked by dragging, where the approximate position matters more than an exact value. Use `NumberField` for exact numbers.
+- Name the slider with `SliderLabel`. In a range slider, also give each `SliderThumb` an `aria-label` so the two thumbs are distinguishable.
+- Show the current value with `SliderValue` when the number matters to the decision. Format it with the root `format` option rather than formatting text by hand, and pass the app language to `locale`; without it, units and separators follow the browser's runtime locale.
+- Set `step` to the precision the value needs; keyboard and pointer changes snap to it. `largeStep` sets the jump for `PageUp`, `PageDown` and `Shift` with an arrow key. It defaults to `10`, so set it for small ranges.
+- Pass a tuple to `value` or `defaultValue` for a range and type the root, such as `Slider<readonly [number, number]>`, so `onValueChange` receives the same shape.
+
+## Anatomy
+
+```tsx
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderLabel,
+  SliderThumb,
+  SliderTrack,
+  SliderValue,
+} from '@langgenius/dify-ui/slider'
+```
+
+```tsx
+<Slider>
+  <SliderLabel />
+  <SliderValue />
+  <SliderControl>
+    <SliderTrack>
+      <SliderIndicator />
+      <SliderThumb />
+    </SliderTrack>
+  </SliderControl>
+</Slider>
+```
+
+`SliderControl` is the pointer area, `SliderIndicator` fills the selected part of the track, and each `SliderThumb` renders a native range input.
+
+## Examples
+
+### Range
+
+Render one `SliderThumb` per value with its `index` and an `aria-label`. `SliderValue` shows both ends, formatted by `format` in the given `locale`.
+
+<Demo src="./demos/range.tsx" />
+
+### Step and large step
+
+A fine `step` keeps arrow keys precise, while `largeStep` moves in coarser jumps.
+
+<Demo src="./demos/step.tsx" />
+
+### Disabled
+
+`disabled` on the root dims every part and ignores pointer and keyboard input. Wrap the slider in `Field` and say why it is locked with `FieldDescription`, which stays readable and becomes the thumb's accessible description.
+
+<Demo src="./demos/disabled.tsx" />
+
+## Keyboard
+
+| Key                      | Action                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| `ArrowRight`, `ArrowUp`  | Increases the focused thumb by one `step`.                                                 |
+| `ArrowLeft`, `ArrowDown` | Decreases the focused thumb by one `step`.                                                 |
+| `Shift` + arrow key      | Changes the focused thumb by `largeStep`.                                                  |
+| `PageUp`, `PageDown`     | Increases or decreases by `largeStep`.                                                     |
+| `Home`, `End`            | Moves the focused thumb to the minimum or maximum. A range thumb stops at the other thumb. |
+| `Tab`                    | Moves focus between thumbs, then out of the slider.                                        |
+
+## API reference
+
+<ApiReference module="slider" />
