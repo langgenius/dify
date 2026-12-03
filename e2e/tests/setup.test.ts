@@ -53,22 +53,26 @@ describe('middleware diagnostics', () => {
     expect(await readFile(logFile, 'utf8')).toContain('invocation failed\nredis |')
   })
 
-  it.each(['compose', 'file'])(
-    'warns without aborting cleanup when %s collection fails',
-    async (failure) => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const composeError = new Error('Compose unavailable')
-      const logFilePath =
-        failure === 'compose' ? path.join(logDir, 'cucumber-middleware.log') : logDir
-      if (failure === 'compose') vi.mocked(runCommandOrThrow).mockRejectedValue(composeError)
-      else vi.mocked(runCommandOrThrow).mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' })
+  it('warns without aborting cleanup when docker compose log collection fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const composeError = new Error('Compose unavailable')
+    vi.mocked(runCommandOrThrow).mockRejectedValue(composeError)
 
-      await expect(captureMiddlewareLogs(logFilePath)).resolves.toBeUndefined()
-      expect(warn).toHaveBeenCalledWith(
-        'Failed to capture middleware logs:',
-        failure === 'compose' ? composeError : expect.objectContaining({ code: 'EISDIR' }),
-      )
-      if (failure === 'compose') expect(warn.mock.calls[0]?.[1]).toBe(composeError)
-    },
-  )
+    await expect(
+      captureMiddlewareLogs(path.join(logDir, 'cucumber-middleware.log')),
+    ).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith('Failed to capture middleware logs:', composeError)
+    expect(warn.mock.calls[0]?.[1]).toBe(composeError)
+  })
+
+  it('warns without aborting cleanup when writing the middleware log file fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(runCommandOrThrow).mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' })
+
+    await expect(captureMiddlewareLogs(logDir)).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(
+      'Failed to capture middleware logs:',
+      expect.objectContaining({ code: 'EISDIR' }),
+    )
+  })
 })
