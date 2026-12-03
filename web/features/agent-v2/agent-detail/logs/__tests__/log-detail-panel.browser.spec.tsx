@@ -29,6 +29,7 @@ import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { installFakeApi } from '@/test/fake-api'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogDetailPanel } from '../components/log-detail-panel'
 import { AgentLogsPage } from '../page'
 
@@ -402,17 +403,20 @@ it('shows saved thinking-only content when opening and reopening a historical co
 
   const i18n = await createTestI18n()
   const { queryClient } = createConsoleQueryWrapper()
+  const { wrapper: UrlState } = createNuqsTestWrapper()
   onTestFinished(() => {
     queryClient.clear()
   })
 
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <I18nextProvider i18n={i18n}>
-        <div style={{ width: 1200, height: 760 }}>
-          <AgentLogsPage agentId={TEST_AGENT_ID} />
-        </div>
-      </I18nextProvider>
+      <UrlState>
+        <I18nextProvider i18n={i18n}>
+          <div style={{ width: 1200, height: 760 }}>
+            <AgentLogsPage agentId={TEST_AGENT_ID} />
+          </div>
+        </I18nextProvider>
+      </UrlState>
     </QueryClientTestProvider>,
   )
 

@@ -36,6 +36,15 @@ describe('replaceLoginRedirect', () => {
     },
   )
 
+  it.each(['', '/console'])('navigates to a CSV download directly with basePath %s', (basePath) => {
+    const href = `${basePath}/log-exports/cc92669f-d4ce-4799-8cc3-6ec9eed35c35/workflow/7e1a04c1-db70-4b2c-8339-a0059a999bc1/01929139-f338-7ee9-9a54-0f37d0271ab4?auth_retry=1`
+
+    replaceLoginRedirect({ kind: 'internal', href }, routerReplace, basePath)
+
+    expect(locationReplace).toHaveBeenCalledWith(href)
+    expect(routerReplace).not.toHaveBeenCalled()
+  })
+
   it('should replace the browser location for an absolute target', () => {
     replaceLoginRedirect(
       { kind: 'absolute', href: 'https://cloud.dify.ai/apps' },

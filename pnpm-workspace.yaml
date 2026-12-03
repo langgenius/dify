@@ -61,11 +61,8 @@ catalog:
   '@storybook/addon-a11y': 10.6.8
   '@storybook/addon-docs': 10.6.8
   '@storybook/addon-links': 10.6.8
-  '@storybook/addon-onboarding': 10.6.8
   '@storybook/addon-themes': 10.6.8
   '@storybook/addon-vitest': 10.6.8
-  '@storybook/nextjs-vite': 10.6.8
-  '@storybook/react': 10.6.8
   '@storybook/react-vite': 10.6.8
   '@streamdown/math': 1.0.4
   '@svgdotjs/svg.js': 3.2.8
@@ -277,9 +274,6 @@ overrides:
   # PDF previews render in the browser and do not need PDF.js's native Node canvas.
   'pdfjs-dist@4.4.168>canvas:optional': '-'
   'rehype-katex@7.0.1>katex': 0.19.1
-  safer-buffer: npm:@nolyfill/safer-buffer@^1.0.44
-  # The matching patch uses Vite 8's native TS path resolver exclusively.
-  'vite-plugin-storybook-nextjs@10.6.8>vite-tsconfig-paths': '-'
   vite@*: 'catalog:'
   vitest@*: 'catalog:'
 packages:
@@ -293,9 +287,6 @@ patchedDependencies:
   # re-enable a skipped query, and give skipped queries their own key (middleapi/orpc#2210).
   # Drop when an oRPC release ships both; see web/service/console/__tests__/skip-token.spec.ts.
   '@orpc/tanstack-query@1.16.4': patches/@orpc__tanstack-query@1.16.4.patch
-  # Vite 8 replaces the legacy path resolver. Reassess this patch and its paired
-  # dependency-removal override together when upgrading Storybook.
-  vite-plugin-storybook-nextjs@10.6.8: patches/vite-plugin-storybook-nextjs@10.6.8.patch
 peerDependencyRules:
   allowAny:
     - vitest

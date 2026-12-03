@@ -27,8 +27,6 @@ const config: KnipConfig = {
         '**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,css,mdx}!',
         '!**/__mocks__/**!',
         '!**/__tests__/**!',
-        '!**/*.stories.{js,jsx,ts,tsx,mdx}!',
-        '!.storybook/**!',
         '!plugins/**!',
         '!test/**!',
         '!vitest.browser.setup.ts!',
@@ -36,7 +34,7 @@ const config: KnipConfig = {
       ],
       ignore: ['public/**'],
       ignoreFiles: ['i18n/locale-resources/*.ts'],
-      ignoreDependencies: ['@iconify-json/*', '@storybook/addon-onboarding'],
+      ignoreDependencies: ['@iconify-json/*'],
     },
     'packages/dev-proxy': {
       // Paired with `vite-plus` (`vp pack` / `vp test`) via catalog override.
