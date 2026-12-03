@@ -196,6 +196,60 @@ it('polls the fixed anchor, cancels its latest retry child, and gives completion
   expect(api.read).toHaveBeenCalledTimes(2)
 })
 
+const endedWarning = 'Dify stopped waiting. The external task may still be running.'
+
+it.each([
+  {
+    cancellationState: 'confirmed',
+    expectedStatus: 'Stopped',
+    expectedDescription: 'The agent stopped this test. Actions it already took aren’t undone.',
+    expectedAnnouncement: 'Stopped',
+    errorCode: 'external_task_canceled',
+    resultMessage: 'The agent confirmed cancellation. Actions already taken are not undone.',
+  },
+  {
+    cancellationState: 'unconfirmed',
+    expectedStatus: 'Ended',
+    expectedDescription: endedWarning,
+    expectedAnnouncement: endedWarning,
+    errorCode: 'cancellation_unconfirmed',
+    resultMessage: 'Dify could not confirm cancellation. The external task may still be running.',
+  },
+])(
+  'shows the matching status and result when cancellation is $cancellationState',
+  async ({
+    cancellationState,
+    expectedStatus,
+    expectedDescription,
+    expectedAnnouncement,
+    errorCode,
+    resultMessage,
+  }) => {
+    await renderTestPanel()
+    api.cancel.mockImplementationOnce(() => {
+      api.read.mockResolvedValue(
+        testResult('ended', {
+          metadata: { ...testResult().metadata, cancellation_state: cancellationState },
+          error_code: errorCode,
+          error_message: resultMessage,
+        }),
+      )
+      return { result: 'requested' }
+    })
+    await openAndRun()
+    await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+
+    await expect.element(status().getByText(expectedStatus, { exact: true })).toBeVisible()
+    await expect.element(status().getByText(expectedDescription, { exact: true })).toBeVisible()
+    await expect
+      .element(panel().getByRole('tabpanel', { name: 'Result' }).getByText(resultMessage))
+      .toBeVisible()
+    expect(panel().element().querySelector('[aria-live="polite"]')).toHaveTextContent(
+      expectedAnnouncement,
+    )
+  },
+)
+
 it('localizes a bare gateway error and recovers the identical request even if execution is later disabled', async () => {
   const rendered = await renderTestPanel(testOverview(true))
   api.start

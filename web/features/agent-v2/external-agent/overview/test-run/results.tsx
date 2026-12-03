@@ -11,8 +11,15 @@ import { TestAgentOutputValue } from './result-output'
 const isTokenCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0
 
-export function TestAgentCompletionAnnouncement({ status }: { status?: TestAgentRun['status'] }) {
+function getDisplayStatus(run: TestAgentRun): TestAgentRun['status'] {
+  if (run.status === 'ended' && run.result?.metadata.cancellation_state === 'confirmed')
+    return 'stopped'
+  return run.status
+}
+
+export function TestAgentCompletionAnnouncement({ run }: { run: TestAgentRun | null }) {
   const { t } = useTranslation(['agentRoster'])
+  const status = run && getDisplayStatus(run)
   const message =
     status === 'succeeded'
       ? t(($) => $['external.overview.testRun.finishedToast'])
@@ -41,16 +48,15 @@ export function TestAgentResults({
   onTabChange: (tab: TestAgentResultTab) => void
 }) {
   const { t, i18n } = useTranslation(['agentRoster', 'common'])
-  const succeeded = run.status === 'succeeded'
-  const failed = run.status === 'failed' || run.status === 'error'
-  const stopping = run.status === 'stopping'
-  const stopped = run.status === 'stopped'
-  const ended = run.status === 'ended'
+  const status = getDisplayStatus(run)
+  const succeeded = status === 'succeeded'
+  const failed = status === 'failed' || status === 'error'
+  const stopping = status === 'stopping'
+  const stopped = status === 'stopped'
+  const ended = status === 'ended'
   const completed = succeeded || failed || stopped || ended
   const replyError =
-    run.status === 'failed' && !run.errorMessage
-      ? externalAgentReplyError(run.result, t)
-      : undefined
+    status === 'failed' && !run.errorMessage ? externalAgentReplyError(run.result, t) : undefined
   const labels = {
     running: t(($) => $['external.overview.testRun.running']),
     stopping: t(($) => $['external.overview.testRun.stopping']),
@@ -77,7 +83,7 @@ export function TestAgentResults({
   return (
     <div className="flex shrink-0 flex-col gap-4">
       <StatusContainer
-        status={failed ? 'failed' : stopping ? 'running' : ended ? 'stopped' : run.status}
+        status={failed ? 'failed' : stopping ? 'running' : ended ? 'stopped' : status}
         announceChanges={false}
       >
         <dl className="relative grid grid-cols-3 gap-2">
@@ -96,7 +102,7 @@ export function TestAgentResults({
                   succeeded ? 'success' : failed ? 'error' : stopped || ended ? 'warning' : 'normal'
                 }
               />
-              {labels[run.status]}
+              {labels[status]}
             </dd>
           </div>
           {(completed || stopping) && (
