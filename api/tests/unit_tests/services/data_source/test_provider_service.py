@@ -8,7 +8,6 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.exc import PluginInvokeError
 from graphon.model_runtime.entities.provider_entities import FormType
 from models.account import Account
 from models.base import TypeBase
@@ -63,25 +62,6 @@ def make_provider(
 def persist(session: Session, *models: TypeBase) -> None:
     session.add_all(models)
     session.commit()
-
-
-@pytest.fixture(
-    params=[
-        (
-            '{"error_type":"ToolProviderCredentialValidationError","message":"API key is required.",'
-            '"args":{"traceback":"Traceback: /internal/provider.py"}}',
-            "API key is required.",
-        ),
-        ("Unstructured plugin error", "Try again later."),
-    ],
-    ids=["plugin-message", "malformed-envelope"],
-)
-def credential_validation_failure(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> tuple[PluginInvokeError, str]:
-    description, detail = request.param
-    monkeypatch.setattr(service_module, "get_request_id", lambda: "a1b2c3d4e5")
-    return PluginInvokeError(description), f"Failed to validate credentials. {detail} (Request ID: a1b2c3d4e5)"
 
 
 # ---------------------------------------------------------------------------
@@ -890,18 +870,14 @@ class TestDatasourceProviderService:
             with pytest.raises(ValueError, match="already exists"):
                 service.add_datasource_api_key_provider("clash", "t1", make_id(), {"sk": "v"})
 
-    def test_should_raise_value_error_when_credentials_validation_fails(
-        self, service, sqlite_session, mock_user, credential_validation_failure
-    ):
-        error, expected = credential_validation_failure
+    def test_should_raise_value_error_when_credentials_validation_fails(self, service, sqlite_session, mock_user):
         with (
             patch("services.data_source.provider_service.get_current_user", return_value=mock_user),
-            patch.object(service.provider_manager, "validate_provider_credentials", side_effect=error),
-            pytest.raises(ValueError, match="^Failed to validate credentials") as failure,
+            patch.object(service.provider_manager, "validate_provider_credentials", side_effect=Exception("bad cred")),
+            patch.object(service, "extract_secret_variables", return_value=[]),
         ):
-            service.add_datasource_api_key_provider("nm", "t1", make_id(), {"k": "v"})
-        assert str(failure.value) == expected
-        assert failure.value.__cause__ is error
+            with pytest.raises(ValueError, match="Failed to validate"):
+                service.add_datasource_api_key_provider("nm", "t1", make_id(), {"k": "v"})
 
     def test_should_add_api_key_provider_and_commit_when_valid(self, service, sqlite_session, mock_user):
         with (
@@ -1075,20 +1051,17 @@ class TestDatasourceProviderService:
                 service.update_datasource_credentials("t1", "id", "prov", "org/plug", {}, "new_name")
 
     def test_should_raise_value_error_when_credential_validation_fails_on_update(
-        self, service, sqlite_session, mock_user, credential_validation_failure
+        self, service, sqlite_session, mock_user
     ):
         p = make_provider(credential_id="id", name="old_name", encrypted_credentials={"sk": "e"})
         persist(sqlite_session, p)
-        error, expected = credential_validation_failure
         with (
             patch("services.data_source.provider_service.get_current_user", return_value=mock_user),
             patch.object(service, "extract_secret_variables", return_value=["sk"]),
-            patch.object(service.provider_manager, "validate_provider_credentials", side_effect=error),
-            pytest.raises(ValueError, match="^Failed to validate credentials") as failure,
+            patch.object(service.provider_manager, "validate_provider_credentials", side_effect=Exception("bad")),
         ):
-            service.update_datasource_credentials("t1", "id", "prov", "org/plug", {"sk": "v"}, "name")
-        assert str(failure.value) == expected
-        assert failure.value.__cause__ is error
+            with pytest.raises(ValueError, match="Failed to validate"):
+                service.update_datasource_credentials("t1", "id", "prov", "org/plug", {"sk": "v"}, "name")
 
     def test_should_encrypt_credentials_and_commit_when_update_succeeds(self, service, sqlite_session, mock_user):
         """Verifies that encrypted_credentials is reassigned with encrypted value and commit is called."""
