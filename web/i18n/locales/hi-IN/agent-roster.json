@@ -112,6 +112,7 @@
   "external.filters.disabled": "अक्षम",
   "external.filters.enabled": "सक्षम",
   "external.filters.label": "बाहरी एजेंट की स्थिति",
+  "external.list.noAccess": "आपकी वर्कस्पेस भूमिका बाहरी एजेंट देखने की अनुमति नहीं देती।",
   "external.monitoring.allApps": "सभी ऐप्स",
   "external.monitoring.apps": "ऐप्स",
   "external.monitoring.averageCallDuration": "कॉल की औसत अवधि",
