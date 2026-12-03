@@ -31,7 +31,7 @@ it('expands and collapses loop details with the keyboard and returns to the summ
   header.focus()
   await user.keyboard('{Enter}')
   expect(header).toHaveAttribute('aria-expanded', 'true')
-  const editor = (await screen.findByRole('textbox')) as HTMLTextAreaElement
+  const editor = await screen.findByRole<HTMLTextAreaElement>('textbox')
   expect(editor).toHaveAttribute('readonly')
   expect(JSON.parse(editor.value)).toEqual({
     item: 'alpha',
@@ -69,7 +69,7 @@ it.each([
       />,
     )
     await user.click(screen.getByRole('button', { name: /workflow.singleRun.loop 1/ }))
-    const editor = (await screen.findByRole('textbox')) as HTMLTextAreaElement
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox')
     expect(editor).toHaveAttribute('readonly')
     expect(JSON.parse(editor.value)).toEqual({
       item: expected,

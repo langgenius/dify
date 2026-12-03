@@ -12,8 +12,8 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { consoleQuery } from '@/service/console'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../../store'
-import { formatWorkflowRunIdentifier } from '../../utils'
+import { useStore, useWorkflowStore } from '../../store/workflow'
+import { formatWorkflowRunIdentifier } from '../../utils/common'
 import UserInput from './user-input'
 
 function getFormattedChatList(messages: any[]) {

@@ -23,7 +23,7 @@ import {
   collaborationUpgradeOpenedAtom,
 } from '../collaboration/upgrade-state'
 import { getUserColor } from '../collaboration/utils/user-color'
-import { useHooksStore } from '../hooks-store'
+import { useHooksStore } from '../hooks-store/store'
 
 const OnlineUsers = () => {
   const { t } = useTranslation(['billing', 'workspaceMembers', 'workflowComments', 'workflow'])

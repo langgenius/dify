@@ -122,7 +122,7 @@ const ToolPicker: FC<Props> = ({
                 onValueChange={setQuery}
                 tags={tags}
                 onTagsChange={setTags}
-                placeholder={t(($) => $.searchTools, { ns: 'plugin' })!}
+                placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
               />
             </div>
             <div className="flex items-center justify-between bg-components-panel-bg px-3 pb-2">

@@ -34,7 +34,7 @@ function GraphState() {
   const edges = useEdges()
   return <output aria-label="Graph state">{JSON.stringify({ nodes, edges })}</output>
 }
-const readGraph = () => JSON.parse(screen.getByLabelText('Graph state').textContent!)
+const readGraph = () => JSON.parse(screen.getByLabelText('Graph state').textContent)
 function setup() {
   return renderWorkflowFlowComponent(
     <>

@@ -135,31 +135,34 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 vi.mock('@/app/components/explore/try-app', () => ({
   default: ({
+    open = true,
     canCreate = true,
     createButtonStepByStepTourTarget,
     onCreate,
     onClose,
   }: {
+    open?: boolean
     canCreate?: boolean
     createButtonStepByStepTourTarget?: string
     onCreate: () => void
     onClose: () => void
-  }) => (
-    <section aria-label="Template preview">
-      {canCreate && (
-        <button
-          type="button"
-          data-step-by-step-tour-target={createButtonStepByStepTourTarget}
-          onClick={onCreate}
-        >
-          Create from preview
+  }) =>
+    !open ? null : (
+      <section aria-label="Template preview">
+        {canCreate && (
+          <button
+            type="button"
+            data-step-by-step-tour-target={createButtonStepByStepTourTarget}
+            onClick={onCreate}
+          >
+            Create from preview
+          </button>
+        )}
+        <button type="button" onClick={onClose}>
+          Close preview
         </button>
-      )}
-      <button type="button" onClick={onClose}>
-        Close preview
-      </button>
-    </section>
-  ),
+      </section>
+    ),
 }))
 
 type AppFixture = RecommendedAppResponse & { app: RecommendedAppInfoResponse }

@@ -10,7 +10,7 @@ import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/que
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { renderWorkflowFlowComponent } from '../../../../__tests__/workflow-test-env'
-import { fullWorkflowAccessControl } from '../../../../hooks-store'
+import { fullWorkflowAccessControl } from '../../../../hooks-store/store'
 import { BlockEnum, NodeRunningStatus } from '../../../../types'
 import NodeControl from '../node-control'
 

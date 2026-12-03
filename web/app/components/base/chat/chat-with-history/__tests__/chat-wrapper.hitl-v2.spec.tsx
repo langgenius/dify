@@ -1,10 +1,10 @@
-import type { ChatConfig, ChatItemInTree } from '../../types'
+import type { ChatItemInTree } from '../../types'
 import type { ChatWithHistoryContextValue } from '../context'
-import type { AppData } from '@/models/share'
 import type { RecordedStreamCall } from '@/test/stream-recorder'
 import type { HumanInputFormData } from '@/types/workflow'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
@@ -101,8 +101,8 @@ const createContext = (
     mode: 'advanced-chat',
     custom_config: null,
     site: { title: 'Test Chat' },
-  } as AppData,
-  appParams: createChatConfigFixture() as ChatConfig,
+  },
+  appParams: createChatConfigFixture(),
   appMeta: { tool_icons: {} },
   currentConversationId: 'conversation-1',
   currentConversationItem: {
@@ -191,4 +191,170 @@ describe('ChatWithHistory human-input submission', () => {
       )
     },
   )
+
+  it('reconnects the paused workflow stream after StrictMode effect cleanup and submits', async () => {
+    renderWithConsoleQuery(
+      <StrictMode>
+        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
+        <ChatWithHistoryContext.Provider value={createContext('2')}>
+          <ChatWrapper />
+        </ChatWithHistoryContext.Provider>
+      </StrictMode>,
+    )
+    const user = userEvent.setup()
+
+    await user.type(await screen.findByRole('textbox', { name: 'review' }), 'Approved')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(workflowEvents).toHaveBeenCalledOnce())
+
+    act(() =>
+      workflowEvents.mock.calls[0]![2].onWorkflowPaused?.({
+        task_id: 'task-1',
+        workflow_run_id: 'run-1',
+        event: 'workflow_paused',
+        data: {
+          workflow_run_id: 'run-1',
+          outputs: {},
+          paused_nodes: ['human-input'],
+          reasons: [],
+        },
+      }),
+    )
+
+    await waitFor(() =>
+      expect(submitWebAppHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
+
+  it('synchronizes chat state and resumes when paused history arrives after the initial render', async () => {
+    const initialContext = { ...createContext('2'), appPrevChatTree: [] }
+    const view = renderWithConsoleQuery(
+      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
+      <ChatWithHistoryContext.Provider value={initialContext}>
+        <ChatWrapper />
+      </ChatWithHistoryContext.Provider>,
+    )
+    expect(workflowEvents).not.toHaveBeenCalled()
+
+    view.rerender(
+      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
+      <ChatWithHistoryContext.Provider value={createContext('2')}>
+        <ChatWrapper />
+      </ChatWithHistoryContext.Provider>,
+    )
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('Please review')).toBeVisible()
+    await user.type(await screen.findByRole('textbox', { name: 'review' }), 'Approved')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(workflowEvents).toHaveBeenCalledOnce())
+
+    act(() =>
+      workflowEvents.mock.calls[0]![2].onWorkflowPaused?.({
+        task_id: 'task-1',
+        workflow_run_id: 'run-1',
+        event: 'workflow_paused',
+        data: {
+          workflow_run_id: 'run-1',
+          outputs: {},
+          paused_nodes: ['human-input'],
+          reasons: [],
+        },
+      }),
+    )
+
+    await waitFor(() =>
+      expect(submitWebAppHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
+
+  it('synchronizes chat state instead of clearing display when refreshed history adds a paused answer', async () => {
+    const cachedTree: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+          },
+        ],
+      },
+    ]
+    const refreshedTree: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+            children: pausedConversation('2'),
+          },
+        ],
+      },
+    ]
+    const view = renderWithConsoleQuery(
+      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
+      <ChatWithHistoryContext.Provider
+        value={{ ...createContext('2'), appPrevChatTree: cachedTree }}
+      >
+        <ChatWrapper />
+      </ChatWithHistoryContext.Provider>,
+    )
+    expect(screen.getByText('Earlier answer')).toBeVisible()
+    expect(workflowEvents).not.toHaveBeenCalled()
+
+    view.rerender(
+      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
+      <ChatWithHistoryContext.Provider
+        value={{ ...createContext('2'), appPrevChatTree: refreshedTree }}
+      >
+        <ChatWrapper />
+      </ChatWithHistoryContext.Provider>,
+    )
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('Earlier answer')).toBeVisible()
+    expect(await screen.findByText('Please review')).toBeVisible()
+    await user.type(await screen.findByRole('textbox', { name: 'review' }), 'Approved')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(workflowEvents).toHaveBeenCalledOnce())
+
+    act(() =>
+      workflowEvents.mock.calls[0]![2].onWorkflowPaused?.({
+        task_id: 'task-1',
+        workflow_run_id: 'run-1',
+        event: 'workflow_paused',
+        data: {
+          workflow_run_id: 'run-1',
+          outputs: {},
+          paused_nodes: ['human-input'],
+          reasons: [],
+        },
+      }),
+    )
+
+    await waitFor(() =>
+      expect(submitWebAppHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
 })

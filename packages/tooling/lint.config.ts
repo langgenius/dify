@@ -660,7 +660,9 @@ export const jsxA11yRules = {
       allowExpressionValues: true,
     },
   ],
-  'jsx-a11y/no-redundant-roles': 'error',
+  // Tailwind Preflight strips list markers (`list-style: none`), which causes Safari VoiceOver
+  // to suppress list semantics unless `role="list"` is explicitly restored on `<ul>`/`<ol>`.
+  'jsx-a11y/no-redundant-roles': ['error', { ul: ['list'], ol: ['list'] }],
   'jsx-a11y/no-static-element-interactions': [
     'error',
     {
@@ -1300,6 +1302,24 @@ export const lintConfig = {
         'no-console': 'off',
       },
       excludeFiles: ['cli/**'],
+    },
+    {
+      // Dedicated CLI migration package whose command output is written to stdout/stderr.
+      files: [
+        'packages/migrate-no-unchecked-indexed-access/src/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
+      rules: {
+        'no-console': 'off',
+      },
+    },
+    {
+      // Integration and test `.mjs` files intentionally exercise built `dist/` artifacts
+      // under Node's built-in `node:test` runner rather than Vitest or source files.
+      files: ['packages/openapi-content-mapper/{test,integration}/**/*.mjs'],
+      rules: {
+        'antfu/no-import-dist': 'off',
+        'vitest/no-import-node-test': 'off',
+      },
     },
     {
       files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],

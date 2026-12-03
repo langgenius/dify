@@ -25,16 +25,16 @@ type Props = Readonly<{
 const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCategory }) => {
   const { t } = useTranslation(['plugin'])
   const { data } = useInstalledPluginList()
-  const pluginCategoryById = useMemo(() => {
-    return new Map(data?.plugins.map((plugin) => [plugin.plugin_id, plugin.declaration.category]))
+  const pluginsById = useMemo(() => {
+    return new Map(data?.plugins.map((plugin) => [plugin.plugin_id, plugin]))
   }, [data?.plugins])
   const isCurrentCategoryPlugin = useCallback(
     (pluginId: string) => {
       if (!integrationCategory) return true
 
-      return pluginCategoryById.get(pluginId) === integrationCategory
+      return pluginsById.get(pluginId)?.declaration.category === integrationCategory
     },
-    [integrationCategory, pluginCategoryById],
+    [integrationCategory, pluginsById],
   )
   const visiblePlugins = useMemo(() => {
     return value.filter(isCurrentCategoryPlugin)
@@ -87,7 +87,13 @@ const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCate
         <NoPluginSelected updateMode={updateMode} />
       )}
 
-      {hasSelected && <PluginsSelected className="h-6 w-full gap-1" plugins={visiblePlugins} />}
+      {hasSelected && (
+        <PluginsSelected
+          className="h-6 w-full gap-1"
+          plugins={visiblePlugins}
+          pluginsById={pluginsById}
+        />
+      )}
 
       <ToolPicker
         trigger={

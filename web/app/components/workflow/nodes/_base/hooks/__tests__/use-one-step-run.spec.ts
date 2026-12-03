@@ -33,7 +33,7 @@ vi.mock('@/config', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 

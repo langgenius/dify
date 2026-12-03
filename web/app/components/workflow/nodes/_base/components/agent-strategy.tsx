@@ -37,7 +37,7 @@ import Form from '@/app/components/header/account-setting/model-provider-page/mo
 import { useDocLink } from '@/context/i18n'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import Link from '@/next/link'
-import { useWorkflowStore } from '../../../store'
+import { useWorkflowStore } from '../../../store/workflow'
 import { AgentStrategySelector } from './agent-strategy-selector'
 import Field from './field'
 import Editor from './prompt/editor'

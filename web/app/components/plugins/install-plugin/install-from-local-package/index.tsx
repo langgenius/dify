@@ -20,6 +20,7 @@ import Uploading from './steps/uploading'
 const i18nPrefix = 'installModal'
 
 type InstallFromLocalPackageProps = {
+  open?: boolean
   file: File
   installContextCategory?: PluginCategoryEnum
   onSuccess: () => void
@@ -27,10 +28,50 @@ type InstallFromLocalPackageProps = {
 }
 
 const InstallFromLocalPackage: React.FC<InstallFromLocalPackageProps> = ({
+  open = true,
   file,
   installContextCategory,
   onClose,
 }) => {
+  const { popupRef, foldAnimInto, setIsInstalling, handleStartToInstall } = useHideLogic(onClose)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) foldAnimInto()
+      }}
+    >
+      <DialogContent
+        backdropProps={{ forceRender: true }}
+        ref={popupRef}
+        className="max-h-[calc(100dvh-3rem)] w-140"
+      >
+        <InstallFromLocalPackageContent
+          file={file}
+          installContextCategory={installContextCategory}
+          setIsInstalling={setIsInstalling}
+          handleStartToInstall={handleStartToInstall}
+          onClose={onClose}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function InstallFromLocalPackageContent({
+  file,
+  installContextCategory,
+  setIsInstalling,
+  handleStartToInstall,
+  onClose,
+}: {
+  file: File
+  installContextCategory?: PluginCategoryEnum
+  setIsInstalling: (installing: boolean) => void
+  handleStartToInstall: () => void
+  onClose: () => void
+}) {
   const { t } = useTranslation(['common', 'plugin'])
   // uploading -> !uploadFailed -> readyToInstall -> installed/failed
   const [step, setStep] = useState<InstallStep>(InstallStep.uploading)
@@ -40,7 +81,7 @@ const InstallFromLocalPackage: React.FC<InstallFromLocalPackageProps> = ({
   const isBundle = file.name.endsWith('.difybndl')
   const [dependencies, setDependencies] = useState<Dependency[]>([])
 
-  const { popupRef, foldAnimInto, setIsInstalling, handleStartToInstall } = useHideLogic(onClose)
+  React.useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
   const getTitle = useCallback(() => {
     if (step === InstallStep.uploadFailed)
@@ -84,56 +125,45 @@ const InstallFromLocalPackage: React.FC<InstallFromLocalPackageProps> = ({
   }, [])
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) foldAnimInto()
-      }}
-    >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        ref={popupRef}
-        className="max-h-[calc(100dvh-3rem)] w-140"
-      >
-        <DialogHeader>
-          <DialogTitle>{getTitle()}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        {step === InstallStep.uploading && (
-          <Uploading
-            isBundle={isBundle}
-            file={file}
-            onCancel={onClose}
-            onPackageUploaded={handlePackageUploaded}
-            onBundleUploaded={handleBundleUploaded}
-            onFailed={handleUploadFail}
-          />
-        )}
-        {isBundle ? (
-          <ReadyToInstallBundle
-            step={step}
-            onStepChange={setStep}
-            onStartToInstall={handleStartToInstall}
-            setIsInstalling={setIsInstalling}
-            onClose={onClose}
-            allPlugins={dependencies}
-          />
-        ) : (
-          <ReadyToInstallPackage
-            step={step}
-            onStepChange={setStep}
-            onStartToInstall={handleStartToInstall}
-            setIsInstalling={setIsInstalling}
-            onClose={onClose}
-            uniqueIdentifier={uniqueIdentifier}
-            manifest={manifest}
-            errorMsg={errorMsg}
-            installContextCategory={installContextCategory}
-            onError={setErrorMsg}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogHeader>
+        <DialogTitle>{getTitle()}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      {step === InstallStep.uploading && (
+        <Uploading
+          isBundle={isBundle}
+          file={file}
+          onCancel={onClose}
+          onPackageUploaded={handlePackageUploaded}
+          onBundleUploaded={handleBundleUploaded}
+          onFailed={handleUploadFail}
+        />
+      )}
+      {isBundle ? (
+        <ReadyToInstallBundle
+          step={step}
+          onStepChange={setStep}
+          onStartToInstall={handleStartToInstall}
+          setIsInstalling={setIsInstalling}
+          onClose={onClose}
+          allPlugins={dependencies}
+        />
+      ) : (
+        <ReadyToInstallPackage
+          step={step}
+          onStepChange={setStep}
+          onStartToInstall={handleStartToInstall}
+          setIsInstalling={setIsInstalling}
+          onClose={onClose}
+          uniqueIdentifier={uniqueIdentifier}
+          manifest={manifest}
+          errorMsg={errorMsg}
+          installContextCategory={installContextCategory}
+          onError={setErrorMsg}
+        />
+      )}
+    </>
   )
 }
 

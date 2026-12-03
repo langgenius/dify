@@ -60,7 +60,15 @@ const OnlineDocumentPreview = ({
         },
       },
     )
-  }, [currentPage.page_id])
+  }, [
+    currentPage.page_id,
+    currentPage.type,
+    currentPage.workspace_id,
+    dataSourceStore,
+    datasourceNodeId,
+    getOnlineDocumentContent,
+    pipelineId,
+  ])
 
   return (
     <div className="flex size-full flex-col rounded-t-xl border-s border-t border-components-panel-border bg-background-default-lighter shadow-md shadow-shadow-shadow-5">

@@ -1,7 +1,8 @@
-import type { ChatConfig, ChatItem, ChatItemInTree, Inputs } from '../types'
+import type { ChatConfig, ChatItem, ChatItemInTree } from '../types'
 import type { InputForm, ThoughtItem } from './type'
 import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { Inputs } from '@/models/debug'
 import type { Annotation } from '@/models/log'
 import type { IOnDataMoreInfo, StreamCallbacks, StreamSender } from '@/service/event-stream'
 import type { VisionFile } from '@/types/app'
@@ -1989,6 +1990,13 @@ export const useChat = (
     [chatList, updateChatTreeNode],
   )
 
+  const syncChatTree = useCallback((nextTree: ChatItemInTree[]) => {
+    if (isRespondingRef.current) return false
+    chatTreeRef.current = nextTree
+    setChatTree(nextTree)
+    return true
+  }, [])
+
   const handleSwitchSibling = useCallback(
     (siblingMessageId: string, callbacks: SendCallback) => {
       setTargetMessageId(siblingMessageId)
@@ -2033,6 +2041,7 @@ export const useChat = (
     handleSend,
     handleResume,
     handleSwitchSibling,
+    syncChatTree,
     prepareHumanInputSubmission,
     suggestedQuestions,
     handleRestart,

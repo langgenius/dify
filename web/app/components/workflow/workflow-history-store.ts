@@ -30,13 +30,10 @@ const sanitizeWorkflowHistory = (state: WorkflowHistoryState): WorkflowHistorySt
       selected: false,
     },
   })),
-  edges: state.edges.map(
-    (edge: Edge) =>
-      ({
-        ...edge,
-        selected: false,
-      }) as Edge,
-  ),
+  edges: state.edges.map((edge: Edge) => ({
+    ...edge,
+    selected: false,
+  })),
 })
 
 const toHistoryState = (

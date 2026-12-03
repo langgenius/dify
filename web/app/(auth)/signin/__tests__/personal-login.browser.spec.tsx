@@ -32,7 +32,7 @@ vi.mock('@/utils/var', async (importOriginal) => ({
 }))
 vi.mock('@/utils/login-redirect.client', () => ({ replaceLoginRedirect: mocks.redirect }))
 // boundary: keeps real login requests independent of analytics.
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // boundary: selects a fixed locale for the sign-in form.
 vi.mock('#i18n', () => ({ useLocale: () => 'en-US' }))
 

@@ -75,7 +75,7 @@ const Filter: FC<IFilterProps> = ({
       <SearchInput
         className="max-w-50 min-w-24 flex-1"
         value={queryParams.keyword ?? ''}
-        placeholder={t(($) => $['operation.search'], { ns: 'common' })!}
+        placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(value) => {
           setQueryParams({ ...queryParams, keyword: value })
         }}

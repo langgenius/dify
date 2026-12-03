@@ -74,7 +74,7 @@ describe('TransferOwnershipContent', () => {
       href: '',
       assign: vi.fn(),
       replace: vi.fn(),
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {

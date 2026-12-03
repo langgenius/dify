@@ -19,6 +19,7 @@ import type {
   Plugin,
   PluginDeclaration,
   PluginDetail,
+  PluginTaskIcon,
   ReferenceSetting,
   VersionInfo,
 } from '@/app/components/plugins/types'
@@ -32,10 +33,15 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { cloneDeep } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
+import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
-import { pluginTaskListInput, upsertStartedPluginTask } from '@/service/console/plugin-task-cache'
+import {
+  pluginTaskListInput,
+  rememberStartedTaskIcon,
+  upsertStartedPluginTask,
+} from '@/service/console/plugin-task-cache'
 import { pluginTaskListQueryOptions } from '@/service/plugin-install-queries'
 import {
   getBoolean,
@@ -426,11 +432,30 @@ export const useInvalidateInstalledPluginList = () => {
   )
 }
 
+function getBundleTaskIcon(
+  dependency: Dependency,
+  plugin: Plugin | undefined,
+  identifier: string,
+): PluginTaskIcon | undefined {
+  if (dependency.type === 'package')
+    return plugin?.from === 'package' && plugin.plugin_id === identifier
+      ? plugin
+      : (dependency as PackageDependency).value.manifest
+  if (!plugin) return undefined
+  if (dependency.type === 'github')
+    return plugin.plugin_id === identifier || plugin.latest_package_identifier === identifier
+      ? plugin
+      : undefined
+  if (plugin.plugin_id !== identifier.split(':')[0]) return undefined
+  return { category: plugin.category, ...getMarketplaceReleaseIcons(plugin, identifier) }
+}
+
 export const useInstallOrUpdate = ({
   onSuccess,
 }: {
   onSuccess?: (res: InstallStatusResponse[]) => void
 }) => {
+  const queryClient = useQueryClient()
   const { mutateAsync: uploadFromGitHub } = useMutation(
     consoleQuery.workspaces.current.plugin.upload.github.post.mutationOptions(),
   )
@@ -507,7 +532,9 @@ export const useInstallOrUpdate = ({
             if (item.type === 'marketplace') {
               const data = item as GitHubItemAndMarketPlaceDependency
               uniqueIdentifier =
-                data.value.marketplace_plugin_unique_identifier! ||
+                plugin[i]?.plugin_unique_identifier ||
+                data.value.marketplace_plugin_unique_identifier ||
+                data.value.plugin_unique_identifier ||
                 (plugin[i]?.latest_package_identifier ?? '') ||
                 (plugin[i]?.plugin_id ?? '')
               if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
@@ -584,6 +611,9 @@ export const useInstallOrUpdate = ({
                 uniqueIdentifier: '',
               }
             } else {
+              const declaration = getBundleTaskIcon(item, plugin[i], uniqueIdentifier)
+              if (declaration)
+                rememberStartedTaskIcon(queryClient, taskId, uniqueIdentifier, declaration)
               return {
                 status: TaskStatus.running,
                 taskId,
@@ -740,8 +770,18 @@ export const usePluginTaskList = (category?: string) => {
   )
 
   const handleInstallTaskStart = useCallback(
-    (response: PluginInstallTaskStartResponse) => {
+    (
+      response: PluginInstallTaskStartResponse,
+      presentation?: { identifier: string; declaration: PluginTaskIcon },
+    ) => {
       if (response.all_installed) return
+      if (presentation)
+        rememberStartedTaskIcon(
+          queryClient,
+          response.task_id,
+          presentation.identifier,
+          presentation.declaration,
+        )
 
       upsertStartedPluginTask(consoleQuery, queryClient, response)
       void invalidatePluginTasks()

@@ -308,10 +308,7 @@ describe('Installed plugin card', () => {
         })}
       />,
     )
-    expect(screen.getByRole('presentation')).toHaveAttribute(
-      'src',
-      expect.stringContaining(expected),
-    )
+    expect(screen.getByAltText('')).toHaveAttribute('src', expect.stringContaining(expected))
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })
