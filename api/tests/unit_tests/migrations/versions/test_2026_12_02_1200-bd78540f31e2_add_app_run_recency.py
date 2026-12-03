@@ -8,7 +8,6 @@ from io import StringIO
 from pathlib import Path
 from uuid import uuid4
 
-import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -136,9 +135,8 @@ def test_postgresql_renders_isolated_autocommit_ddl_without_defaults_or_backfill
             assert statements[pos + 1] == "BEGIN"
 
 
-@pytest.mark.parametrize("dialect", ["mysql"])
-def test_mysql_renders_nullable_datetime_without_defaults_or_backfill(dialect: str) -> None:
-    up, down = _render(dialect)
+def test_mysql_renders_nullable_datetime_without_defaults_or_backfill() -> None:
+    up, down = _render("mysql")
     assert "ALTER TABLE apps ADD COLUMN last_run_at DATETIME" in up
     assert "ALTER TABLE agents ADD COLUMN last_run_at DATETIME" in up
     assert "DATETIME(6)" not in up
