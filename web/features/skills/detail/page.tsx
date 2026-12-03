@@ -14,6 +14,7 @@ import {
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
@@ -269,12 +270,9 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           <p className="system-sm-regular text-text-tertiary">
             {t(($) => $['skillManagement.detail.loadFailed'])}
           </p>
-          <Link
-            href="/skills"
-            className="rounded-md system-sm-medium text-text-accent outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-          >
+          <TextLink render={<Link href="/skills" />} className="system-sm-medium">
             {t(($) => $['skillManagement.detail.back'])}
-          </Link>
+          </TextLink>
         </div>
       </div>
     )

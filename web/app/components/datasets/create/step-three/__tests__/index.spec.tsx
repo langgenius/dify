@@ -33,7 +33,9 @@ describe('StepThree', () => {
     render(<StepThree />)
 
     expect(
-      screen.getByRole('link', { name: 'datasetPipeline.addDocuments.stepThree.learnMore' }),
+      screen.getByRole('link', {
+        name: 'datasetPipeline.addDocuments.stepThree.learnMore common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute(
       'href',
       'https://docs.dify.ai/use-dify/knowledge/integrate-knowledge-within-application',

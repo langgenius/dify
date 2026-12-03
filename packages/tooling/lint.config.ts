@@ -290,9 +290,21 @@ export const stylingContractRules = {
   'shadcn/no-restyle': [
     'error',
     {
-      componentImports: ['^@langgenius/dify-ui/'],
+      componentImports: ['^@langgenius/dify-ui/', '^@/app/components/base/text-link$'],
       allow: ['*'],
       contracts: [
+        {
+          pattern: '^TextLink$',
+          allow: ['layout', 'spacing', 'typography', 'system-*'],
+          deny: [
+            'text-decoration',
+            'text-decoration-style',
+            'text-decoration-thickness',
+            'underline-offset',
+          ],
+          message:
+            '"{{className}}" changes the shared text link. TextLink owns its color, underline, focus ring, and new-tab arrow; callers may place it and set its type.',
+        },
         {
           pattern: '^SegmentedControl$',
           allow: [
@@ -2185,6 +2197,7 @@ export const lintConfig = {
       rules: {
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+        'dify/prefer-text-link': 'error',
       },
     },
     {

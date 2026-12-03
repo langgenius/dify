@@ -123,7 +123,7 @@ describe('ApiBasedExtensionModal', () => {
       ).toHaveAttribute('required')
       expect(
         screen.getByRole('textbox', { name: 'common.apiBasedExtension.modal.apiEndpoint.title' }),
-      ).toHaveAccessibleDescription('common.apiBasedExtension.link')
+      ).toHaveAccessibleDescription('common.apiBasedExtension.link common.operation.opensInNewTab')
       expect(
         screen.getByRole('textbox', { name: 'common.apiBasedExtension.modal.apiKey.title' }),
       ).toHaveAttribute('required')

@@ -377,7 +377,7 @@ function ToolBrowser({
         {marketplace && !hasFilter && (
           <footer className={marketplaceFooterClassName}>
             <Link
-              className="inline-flex items-center rounded-md text-text-accent-light-mode-only focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               href={marketplace.category(PluginCategoryEnum.tool)}
               target="_blank"
               rel="noopener noreferrer"

@@ -4,12 +4,13 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiAddLine, RiBookOpenLine, RiCloseLine } from '@remixicon/react'
+import { RiAddLine, RiCloseLine } from '@remixicon/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { ExternalApiDialogContent } from '@/app/components/datasets/external-api/external-api-modal/dialog-content'
 import { useSaveExternalApi } from '@/app/components/datasets/external-api/external-api-modal/use-save-external-api'
 import { toast } from '@/app/notifications'
@@ -64,16 +65,13 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
               <div className="self-stretch body-xs-regular text-text-tertiary">
                 {t(($) => $.externalAPIPanelDescription, { ns: 'dataset' })}
               </div>
-              <a
-                className="flex items-center justify-center gap-1 self-stretch"
+              <TextLink
+                className="body-xs-regular"
                 href={docLink('/use-dify/knowledge/external-knowledge-api')}
                 target="_blank"
               >
-                <RiBookOpenLine className="size-3 text-text-accent" />
-                <div className="grow body-xs-regular text-text-accent">
-                  {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
-                </div>
-              </a>
+                {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
+              </TextLink>
             </div>
             <div className="flex items-center">
               <IconButton

@@ -13,6 +13,7 @@ import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
 import noRestrictedDisable from './rules/no-restricted-disable.ts'
 import preferInvalidateQueryKeys from './rules/prefer-invalidate-query-keys.ts'
 import preferTailwindIcons from './rules/prefer-tailwind-icons.ts'
+import preferTextLink from './rules/prefer-text-link.ts'
 import requireDisableDirectiveDescription from './rules/require-disable-directive-description.ts'
 import requireI18nNamespace from './rules/require-i18n-namespace.ts'
 import requireTFunctionNamespace from './rules/require-t-function-namespace.ts'
@@ -38,6 +39,7 @@ const plugin: ESLint.Plugin = {
     'no-restricted-disable': noRestrictedDisable,
     'prefer-invalidate-query-keys': preferInvalidateQueryKeys,
     'prefer-tailwind-icons': preferTailwindIcons,
+    'prefer-text-link': preferTextLink,
     'require-disable-directive-description': requireDisableDirectiveDescription,
     'require-i18n-namespace': requireI18nNamespace,
     'require-t-function-namespace': requireTFunctionNamespace,
