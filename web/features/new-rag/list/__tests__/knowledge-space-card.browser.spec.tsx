@@ -95,12 +95,14 @@ it('draws the card focus inside the clipped card and leaves inner controls their
   await userEvent.keyboard('{Tab}')
   await expect.element(link).toHaveFocus()
   await expect.poll(() => cardOutlineStyle(card)).toBe('solid')
+  expect(getComputedStyle(card, '::after').outlineWidth).toBe('2px')
   expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
   await expect.element(tags).toHaveFocus()
   await expect.poll(() => cardOutlineStyle(card)).toBe('none')
   expect(getComputedStyle(tags.element()).outlineStyle).toBe('solid')
+  expect(getComputedStyle(tags.element()).outlineWidth).toBe('2px')
 
   await userEvent.keyboard('{Tab}')
   await expect.element(more).toHaveFocus()

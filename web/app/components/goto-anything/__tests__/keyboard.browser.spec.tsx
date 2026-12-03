@@ -274,6 +274,7 @@ describe('narrow bottom sheet', () => {
     await userEvent.keyboard('{Tab}')
     await expect.element(knowledge).toHaveFocus()
     expect(getComputedStyle(knowledge.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(knowledge.element()).outlineWidth).toBe('2px')
     expect(getComputedStyle(knowledge.element()).outlineOffset).toBe('-2px')
 
     await userEvent.keyboard('{ArrowLeft}')

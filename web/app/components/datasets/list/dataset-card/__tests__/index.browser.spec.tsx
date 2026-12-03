@@ -45,6 +45,7 @@ it('makes the whole card the entry while footer details and tags stay separate c
   await userEvent.keyboard('{Tab}')
   await expect.element(link).toHaveFocus()
   await expect.poll(() => getComputedStyle(card, '::after').outlineStyle).toBe('solid')
+  expect(getComputedStyle(card, '::after').outlineWidth).toBe('2px')
   expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')

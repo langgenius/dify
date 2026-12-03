@@ -61,6 +61,7 @@ it.each(['ltr', 'rtl'] as const)(
     const classic = page.getByRole('radio', { name: 'knowledgeSpace.view.classic' })
     await expect.element(classic).toHaveFocus()
     expect(getComputedStyle(classic.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(classic.element()).outlineWidth).toBe('2px')
     expect(getComputedStyle(classic.element()).outlineOffset).toBe('-2px')
   },
 )

@@ -20,7 +20,8 @@ const FOCUS_VARIANT_NAMES = new Set([
 ])
 
 const RING_UTILITY_PATTERN = /^(?:inset-)?ring(?:-|$)/u
-const ARBITRARY_FOCUS_PATTERN = /:focus(?:-visible|-within)?\b/u
+const QUOTED_LITERAL_PATTERN = /'[^']*'|"[^"]*"/gu
+const ARBITRARY_FOCUS_PATTERN = /:focus(?:-visible|-within)?(?![\w-])/u
 
 function splitToken(token: string): { variants: string[]; base: string } {
   const variants: string[] = []
@@ -46,10 +47,12 @@ function isFocusVariant(variant: string): boolean {
   if (
     variant.startsWith('group-focus') ||
     variant.startsWith('peer-focus') ||
-    variant.startsWith('not-focus')
+    variant.startsWith('not-focus') ||
+    variant.startsWith('has-not-focus') ||
+    variant.startsWith('not-has-focus')
   )
     return true
-  return ARBITRARY_FOCUS_PATTERN.test(variant)
+  return ARBITRARY_FOCUS_PATTERN.test(variant.replace(QUOTED_LITERAL_PATTERN, ''))
 }
 
 function isFocusRingToken(token: string): boolean {
@@ -120,11 +123,32 @@ function collectStringNodes(
     for (const element of node.elements) collectStringNodes(element, seen, out)
     return
   }
+  if (node.type === 'SpreadElement') {
+    collectStringNodes(node.argument, seen, out)
+    return
+  }
+  if (node.type === 'BinaryExpression' && node.operator === '+') {
+    collectStringNodes(node.left, seen, out)
+    collectStringNodes(node.right, seen, out)
+    return
+  }
+  if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
+    if (node.body.type === 'BlockStatement') {
+      for (const statement of node.body.body) {
+        if (statement.type === 'ReturnStatement') collectStringNodes(statement.argument, seen, out)
+      }
+    } else {
+      collectStringNodes(node.body, seen, out)
+    }
+    return
+  }
   if (node.type === 'ObjectExpression') {
     for (const property of node.properties) {
       if (property.type === 'Property') {
         collectStringNodes(property.key, seen, out)
         collectStringNodes(property.value, seen, out)
+      } else if (property.type === 'SpreadElement') {
+        collectStringNodes(property.argument, seen, out)
       }
     }
     return

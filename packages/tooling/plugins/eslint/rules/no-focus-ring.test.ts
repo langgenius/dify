@@ -53,9 +53,13 @@ it('reports focus-variant ring utilities across JSX attributes, cn/cva helpers, 
         'const h = <Trigger triggerClassName="focus-visible:ring-0" />',
         'const itemClassName = "focus-visible:ring-1 focus-visible:ring-components-input-border-active"',
         'const merged = cn("flex", active && "focus:inset-ring-1")',
+        'const styled = cva(["inline-flex"], { variants: { size: { sm: "focus-visible:ring-2" } } })',
+        'const callback = <Trigger className={(state) => (state.open ? "focus-visible:ring-2" : "outline-none")} />',
+        'const hasNot = <div className="has-not-focus:ring-2" />',
+        'const concat = <div className={"flex " + "focus-visible:ring-2"} />',
       ].join('\n'),
     ),
-  ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
 })
 
 it('allows outline focus indicators and non-focus ring utilities', () => {
@@ -67,6 +71,7 @@ it('allows outline focus indicators and non-focus ring utilities', () => {
         'const c = <div className="ring-1 ring-state-accent-solid ring-inset data-checked:ring-2 hover:ring-1" />',
         'const d = <div className="inset-ring-[0.5px] inset-ring-components-button-primary-border" />',
         'const e = <li className="has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-solid" />',
+        `const f = <div className="[&[data-label=':focus']]:ring-2" />`,
         'const label = "focus-visible:ring-2"',
       ].join('\n'),
     ),
