@@ -5,7 +5,7 @@ import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { AgentKnowledgeRetrievalItem } from '@/features/agent-v2/agent-composer/form-state'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   agentComposerKnowledgeRetrievalsAtom,
@@ -93,13 +93,6 @@ export function AgentKnowledgeRetrieval() {
     settingsDialog.openWithPayload(item)
   }
 
-  useEffect(() => {
-    if (!readOnly) return
-    addOptionsRef.current = undefined
-    addDialog.close()
-    settingsDialog.close()
-  }, [readOnly, addDialog, settingsDialog])
-
   const confirmBindings = (next: AgentKnowledgeRetrievalItem[]) => {
     const onAdded = addOptionsRef.current?.onAdded
     addOptionsRef.current = undefined
@@ -160,30 +153,34 @@ export function AgentKnowledgeRetrieval() {
           ))
         )}
       </ConfigureSection>
-      <Dialog
-        handle={addDialog}
-        disablePointerDismissal
-        onOpenChange={(open) => {
-          if (!open) addOptionsRef.current = undefined
-        }}
-      >
-        <AgentKnowledgeRetrievalDialogContent
-          knowledgeFsEnabled={enabled}
-          initialBindings={retrievals}
-          onConfirm={confirmBindings}
-        />
-      </Dialog>
-      <Dialog handle={settingsDialog} disablePointerDismissal>
-        {({ payload }) =>
-          payload && (
-            <AgentKnowledgeSettingsDialogContent
-              item={payload}
-              allBindings={retrievals}
-              onSave={saveSingleBinding}
+      {!readOnly && (
+        <>
+          <Dialog
+            handle={addDialog}
+            disablePointerDismissal
+            onOpenChange={(open) => {
+              if (!open) addOptionsRef.current = undefined
+            }}
+          >
+            <AgentKnowledgeRetrievalDialogContent
+              knowledgeFsEnabled={enabled}
+              initialBindings={retrievals}
+              onConfirm={confirmBindings}
             />
-          )
-        }
-      </Dialog>
+          </Dialog>
+          <Dialog handle={settingsDialog} disablePointerDismissal>
+            {({ payload }) =>
+              payload && (
+                <AgentKnowledgeSettingsDialogContent
+                  item={payload}
+                  allBindings={retrievals}
+                  onSave={saveSingleBinding}
+                />
+              )
+            }
+          </Dialog>
+        </>
+      )}
     </>
   )
 }

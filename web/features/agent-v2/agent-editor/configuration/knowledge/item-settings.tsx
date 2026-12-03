@@ -1,6 +1,6 @@
 'use client'
 
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { AgentKnowledgeRetrievalItem } from '@/features/agent-v2/agent-composer/form-state'
 import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
@@ -37,6 +37,14 @@ type SettingsFormValues = {
   description: string
 }
 
+type SharedFormProps = {
+  item: AgentKnowledgeRetrievalItem
+  allBindings: AgentKnowledgeRetrievalItem[]
+  initialShowErrors?: boolean
+  nameInputRef: RefObject<HTMLInputElement | null>
+  onSave: (updated: AgentKnowledgeRetrievalItem) => void
+}
+
 // Metadata condition rows are keyed by id while editing; older saved conditions may lack one.
 const withConditionIds = (item: AgentKnowledgeRetrievalItem): AgentKnowledgeRetrievalItem =>
   item.metadataFilteringConditions
@@ -52,66 +60,19 @@ const withConditionIds = (item: AgentKnowledgeRetrievalItem): AgentKnowledgeRetr
       }
     : item
 
-function SingleKnowledgeSettingsForm({
-  item,
-  allBindings,
-  unavailable,
-  initialShowErrors = false,
-  nameInputRef,
-  onSave,
-}: {
-  item: AgentKnowledgeRetrievalItem
-  allBindings: AgentKnowledgeRetrievalItem[]
-  unavailable?: boolean
-  initialShowErrors?: boolean
-  nameInputRef: RefObject<HTMLInputElement | null>
-  onSave: (updated: AgentKnowledgeRetrievalItem) => void
-}) {
-  const { t } = useTranslation(['agentV2', 'datasetSettings', 'knowledgeSpace'])
-  const { t: tc } = useTranslation(['common'])
+const resolveDescription = (nextValue: string, previousValue: string | undefined) =>
+  nextValue === '' && previousValue === undefined ? undefined : nextValue
+
+function useInitialFieldErrors(
+  item: AgentKnowledgeRetrievalItem,
+  allBindings: AgentKnowledgeRetrievalItem[],
+  initialShowErrors: boolean,
+) {
   const validationMessage = useKnowledgeValidationMessage()
-  const isSpace = Boolean(item.controlSpaceId)
-
-  // Only Classic composite settings (datasets / retrieval / metadata) need interactive draft state;
-  // name & description stay uncontrolled via Base UI <Form> + defaultValue.
-  const [classicDraft, setClassicDraft] = useState<AgentKnowledgeRetrievalItem>(() =>
-    isSpace ? item : withConditionIds(item),
-  )
-  const [showCompositeErrors, setShowCompositeErrors] = useState(initialShowErrors)
-
-  // Standalone edits derive space availability from the catalog query; nested edits receive it from the picker.
-  const spacesQuery = useInfiniteQuery(
-    consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
-      enabled: isSpace && !item.isMissing && unavailable === undefined,
-      input: (pageParam) => ({ query: { limit: 50, page: pageParam } }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
-      initialPageParam: 1,
-      meta: { errorToast: false },
-    }),
-  )
-  const spaces = spacesQuery.data?.pages.flatMap((page) => page.data) ?? []
-  const spacesById = new Map(spaces.map((space) => [space.control_space_id, space]))
-  const resolvedUnavailable =
-    unavailable ?? isSpaceUnavailable({ item, spacesById, query: spacesQuery })
-
-  const title = item.name?.trim() || item.id
-  const otherBindings = allBindings.filter((binding) => binding.id !== item.id)
-
-  const validateField = (field: 'name' | 'description', value: unknown): string | null => {
-    const candidate: AgentKnowledgeRetrievalItem = {
-      ...(isSpace ? item : classicDraft),
-      [field]: typeof value === 'string' ? value : '',
-    }
-    const result = validateKnowledgeRetrievals([candidate], [...otherBindings, candidate])
-    const issue = result.byId[item.id]?.[field]
-    return issue ? (validationMessage(issue) ?? null) : null
-  }
-
   // Snapshot field-level errors once when auto-opened after a failed outer submit; Base UI clears each on edit.
   const [initialFieldErrors] = useState<Record<string, string> | undefined>(() => {
     if (!initialShowErrors) return undefined
-    const result = validateKnowledgeRetrievals([item], allBindings)
-    const itemErrors = result.byId[item.id]
+    const itemErrors = validateKnowledgeRetrievals([item], allBindings).byId[item.id]
     if (!itemErrors) return undefined
     const fieldErrors: Record<string, string> = {}
     if (itemErrors.name) {
@@ -124,23 +85,36 @@ function SingleKnowledgeSettingsForm({
     }
     return Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined
   })
+  return initialFieldErrors
+}
 
-  const activeBase = isSpace ? item : classicDraft
-  const compositeValidation = validateKnowledgeRetrievals(
-    [resolvedUnavailable ? { ...activeBase, isMissing: true } : activeBase],
-    allBindings,
-  )
-  const compositeErrors = showCompositeErrors ? compositeValidation.byId[item.id] : undefined
-  // Pick the first non-field error directly from compositeErrors so a stale uncontrolled name never masks it.
-  const nonFieldIssueCode = showCompositeErrors
-    ? resolvedUnavailable
-      ? ('space_unavailable' as const)
-      : (compositeErrors?.datasets ??
-        compositeErrors?.query ??
-        compositeErrors?.retrieval ??
-        compositeErrors?.metadata)
-    : undefined
-  const submitErrorText = nonFieldIssueCode ? validationMessage(nonFieldIssueCode) : undefined
+function SettingsFormShell({
+  title,
+  subtitle,
+  isSpace,
+  item,
+  nameInputRef,
+  initialFieldErrors,
+  validateField,
+  submitErrorText,
+  onFormSubmit,
+  topSlot,
+  bottomSlot,
+}: {
+  title: string
+  subtitle: string
+  isSpace: boolean
+  item: AgentKnowledgeRetrievalItem
+  nameInputRef: RefObject<HTMLInputElement | null>
+  initialFieldErrors?: Record<string, string>
+  validateField: (field: 'name' | 'description', value: unknown) => string | null
+  submitErrorText?: string
+  onFormSubmit: (values: SettingsFormValues) => void
+  topSlot?: ReactNode
+  bottomSlot?: ReactNode
+}) {
+  const { t } = useTranslation(['agentV2', 'datasetSettings'])
+  const { t: tc } = useTranslation(['common'])
 
   return (
     <>
@@ -150,49 +124,20 @@ function SingleKnowledgeSettingsForm({
             {title}
           </span>
         </DialogTitle>
-        <DialogDescription>
-          {isSpace
-            ? t(($) => $['agentDetail.configure.knowledgeFs.title'])
-            : t(($) => $['view.classic'], { ns: 'knowledgeSpace' })}
-        </DialogDescription>
+        <DialogDescription>{subtitle}</DialogDescription>
         <DialogHeaderCloseButton aria-label={tc(($) => $['operation.close'])} />
       </DialogHeader>
 
       <Form<SettingsFormValues>
         className="contents"
         errors={initialFieldErrors}
-        onFormSubmit={(formValues) => {
-          const description =
-            formValues.description === '' && item.description === undefined
-              ? undefined
-              : formValues.description
-          const candidate: AgentKnowledgeRetrievalItem = {
-            ...activeBase,
-            name: formValues.name,
-            description,
-          }
-          const result = validateKnowledgeRetrievals(
-            [resolvedUnavailable ? { ...candidate, isMissing: true } : candidate],
-            [...otherBindings, candidate],
-          )
-          if (!result.isValid) {
-            setShowCompositeErrors(true)
-            return
-          }
-          onSave(candidate)
-        }}
+        onFormSubmit={onFormSubmit}
       >
         <DialogBody>
           <fieldset className="grid min-w-0 gap-4">
             <legend className="sr-only">{title}</legend>
 
-            {resolvedUnavailable && (
-              <Alert type="warning">
-                <AlertDescription>
-                  {t(($) => $['agentDetail.configure.knowledgeFs.unavailable'])}
-                </AlertDescription>
-              </Alert>
-            )}
+            {topSlot}
 
             <Field name="name" validate={(value) => validateField('name', value)}>
               <FieldLabel>
@@ -236,16 +181,7 @@ function SingleKnowledgeSettingsForm({
               <FieldError />
             </Field>
 
-            {!isSpace && (
-              <>
-                <Separator decorative />
-                <ClassicKnowledgeSettings
-                  item={classicDraft}
-                  onChange={(patch) => setClassicDraft((current) => ({ ...current, ...patch }))}
-                  errors={compositeErrors}
-                />
-              </>
-            )}
+            {bottomSlot}
           </fieldset>
         </DialogBody>
 
@@ -273,6 +209,167 @@ function SingleKnowledgeSettingsForm({
   )
 }
 
+/** Agent Knowledge Base settings: fully uncontrolled via Base UI <Form> (zero draft state). */
+function AgentSpaceSettingsForm({
+  item,
+  allBindings,
+  unavailable,
+  initialShowErrors = false,
+  nameInputRef,
+  onSave,
+}: SharedFormProps & { unavailable?: boolean }) {
+  const { t } = useTranslation(['agentV2'])
+  const validationMessage = useKnowledgeValidationMessage()
+  const [showSubmitError, setShowSubmitError] = useState(initialShowErrors)
+  const initialFieldErrors = useInitialFieldErrors(item, allBindings, initialShowErrors)
+
+  const spacesQuery = useInfiniteQuery(
+    consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
+      enabled: !item.isMissing && unavailable === undefined,
+      input: (pageParam) => ({ query: { limit: 50, page: pageParam } }),
+      getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
+      initialPageParam: 1,
+      meta: { errorToast: false },
+    }),
+  )
+  const spaces = spacesQuery.data?.pages.flatMap((page) => page.data) ?? []
+  const spacesById = new Map(spaces.map((space) => [space.control_space_id, space]))
+  const resolvedUnavailable =
+    unavailable ?? isSpaceUnavailable({ item, spacesById, query: spacesQuery })
+
+  const otherBindings = allBindings.filter((binding) => binding.id !== item.id)
+  const validateField = (field: 'name' | 'description', value: unknown) => {
+    const candidate: AgentKnowledgeRetrievalItem = {
+      ...item,
+      [field]: typeof value === 'string' ? value : '',
+    }
+    const issue = validateKnowledgeRetrievals([candidate], [...otherBindings, candidate]).byId[
+      item.id
+    ]?.[field]
+    return issue ? (validationMessage(issue) ?? null) : null
+  }
+
+  const nonFieldIssueCode = showSubmitError
+    ? resolvedUnavailable
+      ? ('space_unavailable' as const)
+      : validateKnowledgeRetrievals([item], allBindings).byId[item.id]?.datasets
+    : undefined
+
+  return (
+    <SettingsFormShell
+      title={item.name?.trim() || item.id}
+      subtitle={t(($) => $['agentDetail.configure.knowledgeFs.title'])}
+      isSpace
+      item={item}
+      nameInputRef={nameInputRef}
+      initialFieldErrors={initialFieldErrors}
+      validateField={validateField}
+      submitErrorText={nonFieldIssueCode ? validationMessage(nonFieldIssueCode) : undefined}
+      topSlot={
+        resolvedUnavailable && (
+          <Alert type="warning">
+            <AlertDescription>
+              {t(($) => $['agentDetail.configure.knowledgeFs.unavailable'])}
+            </AlertDescription>
+          </Alert>
+        )
+      }
+      onFormSubmit={(formValues) => {
+        const candidate: AgentKnowledgeRetrievalItem = {
+          ...item,
+          name: formValues.name,
+          description: resolveDescription(formValues.description, item.description),
+        }
+        const result = validateKnowledgeRetrievals(
+          [resolvedUnavailable ? { ...candidate, isMissing: true } : candidate],
+          [...otherBindings, candidate],
+        )
+        if (!result.isValid) {
+          setShowSubmitError(true)
+          return
+        }
+        onSave(candidate)
+      }}
+    />
+  )
+}
+
+/** Classic Knowledge Base settings: name & description stay uncontrolled; composite controls own local draft. */
+function ClassicKnowledgeSettingsForm({
+  item,
+  allBindings,
+  initialShowErrors = false,
+  nameInputRef,
+  onSave,
+}: SharedFormProps) {
+  const { t } = useTranslation(['knowledgeSpace'])
+  const validationMessage = useKnowledgeValidationMessage()
+  const [classicDraft, setClassicDraft] = useState<AgentKnowledgeRetrievalItem>(() =>
+    withConditionIds(item),
+  )
+  const [showCompositeErrors, setShowCompositeErrors] = useState(initialShowErrors)
+  const initialFieldErrors = useInitialFieldErrors(item, allBindings, initialShowErrors)
+
+  const otherBindings = allBindings.filter((binding) => binding.id !== item.id)
+  const validateField = (field: 'name' | 'description', value: unknown) => {
+    const candidate: AgentKnowledgeRetrievalItem = {
+      ...classicDraft,
+      [field]: typeof value === 'string' ? value : '',
+    }
+    const issue = validateKnowledgeRetrievals([candidate], [...otherBindings, candidate]).byId[
+      item.id
+    ]?.[field]
+    return issue ? (validationMessage(issue) ?? null) : null
+  }
+
+  const compositeErrors = showCompositeErrors
+    ? validateKnowledgeRetrievals([classicDraft], allBindings).byId[item.id]
+    : undefined
+  // Pick the first non-field error directly from compositeErrors so a stale uncontrolled name never masks it.
+  const nonFieldIssueCode = showCompositeErrors
+    ? (compositeErrors?.datasets ??
+      compositeErrors?.query ??
+      compositeErrors?.retrieval ??
+      compositeErrors?.metadata)
+    : undefined
+
+  return (
+    <SettingsFormShell
+      title={item.name?.trim() || item.id}
+      subtitle={t(($) => $['view.classic'], { ns: 'knowledgeSpace' })}
+      isSpace={false}
+      item={item}
+      nameInputRef={nameInputRef}
+      initialFieldErrors={initialFieldErrors}
+      validateField={validateField}
+      submitErrorText={nonFieldIssueCode ? validationMessage(nonFieldIssueCode) : undefined}
+      bottomSlot={
+        <>
+          <Separator decorative />
+          <ClassicKnowledgeSettings
+            item={classicDraft}
+            onChange={(patch) => setClassicDraft((current) => ({ ...current, ...patch }))}
+            errors={compositeErrors}
+          />
+        </>
+      }
+      onFormSubmit={(formValues) => {
+        const candidate: AgentKnowledgeRetrievalItem = {
+          ...classicDraft,
+          name: formValues.name,
+          description: resolveDescription(formValues.description, item.description),
+        }
+        const result = validateKnowledgeRetrievals([candidate], [...otherBindings, candidate])
+        if (!result.isValid) {
+          setShowCompositeErrors(true)
+          return
+        }
+        onSave(candidate)
+      }}
+    />
+  )
+}
+
 /**
  * Single-item knowledge settings dialog content.
  * Composed inside a caller-owned `<Dialog handle={...}>` (standalone from Configure rows or nested in Add).
@@ -291,22 +388,33 @@ export function AgentKnowledgeSettingsDialogContent({
   onSave: (updated: AgentKnowledgeRetrievalItem) => void
 }) {
   const nameInputRef = useRef<HTMLInputElement>(null)
-  const isClassic = !item.controlSpaceId
+  const isSpace = Boolean(item.controlSpaceId)
 
   return (
     <DialogContent
       initialFocus={nameInputRef}
-      className={cn('max-h-[82dvh] w-xl overflow-hidden', isClassic && 'h-160')}
+      className={cn('max-h-[82dvh] w-xl overflow-hidden', !isSpace && 'h-160')}
     >
-      <SingleKnowledgeSettingsForm
-        key={item.id}
-        item={item}
-        allBindings={allBindings}
-        unavailable={unavailable}
-        initialShowErrors={initialShowErrors}
-        nameInputRef={nameInputRef}
-        onSave={onSave}
-      />
+      {isSpace ? (
+        <AgentSpaceSettingsForm
+          key={item.id}
+          item={item}
+          allBindings={allBindings}
+          unavailable={unavailable}
+          initialShowErrors={initialShowErrors}
+          nameInputRef={nameInputRef}
+          onSave={onSave}
+        />
+      ) : (
+        <ClassicKnowledgeSettingsForm
+          key={item.id}
+          item={item}
+          allBindings={allBindings}
+          initialShowErrors={initialShowErrors}
+          nameInputRef={nameInputRef}
+          onSave={onSave}
+        />
+      )}
     </DialogContent>
   )
 }

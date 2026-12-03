@@ -320,33 +320,14 @@ function AgentKnowledgeRetrievalForm({
   ]
   const allBindingsForSubmit = [...nextInitialBindings, ...pendingSpaces, ...addedClassic]
 
-  const isPendingSpaceUnavailable = (item: AgentKnowledgeRetrievalItem) => {
-    if (!item.controlSpaceId) return false
-    if (item.isMissing) return true
-    // Pick the freshest cached snapshot across all space queries so an older search cache cannot mask revoked permissions.
-    let latestSpace: KnowledgeFsSpaceListItemResponse | undefined
-    let latestUpdatedAt = -1
-    for (const [queryKey, data] of queryClient.getQueriesData<{
-      pages?: Array<{ data?: KnowledgeFsSpaceListItemResponse[] }>
-    }>({ queryKey: consoleQuery.knowledgeFs.spaces.get.key({ type: 'infinite' }) })) {
-      const updatedAt = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
-      if (updatedAt < latestUpdatedAt) continue
-      const match = data?.pages
-        ?.flatMap((page) => page.data ?? [])
-        .find((space) => space.control_space_id === item.controlSpaceId)
-      if (match) {
-        latestSpace = match
-        latestUpdatedAt = updatedAt
-      }
-    }
-    if (latestSpace) return !canBindSpace(latestSpace)
-    return isSpaceUnavailable({
+  const isPendingSpaceUnavailable = (item: AgentKnowledgeRetrievalItem) =>
+    isSpaceUnavailable({
       item,
       spacesById,
+      queryClient,
       query: spacesQuery,
       isFiltered: Boolean(debouncedKeyword),
     })
-  }
 
   const spaceCount = allBindingsForSubmit.filter((item) => item.controlSpaceId).length
   const pendingForValidation = pendingItems.map((item) =>
@@ -575,6 +556,7 @@ function AgentKnowledgeRetrievalForm({
 
         {knowledgeFsEnabled && (
           <SegmentedControl<SourceFilter>
+            aria-label={t(($) => $.viewLabel, { ns: 'knowledgeSpace' })}
             className="w-full"
             value={sourceFilter}
             onValueChange={(next) => {

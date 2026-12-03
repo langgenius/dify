@@ -2019,6 +2019,61 @@ describe('KnowledgeFS composer interaction', () => {
     })
   })
 
+  it('blocks Add when a space selected from search disappears from a refreshed complete catalog', async () => {
+    const user = userEvent.setup()
+    const { queryClient } = setup([], { spaces: [space(), space(SECOND, 'Engineering')] })
+    const dialog = await openAdd(user)
+    const search = within(dialog).getByRole('searchbox')
+    await user.type(search, 'Product')
+    await waitFor(() =>
+      expect(getSpaces).toHaveBeenCalledWith(
+        expect.objectContaining({ query: expect.objectContaining({ query: 'Product' }) }),
+      ),
+    )
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Product manual' }))
+
+    // Clear search and refresh the complete unfiltered catalog with Product manual completely deleted.
+    await user.clear(search)
+    const unfilteredOptions = consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
+      input: (pageParam) => ({ query: { limit: 50, page: pageParam } }),
+      initialPageParam: 1,
+      getNextPageParam: () => undefined,
+    })
+    act(() => {
+      queryClient.setQueryData(
+        unfilteredOptions.queryKey,
+        {
+          pages: [
+            zKnowledgeFsSpaceListResponse.parse({
+              data: [space(SECOND, 'Engineering')],
+              page: 1,
+              limit: 50,
+              has_more: false,
+            }),
+          ],
+          pageParams: [1],
+        },
+        { updatedAt: Date.now() + 10_000 },
+      )
+    })
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('checkbox', { name: 'Product manual' }),
+      ).toHaveAccessibleDescription(/knowledgeFs.unavailable/),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/knowledgeFs.unavailable/)
+    expect(snapshot().knowledge.spaces).toEqual([])
+
+    // Re-entering the previous search keyword must not revive the deleted space from its stale search cache.
+    await user.type(search, 'Product')
+    await waitFor(() =>
+      expect(within(dialog).getByRole('checkbox', { name: 'Product manual' })).toBeChecked(),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /operation.add/ }))
+    expect(snapshot().knowledge.spaces).toEqual([])
+  })
+
   it('keeps Classic bindings when adding an Agent Knowledge Base', async () => {
     const user = userEvent.setup()
     setup([{ id: 'legacy', name: 'Old documents', datasetRefs: [{ id: 'dataset' }] }])
