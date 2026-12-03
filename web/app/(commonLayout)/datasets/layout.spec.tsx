@@ -36,6 +36,22 @@ it.each([{ currentWorkspace: null }, { workspacePermissionKeys: null }])(
   },
 )
 
+it.each([
+  { pathname: '/datasets', options: { currentWorkspace: null } },
+  { pathname: '/datasets', options: { workspacePermissionKeys: null } },
+  { pathname: '/datasets/dataset-1/documents', options: { currentWorkspace: null } },
+  { pathname: '/datasets/dataset-1/documents', options: { workspacePermissionKeys: null } },
+])(
+  'renders non-guarded routes immediately while workspace or permissions are pending: $pathname $options',
+  ({ pathname, options }) => {
+    navigation.pathname = pathname
+    render(<DatasetsLayout>Datasets content</DatasetsLayout>, options)
+    expect(screen.getByText('Datasets content')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
+    expect(navigation.replace).not.toHaveBeenCalled()
+  },
+)
+
 it('allows the dataset list without create or connect permissions', () => {
   render(<DatasetsLayout>Datasets content</DatasetsLayout>, { workspacePermissionKeys: [] })
   expect(screen.getByText('Datasets content')).toBeInTheDocument()

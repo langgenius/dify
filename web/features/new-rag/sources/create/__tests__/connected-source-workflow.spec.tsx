@@ -148,7 +148,7 @@ const notionCredential: DatasourceCredentialResponse = {
   id: 'notion-credential-1',
   is_default: true,
   name: 'Default Notion',
-  type: 'oauth2' as DatasourceCredentialResponse['type'],
+  type: 'oauth2',
 }
 
 const notionDatasourcePlugin: DataSourceItem = {
@@ -289,7 +289,7 @@ const s3Credential: DatasourceCredentialResponse = {
   id: 's3-credential-1',
   is_default: true,
   name: 'AWS S3',
-  type: 'api-key' as DatasourceCredentialResponse['type'],
+  type: 'api-key',
 }
 
 const s3DatasourcePlugin: DataSourceItem = {
@@ -1461,7 +1461,7 @@ describe('ConnectedSourceWorkflow', () => {
       id: 'google-credential-1',
       is_default: true,
       name: 'docs@example.com',
-      type: 'oauth2' as DatasourceCredentialResponse['type'],
+      type: 'oauth2',
     }
     const googleProvider: KnowledgeFsSourceProviderResponse = {
       ...s3Provider,

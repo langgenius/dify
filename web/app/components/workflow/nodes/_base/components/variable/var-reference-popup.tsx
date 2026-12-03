@@ -7,7 +7,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import ListEmpty from '@/app/components/base/list-empty'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import VarReferenceVars from './var-reference-vars'
 
 type Props = Readonly<{

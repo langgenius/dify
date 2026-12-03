@@ -1,13 +1,13 @@
 import { act, waitFor } from '@testing-library/react'
 import { renderHookWithNuqs } from '@/test/nuqs-testing'
 import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from '../../constants'
-import { useSnippetsQueryState } from '../use-snippets-query-state'
+import { useSnippetsQuery } from '../use-snippets-query-state'
 
 const renderWithAdapter = (searchParams = '') => {
-  return renderHookWithNuqs(() => useSnippetsQueryState(), { searchParams })
+  return renderHookWithNuqs(() => useSnippetsQuery(), { searchParams })
 }
 
-describe('useSnippetsQueryState', () => {
+describe('useSnippetsQuery', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })

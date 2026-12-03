@@ -23,6 +23,10 @@ import {
 const CANCEL_HOTKEY = 'Escape' satisfies HotkeyChord
 const CONFIRM_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
+function focusNameInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 function ConfirmHotkeyHint() {
   const formatForDisplay = useFormatForDisplay()
   const displayKeys = formatForDisplay(CONFIRM_HOTKEY, { parts: true })
@@ -125,8 +129,7 @@ export function OutputEditCard({
               {t(($) => $['nodes.agent.outputVars.nameLabel'], { ns: 'workflowAgent' })}
             </FieldLabel>
             <Input
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- Inline editor opens from an explicit user action and should focus the first editable field.
-              autoFocus
+              ref={focusNameInput}
               required
               pattern={OUTPUT_NAME_PATTERN_SOURCE}
               value={draft.name}

@@ -1,4 +1,3 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { RAGPipelineVariables } from '@/models/pipeline'
@@ -133,7 +132,7 @@ function renderMain(
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: { isWorkflowDataLoaded: true, knowledgeName: 'Documentation' },
     },
   )

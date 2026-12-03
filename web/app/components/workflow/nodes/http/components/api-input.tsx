@@ -81,7 +81,7 @@ const ApiInput: FC<Props> = ({ nodeId, readonly, method, onMethodChange, url, on
         availableNodes={availableNodesWithParent}
         onFocusChange={setIsFocus}
         placeholder={
-          !readonly ? t(($) => $['nodes.http.apiPlaceholder'], { ns: 'workflowIntegrations' })! : ''
+          !readonly ? t(($) => $['nodes.http.apiPlaceholder'], { ns: 'workflowIntegrations' }) : ''
         }
         placeholderClassName="truncate leading-[21px]!"
       />

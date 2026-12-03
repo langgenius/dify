@@ -41,6 +41,7 @@ from controllers.console.wraps import (
     with_current_user_id,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from core.agent.workspace import AgentWorkspaceError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
@@ -64,7 +65,6 @@ from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
 from services.agent.errors import AgentNotFoundError
 from services.agent.roster_service import AgentRosterService
-from services.agent.workspace_service import AgentWorkspaceError
 from services.app_task_service import AppTaskService
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService

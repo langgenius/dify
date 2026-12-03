@@ -36,7 +36,7 @@ const api = vi.hoisted(() => ({
   history: vi.fn(),
   trackEvent: vi.fn(),
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: api.trackEvent }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.trackEvent }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useParams: () => ({ appId: 'app-1' }),

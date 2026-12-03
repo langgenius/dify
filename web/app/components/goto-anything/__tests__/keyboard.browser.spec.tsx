@@ -122,7 +122,7 @@ describe('desktop dialog', () => {
       name: 'app.gotoAnything.actions.languageChangeDesc',
     })
     await expectActiveOption(searchField(), options.nth(0))
-    const languageIndex = options.elements().indexOf(language.element() as HTMLElement)
+    const languageIndex = options.elements().indexOf(language.element())
 
     for (let step = 1; step <= languageIndex; step++) {
       await userEvent.keyboard('{ArrowDown}')

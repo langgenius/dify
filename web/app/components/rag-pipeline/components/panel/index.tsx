@@ -2,7 +2,7 @@ import type { PanelProps } from '@/app/components/workflow/panel'
 import dynamic from 'next/dynamic'
 import { memo, useMemo } from 'react'
 import Panel from '@/app/components/workflow/panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
   ssr: false,

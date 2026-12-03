@@ -17,6 +17,7 @@ from clients.agent_backend import AgentBackendError
 from controllers.console.app import completion as completion_module
 from controllers.console.app import error as console_errors
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from core.agent.workspace import AgentWorkspaceError
 from core.app.app_config.easy_ui_based_app.model_config import manager as model_config_manager_module
 from core.app.apps.agent_app.errors import AgentAppGeneratorError
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequestBuildError
@@ -41,7 +42,6 @@ from services.agent.console_runtime import (
     AgentConsoleRuntime,
 )
 from services.agent.errors import AgentNotFoundError
-from services.agent.workspace_service import AgentWorkspaceError
 from services.app_generate_service import AppGenerateService
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError

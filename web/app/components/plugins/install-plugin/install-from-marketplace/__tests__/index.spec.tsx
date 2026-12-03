@@ -4,7 +4,10 @@ import type { Dependency, Plugin, PluginManifestInMarket } from '../../../types'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
+import * as themeHooks from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
@@ -39,6 +42,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.marketplace.pkg.get': declaration,
       'workspaces.current.plugin.install.marketplace.post': install,
+      'workspaces.current.plugin.install.pkg.post': install,
       'workspaces.current.plugin.upgrade.marketplace.post': upgrade,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
@@ -59,11 +63,11 @@ const createMockManifest = (
   name: 'test-plugin',
   org: 'test-org',
   icon: 'test-icon.png',
-  label: { en_US: 'Test Plugin' } as PluginManifestInMarket['label'],
+  label: { en_US: 'Test Plugin' },
   category: PluginCategoryEnum.tool,
   version: '1.0.0',
   latest_version: '1.0.0',
-  brief: { en_US: 'A test plugin' } as PluginManifestInMarket['brief'],
+  brief: { en_US: 'A test plugin' },
   introduction: 'Introduction text',
   verified: true,
   install_count: 100,
@@ -380,6 +384,37 @@ it.each([
   )
   if (warns) expect(await screen.findByText(/plugin.difyVersionNotCompatible/)).toBeInTheDocument()
   else expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
+})
+
+it('keeps a bundled package’s marketplace artwork through preview, task and result in dark mode', async ({
+  onTestFinished,
+}) => {
+  const theme = vi.spyOn(themeHooks, 'useResolvedTheme').mockReturnValue('dark')
+  onTestFinished(() => theme.mockRestore())
+  const manifest = createPluginDeclarationFixture({
+    author: 'test-org',
+    name: 'packaged',
+    icon: 'icon.svg',
+    icon_dark: '_assets/dark.svg',
+  })
+  const identifier = 'test-org/packaged:1.0.0'
+  const darkIcon = `${MARKETPLACE_API_PREFIX}/plugins/test-org/packaged/_assets/dark.svg`
+  install.mockResolvedValueOnce({ all_installed: false, task_id: 'bundle-task' })
+  pollTask.mockResolvedValueOnce({
+    task: { plugins: [{ plugin_unique_identifier: identifier, status: TaskStatus.success }] },
+  })
+  const { queryClient } = renderInstaller({
+    isBundle: true,
+    dependencies: [{ type: 'package', value: { manifest, unique_identifier: identifier } }],
+  })
+  await waitFor(() => expect(screen.getByAltText('')).toHaveAttribute('src', darkIcon))
+  await waitFor(() => expect(installButton()).toBeEnabled())
+  await userEvent.setup().click(installButton())
+  await successDialog()
+  expect(screen.getByAltText('')).toHaveAttribute('src', darkIcon)
+  expect(
+    queryClient.getQueryData(startedTaskIconOptions('bundle-task', identifier).queryKey),
+  ).toMatchObject({ icon_dark: darkIcon })
 })
 
 it('installs marketplace bundle dependencies through the real bundle flow', async () => {

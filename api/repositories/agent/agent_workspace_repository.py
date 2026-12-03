@@ -1,16 +1,27 @@
 """Agent Workspace transaction participants and physical collection persistence."""
 
-from collections.abc import Sequence
+from collections.abc import Generator, Iterable, Sequence
+from contextlib import contextmanager
+from typing import Self
 
 from sqlalchemy import ColumnElement, delete, or_, select, tuple_
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
+from core.agent.workspace import (
+    AgentWorkspaceBindingGenerationMismatchError,
+    AgentWorkspaceNotFoundError,
+    WorkspaceOwnerScope,
+)
 from libs.datetime_utils import naive_utc_now
+from libs.uuid_utils import uuidv7
 from models.agent import (
     Agent,
+    AgentConfigDraft,
+    AgentConfigRevision,
+    AgentConfigSnapshot,
     AgentConfigVersionKind,
+    AgentDebugConversation,
     AgentHomeSnapshot,
     AgentStatus,
     AgentWorkingResourceStatus,
@@ -19,11 +30,14 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.workflow import WorkflowNodeExecutionModel
+from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.resource_collection_store import (
+    AgentDeletionInvariantError,
     AgentResourceCollectionError,
     RetiredBindingReference,
     RetiredWorkspaceReferences,
 )
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding, WorkspaceBindingTarget
 
 
 def validate_binding_generation(
@@ -83,10 +97,128 @@ def has_owned_home_snapshot(session: Session, *, agent: Agent, home_snapshot_id:
 
 
 class AgentWorkspaceRepository:
-    """Borrow a session without committing, rolling back, or closing it."""
+    """Stage Workspace changes in a supplied session, or open one with ``begin``."""
 
     def __init__(self, *, session: Session) -> None:
         self._session: Session = session
+
+    @classmethod
+    @contextmanager
+    def begin(cls, session_factory: sessionmaker[Session]) -> Generator[Self]:
+        """Open one transaction for a standalone Workspace operation.
+
+        Use a factory bound to the owning database. The repository is valid
+        inside the context, which commits on success and rolls back on error.
+        """
+        with session_factory.begin() as session:
+            yield cls(session=session)
+
+    def prepare_binding_target(
+        self, *, scope: WorkspaceOwnerScope, agent_id: str, base_home_snapshot_id: str | None
+    ) -> WorkspaceBindingTarget:
+        """Read allocation references from the owner transaction without changing ledger rows.
+
+        A supplied Home Snapshot must be active and belong to the tenant Agent.
+        Reuse an active Workspace in the full owner scope or assign a new ID.
+        """
+        home_snapshot_ref = None
+        if base_home_snapshot_id is not None:
+            home_snapshot_ref = self._session.scalar(
+                select(AgentHomeSnapshot.snapshot_ref).where(
+                    AgentHomeSnapshot.id == base_home_snapshot_id,
+                    AgentHomeSnapshot.tenant_id == scope.tenant_id,
+                    AgentHomeSnapshot.agent_id == agent_id,
+                    AgentHomeSnapshot.status == AgentWorkingResourceStatus.ACTIVE,
+                )
+            )
+            if home_snapshot_ref is None:
+                raise AgentWorkspaceNotFoundError("base Home Snapshot is unavailable")
+
+        workspace = self._session.execute(
+            select(AgentWorkspace.id, AgentWorkspace.backend_workspace_ref).where(
+                AgentWorkspace.tenant_id == scope.tenant_id,
+                AgentWorkspace.app_id == scope.app_id,
+                AgentWorkspace.owner_type == scope.owner_type,
+                AgentWorkspace.owner_id == scope.owner_id,
+                AgentWorkspace.owner_scope_key == scope.owner_scope_key,
+                AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
+            )
+        ).first()
+        if workspace is None:
+            return WorkspaceBindingTarget(str(uuidv7()), None, home_snapshot_ref)
+        return WorkspaceBindingTarget(workspace.id, workspace.backend_workspace_ref, home_snapshot_ref)
+
+    def stage_binding(
+        self,
+        *,
+        scope: WorkspaceOwnerScope,
+        agent_id: str,
+        base_home_snapshot_id: str | None,
+        agent_config_version_id: str,
+        agent_config_version_kind: AgentConfigVersionKind,
+        binding: CreatedWorkspaceBinding,
+        new_workspace_ref: str | None,
+    ) -> None:
+        """Stage allocated rows for the prepared owner without committing.
+
+        The allocation must correspond to the prepared target. A new Workspace
+        ref is required only when the target represents a new Workspace.
+        """
+        if new_workspace_ref is not None:
+            self._session.add(
+                AgentWorkspace(
+                    id=binding.workspace_id,
+                    tenant_id=scope.tenant_id,
+                    app_id=scope.app_id,
+                    owner_type=scope.owner_type,
+                    owner_id=scope.owner_id,
+                    owner_scope_key=scope.owner_scope_key,
+                    backend_workspace_ref=new_workspace_ref,
+                    status=AgentWorkingResourceStatus.ACTIVE,
+                    active_guard=1,
+                )
+            )
+        self._session.add(
+            AgentWorkspaceBinding(
+                id=binding.id,
+                tenant_id=scope.tenant_id,
+                app_id=scope.app_id,
+                workspace_id=binding.workspace_id,
+                agent_id=agent_id,
+                base_home_snapshot_id=base_home_snapshot_id,
+                agent_config_version_id=agent_config_version_id,
+                agent_config_version_kind=agent_config_version_kind,
+                backend_binding_ref=binding.backend_binding_ref,
+                status=AgentWorkingResourceStatus.ACTIVE,
+            )
+        )
+
+    def resolve_active_binding_for_scope(
+        self, *, scope: WorkspaceOwnerScope, agent_id: str
+    ) -> AgentWorkspaceBinding | None:
+        """Return the most recent active participant for this Agent and Workspace owner, if present."""
+        return self._session.scalar(
+            select(AgentWorkspaceBinding)
+            .join(
+                AgentWorkspace,
+                (AgentWorkspace.tenant_id == AgentWorkspaceBinding.tenant_id)
+                & (AgentWorkspace.id == AgentWorkspaceBinding.workspace_id),
+            )
+            .where(
+                AgentWorkspaceBinding.tenant_id == scope.tenant_id,
+                AgentWorkspaceBinding.app_id == scope.app_id,
+                AgentWorkspaceBinding.agent_id == agent_id,
+                AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
+                AgentWorkspace.tenant_id == scope.tenant_id,
+                AgentWorkspace.app_id == scope.app_id,
+                AgentWorkspace.owner_type == scope.owner_type,
+                AgentWorkspace.owner_id == scope.owner_id,
+                AgentWorkspace.owner_scope_key == scope.owner_scope_key,
+                AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
+            )
+            .order_by(AgentWorkspaceBinding.created_at.desc())
+            .limit(1)
+        )
 
     def get_active_binding(
         self,
@@ -120,6 +252,33 @@ class AgentWorkspaceRepository:
         if for_update:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return self._session.scalar(stmt)
+
+    def save_binding_session_snapshot(self, *, tenant_id: str, binding_id: str, session_snapshot: str) -> None:
+        """Stage a serialized session snapshot for an active binding in the tenant.
+
+        Lock the binding and validate newly referenced uploads in this transaction.
+        Raise if the binding is unavailable or a required file is outside the tenant.
+        The caller's transaction controls commit and rollback.
+        """
+        binding = self._session.scalar(
+            select(AgentWorkspaceBinding)
+            .where(
+                AgentWorkspaceBinding.id == binding_id,
+                AgentWorkspaceBinding.tenant_id == tenant_id,
+                AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if binding is None:
+            raise AgentWorkspaceNotFoundError("ACTIVE Binding is unavailable")
+        lock_added_upload_file_references(
+            session=self._session,
+            tenant_id=tenant_id,
+            previous=binding.session_snapshot,
+            current=session_snapshot,
+        )
+        binding.session_snapshot = session_snapshot
 
     def retire_binding(self, *, tenant_id: str, binding_id: str) -> str | None:
         """Retire the active tenant binding and its workspace if no active siblings remain."""
@@ -204,6 +363,30 @@ class AgentWorkspaceRepository:
         for workspace in workspaces:
             workspace_id = self.retire_workspace(tenant_id=tenant_id, workspace_id=workspace.id)
             if workspace_id is not None:
+                retired.append(workspace_id)
+        return retired
+
+    def retire_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> list[str]:
+        """Stage retirement of the run's active Workspaces and their bindings.
+
+        Scope the run to the tenant and owning App, including Workflow Tool
+        participants. Include already-retired IDs so callers can retry collection
+        after committing the transaction.
+        """
+        workspaces = self._session.scalars(
+            select(AgentWorkspace).where(
+                AgentWorkspace.tenant_id == tenant_id,
+                or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
+                AgentWorkspace.owner_type == AgentWorkspaceOwnerType.WORKFLOW_RUN,
+                AgentWorkspace.owner_id == workflow_run_id,
+                AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
+            )
+        ).all()
+        retired: list[str] = []
+        for workspace in workspaces:
+            if workspace.status == AgentWorkingResourceStatus.RETIRED:
+                retired.append(workspace.id)
+            elif workspace_id := self.retire_workspace(tenant_id=tenant_id, workspace_id=workspace.id):
                 retired.append(workspace_id)
         return retired
 
@@ -430,3 +613,75 @@ class AgentResourceCollectionRepository:
                 raise AgentResourceCollectionError(
                     f"Retired Home Snapshot {home_snapshot_id} changed during collection"
                 )
+
+    def purge_archived_agents(self, *, tenant_id: str, agent_ids: Iterable[str]) -> None:
+        """Idempotently hard-delete eligible archived Agent aggregates.
+
+        Lock existing targets by Agent ID to serialize concurrent purges.
+        Missing targets are a no-op. Every stored target must be ``ARCHIVED``,
+        have no ACTIVE Workspace Binding or Home Snapshot, and all dependent rows
+        and Agents are deleted and committed in one transaction; an exception
+        before commit leaves the transaction to roll back without a partial
+        aggregate deletion. Workflow-owned binding references are retained.
+        """
+        candidates = tuple(sorted({agent_id for agent_id in agent_ids if agent_id}))
+        if not candidates:
+            return
+
+        with self._sessions.begin() as session:
+            agents = session.scalars(
+                select(Agent)
+                .where(Agent.tenant_id == tenant_id, Agent.id.in_(candidates))
+                .order_by(Agent.id)
+                .with_for_update()
+            ).all()
+            if not agents:
+                return
+
+            stored_ids = [agent.id for agent in agents]
+            non_archived_ids = [agent.id for agent in agents if agent.status != AgentStatus.ARCHIVED]
+            if non_archived_ids:
+                raise AgentDeletionInvariantError(
+                    f"Agents must be ARCHIVED before deletion: {', '.join(non_archived_ids)}"
+                )
+
+            active_binding_id = session.scalar(
+                select(AgentWorkspaceBinding.id)
+                .where(
+                    AgentWorkspaceBinding.tenant_id == tenant_id,
+                    AgentWorkspaceBinding.agent_id.in_(stored_ids),
+                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
+                )
+                .limit(1)
+            )
+            if active_binding_id is not None:
+                raise AgentDeletionInvariantError(f"Agent aggregate still has ACTIVE Binding {active_binding_id}")
+
+            active_home_id = session.scalar(
+                select(AgentHomeSnapshot.id)
+                .where(
+                    AgentHomeSnapshot.tenant_id == tenant_id,
+                    AgentHomeSnapshot.agent_id.in_(stored_ids),
+                    AgentHomeSnapshot.status == AgentWorkingResourceStatus.ACTIVE,
+                )
+                .limit(1)
+            )
+            if active_home_id is not None:
+                raise AgentDeletionInvariantError(f"Agent aggregate still has ACTIVE Home Snapshot {active_home_id}")
+
+            for model in (
+                AgentDebugConversation,
+                AgentConfigRevision,
+                AgentConfigDraft,
+                AgentConfigSnapshot,
+                AgentHomeSnapshot,
+                AgentWorkspaceBinding,
+            ):
+                session.execute(
+                    delete(model).where(
+                        model.tenant_id == tenant_id,
+                        model.agent_id.in_(stored_ids),
+                    )
+                )
+            for agent in sorted(agents, key=lambda item: (item.icon or "", item.id)):
+                session.delete(agent)

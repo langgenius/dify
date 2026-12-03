@@ -14,6 +14,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import {
   createDebugConfigurationFixture,
@@ -103,8 +104,7 @@ function setup({
     ...context,
   })
   renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider rather than React's context shorthand.
-    <ConfigContext.Provider value={config}>
+    <ContextSelectorProvider context={ConfigContext} value={config}>
       <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
         <EventEmitterContextProvider>
           <button type="button" onClick={() => ref.current?.handleRestart()}>
@@ -120,7 +120,7 @@ function setup({
           <AppToaster />
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </ConfigContext.Provider>,
+    </ContextSelectorProvider>,
   )
   return userEvent.setup()
 }
@@ -130,7 +130,7 @@ async function send(user: ReturnType<typeof userEvent.setup>, query = 'Test ques
   await user.click(screen.getByRole('button', { name: 'common.operation.send' }))
 }
 async function deliverAnswer(answer = 'Streamed answer') {
-  const callbacks = api.stream.mock.lastCall![2]!
+  const callbacks = api.stream.mock.lastCall![2]
   await act(async () => {
     callbacks.onData?.(answer, true, {
       messageId: 'answer-1',
@@ -194,7 +194,7 @@ it('shows a transport error through the configuration toast host', async () => {
   const user = setup()
   await send(user)
   await act(async () => {
-    api.stream.mock.lastCall![2]!.onNotifyError?.('Base model not found')
+    api.stream.mock.lastCall![2].onNotifyError?.('Base model not found')
   })
   expect(await screen.findByText('Base model not found')).toBeVisible()
 })

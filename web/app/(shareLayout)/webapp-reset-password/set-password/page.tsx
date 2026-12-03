@@ -99,7 +99,7 @@ const ChangePasswordForm = () => {
           </div>
 
           <div className="mx-auto mt-6 w-full">
-            <Form className="bg-white" onFormSubmit={() => void handleChangePassword()}>
+            <Form className="bg-transparent" onFormSubmit={() => void handleChangePassword()}>
               <Field name="password" className="mb-5">
                 <div className="grid gap-0">
                   <FieldLabel className="system-md-semibold">

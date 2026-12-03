@@ -771,6 +771,7 @@ it('keeps generated variables when the render after Apply waits for a translatio
   const namespaceLoading = vi.spyOn(reactI18next, 'useTranslation').mockImplementation(((
     ...args: Parameters<typeof useTranslation>
   ) => {
+    // oxlint-disable-next-line typescript/only-throw-error -- React Suspense requires throwing a thenable/Promise to suspend rendering.
     if (args[0]?.includes('appAnnotation')) throw namespace.promise
     return useTranslation(...args)
   }) as typeof useTranslation)

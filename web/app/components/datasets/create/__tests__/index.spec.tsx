@@ -5,6 +5,7 @@ import type {
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -162,10 +163,9 @@ function setup({
   const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const view = renderWithConsoleQuery(
     <UrlProvider>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts require their Provider rather than React 19 context rendering. */}
-      <DatasetDetailContext.Provider value={{ dataset }}>
+      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
         <DatasetUpdateForm datasetId={dataset?.id} />
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </UrlProvider>,
     {
       queryClient,

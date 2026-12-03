@@ -9,10 +9,10 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { RiEqualizer2Line } from '@remixicon/react'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
 import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
@@ -22,6 +22,7 @@ import { ANNOTATION_DEFAULT, APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { sleep } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
 import PageTitle from '../log-annotation/page-title'
@@ -40,7 +41,6 @@ function Annotation({ appDetail }: AnnotationProps) {
   const [isShowEdit, setIsShowEdit] = useState(false)
   const queryClient = useQueryClient()
   const [isChatApp] = useState(appDetail.mode !== 'completion')
-  const [controlRefreshSwitch, setControlRefreshSwitch] = useState(() => Date.now())
   const { data: annotationQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => getCountQuota(data.annotation_quota_limit),
@@ -89,7 +89,12 @@ function Annotation({ appDetail }: AnnotationProps) {
       },
       // Annotations can change outside this client (service API, other sessions), so reload on every visit.
       staleTime: 0,
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.annotations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
   const list = annotationPage?.data ?? []
@@ -135,10 +140,6 @@ function Annotation({ appDetail }: AnnotationProps) {
     }
   }
 
-  useEffect(() => {
-    if (!isShowEdit) setControlRefreshSwitch(Date.now())
-  }, [isShowEdit])
-
   return (
     <div className="flex h-full flex-col">
       <PageTitle
@@ -166,7 +167,6 @@ function Annotation({ appDetail }: AnnotationProps) {
                     {t(($) => $.name, { ns: 'appAnnotation' })}
                   </div>
                   <Switch
-                    key={controlRefreshSwitch}
                     checked={annotationConfig?.enabled ?? false}
                     disabled={!annotationConfig?.enabled && isAnnotationQuotaUnavailable}
                     size="md"
@@ -175,7 +175,6 @@ function Annotation({ appDetail }: AnnotationProps) {
                         if (isAnnotationQuotaUnavailable) return
                         if (isAnnotationFull) {
                           setIsShowAnnotationFullModal(true)
-                          setControlRefreshSwitch(Date.now())
                           return
                         }
                         setIsShowEdit(true)
@@ -240,6 +239,7 @@ function Annotation({ appDetail }: AnnotationProps) {
         </Filter>
         <List
           isLoading={isLoading}
+          isPlaceholderData={isPlaceholderData}
           appId={appDetail.id}
           list={list}
           selectedIds={selectedIds}
@@ -298,7 +298,7 @@ function Annotation({ appDetail }: AnnotationProps) {
               const annotationId = await fetchAnnotationConfig()
               if (score !== annotationConfig?.score_threshold)
                 await consoleClient.apps.byAppId.annotationSettings.byAnnotationSettingId.post({
-                  params: { app_id: appDetail.id, annotation_setting_id: annotationId! },
+                  params: { app_id: appDetail.id, annotation_setting_id: annotationId },
                   body: { score_threshold: score },
                 })
 

@@ -35,6 +35,7 @@ import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useMarketplace, useMarketplacePluginSearch } from '@/features/marketplace/client'
 import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { isImeComposing } from '@/utils/ime'
 import { createActions, getActionSearchTerm, matchAction } from './actions'
 import { agentSearchQueryOptions } from './actions/agent'
 import { appSearchQueryOptions } from './actions/app'
@@ -402,8 +403,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
   }
 
   function handleKeyDownCapture(event: KeyboardEvent<HTMLElement>) {
-    // oxlint-disable-next-line typescript/no-deprecated -- Safari reports IME composition through keyCode 229.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isImeComposing(event)) return
     if (event.target !== inputRef.current) return
 
     if (event.key === 'Escape' && surface === 'drawer' && term) {
