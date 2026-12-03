@@ -35,47 +35,60 @@ const Field: FC<Props> = ({
 
   const [fold, setFold] = useState(true)
 
+  const titleContent = (
+    <span
+      id={titleId}
+      className={cn(
+        'relative',
+        isSubTitle
+          ? 'system-xs-medium-uppercase text-text-tertiary'
+          : 'system-sm-semibold-uppercase text-text-secondary',
+      )}
+    >
+      {warningDot && (
+        <span
+          aria-hidden
+          className="absolute -inset-s-2.25 top-1/2 size-1.25 -translate-y-1/2 rounded-full bg-text-warning-secondary"
+        />
+      )}
+      {title}{' '}
+      {required && (
+        <span aria-hidden className="text-text-destructive">
+          *
+        </span>
+      )}
+    </span>
+  )
+
   return (
     <div className={cn(className, inline && 'flex w-full items-center justify-between')}>
-      <div
-        onClick={() => supportFold && setFold((isFolded) => !isFolded)}
-        className={cn('flex items-center justify-between', supportFold && 'cursor-pointer')}
-      >
+      <div className="relative flex items-center justify-between">
         <div className="flex h-6 items-center">
-          <div
-            id={titleId}
-            className={cn(
-              'relative',
-              isSubTitle
-                ? 'system-xs-medium-uppercase text-text-tertiary'
-                : 'system-sm-semibold-uppercase text-text-secondary',
-            )}
-          >
-            {warningDot && (
-              <span
-                aria-hidden
-                className="absolute -inset-s-2.25 top-1/2 size-1.25 -translate-y-1/2 rounded-full bg-text-warning-secondary"
-              />
-            )}
-            {title}{' '}
-            {required && (
-              <span aria-hidden className="text-text-destructive">
-                *
-              </span>
-            )}
-          </div>
+          {supportFold ? (
+            <button
+              type="button"
+              aria-expanded={!fold}
+              onClick={() => setFold((isFolded) => !isFolded)}
+              className="flex h-6 items-center rounded-sm border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            >
+              {titleContent}
+            </button>
+          ) : (
+            <div className="flex h-6 items-center">{titleContent}</div>
+          )}
           {!!tooltip && (
             <Infotip>
-              <InfotipTrigger aria-labelledby={titleId} className="ms-1" />
+              <InfotipTrigger aria-labelledby={titleId} className="relative z-1 ms-1" />
               <InfotipContent aria-labelledby={titleId}>{tooltip}</InfotipContent>
             </Infotip>
           )}
         </div>
         <div className="flex">
-          {!!operations && <div>{operations}</div>}
+          {!!operations && <div className="relative z-1">{operations}</div>}
           {supportFold && (
             <RiArrowDownSLine
-              className="size-4 cursor-pointer text-text-tertiary transition-transform"
+              aria-hidden
+              className="size-4 text-text-tertiary transition-transform"
               style={{ transform: fold ? 'rotate(-90deg)' : 'rotate(0deg)' }}
             />
           )}

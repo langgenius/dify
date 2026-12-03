@@ -1,5 +1,5 @@
 # OpenAPI
-User-scoped programmatic API (bearer auth)
+User-scoped programmatic API (bearer auth). A stream operation called with the header X-Dify-Stream-Result: job runs as a background job and answers JSON with the job's state instead of the stream; X-Dify-Job-Wait-Seconds sets how long it waits for a result and Idempotency-Key makes a repeated call return the first job. Without the header it streams.
 
 ## Version: 1.0
 
@@ -100,7 +100,7 @@ workspace filter. This handler is read-only and does not change membership.
 | mode | query | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
 | name | query | Filter by a name substring; an app id returns that one app and ignores `mode` | No | string |
 | page | query |  | No | integer, <br>**Default:** 1 |
-| workspace_id | query |  | Yes | string (uuid) |
+| workspace_id | query | Only the apps of this workspace; leave it out to list the apps of every workspace | No | string (uuid) |
 
 #### Responses
 
@@ -146,6 +146,12 @@ caller is not allowed to delete it.
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/advanced-chat:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -162,7 +168,7 @@ caller is not allowed to delete it.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -435,6 +441,12 @@ Answers 404 when `api_key_id` is not a valid id or names no key of this app.
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/chat:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -451,11 +463,17 @@ Answers 404 when `api_key_id` is not a valid id or names no key of this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/completion:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -472,7 +490,7 @@ Answers 404 when `api_key_id` is not a valid id or names no key of this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -513,6 +531,12 @@ Answers 404 when `api_key_id` is not a valid id or names no key of this app.
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/draft/advanced-chat:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -529,7 +553,7 @@ Answers 404 when `api_key_id` is not a valid id or names no key of this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -556,6 +580,12 @@ Answers 404 when `api_key_id` is not a valid id or names no key of this app.
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/draft/workflow:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -572,7 +602,7 @@ Answers 404 when `api_key_id` is not a valid id or names no key of this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -710,6 +740,50 @@ Upload a file to use as an input variable when running the app
 | 400 | Bad Request | **application/json**: [InvalidInputError](#invalidinputerror)<br>[ErrorBody](#errorbody)<br> |
 | 409 | Conflict | **application/json**: [AlreadySubmittedError](#alreadysubmittederror)<br>[WorkflowNotActiveError](#workflownotactiveerror)<br>[ErrorBody](#errorbody)<br> |
 | 410 | Gone | **application/json**: [ExpiredError](#expirederror)<br>[ErrorBody](#errorbody)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/jobs/{job_id}:stop
+**Stop a job of the caller**
+
+Precondition: the guards admitted the caller for the app.
+Postcondition: a job that is not final is asked to stop and its state is returned; 404 job_not_found when
+the job is missing, expired or not the caller's for this app.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| job_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Job state | **application/json**: [JobState](#jobstate)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/jobs/{job_id}:wait
+**Wait for a job of the caller**
+
+Precondition: the guards admitted the caller for the app.
+Postcondition: the job's state with hints after waiting up to query.wait_seconds; 404 job_not_found when the
+job is missing, expired or not the caller's for this app.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| wait_seconds | query | How long to wait for a final state, at most 10 seconds; 0 looks once and answers without waiting | No | integer, <br>**Default:** 10 |
+| app_id | path |  | Yes | string |
+| job_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Job state | **application/json**: [JobState](#jobstate)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1236,6 +1310,12 @@ Upload a file to use as an input variable when running the app
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/workflow:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -1252,7 +1332,7 @@ Upload a file to use as an input variable when running the app
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1276,6 +1356,32 @@ Upload a file to use as an input variable when running the app
 | 200 | Published | **application/json**: [PublishResponse](#publishresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ServiceApiDisabledError](#serviceapidisablederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /mcp
+**Serve one MCP JSON-RPC message**
+
+Precondition: a POST to the openapi blueprint. Postcondition: 404, as for an unknown path, before
+anything else when ``OPENAPI_MCP_ENABLED`` is false. Otherwise 200 with a JSON-RPC reply
+(result, or error for an unsupported tool name); 400 with a JSON-RPC INVALID_REQUEST error, before the
+message is parsed, when the ``MCP-Protocol-Version`` header names a version this server does not support
+(``initialize`` is exempt; no header means 2025-03-26; the error's ``id`` is null when the message has none);
+202 with no body for a notification or an unparsable message that has no ``id``; 400 with a JSON-RPC error
+for any other unparsable message; 413 with a JSON-RPC error when the body is above
+``MCP_MAX_BODY_BYTES`` and sent with a ``Content-Length`` (checked before the body is read and
+before any login check); a body above the cap sent without a ``Content-Length`` (chunked) is
+cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is
+read, when an ``Origin`` header is present and is neither this server's own nor in
+``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
+answer as any request on this surface does, with its error body and headers: 401 for a missing
+or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
+when bearer login is off. ``ping``, notifications and ``dify_find`` have no login check.
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success |  |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /node-types
@@ -1971,7 +2077,7 @@ An unknown `model_type` answers 422.
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:cat
 **Read Agent Knowledge Base entry content (cat)**
 
-Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1990,7 +2096,7 @@ Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry content | **application/json**: [KnowledgeFSEntryReadContentResponse](#knowledgefsentryreadcontentresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2002,7 +2108,7 @@ Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content
 ### [POST] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:diff
 **Compare two Agent Knowledge Base entries (diff)**
 
-Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2023,7 +2129,7 @@ Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is u
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry comparison | **application/json**: [KnowledgeFSEntryComparisonResponse](#knowledgefsentrycomparisonresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2035,7 +2141,7 @@ Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is u
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:find
 **Find Agent Knowledge Base entries (find)**
 
-Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2058,7 +2164,7 @@ Searches entries beneath path by name, resource type, or an exact metadata key/v
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry search results | **application/json**: [KnowledgeFSEntryListResponse](#knowledgefsentrylistresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2070,7 +2176,7 @@ Searches entries beneath path by name, resource type, or an exact metadata key/v
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:grep
 **Search Agent Knowledge Base content (grep)**
 
-Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2091,7 +2197,7 @@ Searches readable content beneath path, equivalent to difyctl fs grep. Matches f
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base content matches | **application/json**: [KnowledgeFSEntryContentSearchResponse](#knowledgefsentrycontentsearchresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2103,7 +2209,7 @@ Searches readable content beneath path, equivalent to difyctl fs grep. Matches f
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:ls
 **List an Agent Knowledge Base directory (ls)**
 
-Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2122,7 +2228,7 @@ Lists direct child entries under path, equivalent to difyctl fs ls. Results use 
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry page | **application/json**: [KnowledgeFSEntryListResponse](#knowledgefsentrylistresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2134,7 +2240,7 @@ Lists direct child entries under path, equivalent to difyctl fs ls. Results use 
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:stat
 **Inspect an Agent Knowledge Base entry (stat)**
 
-Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2151,7 +2257,7 @@ Returns stable metadata for one entry selected by canonical virtual path without
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry metadata | **application/json**: [KnowledgeFSEntryMetadataResponse](#knowledgefsentrymetadataresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -2163,7 +2269,7 @@ Returns stable metadata for one entry selected by canonical virtual path without
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:tree
 **Traverse an Agent Knowledge Base directory (tree)**
 
-Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -2183,7 +2289,7 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry tree | **application/json**: [KnowledgeFSEntryTreeResponse](#knowledgefsentrytreeresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -3456,7 +3562,7 @@ mode is a closed enum of listable app types.
 | mode | [SupportedAppType](#supportedapptype) |  | No |
 | name | string | Filter by a name substring; an app id returns that one app and ignores `mode` | No |
 | page | integer, <br>**Default:** 1 |  | No |
-| workspace_id | string (uuid) |  | Yes |
+| workspace_id | string | Only the apps of this workspace; leave it out to list the apps of every workspace | No |
 
 #### AppListResponse
 
@@ -3475,7 +3581,7 @@ mode is a closed enum of listable app types.
 | ---- | ---- | ----------- | -------- |
 | description | string |  | No |
 | id | string |  | Yes |
-| mode | [AppMode](#appmode) |  | Yes |
+| mode | [AppMode](#appmode) | The app's mode, such as workflow, advanced-chat, chat, agent-chat or completion; it decides which operations run or test the app | Yes |
 | name | string |  | Yes |
 | updated_at | string |  | No |
 | workspace_id | string |  | No |
@@ -4250,6 +4356,33 @@ Model class for i18n object.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | InvalidInputError |  |  |  |
+
+#### JobState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| answer | string |  | No |
+| conversation_id | string |  | No |
+| error | string |  | No |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| id | string |  | Yes |
+| message_id | string |  | No |
+| note | string | A line for the human when the next step is not a call this login can make | No |
+| outputs | object |  | No |
+| run_id | string |  | No |
+| status | [JobStatus](#jobstatus) |  | Yes |
+
+#### JobStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| JobStatus | string |  |  |
+
+#### JobWaitQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| wait_seconds | integer, <br>**Default:** 10 | How long to wait for a final state, at most 10 seconds; 0 looks once and answers without waiting | No |
 
 #### JsonValue
 

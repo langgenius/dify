@@ -5,7 +5,7 @@ import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { isInWorkflowPage } from '../../constants'
 import Item from './item'
 

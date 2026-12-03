@@ -2,7 +2,6 @@
 
 import type {
   SkillDetailResponse,
-  SkillFileCheckResponse,
   SkillFileResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
@@ -462,7 +461,7 @@ export function SkillFileTree({
     const itemIds = filesToUpload.map(() => createUploadItemId())
     const paths = filesToUpload.map((file) => getUploadPath(file, targetDirectory))
     try {
-      const response = (await fileCheckMutation.mutateAsync({
+      const response = await fileCheckMutation.mutateAsync({
         params: { skill_id: skillId },
         body: {
           files: filesToUpload.map((file, index) => ({
@@ -472,7 +471,7 @@ export function SkillFileTree({
             size: file.size,
           })),
         },
-      })) as SkillFileCheckResponse
+      })
       const reviewItems = buildUploadReviewItems({
         checks: response.data ?? {},
         existingFiles: files,

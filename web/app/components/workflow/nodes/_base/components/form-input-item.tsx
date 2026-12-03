@@ -125,10 +125,6 @@ const FormInputItem: FC<Props> = ({
     () => getDynamicOptionsResetKey(value, schema.reset_on_change),
     [schema.reset_on_change, value],
   )
-  const hasCurrentTool = !!currentTool
-  const hasCurrentProvider = !!currentProvider
-  const currentToolName = currentTool?.name
-  const currentProviderName = currentProvider?.name
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
@@ -182,6 +178,9 @@ const FormInputItem: FC<Props> = ({
       ? isTriggerOptionsLoading || isLoadingToolsOptions
       : isLoadingToolsOptions
 
+  const hasCurrentTool = Boolean(currentTool)
+  const hasCurrentProvider = Boolean(currentProvider)
+
   // Fetch dynamic options for tools only (triggers use hook directly)
   useEffect(() => {
     let ignoreResult = false
@@ -220,8 +219,8 @@ const FormInputItem: FC<Props> = ({
     isDynamicSelect,
     hasCurrentTool,
     hasCurrentProvider,
-    currentToolName,
-    currentProviderName,
+    currentTool?.name,
+    currentProvider?.name,
     variable,
     extraParams,
     providerType,

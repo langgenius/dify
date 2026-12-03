@@ -17,6 +17,25 @@ from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handl
 
 logger = logging.getLogger(__name__)
 
+# Dataset and document tasks that the knowledge services dispatch through function-level
+# imports. Nothing imports these modules while the worker starts, so the worker must load
+# them explicitly or it rejects their messages as unregistered tasks.
+DATASET_TASK_MODULES = (
+    "tasks.add_document_to_index_task",
+    "tasks.batch_clean_document_task",
+    "tasks.clean_dataset_task",
+    "tasks.clean_document_task",
+    "tasks.clean_notion_document_task",
+    "tasks.deal_dataset_index_update_task",
+    "tasks.deal_dataset_vector_index_task",
+    "tasks.document_indexing_sync_task",
+    "tasks.document_indexing_update_task",
+    "tasks.recover_document_indexing_task",
+    "tasks.remove_document_from_index_task",
+    "tasks.retry_document_indexing_task",
+    "tasks.sync_website_document_indexing_task",
+)
+
 _celery_application_factory: type[Celery] = Celery
 _celery_application_created = False
 
@@ -238,6 +257,7 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.regenerate_summary_index_task",  # summary index regeneration
         "tasks.document_indexing_task",  # document indexing
         "tasks.duplicate_document_indexing_task",  # duplicate document indexing
+        *DATASET_TASK_MODULES,  # dataset and document tasks with lazy dispatch sites
         "tasks.rag_pipeline.rag_pipeline_run_task",  # regular RAG pipeline execution
         "tasks.rag_pipeline.priority_rag_pipeline_run_task",  # priority RAG pipeline execution
         "tasks.initialize_created_app_rbac_access_task",  # app access initialization

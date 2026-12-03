@@ -15,6 +15,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -170,8 +171,8 @@ function setup({
     const [configs, setConfigs] = useState(models)
     return (
       <NuqsTestingAdapter>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider. */}
-        <ConfigContext.Provider
+        <ContextSelectorProvider
+          context={ConfigContext}
           value={{ ...initial, inputs, setInputs, formattingChanged, setFormattingChanged }}
         >
           <FeaturesProvider
@@ -200,7 +201,7 @@ function setup({
               <AppToaster manager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
-        </ConfigContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>
     )
   }
@@ -219,7 +220,7 @@ async function sendChat(user: ReturnType<typeof userEvent.setup>, query = 'Test 
 const run = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: 'appDebug.inputs.run' }))
 async function deliver(index = 0, answer = 'Generated answer') {
-  const handlers = api.stream.mock.calls[index]![2]!
+  const handlers = api.stream.mock.calls[index]![2]
   await act(async () => {
     handlers.onData?.(answer, true, {
       messageId: `answer-${index}`,
@@ -449,7 +450,7 @@ it('validates a required completion input and sends the corrected value', async 
       model: { provider: 'openai', name: 'gpt-4' },
     },
   })
-  const handlers = api.stream.mock.lastCall![2]!
+  const handlers = api.stream.mock.lastCall![2]
   await act(async () => {
     handlers.onData?.('First ', true, { messageId: 'answer-0' })
     handlers.onData?.('draft', false, { messageId: 'answer-0' })

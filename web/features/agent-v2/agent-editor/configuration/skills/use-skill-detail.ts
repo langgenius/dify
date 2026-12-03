@@ -28,6 +28,7 @@ const resolveSkillFileContentUrl = (url: string) => {
 }
 
 const fetchSkillFileContent = async (url: string) => {
+  // oxlint-disable-next-line no-restricted-properties -- Download authenticated skill file bytes from the server-supplied download URL; agent/app content contracts omit the path query.
   const response = await globalThis.fetch(resolveSkillFileContentUrl(url), {
     credentials: 'include',
     headers: {

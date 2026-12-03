@@ -10,8 +10,9 @@ import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { useRouter } from '@/next/navigation'
 import InputCombined from '../edit-metadata-batch/input-combined'
+import { requestManageMetadataOpen } from '../manage-metadata-intent'
 import { DatasetMetadataPicker } from '../metadata-dataset/dataset-metadata-picker'
-import { DataType, isShowManageMetadataLocalStorageKey } from '../types'
+import { DataType } from '../types'
 import Field from './field'
 
 type Props = Readonly<{
@@ -54,7 +55,7 @@ const InfoGroup: FC<Props> = ({
   const { formatTime: formatTimestamp } = useTimestamp()
 
   const handleMangeMetadata = () => {
-    localStorage.setItem(isShowManageMetadataLocalStorageKey, 'true')
+    requestManageMetadataOpen(dataSetId)
     router.push(`/datasets/${dataSetId}/documents`)
   }
 

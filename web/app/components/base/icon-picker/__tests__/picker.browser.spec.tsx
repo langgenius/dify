@@ -98,7 +98,7 @@ it('navigates a visible candidate after filtering, confirms with Enter, and disc
   await expect.element(input).not.toHaveAttribute('aria-activedescendant', first.element().id)
   const chosen = document.getElementById(
     input.element().getAttribute('aria-activedescendant')!,
-  )!.textContent!
+  )!.textContent
   await userEvent.keyboard('{Enter}')
   await expect.element(input).toHaveValue('Face')
   const green = page.getByRole('radio', { name: 'app.iconPicker.color.green' })

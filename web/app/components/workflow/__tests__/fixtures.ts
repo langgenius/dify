@@ -32,9 +32,9 @@ export function createNode(
       _connectedSourceHandleIds: [],
       _connectedTargetHandleIds: [],
       ...dataOverrides,
-    } as CommonNodeType,
+    },
     ...rest,
-  } as Node
+  }
 }
 
 export function createStartNode(
@@ -101,9 +101,9 @@ export function createEdge(
       sourceType: BlockEnum.Start,
       targetType: BlockEnum.Code,
       ...dataOverrides,
-    } as CommonEdgeType,
+    },
     ...rest,
-  } as Edge
+  }
 }
 
 // ---------------------------------------------------------------------------

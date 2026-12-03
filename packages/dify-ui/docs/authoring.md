@@ -45,10 +45,13 @@ Use the primitive name without a `Root` suffix for the canonical boundary and ma
 
 Every runtime component must have an accurate, importable props type with the matching name. Use a
 direct alias for an unchanged Base UI part. Define Dify-authored composite props at the Dify UI
-boundary instead of copying upstream shapes.
+boundary instead of copying upstream shapes. Derive CVA variant props with `NonNullableVariantProps`
+(`src/internal/variant-props.ts`) rather than raw `VariantProps` so public props do not leak `null`.
 
 Use a discriminated union when one prop changes the valid shape of related props, such as
-controlled versus uncontrolled state or single versus multiple selection.
+controlled versus uncontrolled state or single versus multiple selection. Use `DistributiveOmit`
+(`src/internal/distributive-omit.ts`) instead of `Omit` when removing keys from a union so its
+branches stay discriminated.
 
 ## Generic contracts
 

@@ -447,7 +447,7 @@ export function ContactsDirectoryPage() {
       <thead className="system-xs-medium-uppercase text-text-tertiary">
         <tr className="h-7">
           {context.permissions.canManageContacts && (
-            <th scope="col" className="w-8 px-2 font-medium">
+            <th scope="col" className="w-8 px-2">
               <div className="flex items-center justify-center">
                 <Checkbox
                   aria-label={t(($) => $['directory.selectAll'])}
@@ -458,16 +458,16 @@ export function ContactsDirectoryPage() {
               </div>
             </th>
           )}
-          <th scope="col" className="ps-3 pe-2 font-medium">
+          <th scope="col" className="ps-3 pe-2">
             {t(($) => $['directory.column.name'])}
           </th>
-          <th scope="col" className="px-3 font-medium">
+          <th scope="col" className="px-3">
             {t(($) => $['directory.column.type'])}
           </th>
-          <th scope="col" className="px-3 font-medium">
+          <th scope="col" className="px-3">
             {t(($) => $['directory.column.channels'])}
           </th>
-          <th scope="col" className="px-3 font-medium">
+          <th scope="col" className="px-3">
             {t(($) => $['directory.column.joined'])}
           </th>
         </tr>

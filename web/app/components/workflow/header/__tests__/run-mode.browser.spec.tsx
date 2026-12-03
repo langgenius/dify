@@ -1,5 +1,5 @@
 import type { WorkflowProviderOptions } from '../../__tests__/workflow-test-providers'
-import type { TestRunOptions } from '../test-run-menu'
+import type { TestRunOptions } from '../test-run-menu.types'
 import { createContext, use } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -11,7 +11,7 @@ import {
 import { fullWorkflowAccessControl } from '../../hooks-store/store'
 import { WorkflowRunningStatus } from '../../types'
 import RunMode from '../run-mode'
-import { TriggerType } from '../test-run-menu'
+import { TriggerType } from '../test-run-menu.types'
 
 const { discovery, start, schedule, runAll, stop } = vi.hoisted(() => ({
   discovery: vi.fn(),
@@ -42,7 +42,7 @@ vi.mock('../../hooks/use-dynamic-test-run-options', () => ({
   useDynamicTestRunOptions: discovery,
 }))
 // boundary: keeps run mode selection independent of analytics.
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 
 const userInput = {
   id: 'start',

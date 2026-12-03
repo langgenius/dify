@@ -40,16 +40,20 @@ function TriggerIcon({
     trigger.trigger_type === 'trigger-plugin' && trigger.provider_name
       ? triggerPlugins.find(
           (candidate) =>
-            canFindTool(candidate.id, trigger.provider_name!) ||
-            candidate.id.includes(trigger.provider_name!) ||
+            canFindTool(candidate.id, trigger.provider_name) ||
+            candidate.id.includes(trigger.provider_name) ||
             candidate.name === trigger.provider_name,
         )
       : undefined
-  const toolIcon = typeof pluginTrigger?.icon === 'string' ? pluginTrigger.icon : undefined
 
   return (
     <span>
-      <BlockIcon type={blockType} size="md" toolIcon={toolIcon} />
+      <BlockIcon
+        type={blockType}
+        size="md"
+        toolIcon={pluginTrigger?.icon}
+        toolIconDark={pluginTrigger?.icon_dark}
+      />
     </span>
   )
 }

@@ -38,6 +38,8 @@ const PluginCategoryPageContent = ({
 }: PluginCategoryPageProps) => {
   const { t } = useTranslation(['datasetCreation'])
   const [currentFile, setCurrentFile] = useState<File | null>(null)
+  const [retainedFile, setRetainedFile] = useState<File | null>(null)
+  if (currentFile && currentFile !== retainedFile) setRetainedFile(currentFile)
   const { data: pluginInstallationPermission } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (s) => s.plugin_installation_permission,
@@ -70,10 +72,11 @@ const PluginCategoryPageContent = ({
         onSwitchToMarketplace={onSwitchToMarketplace}
         toolbarAction={toolbarAction}
       />
-      <div className="absolute inset-0 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/plugin-drop:block" />
-      {currentFile && (
+      <div className="pointer-events-none absolute inset-0 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/plugin-drop:block" />
+      {retainedFile && (
         <InstallFromLocalPackage
-          file={currentFile}
+          open={Boolean(currentFile)}
+          file={retainedFile}
           installContextCategory={category}
           onClose={() => setCurrentFile(null)}
           onSuccess={noop}

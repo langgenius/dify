@@ -116,7 +116,7 @@ describe('variable-modal', () => {
     expect(screen.getByDisplayValue('secret')).toBeInTheDocument()
     expect(screen.getByDisplayValue('30')).toBeInTheDocument()
 
-    const timeoutInput = screen.getByDisplayValue('30') as HTMLInputElement
+    const timeoutInput = screen.getByDisplayValue<HTMLInputElement>('30')
     await user.clear(screen.getByDisplayValue('secret'))
     await user.clear(timeoutInput)
     await user.type(timeoutInput, '5')
@@ -200,9 +200,9 @@ describe('variable-modal', () => {
   it('should stop invalid variable names before they are stored in local state', async () => {
     const user = userEvent.setup()
     const { onSave } = renderVariableModal()
-    const input = screen.getByPlaceholderText(
+    const input = screen.getByPlaceholderText<HTMLInputElement>(
       'workflow.chatVariable.modal.namePlaceholder',
-    ) as HTMLInputElement
+    )
 
     fireEvent.change(input, { target: { value: '1bad' } })
     await user.click(screen.getByText('common.operation.save'))

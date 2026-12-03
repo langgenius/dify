@@ -9,16 +9,15 @@ import type {
 import { act, renderHook, waitFor } from '@testing-library/react'
 import ReactFlow, { ReactFlowProvider, useReactFlow } from 'reactflow'
 import { assert } from 'vite-plus/test'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createNode, createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { createTestWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
+import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import CustomNode from '@/app/components/workflow/nodes'
+import { WorkflowContext } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   NodeRunningStatus,
@@ -43,6 +42,12 @@ import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response
 import { useWorkflowRun } from '../use-workflow-run'
 
 const api = vi.hoisted(() => ({
+  runDetail:
+    vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.byRunId.get>(),
+  executions:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get
+    >(),
   sync: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.post>(),
   // Spies on the real stream consumer so the run callbacks can be driven directly.
   streamEvents: vi.fn<typeof import('@/service/event-stream').streamEvents>(),
@@ -63,7 +68,7 @@ const api = vi.hoisted(() => ({
     typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post
   >(),
   inspect: vi.fn<typeof import('@/service/workflow').fetchAllInspectVars>(),
-  track: vi.fn<typeof import('@/app/components/base/amplitude').trackEvent>(),
+  track: vi.fn<typeof import('@/app/components/base/amplitude/utils').trackEvent>(),
   playAudio: vi.fn(),
   getAudioPlayer: vi.fn(),
 }))
@@ -75,6 +80,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.workflowRuns.tasks.byTaskId.stop.post': api.stop,
+      'apps.byAppId.workflowRuns.byRunId.get': api.runDetail,
+      'apps.byAppId.workflowRuns.byRunId.nodeExecutions.get': api.executions,
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.conversationVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.environmentVariables.get': async () => ({ items: [] }),
@@ -97,7 +104,7 @@ vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
   fetchAllInspectVars: api.inspect,
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: api.track }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
 vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
   AudioPlayerManager: {
     getInstance: () => ({ getAudioPlayer: api.getAudioPlayer, resetMsgId: vi.fn() }),
@@ -195,8 +202,7 @@ async function setup() {
         <EditorResourceScope
           resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
         >
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider API. */}
-          <WorkflowContext.Provider value={store}>
+          <WorkflowContext value={store}>
             <FeaturesContext value={features}>
               <EventEmitterContextProvider>
                 <ReactFlowProvider>
@@ -209,7 +215,7 @@ async function setup() {
                 </ReactFlowProvider>
               </EventEmitterContextProvider>
             </FeaturesContext>
-          </WorkflowContext.Provider>
+          </WorkflowContext>
         </EditorResourceScope>
       </ConsoleProvider>
     )
@@ -241,6 +247,8 @@ beforeEach(() => {
   api.sync
     .mockReset()
     .mockResolvedValue({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+  api.runDetail.mockReset()
+  api.executions.mockReset()
   api.streamEvents.mockClear()
   api.run.mockReset().mockImplementation(never)
   api.triggerRun.mockReset()
@@ -604,10 +612,75 @@ it.each([false, true])(
   },
 )
 
+it.each(['succeeded', 'failed', 'stopped'] as const)(
+  'reports an external wait ending as %s through reads without starting another run',
+  async (status) => {
+    const { result, store } = await setup()
+    const onSnapshot = vi.fn()
+    const onCompleted = vi.fn()
+    const error = status === 'succeeded' ? undefined : 'Remote agent did not complete'
+    api.runDetail
+      .mockResolvedValueOnce({ id: 'run-1', status: 'paused', inputs: {}, outputs: {}, graph: {} })
+      .mockResolvedValue({
+        id: 'run-1',
+        status,
+        inputs: {},
+        outputs: status === 'succeeded' ? { result: 'Remote finished' } : null,
+        error,
+        graph: {},
+      })
+    api.executions.mockResolvedValue({
+      data: [
+        {
+          id: 'execution-1',
+          node_id: 'node-1',
+          node_type: 'agent',
+          status: 'succeeded',
+          process_data: { external_invocation_id: 'invocation-1' },
+        },
+      ],
+    })
+    await act(async () =>
+      result.current.run.handleRun(
+        { inputs: {} },
+        { onExternalWorkflowSnapshot: onSnapshot, onCompleted },
+      ),
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const callbacks = streamCallbacks()
+    assert(callbacks?.onWorkflowStarted && callbacks.onWorkflowPaused)
+    await act(async () => {
+      callbacks.onWorkflowStarted?.(started)
+      callbacks.onWorkflowPaused?.({
+        ...paused,
+        data: { ...paused.data, reasons: [{ TYPE: 'external_wait', node_id: 'node-1' }] },
+      })
+      void callbacks.onCompleted?.(false)
+    })
+    expect(store.getState().workflowRunningData?.result).toMatchObject({
+      status: 'paused',
+      external_wait: true,
+      human_input_wait: false,
+    })
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(api.events).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(store.getState().workflowRunningData?.result.status).toBe(status)
+    if (status === 'succeeded')
+      expect(store.getState().workflowRunningData?.resultText).toBe('Remote finished')
+    expect(onSnapshot).toHaveBeenCalledTimes(2)
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith(status !== 'succeeded', error)
+    expect(api.run).toHaveBeenCalledOnce()
+    expect(api.events).not.toHaveBeenCalled()
+  },
+)
+
 it('honors the trigger retry interval before consuming the eventual run stream', async () => {
   const { result, store } = await setup()
   api.triggerRun
-    .mockResolvedValueOnce({ status: 'waiting', retry_in: 2000 } as TriggerResponse)
+    .mockResolvedValueOnce({ status: 'waiting', retry_in: 2000 })
     .mockResolvedValueOnce(eventStream([started, finished]))
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let run: Promise<void>
@@ -639,8 +712,7 @@ it.each([
   'leaves listening mode when a trigger request fails at the $failure boundary',
   async ({ failure, message }) => {
     const { result, store } = await setup()
-    if (failure === 'server')
-      api.triggerRun.mockResolvedValueOnce({ status: 'failed', message } as TriggerResponse)
+    if (failure === 'server') api.triggerRun.mockResolvedValueOnce({ status: 'failed', message })
     else api.triggerRun.mockRejectedValueOnce(new Error(message))
     await act(async () =>
       result.current.run.handleRun({}, undefined, {

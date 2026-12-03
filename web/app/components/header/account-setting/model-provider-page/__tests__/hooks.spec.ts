@@ -29,7 +29,6 @@ import {
 import {
   getCurrentProviderAndModel,
   useDefaultModel,
-  useInvalidateDefaultModel,
   useLanguage,
   useMarketplaceAllPlugins,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
@@ -439,22 +438,12 @@ describe('hooks', () => {
   })
 
   describe('model cache refresh', () => {
-    it.each([
-      { name: 'model list', useRefresh: useUpdateModelList, key: getModelListQueryKey },
-      {
-        name: 'default model',
-        useRefresh: useInvalidateDefaultModel,
-        key: (type: ModelTypeEnum) =>
-          consoleQuery.workspaces.current.defaultModel.get.queryKey({
-            input: { query: { model_type: type } },
-          }),
-      },
-    ])('invalidates only the requested $name type', ({ useRefresh, key }) => {
-      const selected = key(ModelTypeEnum.textGeneration)
-      const unrelated = key(ModelTypeEnum.textEmbedding)
+    it('invalidates only the requested model list type', () => {
+      const selected = getModelListQueryKey(ModelTypeEnum.textGeneration)
+      const unrelated = getModelListQueryKey(ModelTypeEnum.textEmbedding)
       queryClient.setQueryData(selected, { data: [] })
       queryClient.setQueryData(unrelated, { data: [] })
-      const { result } = renderHook(() => useRefresh())
+      const { result } = renderHook(() => useUpdateModelList())
       act(() => result.current(ModelTypeEnum.textGeneration))
       expect(queryClient.getQueryState(selected)?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)

@@ -6,6 +6,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -39,13 +40,15 @@ const show = (overrides: Partial<Parameters<typeof ModifyRetrievalModal>[0]> = {
     ...props,
     ...renderWithConsoleQuery(
       <NuqsTestingAdapter>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <DatasetDetailContext.Provider value={{ dataset: createDatasetFixture() }}>
+        <ContextSelectorProvider
+          context={DatasetDetailContext}
+          value={{ dataset: createDatasetFixture() }}
+        >
           <Drawer open>
             <ModifyRetrievalModal {...props} />
           </Drawer>
           <AppToaster />
-        </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>,
       { queryClient },
     ),
