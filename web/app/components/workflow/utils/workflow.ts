@@ -162,6 +162,10 @@ export const getValidTreeNodes = (nodes: Node[], edges: Edge[]) => {
     maxDepth: processed === reachable.size ? maxDepth : Number.POSITIVE_INFINITY,
   }
 }
+
+export const getWorkflowPathDepthIssue = (depth: number, limit: number | null | undefined) =>
+  limit != null && depth > limit ? { depth, limit } : undefined
+
 export const hasErrorHandleNode = (nodeType?: BlockEnum) => {
   return (
     nodeType === BlockEnum.LLM ||

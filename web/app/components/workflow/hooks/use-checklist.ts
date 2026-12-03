@@ -76,7 +76,7 @@ import { isNodePluginMissing } from '../utils/plugin-install-check'
 import { getToolCheckParams } from '../utils/tool'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
-import { getValidTreeNodes } from '../utils/workflow'
+import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../utils/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,
@@ -807,7 +807,15 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
   return needWarningNodes
 }
 
-export const useChecklistBeforePublish = () => {
+type PublishChecklistOptions = {
+  hasUnresolvedItems?: boolean
+  onCloudDepthLimitExceeded?: () => void
+}
+
+export const useChecklistBeforePublish = ({
+  hasUnresolvedItems,
+  onCloudDepthLimitExceeded,
+}: PublishChecklistOptions = {}) => {
   const { t } = useTranslation([
     'common',
     'workflow',
@@ -906,16 +914,9 @@ export const useChecklistBeforePublish = () => {
   )
 
   const handleCheckBeforePublish = useCallback(async () => {
-    const { getNodes, edges } = store.getState()
-    const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
-    const nodes = getNodes()
-    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
-    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
-    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
-    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
-
     let depthLimit = MAX_TREE_DEPTH
-    if (resourceKind === 'app' && deploymentEdition === 'CLOUD') {
+    const usesCloudDepthLimit = resourceKind === 'app' && deploymentEdition === 'CLOUD'
+    if (usesCloudDepthLimit) {
       try {
         const features = await queryClient.query(consoleQuery.features.get.queryOptions())
         if (features.workflow_max_tree_depth == null)
@@ -926,11 +927,27 @@ export const useChecklistBeforePublish = () => {
         return false
       }
     }
-    if (maxDepth > depthLimit) {
+    const { getNodes, edges } = store.getState()
+    const nodes = getNodes()
+    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
+    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
+    const depthIssue = getWorkflowPathDepthIssue(maxDepth, depthLimit)
+    if (usesCloudDepthLimit && depthIssue && onCloudDepthLimitExceeded) {
+      onCloudDepthLimitExceeded()
+      return false
+    }
+    if (hasUnresolvedItems) {
+      toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
+      return false
+    }
+    if (depthIssue) {
       toast.error(t(($) => $['common.maxTreeDepth'], { ns: 'workflow', depth: depthLimit }))
       return false
     }
 
+    const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
+    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const knowledgeBaseEmbeddingProviders = [
       ...new Set(
         filteredNodes
@@ -1257,6 +1274,8 @@ export const useChecklistBeforePublish = () => {
     resourceKind,
     workspaceId,
     deploymentEdition,
+    hasUnresolvedItems,
+    onCloudDepthLimitExceeded,
   ])
 
   return {

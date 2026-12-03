@@ -12,18 +12,18 @@ import type { WorkflowKind } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEdges } from 'reactflow'
 import { AppPublisher } from '@/app/components/app/app-publisher'
+import { appPublisherOpenAtom } from '@/app/components/app/app-publisher/state'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import {
   editorResourceAtom,
   isChatflowAtom,
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
-// useWorkflowRunValidation,
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import {
   useChecklist,
@@ -50,6 +50,7 @@ const FeaturesTrigger = () => {
   const { t } = useTranslation(['common', 'workflow'])
   const isChatflow = useAtomValue(isChatflowAtom)
   const workflowStore = useWorkflowStore()
+  const setPublisherOpen = useSetAtom(appPublisherOpenAtom)
   const queryClient = useQueryClient()
   const { appId: appID } = useAtomValue(workflowAppIdentityAtom)
   const { data: appDetail } = useQuery(
@@ -110,7 +111,6 @@ const FeaturesTrigger = () => {
     [nodes],
   )
 
-  const { handleCheckBeforePublish } = useChecklistBeforePublish()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const startNodeIds = useMemo(
     () => nodes.filter((node) => node.data.type === BlockEnum.Start).map((node) => node.id),
@@ -151,8 +151,15 @@ const FeaturesTrigger = () => {
   const { isPending: workflowKindChangePending, mutateAsync: convertWorkflowKind } = useMutation(
     consoleQuery.apps.byAppId.workflows.convertType.post.mutationOptions(),
   )
-  // const { validateBeforeRun } = useWorkflowRunValidation()
   const needWarningNodes = useChecklist(nodes, edges)
+  const openDepthChecklist = useCallback(() => {
+    setPublisherOpen(false)
+    workflowStore.getState().setChecklistOpen(true)
+  }, [setPublisherOpen, workflowStore])
+  const { handleCheckBeforePublish } = useChecklistBeforePublish({
+    hasUnresolvedItems: needWarningNodes.length > 0,
+    onCloudDepthLimitExceeded: openDepthChecklist,
+  })
 
   const publishByKind = useCallback(
     async (
@@ -161,16 +168,6 @@ const FeaturesTrigger = () => {
       options?: AppPublisherPublishOptions,
     ) => {
       const publishParams = params && 'title' in params ? params : undefined
-      // First check if there are any items in the checklist
-      // if (!validateBeforeRun())
-      //   throw new Error('Checklist has unresolved items')
-
-      if (needWarningNodes.length > 0) {
-        toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
-        throw new Error('Checklist has unresolved items')
-      }
-
-      // Then perform the detailed validation
       if (await handleCheckBeforePublish()) {
         const draftSyncResult = await handleSyncWorkflowDraft(true)
         if (!draftSyncResult) throw new Error('Workflow draft sync failed')
@@ -203,7 +200,6 @@ const FeaturesTrigger = () => {
       }
     },
     [
-      needWarningNodes,
       handleCheckBeforePublish,
       handleSyncWorkflowDraft,
       publishWorkflow,

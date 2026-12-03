@@ -1152,6 +1152,32 @@ describe('useChecklist', () => {
 })
 
 describe('useChecklistBeforePublish', () => {
+  it('redirects an over-limit Cloud draft to the Checklist while still allowing Test Run', async () => {
+    const queryClient = createChecklistQueryClient()
+    seedSystemFeatures(queryClient, { deployment_edition: 'CLOUD' })
+    seedFeatures(queryClient, { workflow_max_tree_depth: 2 })
+    const { nodes, edges } = buildConnectedGraph()
+    const { wrapper } = createChecklistWrapper(
+      { nodes: initialNodes(nodes, edges), edges },
+      { queryClient },
+    )
+    const openChecklist = vi.fn()
+    const { result } = renderHook(
+      () => ({
+        run: useWorkflowRunValidation(),
+        publish: useChecklistBeforePublish({ onCloudDepthLimitExceeded: openChecklist }),
+      }),
+      { wrapper },
+    )
+
+    expect(result.current.run.validateBeforeRun()).toBe(true)
+    await act(async () =>
+      expect(await result.current.publish.handleCheckBeforePublish()).toBe(false),
+    )
+    expect(openChecklist).toHaveBeenCalledOnce()
+    expect(screen.queryByText(/workflow\.common\.maxTreeDepth/)).not.toBeInTheDocument()
+  })
+
   it.each([
     {
       edition: 'CLOUD',
