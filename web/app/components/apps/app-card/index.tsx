@@ -55,7 +55,7 @@ export const AppCard = memo(
     stepByStepTourActionMenuHighlightPart,
   }: AppCardProps) => {
     const itemRef = useRef<HTMLLIElement>(null)
-    const { t } = useTranslation(['app', 'common', 'time'])
+    const { t } = useTranslation(['app', 'common', 'time', 'workflow'])
     const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
     const { data: currentUserId } = useSuspenseQuery({
       ...userProfileQueryOptions(),
@@ -110,6 +110,11 @@ export const AppCard = memo(
       }
     }, [app.mode, app.workflow_kind, t])
 
+    const showPublishStatus =
+      (app.mode === 'workflow' || app.mode === 'advanced-chat') &&
+      app.workflow_kind !== 'evaluation'
+    const isPublished = Boolean(app.workflow)
+
     const onlinePresenceUsers = useMemo(() => {
       return uniqBy(
         onlineUsers.map((user, index) => ({
@@ -147,7 +152,29 @@ export const AppCard = memo(
           app={app}
           nameId={appNameId}
           descriptionId={appDescriptionId}
-          typeLabel={appModeLabel}
+          typeLabel={
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="truncate">{appModeLabel}</span>
+              {showPublishStatus && (
+                <>
+                  <span aria-hidden="true" className="shrink-0">
+                    ·
+                  </span>
+                  <span
+                    data-testid="app-publish-status"
+                    className={cn(
+                      'shrink-0',
+                      isPublished ? 'text-text-success' : 'text-text-warning',
+                    )}
+                  >
+                    {isPublished
+                      ? t(($) => $['common.published'], { ns: 'workflow' })
+                      : t(($) => $['common.unpublished'], { ns: 'workflow' })}
+                  </span>
+                </>
+              )}
+            </span>
+          }
         >
           {onlinePresenceUsers.length > 0 && (
             <div className="ms-3 flex shrink-0 items-start">

@@ -440,6 +440,49 @@ it('clears category selection back to all apps', async () => {
   })
 })
 
+it.each([
+  ['published', 'workflow.common.published'],
+  ['unpublished', 'workflow.common.unpublished'],
+])('filters apps by %s publish status', async (publishStatus, label) => {
+  const { user, onUrlUpdate } = await setup()
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
+  await user.click(await screen.findByRole('option', { name: label }))
+  await waitFor(() =>
+    expect(api.apps).toHaveBeenLastCalledWith({
+      query: expect.objectContaining({ published: publishStatus === 'published' }),
+    }),
+  )
+  expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('published')).toBe(publishStatus)
+})
+
+it('clears the publish status filter back to all apps', async () => {
+  const { user, onUrlUpdate } = await setup('?published=unpublished')
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
+  await user.click(screen.getByRole('option', { name: 'app.types.all' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('published')).toBe(false),
+  )
+  expect(api.apps).toHaveBeenLastCalledWith({
+    query: expect.not.objectContaining({ published: expect.anything() }),
+  })
+})
+
+it('hides the publish status filter for app types without publishing', async () => {
+  await setup('?category=chat')
+  expect(
+    screen.queryByRole('combobox', { name: 'app.studio.filters.publishStatus' }),
+  ).not.toBeInTheDocument()
+})
+
+it('drops the publish status filter when switching to a non-versioned category', async () => {
+  const { user, onUrlUpdate } = await setup('?published=unpublished')
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.types' }))
+  await user.click(await screen.findByRole('option', { name: 'app.types.chatbot' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('published')).toBe(false),
+  )
+})
+
 it('ignores unsupported categories from the URL', async () => {
   await setup('?category=channel')
   expect(api.apps).toHaveBeenCalledWith({
