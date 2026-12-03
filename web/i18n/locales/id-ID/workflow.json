@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Node ditemukan: {{title}}",
   "panel.longestPath": "Jalur terpanjang ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Persingkat jalur ini menjadi maksimal {{limit}} node untuk menerbitkan.",
-  "panel.longestPathOverLimitWithUpgrade": "Persingkat jalur ini menjadi maksimal {{limit}} node untuk menerbitkan, atau tingkatkan paket untuk menggunakan hingga 100 node.",
   "panel.nextStep": "Langkah Berikutnya",
   "panel.nodePanel": "Panel konfigurasi node",
   "panel.openWorkflow": "Buka Alur Kerja",

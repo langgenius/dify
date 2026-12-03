@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Đã định vị nút: {{title}}",
   "panel.longestPath": "Đường dẫn dài nhất ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Rút ngắn đường dẫn này xuống tối đa {{limit}} nút để xuất bản.",
-  "panel.longestPathOverLimitWithUpgrade": "Rút ngắn đường dẫn này xuống tối đa {{limit}} nút để xuất bản hoặc nâng cấp gói để sử dụng tối đa 100 nút.",
   "panel.nextStep": "Bước tiếp theo",
   "panel.nodePanel": "Bảng cấu hình nút",
   "panel.openWorkflow": "Mở quy trình làm việc",

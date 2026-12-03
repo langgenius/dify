@@ -39,18 +39,13 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
   const connections = useWorkflowConnections()
   const { needWarningNodes, maxDepth } = useChecklist(nodes, connections)
   const isApp = useAtomValue(editorResourceKindAtom) === 'app'
-  const { data: depthEntitlement } = useQuery(
+  const { data: depthLimit } = useQuery(
     consoleQuery.features.get.queryOptions({
       enabled: isApp,
-      select: (features) => ({
-        limit: features.workflow_max_tree_depth,
-        plan: features.billing.subscription.plan,
-      }),
+      select: (features) => features.workflow_max_tree_depth,
     }),
   )
-  const depthIssue = isApp
-    ? getWorkflowPathDepthIssue(maxDepth, depthEntitlement?.limit)
-    : undefined
+  const depthIssue = isApp ? getWorkflowPathDepthIssue(maxDepth, depthLimit) : undefined
   const issueCount = needWarningNodes.length + (depthIssue ? 1 : 0)
   const { handleNodeSelect } = useNodesInteractions()
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
@@ -156,15 +151,10 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                     })}
                   </p>
                   <p className="mt-1 text-xs/4 text-text-warning">
-                    {depthEntitlement?.plan === 'sandbox' && depthIssue.depth <= 100
-                      ? t(($) => $['panel.longestPathOverLimitWithUpgrade'], {
-                          ns: 'workflow',
-                          limit: depthIssue.limit,
-                        })
-                      : t(($) => $['panel.longestPathOverLimit'], {
-                          ns: 'workflow',
-                          limit: depthIssue.limit,
-                        })}
+                    {t(($) => $['panel.longestPathOverLimit'], {
+                      ns: 'workflow',
+                      limit: depthIssue.limit,
+                    })}
                   </p>
                 </div>
               )}

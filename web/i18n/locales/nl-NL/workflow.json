@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Node gevonden: {{title}}",
   "panel.longestPath": "Langste pad ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Verkort dit pad tot maximaal {{limit}} knooppunten om te publiceren.",
-  "panel.longestPathOverLimitWithUpgrade": "Verkort dit pad tot maximaal {{limit}} knooppunten om te publiceren, of upgrade naar een abonnement dat tot 100 knooppunten toestaat.",
   "panel.nextStep": "Next Step",
   "panel.nodePanel": "Configuratiepaneel voor knooppunten",
   "panel.openWorkflow": "Open Workflow",

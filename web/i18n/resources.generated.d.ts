@@ -7575,7 +7575,6 @@ export default interface Resources {
     'panel.locateNodeSuccess': 'Located node: {{title}}'
     'panel.longestPath': 'Longest path ({{depth}}/{{limit}})'
     'panel.longestPathOverLimit': 'Shorten this path to {{limit}} nodes or fewer to publish.'
-    'panel.longestPathOverLimitWithUpgrade': 'Shorten this path to {{limit}} nodes or fewer to publish, or upgrade for up to 100.'
     'panel.nextStep': 'Next Step'
     'panel.nodePanel': 'Node configuration panel'
     'panel.openWorkflow': 'Open Workflow'

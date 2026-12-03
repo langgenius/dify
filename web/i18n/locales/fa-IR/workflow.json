@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "گره پیدا شد: {{title}}",
   "panel.longestPath": "طولانی‌ترین مسیر ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "برای انتشار، این مسیر را به {{limit}} گره یا کمتر کوتاه کنید.",
-  "panel.longestPathOverLimitWithUpgrade": "برای انتشار، این مسیر را به {{limit}} گره یا کمتر کوتاه کنید یا به طرحی ارتقا دهید که تا ۱۰۰ گره را پشتیبانی می‌کند.",
   "panel.nextStep": "مرحله بعدی",
   "panel.nodePanel": "پنل تنظیمات گره",
   "panel.openWorkflow": "باز کردن گردش کار",

@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Nodo localizzato: {{title}}",
   "panel.longestPath": "Percorso più lungo ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Per pubblicare, accorcia questo percorso a un massimo di {{limit}} nodi.",
-  "panel.longestPathOverLimitWithUpgrade": "Per pubblicare, accorcia questo percorso a un massimo di {{limit}} nodi oppure passa a un piano che consente fino a 100 nodi.",
   "panel.nextStep": "Prossimo Passo",
   "panel.nodePanel": "Pannello di configurazione del nodo",
   "panel.openWorkflow": "Apri flusso di lavoro",

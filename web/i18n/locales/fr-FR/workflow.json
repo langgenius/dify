@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Nœud localisé : {{title}}",
   "panel.longestPath": "Chemin le plus long ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Pour publier, réduisez ce chemin à {{limit}} nœuds ou moins.",
-  "panel.longestPathOverLimitWithUpgrade": "Pour publier, réduisez ce chemin à {{limit}} nœuds ou moins, ou passez à une offre qui autorise jusqu’à 100 nœuds.",
   "panel.nextStep": "Étape suivante",
   "panel.nodePanel": "Panneau de configuration du nœud",
   "panel.openWorkflow": "Ouvrir le flux de travail",

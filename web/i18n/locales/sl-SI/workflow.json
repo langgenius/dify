@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Vozlišče najdeno: {{title}}",
   "panel.longestPath": "Najdaljša pot ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Za objavo skrajšajte to pot na največ {{limit}} vozlišč.",
-  "panel.longestPathOverLimitWithUpgrade": "Za objavo skrajšajte to pot na največ {{limit}} vozlišč ali nadgradite paket, da boste lahko uporabili do 100 vozlišč.",
   "panel.nextStep": "Naslednji korak",
   "panel.nodePanel": "Podokno za nastavitev vozlišča",
   "panel.openWorkflow": "Odpri delovni tok",

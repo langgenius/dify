@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "ທີ່ຢູ່: {{title}}",
   "panel.longestPath": "ເສັ້ນທາງທີ່ຍາວທີ່ສຸດ ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "ຫຍໍ້ເສັ້ນທາງນີ້ໃຫ້ເຫຼືອ {{limit}} ໂນດ ຫຼື ໜ້ອຍກວ່າເພື່ອເຜີຍແຜ່.",
-  "panel.longestPathOverLimitWithUpgrade": "ຫຍໍ້ເສັ້ນທາງນີ້ໃຫ້ເຫຼືອ {{limit}} ໂນດ ຫຼື ໜ້ອຍກວ່າເພື່ອເຜີຍແຜ່ ຫຼື ອັບເກຣດແພັກເກດເພື່ອໃຊ້ໄດ້ສູງສຸດ 100 ໂນດ.",
   "panel.nextStep": "ຂັ້ນຕອນຖັດໄປ",
   "panel.nodePanel": "ແຜງຕັ້ງຄ່າໂນດ",
   "panel.openWorkflow": "ເປີດ Workflow",

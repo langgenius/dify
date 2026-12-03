@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "ノードを特定しました：{{title}}",
   "panel.longestPath": "最長パス ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "公開するには、このパスを {{limit}} ノード以下に短縮してください。",
-  "panel.longestPathOverLimitWithUpgrade": "公開するには、このパスを {{limit}} ノード以下に短縮するか、最大 100 ノードに対応するプランにアップグレードしてください。",
   "panel.nextStep": "次のステップ",
   "panel.nodePanel": "ノード設定パネル",
   "panel.openWorkflow": "ワークフローを開く",

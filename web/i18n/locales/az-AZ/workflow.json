@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Düyünün yeri tapıldı: {{title}}",
   "panel.longestPath": "Ən uzun yol ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Dərc etmək üçün bu yolu {{limit}} qovşağa və ya daha aza qədər qısaldın.",
-  "panel.longestPathOverLimitWithUpgrade": "Dərc etmək üçün bu yolu {{limit}} qovşağa və ya daha aza qədər qısaldın, yaxud 100 qovşağa qədər dəstəkləyən plana keçin.",
   "panel.nextStep": "Növbəti addım",
   "panel.nodePanel": "Düyünün konfiqurasiya paneli",
   "panel.openWorkflow": "İş axınını aç",

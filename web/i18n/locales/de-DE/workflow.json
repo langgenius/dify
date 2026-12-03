@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "Knoten gefunden: {{title}}",
   "panel.longestPath": "Längster Pfad ({{depth}}/{{limit}})",
   "panel.longestPathOverLimit": "Kürze diesen Pfad auf höchstens {{limit}} Knoten, um den Workflow zu veröffentlichen.",
-  "panel.longestPathOverLimitWithUpgrade": "Kürze diesen Pfad zum Veröffentlichen auf höchstens {{limit}} Knoten oder wechsle zu einem Tarif mit bis zu 100 Knoten.",
   "panel.nextStep": "Nächster Schritt",
   "panel.nodePanel": "Knotenkonfiguration",
   "panel.openWorkflow": "Workflow öffnen",

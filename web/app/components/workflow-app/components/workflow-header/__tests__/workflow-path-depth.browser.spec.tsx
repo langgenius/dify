@@ -107,10 +107,8 @@ it('opens the one Sandbox depth warning when publishing and updates it as the dr
   await expect
     .element(checklist.getByText('workflow.panel.longestPath:{"depth":31,"limit":30}'))
     .toBeVisible()
-  const upgradeCopy = checklist.getByText(
-    'workflow.panel.longestPathOverLimitWithUpgrade:{"limit":30}',
-  )
-  await expect.element(upgradeCopy).toBeVisible()
+  const depthWarning = checklist.getByText('workflow.panel.longestPathOverLimit:{"limit":30}')
+  await expect.element(depthWarning).toBeVisible()
   await expect.element(checklist.getByRole('link')).not.toBeInTheDocument()
   await expect
     .element(screen.getByRole('button', { name: 'workflow.common.publishUpdate' }))
@@ -120,16 +118,13 @@ it('opens the one Sandbox depth warning when publishing and updates it as the dr
   await expect
     .element(checklist.getByText('workflow.panel.longestPath:{"depth":100,"limit":30}'))
     .toBeVisible()
-  await expect.element(upgradeCopy).toBeVisible()
+  await expect.element(depthWarning).toBeVisible()
 
   setDepth(101)
   await expect
     .element(checklist.getByText('workflow.panel.longestPath:{"depth":101,"limit":30}'))
     .toBeVisible()
-  await expect.element(upgradeCopy).not.toBeInTheDocument()
-  await expect
-    .element(checklist.getByText('workflow.panel.longestPathOverLimit:{"limit":30}'))
-    .toBeVisible()
+  await expect.element(depthWarning).toBeVisible()
 
   setDepth(30)
   await expect
@@ -159,8 +154,5 @@ it.each(['professional', 'team'] as const)(
     await expect
       .element(checklist.getByText('workflow.panel.longestPathOverLimit:{"limit":100}'))
       .toBeVisible()
-    await expect
-      .element(checklist.getByText(/workflow\.panel\.longestPathOverLimitWithUpgrade/))
-      .not.toBeInTheDocument()
   },
 )

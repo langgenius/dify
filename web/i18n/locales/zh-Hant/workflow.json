@@ -688,7 +688,6 @@
   "panel.locateNodeSuccess": "已定位到節點：{{title}}",
   "panel.longestPath": "最長路徑（{{depth}}/{{limit}}）",
   "panel.longestPathOverLimit": "請將此路徑縮短至 {{limit}} 個節點以內再發佈。",
-  "panel.longestPathOverLimitWithUpgrade": "請將此路徑縮短至 {{limit}} 個節點以內再發佈，或升級方案以支援最多 100 個節點。",
   "panel.nextStep": "下一步",
   "panel.nodePanel": "節點設定面板",
   "panel.openWorkflow": "打開工作流程",
