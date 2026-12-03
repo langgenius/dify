@@ -56,15 +56,18 @@ export type ExternalAgentConfirmationRequest = ExternalAgentEditRequest & {
 type AgentInfoFields = Pick<ExternalAgentAssetResponse, 'name' | 'role' | 'description'>
 type AgentInfoChanges = ExternalAgentInfoPayload['changes']
 
+function normalizeLineEndings(value: string): string {
+  return value.replace(/\r\n?/g, '\n')
+}
+
 function getAgentInfoTextChanges(base: AgentInfoFields, fields: AgentInfoFields): AgentInfoChanges {
   const changes: AgentInfoChanges = {}
   const name = fields.name.trim()
   const role = fields.role.trim()
+  const description = normalizeLineEndings(fields.description)
   if (name !== base.name.trim()) changes.name = name
   if (role !== base.role.trim()) changes.role = role
-  // The textarea normalizes line endings when displaying the saved description.
-  if (fields.description !== base.description.replace(/\r\n?/g, '\n'))
-    changes.description = fields.description
+  if (description !== normalizeLineEndings(base.description)) changes.description = description
   return changes
 }
 
@@ -96,13 +99,10 @@ function EditAgentInfo({
   onReload: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const [{ base, initialIcon }] = useState(() => ({
-    base: asset,
-    initialIcon: toExternalAgentListItem(asset).icon,
-  }))
+  const [base] = useState(asset)
   const [selectedIcon, setSelectedIcon] = useState<ExternalAgentListItem['icon']>()
   const [hasTextChanges, setHasTextChanges] = useState(false)
-  const icon = selectedIcon ?? initialIcon
+  const icon = selectedIcon ?? toExternalAgentListItem(base).icon
   const iconChanges: AgentInfoChanges = {}
   if (selectedIcon) {
     for (const key of ['icon_type', 'icon', 'icon_background'] as const) {
@@ -116,6 +116,8 @@ function EditAgentInfo({
     <Form<AgentInfoFields>
       className="contents"
       onChange={(event) => {
+        if (!event.currentTarget.contains(event.target)) return
+
         const fields = new FormData(event.currentTarget)
         const readField = (key: keyof AgentInfoFields) => {
           const value = fields.get(key)

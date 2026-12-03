@@ -140,7 +140,10 @@ it('keeps asset management available when execution is disabled but blocks new c
 })
 
 it('keeps canceled info drafts local and PATCHes only changed fields with the loaded metadata revision', async () => {
-  const agent = createExternalAgentAsset({ metadata_revision: 4 })
+  const agent = createExternalAgentAsset({
+    description: 'Reviews contracts for risky terms.\r\nFlags clauses for legal review.',
+    metadata_revision: 4,
+  })
   server.assets[1] = agent
   await setup()
   await openActions('Contract Review Agent')
@@ -160,10 +163,12 @@ it('keeps canceled info drafts local and PATCHes only changed fields with the lo
   await name.fill(' Contract Review Agent ')
   await expect.element(save).toBeDisabled()
   const description = dialog.getByRole('textbox', { name: 'Description', exact: true })
+  const originalDescription = 'Reviews contracts for risky terms.\nFlags clauses for legal review.'
+  await expect.element(description).toHaveValue(originalDescription)
   await description.fill('Updated description')
   await expect.element(save).toBeEnabled()
   await name.fill(' Contract Analyzer ')
-  await description.fill(agent.description)
+  await description.fill(originalDescription)
   await expect.element(save).toBeEnabled()
   await name.fill('Contract Review Agent')
   await expect.element(save).toBeDisabled()
