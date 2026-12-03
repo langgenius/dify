@@ -7,22 +7,24 @@ export function FieldExternalInvalidDemo() {
   const legacyKey = apiKey.startsWith('app-legacy-')
 
   return (
-    <Field name="apiKey" invalid={legacyKey} className="w-80">
-      <FieldLabel>App API key</FieldLabel>
-      <Input
-        value={apiKey}
-        onValueChange={setApiKey}
-        autoComplete="off"
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-      />
-      <FieldDescription>Find the key under API Access in the app.</FieldDescription>
-      {legacyKey && (
-        <FieldError match>
-          Legacy keys no longer work. Create a new key and paste it here.
-        </FieldError>
-      )}
-    </Field>
+    <div className="w-full max-w-96 rounded-xl border border-divider-subtle bg-components-panel-bg p-5">
+      <Field name="apiKey" invalid={legacyKey}>
+        <FieldLabel>App API key</FieldLabel>
+        <Input
+          value={apiKey}
+          onValueChange={setApiKey}
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        <FieldDescription>Find the key under API Access in the app.</FieldDescription>
+        {legacyKey && (
+          <FieldError match>
+            Legacy keys no longer work. Create a new key and paste it here.
+          </FieldError>
+        )}
+      </Field>
+    </div>
   )
 }

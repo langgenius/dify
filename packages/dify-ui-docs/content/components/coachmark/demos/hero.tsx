@@ -12,6 +12,13 @@ import {
   CoachmarkStepLabel,
   CoachmarkTitle,
 } from '@langgenius/dify-ui/coachmark'
+import {
+  Meter,
+  MeterIndicator,
+  MeterLabel,
+  MeterTrack,
+  MeterValue,
+} from '@langgenius/dify-ui/meter'
 import * as React from 'react'
 
 type StepId = 'invite' | 'keys' | 'usage'
@@ -59,16 +66,16 @@ export function CoachmarkHeroDemo() {
 
   return (
     <div className="flex w-full max-w-lg flex-col gap-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="system-md-semibold text-text-primary">Workspace settings</p>
         <Button onClick={() => setIndex(0)}>Start tour</Button>
       </div>
-      <section className="flex items-center justify-between gap-3 rounded-xl border border-divider-subtle bg-components-panel-bg p-4">
-        <div>
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-divider-subtle bg-components-panel-bg p-4">
+        <div className="min-w-0">
           <p className="system-sm-semibold text-text-primary">Members</p>
-          <p className="system-xs-regular text-text-tertiary">3 of 10 seats used</p>
+          <p className="system-xs-regular text-text-tertiary tabular-nums">3 of 10 seats used</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button ref={targetRefs.keys}>API keys</Button>
           <Button ref={targetRefs.invite} variant="primary">
             Invite members
@@ -77,10 +84,27 @@ export function CoachmarkHeroDemo() {
       </section>
       <section
         ref={targetRefs.usage}
-        className="rounded-xl border border-divider-subtle bg-components-panel-bg p-4"
+        className="flex flex-col gap-2.5 rounded-xl border border-divider-subtle bg-components-panel-bg p-4"
       >
-        <p className="system-sm-semibold text-text-primary">Usage this month</p>
-        <p className="system-xs-regular text-text-tertiary">1,240 of 5,000 message credits</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="system-sm-semibold text-text-primary">Usage this month</p>
+          <span className="system-xs-regular text-text-tertiary">Resets May 1</span>
+        </div>
+        <Meter
+          value={1240}
+          max={5000}
+          format={{ maximumFractionDigits: 0 }}
+          getAriaValueText={(formattedValue) => `${formattedValue} of 5,000 message credits`}
+          className="flex flex-col gap-1.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <MeterLabel>Message credits</MeterLabel>
+            <MeterValue>{(formattedValue) => `${formattedValue} / 5,000`}</MeterValue>
+          </div>
+          <MeterTrack>
+            <MeterIndicator />
+          </MeterTrack>
+        </Meter>
       </section>
       <Coachmark
         open={step !== undefined}

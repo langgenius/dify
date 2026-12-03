@@ -40,7 +40,7 @@ export function FormServerErrorsDemo() {
   return (
     <Form<CredentialValues>
       aria-label="OpenAI credentials"
-      className="grid w-80 gap-4"
+      className="grid w-full max-w-96 gap-5 rounded-xl border border-divider-subtle bg-components-panel-bg p-5"
       errors={errors}
       onChange={() => {
         if (status === 'saved') setStatus('idle')
@@ -49,7 +49,15 @@ export function FormServerErrorsDemo() {
     >
       <Field name="baseUrl">
         <FieldLabel>API base URL</FieldLabel>
-        <Input type="url" required defaultValue="https://api.openai.com/v1" autoComplete="off" />
+        <Input
+          type="url"
+          required
+          defaultValue="https://api.openai.com/v1"
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+        />
         <FieldError match="valueMissing">Enter the API base URL.</FieldError>
         <FieldError match="typeMismatch">Enter a full URL, starting with https://.</FieldError>
       </Field>
@@ -70,7 +78,7 @@ export function FormServerErrorsDemo() {
           <AlertDescription>Could not save the credentials. Try again.</AlertDescription>
         </Alert>
       )}
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex items-center justify-between gap-3 border-t border-divider-subtle pt-4">
         <span role="status" className="system-xs-regular text-text-success">
           {status === 'saved' ? 'Credentials saved' : ''}
         </span>

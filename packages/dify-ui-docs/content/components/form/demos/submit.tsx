@@ -55,16 +55,16 @@ export function FormSubmitDemo() {
   }
 
   return (
-    <div className="grid w-80 gap-4">
+    <div className="grid w-full max-w-96 gap-4">
       <Form<ApiKeyValues>
         aria-label="Create API key"
-        className="grid gap-4"
+        className="grid gap-5 rounded-xl border border-divider-subtle bg-components-panel-bg p-5"
         errors={errors}
         onFormSubmit={(values) => void submit(values)}
       >
         <Field name="name">
           <FieldLabel>Key name</FieldLabel>
-          <Input required autoComplete="off" />
+          <Input required autoComplete="off" placeholder="Production runner" />
           <FieldDescription>Only visible to workspace admins.</FieldDescription>
           <FieldError match="valueMissing">Enter a key name.</FieldError>
         </Field>
@@ -74,7 +74,7 @@ export function FormSubmitDemo() {
             Array.isArray(value) && value.length > 0 ? null : 'Choose at least one scope.'
           }
         >
-          <Fieldset render={<CheckboxGroup defaultValue={[]} />} className="grid gap-2">
+          <Fieldset render={<CheckboxGroup defaultValue={[]} />} className="grid gap-2.5">
             <FieldsetLegend>Scopes</FieldsetLegend>
             {scopes.map((scope) => (
               <FieldItem key={scope.value}>
@@ -92,17 +92,14 @@ export function FormSubmitDemo() {
             <AlertDescription>Could not create the key. Try again.</AlertDescription>
           </Alert>
         )}
-        <Button
-          type="submit"
-          variant="primary"
-          loading={status === 'creating'}
-          className="justify-self-end"
-        >
-          Create key
-        </Button>
+        <div className="flex justify-end border-t border-divider-subtle pt-4">
+          <Button type="submit" variant="primary" loading={status === 'creating'}>
+            Create key
+          </Button>
+        </div>
       </Form>
       {created && (
-        <output className="rounded-lg bg-background-section p-3 font-mono system-xs-regular text-text-secondary">
+        <output className="rounded-xl border border-divider-subtle bg-background-section p-3.5 font-mono system-xs-regular text-text-secondary">
           {JSON.stringify(created, null, 2)}
         </output>
       )}

@@ -5,7 +5,11 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 
 export function InputGroupValidationDemo() {
   return (
-    <Form className="flex w-80 flex-col gap-4" onFormSubmit={() => {}}>
+    <Form
+      aria-label="Web app address"
+      className="grid w-full max-w-80 gap-4"
+      onFormSubmit={() => {}}
+    >
       <Field name="subdomain">
         <FieldLabel>Web app address</FieldLabel>
         <InputGroup>
@@ -24,7 +28,7 @@ export function InputGroupValidationDemo() {
           Use lowercase letters, numbers and hyphens only.
         </FieldError>
       </Field>
-      <div>
+      <div className="flex justify-end">
         <Button type="submit" variant="primary">
           Publish
         </Button>

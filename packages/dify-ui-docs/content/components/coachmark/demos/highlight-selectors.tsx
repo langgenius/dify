@@ -11,12 +11,13 @@ import {
   CoachmarkSpotlight,
   CoachmarkTitle,
 } from '@langgenius/dify-ui/coachmark'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import * as React from 'react'
 
 const runLog = [
-  { node: 'Start', duration: '0.01s' },
-  { node: 'Knowledge retrieval', duration: '0.42s' },
-  { node: 'LLM', duration: '1.87s' },
+  { node: 'Start', duration: '0.01 s' },
+  { node: 'Knowledge retrieval', duration: '0.42 s' },
+  { node: 'LLM', duration: '1.87 s' },
 ]
 
 export function CoachmarkHighlightSelectorsDemo() {
@@ -25,27 +26,39 @@ export function CoachmarkHighlightSelectorsDemo() {
 
   return (
     <div className="flex w-full max-w-lg flex-col gap-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="system-md-semibold text-text-primary">Workflow</p>
         <Button onClick={() => setOpen(true)}>Show run tips</Button>
       </div>
-      <ol
+      <section
         data-tour="run-log"
-        className="flex flex-col gap-1 rounded-xl border border-divider-subtle bg-components-panel-bg p-4"
+        className="overflow-hidden rounded-xl border border-divider-subtle bg-components-panel-bg"
       >
-        {runLog.map((entry) => (
-          <li
-            key={entry.node}
-            className="flex justify-between system-xs-regular text-text-secondary"
-          >
-            <span>{entry.node}</span>
-            <span className="text-text-tertiary">{entry.duration}</span>
-          </li>
-        ))}
-      </ol>
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-divider-subtle bg-components-panel-bg p-4">
+        <div className="flex items-center justify-between gap-2 border-b border-divider-subtle px-4 py-2.5">
+          <span className="system-xs-semibold text-text-secondary">Last run</span>
+          <span className="system-xs-regular text-text-tertiary tabular-nums">2.30 s total</span>
+        </div>
+        <ol className="flex flex-col divide-y divide-divider-subtle px-4">
+          {runLog.map((entry) => (
+            <li
+              key={entry.node}
+              className="flex items-center justify-between gap-3 py-2.5 system-xs-medium text-text-secondary"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <StatusDot status="success" className="shrink-0" />
+                <span className="truncate">{entry.node}</span>
+              </span>
+              <span className="shrink-0 system-xs-regular text-text-tertiary tabular-nums">
+                {entry.duration}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-divider-subtle bg-components-panel-bg px-4 py-3">
         <p className="system-xs-regular text-text-tertiary">Last edited 2 minutes ago</p>
         <Button data-tour="test-run" variant="primary">
+          <span aria-hidden="true" className="i-ri-play-line size-4" />
           Test run
         </Button>
       </div>
