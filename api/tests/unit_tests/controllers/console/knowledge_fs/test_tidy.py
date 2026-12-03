@@ -275,10 +275,11 @@ def test_settings_that_do_not_validate_are_a_400_and_change_nothing(
 
 def test_duplicate_detection_alone_needs_no_token_acknowledgment(app: Flask, tidy: FakeKnowledgeFacade) -> None:
     tidy.answers["update_tidy_settings"] = KnowledgeFSTidySettingsResponse.model_validate(SETTINGS)
-    _send(app, "update-settings", {"enabled": True, "conflicts": False, "expectedRevision": 3})
-    assert tidy.calls[0][1]["payload"] == KnowledgeFSTidySettingsPayload(
+    expected = KnowledgeFSTidySettingsPayload(
         enabled=True, conflicts=False, expectedRevision=3, acknowledgeTokenUsage=False
     )
+    _send(app, "update-settings", expected.model_dump(mode="json", exclude={"acknowledgeTokenUsage"}))
+    assert tidy.calls[0][1]["payload"] == expected
 
 
 def test_the_summary_reports_counts_progress_and_the_document_being_scanned(
