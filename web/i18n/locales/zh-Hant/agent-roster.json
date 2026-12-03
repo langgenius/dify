@@ -100,7 +100,7 @@
   "external.deleteDialog.usage_one": "<apps>{{count}} 個應用</apps>正在使用此 Agent。刪除後會中斷這些應用的 Agent 節點連線。",
   "external.deleteDialog.usage_other": "<apps>{{count}} 個應用</apps>正在使用此 Agent。刪除後會中斷這些應用的 Agent 節點連線。",
   "external.disable": "停用 Agent",
-  "external.disableDialog.description": "阻止新的應用程式呼叫和節點測試。已提交的任務會繼續執行，仍可在 Overview 中測試。",
+  "external.disableDialog.description": "阻止新的應用程式呼叫和節點測試。已提交的任務會繼續執行，仍可在概覽中測試。",
   "external.disableDialog.title": "停用 Agent？",
   "external.editDialog.descriptionHint": "Agent 自身描述的變更不會覆蓋你的編輯。",
   "external.editInfo": "編輯資訊",
