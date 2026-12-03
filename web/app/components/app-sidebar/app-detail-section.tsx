@@ -290,11 +290,13 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           }),
         )
         if (isWorkflowApp) {
-          prefetch(
-            consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-              input: { params: { app_id: resolvedAppId } },
-            }),
-          )
+          if (systemFeatures.deployment_edition === 'ENTERPRISE') {
+            prefetch(
+              consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
+                input: { params: { app_id: resolvedAppId } },
+              }),
+            )
+          }
           const workspaceSummary = queryClient.getQueryData(
             consoleQuery.workspaces.current.summary.get.queryKey(),
           )
