@@ -1664,24 +1664,11 @@
   "web/app/components/header/account-setting/__tests__/settings-modal.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
-  "web/app/components/header/account-setting/api-based-extension-page/__tests__/modal.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/header/account-setting/api-based-extension-page/selector.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/data-source-page-new/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
     }
   },
   "web/app/components/header/account-setting/data-source-page-new/card.tsx": {
@@ -1705,28 +1692,8 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/ip-policies-page/__tests__/index.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/ip-policies-page/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 12
-    }
-  },
-  "web/app/components/header/account-setting/members-page/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/members-page/invitation-results-content/invitation-link.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/members-page/invite-modal/__tests__/role-selector.spec.tsx": {
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },
@@ -1740,19 +1707,9 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/__tests__/hooks.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 4
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/declarations.ts": {
     "typescript/no-explicit-any": {
       "count": 4
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/authorized/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-auth/authorized/index.tsx": {
@@ -1770,21 +1727,6 @@
       "count": 2
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/Form.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 7
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/request.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/model-modal/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -1793,9 +1735,6 @@
   "web/app/components/header/account-setting/model-provider-page/model-selector/__tests__/popup.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-selector/marketplace-section.tsx": {
@@ -1813,44 +1752,9 @@
       "count": 10
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 6
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-list-item.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-list.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-load-balancing-configs.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-load-balancing-modal.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/provider-card-actions.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 8
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/lazy-custom-model-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/__tests__/dropdown-content.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 4
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/credits-exhausted-alert.tsx": {
@@ -1896,19 +1800,9 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/system-model-selector/__tests__/clear-confirmation.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 12
-    }
-  },
   "web/app/components/header/account-setting/permissions-page/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/preference-page/__tests__/index.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 20
     }
   },
   "web/app/components/header/account-setting/resource-access-token-page/token-dialog.tsx": {
