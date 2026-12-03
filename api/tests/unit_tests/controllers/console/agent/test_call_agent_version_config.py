@@ -32,11 +32,23 @@ def _native_candidate(harness: Harness) -> str:
             source=AgentSource.ROSTER,
             scope=AgentScope.ROSTER,
             created_by=harness.account_id,
+            active_config_has_model=True,
         )
         session.add(agent)
         session.flush()
         snapshot = AgentConfigSnapshot(
-            agent_id=agent.id, tenant_id=harness.tenant_id, version=1, config_snapshot=AgentSoulConfig()
+            agent_id=agent.id,
+            tenant_id=harness.tenant_id,
+            version=1,
+            config_snapshot=AgentSoulConfig.model_validate(
+                {
+                    "model": {
+                        "plugin_id": "langgenius/openai",
+                        "model_provider": "openai",
+                        "model": "gpt-test",
+                    }
+                }
+            ),
         )
         session.add(snapshot)
         session.flush()

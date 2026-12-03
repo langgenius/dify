@@ -631,6 +631,18 @@ export const zAgentModelNotConfiguredError = zErrorResponse.and(
 )
 
 /**
+ * BadRequestError
+ *
+ * An Agent referenced by this configuration is unavailable. Fix the references before publishing.
+ */
+export const zBadRequestError = zErrorResponse.and(
+  z.object({
+    code: z.literal('bad_request'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * SandboxInfoResponse
  */
 export const zSandboxInfoResponse = z.object({

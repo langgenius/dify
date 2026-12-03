@@ -290,6 +290,14 @@ const zAgentModelNotConfiguredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zBadRequestError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('bad_request'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zNoActiveBindingError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -691,6 +699,8 @@ export const post18Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+  bad_request: { status: 400, data: zBadRequestError },
+  internal_server_error: { status: 503, data: zInternalServerError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
 }

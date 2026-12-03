@@ -22,6 +22,11 @@ from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotF
 import services
 from configs import dify_config
 from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    call_agent_publication_http_error,
+    publication_request_context,
+)
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, NewAppResponse, SimpleResultResponse
@@ -93,6 +98,7 @@ from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
 from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.agent_call_publication import CallAgentPublicationError
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
@@ -1359,7 +1365,7 @@ class PublishedWorkflowApi(Resource):
 
         return dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
 
-    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
+    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError, *CALL_AGENT_PUBLICATION_ERRORS)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
     @setup_required
@@ -1385,6 +1391,9 @@ class PublishedWorkflowApi(Resource):
                     marked_name=args.marked_name or "",
                     marked_comment=args.marked_comment or "",
                 )
+            except CallAgentPublicationError as exc:
+                context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
+                raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
             except WorkflowToolEndUserAuthError as exc:
                 raise BadRequest(str(exc)) from exc
             except EvaluationDisabledError as exc:
@@ -1418,7 +1427,7 @@ class PublishedWorkflowApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/publish/evaluation")
 class EvaluationPublishedWorkflowApi(Resource):
-    @error_responses(PaidPlanRequiredError)
+    @error_responses(PaidPlanRequiredError, *CALL_AGENT_PUBLICATION_ERRORS)
     @console_ns.doc("publish_evaluation_workflow")
     @console_ns.doc(description="Publish the draft as a reusable evaluation workflow")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -1446,6 +1455,9 @@ class EvaluationPublishedWorkflowApi(Resource):
                 marked_name=args.marked_name or "",
                 marked_comment=args.marked_comment or "",
             )
+        except CallAgentPublicationError as exc:
+            context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
+            raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
         except EvaluationDisabledError as exc:

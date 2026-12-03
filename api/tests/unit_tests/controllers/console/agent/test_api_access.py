@@ -36,6 +36,7 @@ from controllers.console.agent.build_session import (
     AgentBuildDraftCheckoutApi,
     AgentDebugConversationRefreshApi,
 )
+from controllers.console.agent.call_agent_checklist import WorkflowCallAgentChecklistApi
 from controllers.console.agent.call_targets import (
     AgentCallTargetCardApi,
     AgentCallTargetListApi,
@@ -284,6 +285,7 @@ def harness(
         workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         api.add_resource(WorkflowAgentComposerApi, workflow_composer)
+        api.add_resource(WorkflowCallAgentChecklistApi, "/apps/<uuid:app_id>/workflows/draft/call-agent-checklist")
         api.add_resource(WorkflowCallTargetListApi, f"{workflow_composer}/call-agents")
         api.add_resource(WorkflowCallTargetReferencesApi, f"{workflow_composer}/call-agents/references")
         api.add_resource(

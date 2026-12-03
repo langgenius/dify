@@ -89,3 +89,25 @@ policy/controller fixtures when the local deployment has no Enterprise RBAC.
 The probe records these limits and does not claim browser UI or runtime
 dispatch coverage. API, PostgreSQL, Redis and HTTPS peers suffice; no worker
 or Agent backend is required for these reads.
+
+`call_agent_publication_acceptance.py` exercises direct Agent and Workflow
+publication plus `GET /apps/{id}/workflows/draft/call-agent-checklist`. It
+requires the same two local accounts and public model/TLS fixtures as the P1
+probe, plus an explicit `--lock-helper` Python file. The helper must guard
+the task-owned database before holding `external_agent_heads` in an exclusive
+transaction, print one JSON readiness receipt with its backend PID, table and
+actual statement timeout, then release on stdin or terminate within 20 seconds.
+The API must have a bounded statement timeout through its ordinary database
+configuration (for example `DB_EXTRAS=options=-c%20statement_timeout%3D1500`).
+Verify the timeout on the actual API engine; bare `PGOPTIONS` may be overridden
+by the configured timezone startup options.
+
+The probe covers saved candidates without mentions, retained Prompt-only
+references, inline versus roster-source repair locations, dirty source drafts
+versus published snapshots, direct-only indirect cycles, confirmed invalid
+HTTP 400, real lock-timeout `incomplete` HTTP 503, release retention, repair and
+retry. It never replaces a gate or resolver with a failure stub. The lock is
+released on every test path, and no shared database or production role may be
+used. Published-version retention is observed through HTTP and independent
+SQL; this does not claim child dispatch, a browser Checklist, Agent App
+highlighting or native per-resource source ACL coverage on Community edition.

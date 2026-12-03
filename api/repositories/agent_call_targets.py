@@ -259,121 +259,132 @@ class SQLAlchemyAgentCallTargetStore:
         pinned_version: str | None = None,
     ) -> tuple[CatalogTarget, ...]:
         """Resolve exact identities independently of listing filters; only a successful scoped read proves deletion."""
+        with self._sessions() as session:
+            return self.read_targets_in_session(
+                session, tenant_id=tenant_id, targets=targets, with_card=with_card, pinned_version=pinned_version
+            )
+
+    @classmethod
+    def read_targets_in_session(
+        cls,
+        session: Session,
+        *,
+        tenant_id: str,
+        targets: tuple[Target, ...],
+        with_card: bool = False,
+        pinned_version: str | None = None,
+    ) -> tuple[CatalogTarget, ...]:
+        """Detach exact target facts using the caller's current read or write transaction."""
         if not targets:
             return ()
         if pinned_version is not None and len(targets) != 1:
             raise TargetReadError("A pinned version requires exactly one target.")
         identifiers = tuple(dict.fromkeys(value for target in targets if (value := _uuid(target.id)) is not None))
         try:
-            with self._sessions() as session:
-                agents = {
-                    agent.id: agent
-                    for agent in session.scalars(
-                        sa.select(Agent).where(Agent.tenant_id == tenant_id, Agent.id.in_(identifiers))
-                    )
-                }
-                native_ids = tuple(agent.id for agent in agents.values() if agent.agent_kind == AgentKind.DIFY_AGENT)
-                version_ids = tuple(
-                    dict.fromkeys(
-                        [
-                            agent.active_config_snapshot_id
-                            for agent in agents.values()
-                            if agent.active_config_snapshot_id
-                        ]
-                        + (
-                            [_uuid(pinned_version)]
-                            if pinned_version is not None and _uuid(pinned_version) is not None
-                            else []
-                        )
+            agents = {
+                agent.id: agent
+                for agent in session.scalars(
+                    sa.select(Agent).where(Agent.tenant_id == tenant_id, Agent.id.in_(identifiers))
+                )
+            }
+            native_ids = tuple(agent.id for agent in agents.values() if agent.agent_kind == AgentKind.DIFY_AGENT)
+            version_ids = tuple(
+                dict.fromkeys(
+                    [agent.active_config_snapshot_id for agent in agents.values() if agent.active_config_snapshot_id]
+                    + (
+                        [_uuid(pinned_version)]
+                        if pinned_version is not None and _uuid(pinned_version) is not None
+                        else []
                     )
                 )
-                versions = {
-                    (agent_id, identifier): _NativeVersion(identifier, agent_id, version, summary, payload)
-                    for identifier, agent_id, version, summary, payload in session.execute(
-                        sa.select(
-                            AgentConfigSnapshot.id,
-                            AgentConfigSnapshot.agent_id,
-                            AgentConfigSnapshot.version,
-                            AgentConfigSnapshot.summary,
-                            sa.cast(AgentConfigSnapshot.config_snapshot, sa.Text),
-                        ).where(
-                            AgentConfigSnapshot.tenant_id == tenant_id,
-                            AgentConfigSnapshot.agent_id.in_(native_ids),
-                            AgentConfigSnapshot.id.in_(version_ids),
-                        )
-                    )
-                }
-                published = set(
-                    session.execute(
-                        sa.select(AgentConfigRevision.agent_id, AgentConfigRevision.current_snapshot_id).where(
-                            AgentConfigRevision.tenant_id == tenant_id,
-                            AgentConfigRevision.agent_id.in_(native_ids),
-                            AgentConfigRevision.current_snapshot_id.in_(version_ids),
-                            AgentConfigRevision.operation.in_(PUBLISH_VISIBLE_APP_BACKED_REVISION_OPERATIONS),
-                        )
-                    ).tuples()
-                )
-                bindings: dict[tuple[str, str], list[str]] = {}
-                if with_card:
-                    for agent_id, version_id, skill_id in session.execute(
-                        sa.select(
-                            AgentSkillBindingSnapshot.agent_id,
-                            AgentSkillBindingSnapshot.config_snapshot_id,
-                            AgentSkillBindingSnapshot.skill_id,
-                        )
-                        .where(
-                            AgentSkillBindingSnapshot.tenant_id == tenant_id,
-                            AgentSkillBindingSnapshot.agent_id.in_(native_ids),
-                            AgentSkillBindingSnapshot.config_snapshot_id.in_(version_ids),
-                        )
-                        .order_by(AgentSkillBindingSnapshot.priority, AgentSkillBindingSnapshot.id)
-                    ):
-                        bindings.setdefault((agent_id, version_id), []).append(skill_id)
-                heads: dict[str, ExternalAgentHead] = {}
-                revisions: dict[str, _ExternalVersion] = {}
-                # One statement keeps enabled/deleted/current-epoch facts and
-                # their approved Card coherent under READ COMMITTED.
-                for head, identifier, card, cleared, auth_type, credential in session.execute(
+            )
+            versions = {
+                (agent_id, identifier): _NativeVersion(identifier, agent_id, version, summary, payload)
+                for identifier, agent_id, version, summary, payload in session.execute(
                     sa.select(
-                        ExternalAgentHead,
-                        ExternalAgentConnectionRevision.id,
-                        ExternalAgentConnectionRevision.agent_card,
-                        ExternalAgentConnectionRevision.secret_cleared_at,
-                        ExternalAgentConnectionRevision.auth_type,
-                        ExternalAgentConnectionRevision.credential_ciphertext.is_not(None),
+                        AgentConfigSnapshot.id,
+                        AgentConfigSnapshot.agent_id,
+                        AgentConfigSnapshot.version,
+                        AgentConfigSnapshot.summary,
+                        sa.cast(AgentConfigSnapshot.config_snapshot, sa.Text),
+                    ).where(
+                        AgentConfigSnapshot.tenant_id == tenant_id,
+                        AgentConfigSnapshot.agent_id.in_(native_ids),
+                        AgentConfigSnapshot.id.in_(version_ids),
                     )
-                    .outerjoin(
-                        ExternalAgentConnectionRevision,
-                        sa.and_(
-                            ExternalAgentHead.active_connection_revision_id == ExternalAgentConnectionRevision.id,
-                            ExternalAgentHead.agent_id == ExternalAgentConnectionRevision.agent_id,
-                            ExternalAgentHead.tenant_id == ExternalAgentConnectionRevision.tenant_id,
-                        ),
+                )
+            }
+            published = set(
+                session.execute(
+                    sa.select(AgentConfigRevision.agent_id, AgentConfigRevision.current_snapshot_id).where(
+                        AgentConfigRevision.tenant_id == tenant_id,
+                        AgentConfigRevision.agent_id.in_(native_ids),
+                        AgentConfigRevision.current_snapshot_id.in_(version_ids),
+                        AgentConfigRevision.operation.in_(PUBLISH_VISIBLE_APP_BACKED_REVISION_OPERATIONS),
+                    )
+                ).tuples()
+            )
+            bindings: dict[tuple[str, str], list[str]] = {}
+            if with_card:
+                for agent_id, version_id, skill_id in session.execute(
+                    sa.select(
+                        AgentSkillBindingSnapshot.agent_id,
+                        AgentSkillBindingSnapshot.config_snapshot_id,
+                        AgentSkillBindingSnapshot.skill_id,
                     )
                     .where(
-                        ExternalAgentHead.tenant_id == tenant_id,
-                        ExternalAgentHead.agent_id.in_(identifiers),
+                        AgentSkillBindingSnapshot.tenant_id == tenant_id,
+                        AgentSkillBindingSnapshot.agent_id.in_(native_ids),
+                        AgentSkillBindingSnapshot.config_snapshot_id.in_(version_ids),
                     )
+                    .order_by(AgentSkillBindingSnapshot.priority, AgentSkillBindingSnapshot.id)
                 ):
-                    heads[head.agent_id] = head
-                    if identifier is not None:
-                        revisions[head.agent_id] = _ExternalVersion(
-                            identifier, head.agent_id, card, cleared is not None, auth_type, credential
-                        )
-                return tuple(
-                    self._target(
-                        target,
-                        agents.get(_uuid(target.id) or ""),
-                        versions,
-                        published,
-                        bindings,
-                        heads,
-                        revisions,
-                        with_card,
-                        pinned_version,
-                    )
-                    for target in targets
+                    bindings.setdefault((agent_id, version_id), []).append(skill_id)
+            heads: dict[str, ExternalAgentHead] = {}
+            revisions: dict[str, _ExternalVersion] = {}
+            # One statement keeps enabled/deleted/current-epoch facts and
+            # their approved Card coherent under READ COMMITTED.
+            for head, identifier, card, cleared, auth_type, credential in session.execute(
+                sa.select(
+                    ExternalAgentHead,
+                    ExternalAgentConnectionRevision.id,
+                    ExternalAgentConnectionRevision.agent_card,
+                    ExternalAgentConnectionRevision.secret_cleared_at,
+                    ExternalAgentConnectionRevision.auth_type,
+                    ExternalAgentConnectionRevision.credential_ciphertext.is_not(None),
                 )
+                .outerjoin(
+                    ExternalAgentConnectionRevision,
+                    sa.and_(
+                        ExternalAgentHead.active_connection_revision_id == ExternalAgentConnectionRevision.id,
+                        ExternalAgentHead.agent_id == ExternalAgentConnectionRevision.agent_id,
+                        ExternalAgentHead.tenant_id == ExternalAgentConnectionRevision.tenant_id,
+                    ),
+                )
+                .where(
+                    ExternalAgentHead.tenant_id == tenant_id,
+                    ExternalAgentHead.agent_id.in_(identifiers),
+                )
+            ):
+                heads[head.agent_id] = head
+                if identifier is not None:
+                    revisions[head.agent_id] = _ExternalVersion(
+                        identifier, head.agent_id, card, cleared is not None, auth_type, credential
+                    )
+            return tuple(
+                cls._target(
+                    target,
+                    agents.get(_uuid(target.id) or ""),
+                    versions,
+                    published,
+                    bindings,
+                    heads,
+                    revisions,
+                    with_card,
+                    pinned_version,
+                )
+                for target in targets
+            )
         except (SQLAlchemyError, ValueError) as exc:
             raise TargetReadError from exc
 

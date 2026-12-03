@@ -636,6 +636,11 @@ export type AgentModelNotConfiguredError = ErrorResponse & {
   status: 400
 }
 
+export type BadRequestError = ErrorResponse & {
+  code: 'bad_request'
+  status: 400
+}
+
 export type AgentReferencingWorkflowsResponse = {
   data?: Array<AgentReferencingWorkflowResponse>
 }
@@ -4610,12 +4615,14 @@ export type PostAgentByAgentIdPublishData = {
 export type PostAgentByAgentIdPublishErrors = {
   400:
     | AgentModelNotConfiguredError
+    | BadRequestError
     | InvalidComposerConfigError
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   403: ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   409: AgentVersionConflictError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 

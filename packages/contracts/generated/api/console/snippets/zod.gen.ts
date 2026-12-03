@@ -132,6 +132,18 @@ export const zAgentSoulLockedError = zErrorResponse.and(
 )
 
 /**
+ * BadRequestError
+ *
+ * An Agent referenced by this configuration is unavailable. Fix the references before publishing.
+ */
+export const zBadRequestError = zErrorResponse.and(
+  z.object({
+    code: z.literal('bad_request'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * InvalidComposerConfigError
  *
  * Invalid agent composer config.
@@ -176,6 +188,18 @@ export const zAgentVersionConflictError = zErrorResponse.and(
   z.object({
     code: z.literal('agent_version_conflict_error'),
     status: z.literal(409),
+  }),
+)
+
+/**
+ * InternalServerError
+ *
+ * Unable to read Call Agent targets. Try again.
+ */
+export const zInternalServerError = zErrorResponse.and(
+  z.object({
+    code: z.literal('internal_server_error'),
+    status: z.literal(503),
   }),
 )
 

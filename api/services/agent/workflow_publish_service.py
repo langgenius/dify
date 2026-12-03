@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
@@ -15,6 +16,7 @@ from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentKind,
     AgentScope,
     AgentStatus,
     WorkflowAgentBindingType,
@@ -32,6 +34,7 @@ from repositories.agent.composer_candidate_repository import (
     is_managed_composer,
     workflow_composer_scope,
 )
+from repositories.agent_call_publication import check_call_agents, require_valid_call_agents
 from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.composer_validator import ComposerConfigValidator
@@ -42,6 +45,12 @@ from services.agent.prompt_mentions import (
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
+)
+from services.agent_call_publication import (
+    CallAgentCheckSource,
+    CallAgentPublicationError,
+    PublicationCheckResult,
+    incomplete_publication_check,
 )
 from services.entities.agent_entities import (
     ComposerSavePayload,
@@ -140,8 +149,121 @@ class WorkflowAgentPublishService:
 
     @classmethod
     def validate_agent_nodes_for_publish(cls, *, session: Session, draft_workflow: Workflow) -> None:
+        """Check the exact locked source releases before staging any new Workflow version.
+
+        The caller owns the draft lock and the transaction. Source Agent locks
+        remain held through binding copy, so a Roster source cannot switch its
+        active release between validation and freezing the published binding.
+        """
+        try:
+            sources = cls._call_agent_check_sources(session=session, draft_workflow=draft_workflow, lock=True)
+        except (SQLAlchemyError, ValueError) as exc:
+            raise CallAgentPublicationError(incomplete_publication_check()) from exc
+        require_valid_call_agents(session, tenant_id=draft_workflow.tenant_id, sources=sources)
         WorkflowAgentNodeValidator.validate_published_workflow(session=session, workflow=draft_workflow)
         cls._validate_composer_configs_for_publish(session=session, draft_workflow=draft_workflow)
+
+    @classmethod
+    def check_call_agent_references(cls, *, session: Session, draft_workflow: Workflow) -> PublicationCheckResult:
+        """Return the same direct-reference report for Checklist without changing configuration."""
+        try:
+            sources = cls._call_agent_check_sources(session=session, draft_workflow=draft_workflow, lock=False)
+        except (SQLAlchemyError, ValueError):
+            return incomplete_publication_check()
+        return check_call_agents(session, tenant_id=draft_workflow.tenant_id, sources=sources)
+
+    @classmethod
+    def _call_agent_check_sources(
+        cls, *, session: Session, draft_workflow: Workflow, lock: bool
+    ) -> tuple[CallAgentCheckSource, ...]:
+        """Select persisted inline snapshots or current published Roster snapshots, never source drafts.
+
+        Missing unconfigured nodes remain owned by existing Workflow validation.
+        An existing binding whose authoritative source cannot be read contributes
+        an incomplete source instead of a fabricated asset-deletion finding.
+        """
+        nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict))
+        if not nodes:
+            return ()
+        statement = (
+            select(WorkflowAgentNodeBinding)
+            .where(
+                WorkflowAgentNodeBinding.tenant_id == draft_workflow.tenant_id,
+                WorkflowAgentNodeBinding.app_id == draft_workflow.app_id,
+                WorkflowAgentNodeBinding.workflow_id == draft_workflow.id,
+                WorkflowAgentNodeBinding.workflow_version == draft_workflow.version,
+                WorkflowAgentNodeBinding.node_id.in_(tuple(nodes)),
+            )
+            .order_by(WorkflowAgentNodeBinding.node_id, WorkflowAgentNodeBinding.id)
+        )
+        if lock:
+            statement = statement.with_for_update().execution_options(populate_existing=True, autoflush=False)
+        bindings = tuple(session.scalars(statement))
+        identifiers = tuple(sorted({binding.agent_id for binding in bindings if binding.agent_id}))
+        agents_query = (
+            select(Agent)
+            .where(
+                Agent.tenant_id == draft_workflow.tenant_id,
+                Agent.id.in_(identifiers),
+            )
+            .order_by(Agent.id)
+        )
+        if lock:
+            agents_query = agents_query.with_for_update().execution_options(populate_existing=True, autoflush=False)
+        agents = {agent.id: agent for agent in session.scalars(agents_query)}
+        sources: list[CallAgentCheckSource] = []
+        for binding in bindings:
+            agent = agents.get(binding.agent_id or "")
+            if agent is not None and agent.agent_kind != AgentKind.DIFY_AGENT:
+                agent = None
+            title = nodes[binding.node_id].get("title")
+            snapshot_id = None
+            soul = None
+            if agent is not None and agent.agent_kind == AgentKind.DIFY_AGENT:
+                try:
+                    if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
+                        _, snapshot_id = cls._resolve_roster_agent_graph_binding(
+                            session=session,
+                            draft_workflow=draft_workflow,
+                            node_id=binding.node_id,
+                            agent_id=agent.id,
+                        )
+                    elif binding.current_snapshot_id is not None:
+                        cls._resolve_inline_agent_graph_binding(
+                            session=session,
+                            draft_workflow=draft_workflow,
+                            node_id=binding.node_id,
+                            agent_id=agent.id,
+                            current_snapshot_id=binding.current_snapshot_id,
+                        )
+                        snapshot_id = binding.current_snapshot_id
+                    if snapshot_id is not None:
+                        snapshot = session.scalar(
+                            select(AgentConfigSnapshot).where(
+                                AgentConfigSnapshot.tenant_id == binding.tenant_id,
+                                AgentConfigSnapshot.agent_id == agent.id,
+                                AgentConfigSnapshot.id == snapshot_id,
+                            )
+                        )
+                        if snapshot is not None and snapshot.config_snapshot is not None:
+                            soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+                except ValueError:
+                    # Known binding plus an unreadable/mismatched source cannot
+                    # complete the child-reference check. Preserve its identity.
+                    soul = None
+            sources.append(
+                CallAgentCheckSource(
+                    agent_id=binding.agent_id,
+                    soul=soul,
+                    node_id=binding.node_id,
+                    node_title=title if isinstance(title, str) else None,
+                    source_name=agent.name if agent is not None else None,
+                    source_version_id=snapshot_id,
+                    maintainer_id=(agent.updated_by or agent.created_by) if agent is not None else None,
+                    inline=binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT,
+                )
+            )
+        return tuple(sources)
 
     @classmethod
     def validate_agent_nodes_for_draft_sync(cls, *, session: Session, draft_workflow: Workflow) -> None:

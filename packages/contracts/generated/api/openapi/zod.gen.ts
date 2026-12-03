@@ -1152,6 +1152,18 @@ export const zAlreadySubmittedError = zErrorBody.and(
 )
 
 /**
+ * BadRequestError
+ *
+ * An Agent referenced by this configuration is unavailable. Fix the references before publishing.
+ */
+export const zBadRequestError = zErrorBody.and(
+  z.object({
+    code: z.literal('bad_request'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * ExpiredError
  */
 export const zExpiredError = zErrorBody.and(
@@ -1221,6 +1233,18 @@ export const zImport = z.object({
   status: zImportStatus,
   warnings: z.array(zDslImportWarning).optional(),
 })
+
+/**
+ * InternalServerError
+ *
+ * Call Agent check incomplete. Try again before publishing.
+ */
+export const zInternalServerError = zErrorBody.and(
+  z.object({
+    code: z.literal('internal_server_error'),
+    status: z.literal(503),
+  }),
+)
 
 /**
  * InvalidInputError

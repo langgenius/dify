@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 
 from machinery.context import RequestContext
+from services.agent_call_publication import PublicationCheckResult
+from services.agent_call_publication_presentation import PublicationCheckView, present_call_agent_check
 from services.agent_calls.contracts import ParentScope, Target, TargetKind
 
 from .contracts import (
@@ -38,6 +40,12 @@ class CallTargetCatalog:
     def __init__(self, *, store: TargetStore, access: ConsoleTargetAccess) -> None:
         self._store = store
         self._access = access
+
+    def publication_view(
+        self, context: RequestContext, report: PublicationCheckResult, *, inline_edit_allowed: bool = False
+    ) -> PublicationCheckView:
+        """Project findings using the same visibility and edit authorization as the catalog."""
+        return present_call_agent_check(report, context, access=self._access, inline_edit_allowed=inline_edit_allowed)
 
     def candidates(
         self,

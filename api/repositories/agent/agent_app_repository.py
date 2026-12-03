@@ -85,6 +85,7 @@ from repositories.agent.composer_candidate_repository import (
     merge_composer_call_agents,
     record_candidate_receipt,
 )
+from repositories.agent_call_publication import require_valid_call_agents
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
@@ -147,6 +148,7 @@ from services.agent.build_session_store import (
     AgentBuildSandbox,
 )
 from services.agent.errors import AgentNameConflictError
+from services.agent_call_publication import CallAgentCheckSource
 from services.app_audio_service import AgentTextToSpeechSource
 from services.audio_types import AudioAppRef
 from services.entities.app_entities import (
@@ -910,7 +912,12 @@ class AgentAppRepository:
         source: AgentPublicationSource,
         version_note: str | None,
     ) -> AgentPublication:
-        """Publish only the validated configuration and atomically commit all associated rows."""
+        """Publish a matching source only after checking its direct Call references under lock.
+
+        A rejected or incomplete check creates no snapshot, draft, KnowledgeFS
+        binding or access change. Existing published versions remain untouched.
+        The source comparison and final gate share this publication transaction.
+        """
         with self._session_factory.begin() as session:
             agent = session.scalar(
                 select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
@@ -919,6 +926,19 @@ class AgentAppRepository:
                 raise AgentComposerAgentMissingError
             if publication_source(session, agent=agent, for_update=True) != source:
                 raise AgentPublicationChangedError
+            soul = AgentSoulConfig.model_validate(source.soul)
+            require_valid_call_agents(
+                session,
+                tenant_id=tenant_id,
+                sources=(
+                    CallAgentCheckSource(
+                        agent_id=agent.id,
+                        soul=soul,
+                        source_name=agent.name,
+                        maintainer_id=agent.created_by,
+                    ),
+                ),
+            )
             access_was_ready = agent_has_workflow_callable_active_snapshot(session=session, agent=agent)
             draft = get_or_create_agent_draft(
                 session=session,
@@ -928,7 +948,6 @@ class AgentAppRepository:
                 account_id=None,
                 created_by=account_id,
             )
-            soul = AgentSoulConfig.model_validate(source.soul)
             knowledge_app_id = source.knowledge_app_id
             if knowledge_app_id is not None:
                 if self._stage_publication_bindings is None:

@@ -315,7 +315,7 @@ export const zAnnotationSettingUpdatePayload = z.object({
 /**
  * BadRequestError
  *
- * annotation_ids are required if the parameter is provided.
+ * An Agent referenced by this configuration is unavailable. Fix the references before publishing.
  */
 export const zBadRequestError = zErrorResponse.and(
   z.object({
@@ -3085,6 +3085,11 @@ export const zSyncDraftWorkflowPayload = z.object({
 })
 
 /**
+ * PublicationCheckStatus
+ */
+export const zPublicationCheckStatus = z.enum(['incomplete', 'invalid', 'valid'])
+
+/**
  * ConversationVariableItemPayload
  */
 export const zConversationVariableItemPayload = z.object({
@@ -4403,6 +4408,28 @@ export const zWorkflowCommentMentionUsersPayload = z.object({
 })
 
 /**
+ * CallAgentFindingReason
+ */
+export const zCallAgentFindingReason = z.enum([
+  'check_incomplete',
+  'deleted',
+  'disabled',
+  'forbidden',
+  'not_configured',
+  'not_connected',
+  'unpublished',
+])
+
+/**
+ * PublicationReferenceResponse
+ */
+export const zPublicationReferenceResponse = z.object({
+  id: z.string(),
+  kind: zAgentCallCandidateKind.nullish(),
+  name: z.string().nullish(),
+})
+
+/**
  * WorkflowFeatureTogglePayload
  */
 export const zWorkflowFeatureTogglePayload = z.object({
@@ -5545,6 +5572,49 @@ export const zWorkflowAppLogPaginationResponse = z.object({
   limit: z.int(),
   page: z.int(),
   total: z.int(),
+})
+
+/**
+ * CallAgentFixKind
+ */
+export const zCallAgentFixKind = z.enum([
+  'agent_config',
+  'contact_maintainer',
+  'retry',
+  'workflow_node',
+])
+
+/**
+ * PublicationFixResponse
+ */
+export const zPublicationFixResponse = z.object({
+  agent_id: z.string().nullish(),
+  kind: zCallAgentFixKind,
+  maintainer_id: z.string().nullish(),
+  node_id: z.string().nullish(),
+})
+
+/**
+ * PublicationFindingResponse
+ */
+export const zPublicationFindingResponse = z.object({
+  can_edit: z.boolean(),
+  fix: zPublicationFixResponse,
+  node_id: z.string().nullish(),
+  node_title: z.string().nullish(),
+  reason: zCallAgentFindingReason,
+  reference: zPublicationReferenceResponse.nullish(),
+  source_agent_id: z.string().nullish(),
+  source_agent_name: z.string().nullish(),
+  source_snapshot_id: z.string().nullish(),
+})
+
+/**
+ * CallAgentChecklistResponse
+ */
+export const zCallAgentChecklistResponse = z.object({
+  findings: z.array(zPublicationFindingResponse),
+  status: zPublicationCheckStatus,
 })
 
 /**
@@ -9495,6 +9565,15 @@ export const zPostAppsByAppIdWorkflowsDraftPath = z.object({
  * Draft workflow synced successfully
  */
 export const zPostAppsByAppIdWorkflowsDraftResponse = zSyncDraftWorkflowResponse
+
+export const zGetAppsByAppIdWorkflowsDraftCallAgentChecklistPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Call Agent reference checklist
+ */
+export const zGetAppsByAppIdWorkflowsDraftCallAgentChecklistResponse = zCallAgentChecklistResponse
 
 export const zGetAppsByAppIdWorkflowsDraftConversationVariablesPath = z.object({
   app_id: z.uuid(),

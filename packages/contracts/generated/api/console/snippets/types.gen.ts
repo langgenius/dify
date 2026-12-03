@@ -199,6 +199,11 @@ export type AgentSoulLockedError = ErrorResponse & {
   status: 400
 }
 
+export type BadRequestError = ErrorResponse & {
+  code: 'bad_request'
+  status: 400
+}
+
 export type InvalidComposerConfigError = ErrorResponse & {
   code: 'invalid_composer_config_error'
   status: 400
@@ -217,6 +222,11 @@ export type AgentNameConflictError = ErrorResponse & {
 export type AgentVersionConflictError = ErrorResponse & {
   code: 'agent_version_conflict_error'
   status: 409
+}
+
+export type InternalServerError = ErrorResponse & {
+  code: 'internal_server_error'
+  status: 503
 }
 
 export type AgentComposerCandidatesResponse = {
@@ -1667,11 +1677,13 @@ export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerData =
 export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerErrors = {
   400:
     | AgentSoulLockedError
+    | BadRequestError
     | InvalidComposerConfigError
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1774,11 +1786,13 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveT
 export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterErrors = {
   400:
     | AgentSoulLockedError
+    | BadRequestError
     | InvalidComposerConfigError
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2151,7 +2165,8 @@ export type PostSnippetsBySnippetIdWorkflowsPublishData = {
 }
 
 export type PostSnippetsBySnippetIdWorkflowsPublishErrors = {
-  400: ErrorResponse
+  400: BadRequestError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 

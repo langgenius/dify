@@ -149,7 +149,12 @@ class AgentAppComposer:
                 )
 
     def publish(self, context: RequestContext, agent_id: str, version_note: str | None) -> AgentPublication:
-        """Validate and authorize a detached draft before attempting to publish it atomically."""
+        """Validate and authorize a detached draft before attempting to publish it atomically.
+
+        Persistence rechecks the exact source and direct Call references under
+        the publication lock. Rejected or incomplete delegation checks preserve
+        both the editable draft and all existing published versions.
+        """
         tenant_id = context.active_workspace_id
         source = self._store.prepare_publication(tenant_id=tenant_id, agent_id=agent_id)
         soul = AgentSoulConfig.model_validate(source.soul)

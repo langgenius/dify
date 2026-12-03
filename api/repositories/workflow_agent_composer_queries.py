@@ -70,6 +70,7 @@ from repositories.agent.composer_candidate_repository import (
     workflow_composer_scope,
 )
 from repositories.agent.workflow_composer_roster import prepare_roster_save, stage_roster_save
+from repositories.agent_call_publication import require_valid_call_agents
 from repositories.app.console_repository import find_console_app
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
@@ -94,6 +95,7 @@ from services.agent.workflow_composer_store import (
     WorkflowComposerTarget,
     WorkflowComposerTargetKind,
 )
+from services.agent_call_publication import CallAgentCheckSource
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 from services.entities.app_entities import AppCreationSettings
 
@@ -432,6 +434,21 @@ class WorkflowComposerRepository:
         publication_app_id = _version_publication_app_id(agent)
         if publication_app_id != expected_publication_app_id:
             raise WorkflowComposerBindingChangedError
+        require_valid_call_agents(
+            session,
+            tenant_id=tenant_id,
+            sources=(
+                CallAgentCheckSource(
+                    agent_id=agent.id,
+                    soul=soul,
+                    node_id=binding.node_id,
+                    source_name=agent.name,
+                    source_version_id=snapshot.id,
+                    maintainer_id=agent.updated_by or agent.created_by,
+                    inline=binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT,
+                ),
+            ),
+        )
         operation = (
             AgentConfigRevisionOperation.SAVE_CURRENT_VERSION
             if payload.save_strategy == ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION
