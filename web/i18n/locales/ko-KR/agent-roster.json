@@ -112,6 +112,7 @@
   "external.filters.disabled": "비활성화됨",
   "external.filters.enabled": "활성화됨",
   "external.filters.label": "외부 에이전트 상태",
+  "external.list.noAccess": "현재 워크스페이스 역할로는 외부 에이전트를 볼 수 없습니다.",
   "external.monitoring.allApps": "모든 앱",
   "external.monitoring.apps": "앱",
   "external.monitoring.averageCallDuration": "평균 호출 시간",

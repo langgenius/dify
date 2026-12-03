@@ -120,6 +120,7 @@
   "external.filters.disabled": "معطّلون",
   "external.filters.enabled": "مفعّلون",
   "external.filters.label": "حالة الوكيل الخارجي",
+  "external.list.noAccess": "لا يسمح دورك في مساحة العمل بعرض الوكلاء الخارجيين.",
   "external.monitoring.allApps": "كل التطبيقات",
   "external.monitoring.apps": "التطبيقات",
   "external.monitoring.averageCallDuration": "متوسط مدة المكالمة",

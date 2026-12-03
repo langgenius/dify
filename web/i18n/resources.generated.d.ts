@@ -290,6 +290,7 @@ export default interface Resources {
     'external.filters.disabled': 'Disabled'
     'external.filters.enabled': 'Enabled'
     'external.filters.label': 'External agent status'
+    'external.list.noAccess': 'Your workspace role does not allow viewing External Agents.'
     'external.monitoring.allApps': 'All apps'
     'external.monitoring.apps': 'Apps'
     'external.monitoring.averageCallDuration': 'Average call duration'

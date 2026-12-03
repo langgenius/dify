@@ -112,6 +112,7 @@
   "external.filters.disabled": "Uitgeschakeld",
   "external.filters.enabled": "Ingeschakeld",
   "external.filters.label": "Status externe agent",
+  "external.list.noAccess": "Met je rol in de werkruimte kun je geen externe agents bekijken.",
   "external.monitoring.allApps": "Alle apps",
   "external.monitoring.apps": "Apps",
   "external.monitoring.averageCallDuration": "Gemiddelde aanroepduur",

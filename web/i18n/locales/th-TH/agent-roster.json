@@ -112,6 +112,7 @@
   "external.filters.disabled": "ปิดใช้งาน",
   "external.filters.enabled": "เปิดใช้งาน",
   "external.filters.label": "สถานะตัวแทนภายนอก",
+  "external.list.noAccess": "บทบาทของคุณในพื้นที่ทำงานไม่อนุญาตให้ดูเอเจนต์ภายนอก",
   "external.monitoring.allApps": "แอปทั้งหมด",
   "external.monitoring.apps": "แอป",
   "external.monitoring.averageCallDuration": "ระยะเวลาเฉลี่ยของการเรียกใช้",

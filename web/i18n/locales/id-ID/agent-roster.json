@@ -112,6 +112,7 @@
   "external.filters.disabled": "Dinonaktifkan",
   "external.filters.enabled": "Diaktifkan",
   "external.filters.label": "Status agen eksternal",
+  "external.list.noAccess": "Peran workspace Anda tidak mengizinkan Anda melihat agen eksternal.",
   "external.monitoring.allApps": "Semua aplikasi",
   "external.monitoring.apps": "Aplikasi",
   "external.monitoring.averageCallDuration": "Durasi panggilan rata-rata",

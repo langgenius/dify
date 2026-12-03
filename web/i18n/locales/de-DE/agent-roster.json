@@ -112,6 +112,7 @@
   "external.filters.disabled": "Deaktiviert",
   "external.filters.enabled": "Aktiviert",
   "external.filters.label": "Status externer Agenten",
+  "external.list.noAccess": "Mit Ihrer Rolle im Arbeitsbereich können Sie keine externen Agenten anzeigen.",
   "external.monitoring.allApps": "Alle Apps",
   "external.monitoring.apps": "Apps",
   "external.monitoring.averageCallDuration": "Durchschnittliche Aufrufdauer",

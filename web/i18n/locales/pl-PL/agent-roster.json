@@ -116,6 +116,7 @@
   "external.filters.disabled": "Wyłączeni",
   "external.filters.enabled": "Włączeni",
   "external.filters.label": "Status agenta zewnętrznego",
+  "external.list.noAccess": "Twoja rola w przestrzeni roboczej nie pozwala na wyświetlanie agentów zewnętrznych.",
   "external.monitoring.allApps": "Wszystkie aplikacje",
   "external.monitoring.apps": "Aplikacje",
   "external.monitoring.averageCallDuration": "Średni czas wywołania",

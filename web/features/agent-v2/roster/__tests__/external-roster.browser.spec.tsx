@@ -174,6 +174,58 @@ it('offers list retry without presenting a failed request as empty results', asy
   await expect.element(alert).not.toBeInTheDocument()
 })
 
+it('explains a dataset operator’s roster denial without offering retry', async () => {
+  requests.list.mockRejectedValue(
+    apiError({ status: 403, code: 'forbidden', message: 'Workspace membership is required.' }),
+  )
+  await setup({ role: 'dataset_operator' })
+
+  const alert = page.getByRole('alert')
+  await expect
+    .element(alert)
+    .toHaveTextContent('Your workspace role does not allow viewing External Agents.')
+  await expect
+    .element(page.getByRole('button', { name: 'Retry', exact: true }))
+    .not.toBeInTheDocument()
+  await expect.element(page.getByText('No agent yet', { exact: true })).not.toBeInTheDocument()
+})
+
+it('hides previously loaded agents when a later page is forbidden', async () => {
+  requests.list
+    .mockResolvedValueOnce({
+      items: [server.assets[0]!],
+      page: 1,
+      limit: 20,
+      total: 21,
+      enabled_count: 20,
+      disabled_count: 1,
+    })
+    .mockRejectedValue(apiError({ status: 403, code: 'forbidden', message: 'Permission denied.' }))
+  await setup()
+
+  await expect.element(card('Vendor Screening Agent')).toBeVisible()
+  const loadMore = page.getByRole('button', { name: 'Load more', exact: true })
+  await loadMore.click()
+  await expect
+    .element(page.getByRole('alert'))
+    .toHaveTextContent('Your workspace role does not allow viewing External Agents.')
+  await expect.element(card('Vendor Screening Agent')).not.toBeInTheDocument()
+  await expect.element(loadMore).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('button', { name: 'Retry', exact: true }))
+    .not.toBeInTheDocument()
+})
+
+it('does not offer retry for an invalid roster request', async () => {
+  requests.list.mockRejectedValue(apiError({ status: 422, message: 'Invalid list request.' }))
+  await setup()
+
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Something went wrong')
+  await expect
+    .element(page.getByRole('button', { name: 'Retry', exact: true }))
+    .not.toBeInTheDocument()
+})
+
 it('appends actual server pages in returned order and resets pagination on a new filter', async () => {
   server.assets = Array.from({ length: 21 }, (_, index) =>
     createExternalAgentAsset({

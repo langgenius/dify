@@ -112,6 +112,7 @@
   "external.filters.disabled": "غیرفعال",
   "external.filters.enabled": "فعال",
   "external.filters.label": "وضعیت عامل خارجی",
+  "external.list.noAccess": "نقش شما در فضای کاری اجازه مشاهده عامل‌های خارجی را نمی‌دهد.",
   "external.monitoring.allApps": "همهٔ برنامه‌ها",
   "external.monitoring.apps": "برنامه‌ها",
   "external.monitoring.averageCallDuration": "میانگین مدت فراخوانی",

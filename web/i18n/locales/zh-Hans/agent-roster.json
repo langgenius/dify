@@ -112,6 +112,7 @@
   "external.filters.disabled": "已停用",
   "external.filters.enabled": "已启用",
   "external.filters.label": "外部 Agent 状态",
+  "external.list.noAccess": "当前工作区角色无权查看外部 Agent。",
   "external.monitoring.allApps": "所有应用",
   "external.monitoring.apps": "应用",
   "external.monitoring.averageCallDuration": "平均调用时长",

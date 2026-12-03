@@ -112,6 +112,7 @@
   "external.filters.disabled": "Devre dışı",
   "external.filters.enabled": "Etkin",
   "external.filters.label": "Harici ajan durumu",
+  "external.list.noAccess": "Çalışma alanındaki rolünüz harici ajanları görüntülemenize izin vermiyor.",
   "external.monitoring.allApps": "Tüm uygulamalar",
   "external.monitoring.apps": "Uygulamalar",
   "external.monitoring.averageCallDuration": "Ortalama çağrı süresi",
