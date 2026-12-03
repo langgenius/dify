@@ -100,19 +100,7 @@ function ContextMenuPopup({ className, ...props }: ContextMenuPopupProps) {
 }
 
 type ContextMenuContentProps = Omit<ContextMenuPopupProps, 'children'> &
-  Pick<ContextMenuPositionerProps, 'side' | 'align'> & {
-    /**
-     * Distance between the anchor and the popup in pixels.
-     * Also accepts a function that returns the distance.
-     * @default 4
-     */
-    sideOffset?: ContextMenuPositionerProps['sideOffset']
-    /**
-     * Additional offset along the alignment axis in pixels.
-     * Also accepts a function that returns the offset.
-     * @default 0
-     */
-    alignOffset?: ContextMenuPositionerProps['alignOffset']
+  Pick<ContextMenuPositionerProps, 'side' | 'align' | 'sideOffset' | 'alignOffset'> & {
     /**
      * The menu items, rendered inside the popup.
      */
@@ -127,8 +115,8 @@ function ContextMenuContent({
   children,
   side,
   align,
-  sideOffset = 4,
-  alignOffset = 0,
+  sideOffset,
+  alignOffset,
   className,
   ...props
 }: ContextMenuContentProps) {
