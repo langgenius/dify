@@ -95,7 +95,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
                 </div>
                 <button
                   type="button"
-                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={onAddContext}
                 >
                   <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-divider-regular">

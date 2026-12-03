@@ -120,7 +120,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
             ns: 'workflowGenerator',
           })}
           title={t(($) => $['workflowGenerator.examples.refresh'], { ns: 'workflowGenerator' })}
-          className="flex size-4 items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex size-4 items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
           onClick={fetchSuggestions}
           disabled={isLoading}
         >
@@ -143,7 +143,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
               <button
                 key={prompt}
                 type="button"
-                className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => onSelect(prompt)}
               >
                 {prompt}

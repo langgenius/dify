@@ -34,7 +34,7 @@ export function PlanUpdateNotice() {
             href={blogUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="group inline-flex items-baseline gap-x-0.5 rounded-xs system-sm-medium whitespace-nowrap text-saas-dify-blue-accessible focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="group inline-flex items-baseline gap-x-0.5 rounded-xs system-sm-medium whitespace-nowrap text-saas-dify-blue-accessible focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span className="underline-offset-2 group-hover:underline">{cta}</span>
             <span

@@ -85,7 +85,7 @@ function VersionHistoryItem({
         aria-labelledby={titleId}
         aria-current={isSelected ? 'true' : undefined}
         className={cn(
-          'absolute inset-0 rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'absolute inset-0 rounded-lg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           isSelected && 'cursor-default',
         )}
         onClick={handleClickItem}

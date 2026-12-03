@@ -168,7 +168,7 @@ function AgentLogsTableBody({
               <TableCell>
                 <button
                   type="button"
-                  className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={(event) => {
                     event.stopPropagation()
                     onOpenLog(log)

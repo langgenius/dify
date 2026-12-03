@@ -267,13 +267,15 @@ describe('narrow bottom sheet', () => {
 
     await knowledge.click()
     await expect.element(knowledge).toHaveFocus()
-    expect(getComputedStyle(knowledge.element()).boxShadow).not.toContain('inset')
+    expect(getComputedStyle(knowledge.element()).outlineStyle).toBe('none')
 
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
     await expect.element(searchField(knowledgeName)).toHaveFocus()
     await userEvent.keyboard('{Tab}')
     await expect.element(knowledge).toHaveFocus()
-    expect(getComputedStyle(knowledge.element()).boxShadow).toContain('inset')
+    expect(getComputedStyle(knowledge.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(knowledge.element()).outlineWidth).toBe('2px')
+    expect(getComputedStyle(knowledge.element()).outlineOffset).toBe('-2px')
 
     await userEvent.keyboard('{ArrowLeft}')
     const apps = page.getByRole('radio', { name: 'app.gotoAnything.groups.apps' })

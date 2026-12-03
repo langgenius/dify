@@ -137,6 +137,20 @@ export const webReactOverrides = [
     },
   },
   {
+    files: [
+      'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    ],
+    excludeFiles: [
+      '**/__tests__/**',
+      '**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      '**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    ],
+    rules: {
+      'dify/no-focus-ring': 'error',
+    },
+  },
+  {
     files: ['web/**/*.{jsx,tsx}'],
     excludeFiles: ['web/**/__tests__/**', 'web/**/*.spec.{jsx,tsx}', 'web/**/*.test.{jsx,tsx}'],
     rules: {

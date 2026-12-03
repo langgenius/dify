@@ -13,14 +13,14 @@ describe('Textarea', () => {
   it('should show keyboard focus when read-only', async () => {
     const screen = await render(<Textarea aria-label="Notes" defaultValue="Saved notes" readOnly />)
     const textarea = screen.getByRole('textbox', { name: 'Notes' })
-    const restingBoxShadow = getComputedStyle(textarea.element()).boxShadow
+    const restingOutlineStyle = getComputedStyle(textarea.element()).outlineStyle
 
     await userEvent.keyboard('{Tab}')
 
     await expect.element(textarea).toHaveFocus()
     await expect
-      .poll(() => getComputedStyle(textarea.element()).boxShadow)
-      .not.toBe(restingBoxShadow)
+      .poll(() => getComputedStyle(textarea.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
   })
 
   it('should render a labelled textarea through Base UI Field.Control', async () => {

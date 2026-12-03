@@ -78,17 +78,18 @@ describe('menu wrapper', () => {
     it('should draw the input ring from the highlighted state instead of focus', async () => {
       const screen = await renderWithSafeViewport(<FilterableMenu />)
       const input = screen.getByRole('searchbox', { name: 'Filter actions' })
-      // A ring is a box shadow with a spread; the group's shadow stays spread-free while unringed.
-      const ringSpread = () =>
-        /0px 0px 0px 2px/.test(getComputedStyle(input.element().parentElement!).boxShadow)
+      const hasOutline = () => {
+        const style = getComputedStyle(input.element().parentElement!)
+        return style.outlineStyle === 'solid' && style.outlineWidth === '2px'
+      }
 
       await expect.element(input).toHaveFocus()
       // Base UI owns when the input is highlighted; this checks what the group draws for each state.
       input.element().removeAttribute('data-highlighted')
-      await expect.poll(ringSpread).toBe(false)
+      await expect.poll(hasOutline).toBe(false)
 
       input.element().setAttribute('data-highlighted', '')
-      await expect.poll(ringSpread).toBe(true)
+      await expect.poll(hasOutline).toBe(true)
     })
 
     it('should keep the input in view when the available height is smaller than the list', async () => {

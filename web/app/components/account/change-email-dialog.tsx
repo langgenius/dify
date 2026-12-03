@@ -381,7 +381,7 @@ function ChangeEmailDialogContent({
                   type="button"
                   onClick={() => runOperation('sendOrigin')}
                   disabled={isPending}
-                  className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
                 </button>
@@ -526,7 +526,7 @@ function ChangeEmailDialogContent({
                   type="button"
                   onClick={() => runOperation('sendNew')}
                   disabled={isPending}
-                  className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
                 </button>

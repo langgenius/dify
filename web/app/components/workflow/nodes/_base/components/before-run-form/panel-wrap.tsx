@@ -24,7 +24,7 @@ const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="ms-2 shrink-0 p-1 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="ms-2 shrink-0 p-1 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => {
               onHide()
             }}
