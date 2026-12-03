@@ -63,8 +63,8 @@ async function renderPage() {
       </MenuDialog>
     </QueryClientProvider>,
   )
-  onTestFinished(() => {
-    screen.unmount()
+  onTestFinished(async () => {
+    await screen.unmount()
     client.clear()
   })
   return screen
