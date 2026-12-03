@@ -4,6 +4,8 @@ Read this when the tools `dify_find`, `dify_read`, `dify_write` and `dify_destru
 
 The server sent its usage rules when the tools connected, in its instructions and in each tool's description. Follow them. They match the server's version, so this page does not repeat them.
 
+The fifth tool, `dify_skill`, returns this skill. You already have it, so you do not need to call it.
+
 ## What this page adds
 
 - **Login.** The host holds the token. You cannot log in, log out or switch server. When the server refuses the login, the host reports the Dify connection as unauthorized instead of returning a tool result. Ask the human to reconnect Dify in the host with a new token.
