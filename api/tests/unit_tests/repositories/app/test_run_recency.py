@@ -14,13 +14,12 @@ from sqlalchemy.orm import Session, sessionmaker
 if TYPE_CHECKING:
     from redis import Redis
 
-from domain.app.run_recency import QuotaCandidate, ResourceKey, ResourceKind
 from extensions.ext_redis import RedisClientWrapper
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.app.run_recency_repository import AppRunRecencyRepository, RedisRunRecencyThrottle
-from services.app.run_recency import AppRunRecencyService
+from services.app.run_recency import AppRunRecencyService, ResourceKind
 
 T0 = datetime(2026, 12, 1, 12, 0, 0)
 
@@ -138,36 +137,32 @@ def _seed_agent(
     return agent
 
 
-def test_quota_pool_membership_and_throttled_persistence(
+def test_eligibility_filters_and_throttled_persistence(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Eligible ordinary Apps and native Roster Agents rank canonically; excluded kinds are never persisted."""
+    """Only eligible ordinary Apps and native Roster Agents persist last_run_at."""
     tenant_id = str(uuid4())
     other_tenant = str(uuid4())
 
     app_edit_at = T0 - timedelta(days=2)
     agent_edit_at = T0 - timedelta(days=5)
-    t_app_run = T0 + timedelta(minutes=1)
-    t_agent_run = T0 + timedelta(minutes=2)
-    t_external_run = T0 + timedelta(minutes=10)
+    t_run = T0 + timedelta(minutes=2)
 
     with sqlite_session_factory.begin() as session:
         ordinary_app = _seed_app(
             session,
             tenant_id=tenant_id,
             mode=AppMode.WORKFLOW,
-            last_run_at=t_app_run,
+            last_run_at=None,
             updated_at=app_edit_at,
-            created_at=T0 - timedelta(days=10),
         )
         legacy_agent_chat_app = _seed_app(
             session,
             tenant_id=tenant_id,
             mode=AppMode.AGENT_CHAT,
             last_run_at=None,
-            updated_at=T0 + timedelta(hours=1),
-            created_at=T0 - timedelta(days=10),
+            updated_at=app_edit_at,
         )
         universal_app = _seed_app(
             session,
@@ -175,14 +170,12 @@ def test_quota_pool_membership_and_throttled_persistence(
             mode=AppMode.CHAT,
             is_universal=True,
             last_run_at=None,
-            updated_at=T0 + timedelta(days=1),
         )
         runtime_agent_app = _seed_app(
             session,
             tenant_id=tenant_id,
             mode=AppMode.AGENT,
             last_run_at=None,
-            updated_at=T0 + timedelta(days=1),
         )
         unbacked_native_agent = _seed_agent(
             session,
@@ -194,7 +187,6 @@ def test_quota_pool_membership_and_throttled_persistence(
             backing_app_id=None,
             last_run_at=None,
             updated_at=agent_edit_at,
-            created_at=T0 - timedelta(days=20),
         )
         backed_native_agent = _seed_agent(
             session,
@@ -205,8 +197,7 @@ def test_quota_pool_membership_and_throttled_persistence(
             app_id=runtime_agent_app.id,
             backing_app_id=runtime_agent_app.id,
             last_run_at=None,
-            updated_at=T0 - timedelta(hours=1),
-            created_at=T0 - timedelta(days=15),
+            updated_at=agent_edit_at,
         )
         external_roster_agent = _seed_agent(
             session,
@@ -214,7 +205,7 @@ def test_quota_pool_membership_and_throttled_persistence(
             agent_kind=AgentKind.EXTERNAL_A2A,
             scope=AgentScope.ROSTER,
             status=AgentStatus.ACTIVE,
-            last_run_at=t_external_run,
+            last_run_at=None,
         )
         workflow_only_agent = _seed_agent(
             session,
@@ -237,19 +228,20 @@ def test_quota_pool_membership_and_throttled_persistence(
             session,
             tenant_id=other_tenant,
             mode=AppMode.CHAT,
-            last_run_at=t_external_run,
+            last_run_at=None,
         )
 
     wrapper, _ = _make_redis_wrapper(monkeypatch, prefix="prod:recency")
-    clock = [t_agent_run]
     service = AppRunRecencyService(
         throttle=RedisRunRecencyThrottle(wrapper, ttl_seconds=300),
         store=AppRunRecencyRepository(sqlite_session_factory),
-        now=lambda: clock[0],
+        now=lambda: t_run,
     )
 
-    # Record unbacked native agent and attempt to record excluded / foreign resources.
+    service.record_app(tenant_id, ordinary_app.id)
+    service.record_app(tenant_id, legacy_agent_chat_app.id)
     service.record_roster_agent(tenant_id, unbacked_native_agent.id)
+    service.record_roster_agent(tenant_id, backed_native_agent.id)
     service.record_roster_agent(tenant_id, external_roster_agent.id)
     service.record_roster_agent(tenant_id, workflow_only_agent.id)
     service.record_roster_agent(tenant_id, archived_native_agent.id)
@@ -257,23 +249,21 @@ def test_quota_pool_membership_and_throttled_persistence(
     service.record_app(tenant_id, runtime_agent_app.id)
     service.record_app(tenant_id, foreign_app.id)
 
-    ranked = service.rank(tenant_id)
-    assert [(c.resource, c.status, c.last_run_at) for c in ranked] == [
-        (ResourceKey(ResourceKind.ROSTER_AGENT, unbacked_native_agent.id), "active", t_agent_run),
-        (ResourceKey(ResourceKind.APP, ordinary_app.id), "normal", t_app_run),
-        (ResourceKey(ResourceKind.APP, legacy_agent_chat_app.id), "normal", None),
-        (ResourceKey(ResourceKind.ROSTER_AGENT, backed_native_agent.id), "active", None),
-    ]
-
     with sqlite_session_factory() as session:
-        assert session.get_one(Agent, unbacked_native_agent.id).last_run_at == t_agent_run
-        assert session.get_one(Agent, unbacked_native_agent.id).updated_at == agent_edit_at
+        for app_id in (ordinary_app.id, legacy_agent_chat_app.id):
+            row = session.get_one(App, app_id)
+            assert row.last_run_at == t_run
+            assert row.updated_at == app_edit_at
+        for agent_id in (unbacked_native_agent.id, backed_native_agent.id):
+            agent_row = session.get_one(Agent, agent_id)
+            assert agent_row.last_run_at == t_run
+            assert agent_row.updated_at == agent_edit_at
         assert session.get_one(App, universal_app.id).last_run_at is None
         assert session.get_one(App, runtime_agent_app.id).last_run_at is None
+        assert session.get_one(App, foreign_app.id).last_run_at is None
+        assert session.get_one(Agent, external_roster_agent.id).last_run_at is None
         assert session.get_one(Agent, workflow_only_agent.id).last_run_at is None
         assert session.get_one(Agent, archived_native_agent.id).last_run_at is None
-        assert session.get_one(Agent, external_roster_agent.id).last_run_at == t_external_run
-        assert session.get_one(App, foreign_app.id).last_run_at == t_external_run
 
 
 def test_touch_is_monotonic_tenant_scoped_and_preserves_updated_at(
@@ -291,12 +281,12 @@ def test_touch_is_monotonic_tenant_scoped_and_preserves_updated_at(
         agent = _seed_agent(session, tenant_id=tenant_id, last_run_at=None, updated_at=edit_at, created_at=edit_at)
 
     repo = AppRunRecencyRepository(sqlite_session_factory)
-    repo.touch(tenant_id, ResourceKey(ResourceKind.APP, app.id), t2)
-    repo.touch(tenant_id, ResourceKey(ResourceKind.APP, app.id), t1)
-    repo.touch(wrong_tenant, ResourceKey(ResourceKind.APP, app.id), t2 + timedelta(hours=1))
-    repo.touch(tenant_id, ResourceKey(ResourceKind.ROSTER_AGENT, agent.id), t2)
-    repo.touch(tenant_id, ResourceKey(ResourceKind.ROSTER_AGENT, agent.id), t1)
-    repo.touch(wrong_tenant, ResourceKey(ResourceKind.ROSTER_AGENT, agent.id), t2 + timedelta(hours=1))
+    repo.touch(tenant_id, ResourceKind.APP, app.id, t2)
+    repo.touch(tenant_id, ResourceKind.APP, app.id, t1)
+    repo.touch(wrong_tenant, ResourceKind.APP, app.id, t2 + timedelta(hours=1))
+    repo.touch(tenant_id, ResourceKind.ROSTER_AGENT, agent.id, t2)
+    repo.touch(tenant_id, ResourceKind.ROSTER_AGENT, agent.id, t1)
+    repo.touch(wrong_tenant, ResourceKind.ROSTER_AGENT, agent.id, t2 + timedelta(hours=1))
 
     with sqlite_session_factory() as session:
         refreshed_app = session.get_one(App, app.id)
@@ -354,6 +344,18 @@ def test_redis_throttle_suppresses_writes_within_ttl_and_allows_after_expiry(
         assert session.get_one(App, app.id).last_run_at == T0 + timedelta(minutes=7)
         assert session.get_one(App, app.id).updated_at == edit_at
 
+    # Zero TTL disables throttling without calling Redis.
+    calls_before = len(backend.calls)
+    unthrottled = AppRunRecencyService(
+        throttle=RedisRunRecencyThrottle(wrapper, ttl_seconds=0),
+        store=AppRunRecencyRepository(sqlite_session_factory),
+        now=lambda: T0 + timedelta(minutes=8),
+    )
+    unthrottled.record_app(tenant_id, app.id)
+    assert len(backend.calls) == calls_before
+    with sqlite_session_factory() as session:
+        assert session.get_one(App, app.id).last_run_at == T0 + timedelta(minutes=8)
+
 
 def test_redis_failure_skips_database_write_and_does_not_raise(
     monkeypatch: pytest.MonkeyPatch,
@@ -362,15 +364,11 @@ def test_redis_failure_skips_database_write_and_does_not_raise(
     wrapper, backend = _make_redis_wrapper(monkeypatch)
     backend.fail_with = RuntimeError("redis down")
 
-    touches: list[tuple[str, ResourceKey, datetime]] = []
+    touches: list[tuple[str, ResourceKind, str, datetime]] = []
 
     class _SpyStore:
-        def touch(self, tenant_id: str, resource: ResourceKey, started_at: datetime) -> None:
-            touches.append((tenant_id, resource, started_at))
-
-        def candidates(self, tenant_id: str) -> list[QuotaCandidate]:
-            del tenant_id
-            return []
+        def touch(self, tenant_id: str, kind: ResourceKind, resource_id: str, started_at: datetime) -> None:
+            touches.append((tenant_id, kind, resource_id, started_at))
 
     service = AppRunRecencyService(
         throttle=RedisRunRecencyThrottle(wrapper, ttl_seconds=300),
@@ -385,13 +383,9 @@ def test_disabled_flag_and_store_errors_are_non_fatal(monkeypatch: pytest.Monkey
     wrapper, backend = _make_redis_wrapper(monkeypatch)
 
     class _FailingStore:
-        def touch(self, tenant_id: str, resource: ResourceKey, started_at: datetime) -> None:
-            del tenant_id, resource, started_at
+        def touch(self, tenant_id: str, kind: ResourceKind, resource_id: str, started_at: datetime) -> None:
+            del tenant_id, kind, resource_id, started_at
             raise RuntimeError("db temporarily unavailable")
-
-        def candidates(self, tenant_id: str) -> list[QuotaCandidate]:
-            del tenant_id
-            return []
 
     enabled = [False]
     service = AppRunRecencyService(
