@@ -14,6 +14,7 @@ import { InlineCode } from '../../ui/inline-code'
 import { KeyboardKeys } from '../../ui/keys'
 import { DocsArticle } from '../../ui/layout'
 import { TextLink } from '../../ui/link'
+import { NotFoundPage } from '../../ui/not-found'
 import { SearchTrigger } from '../../ui/search'
 import {
   Table,
@@ -29,7 +30,7 @@ export const Route = createFileRoute('/internal/ui')({
   head: () => ({
     meta: [{ title: 'Docs UI review · Dify UI' }, { name: 'robots', content: 'noindex' }],
   }),
-  component: InternalUi,
+  component: import.meta.env.DEV ? InternalUi : NotFoundPage,
 })
 
 type Token = [string, SyntaxToken['color']]

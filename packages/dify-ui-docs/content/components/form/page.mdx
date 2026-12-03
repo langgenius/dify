@@ -46,7 +46,7 @@ import { Button } from '@langgenius/dify-ui/button'
 2. When a field is invalid, its `FieldError` shows, the control gets `aria-invalid`, focus moves to the first invalid control, and `onFormSubmit` is not called.
 3. After the first submission, every field validates on each change: an error clears as soon as the value is fixed, and emptying a required field shows its error right away.
 
-Submit the empty form to see the flow, then fill it in to see the submitted values.
+Submit the empty form to see the flow, then fill it in to see the submitted values. Granting Manage knowledge is rejected by the server and reported at the scopes through `errors`.
 
 <Demo src="./demos/submit.tsx" />
 

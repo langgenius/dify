@@ -62,16 +62,16 @@ type CopyState = 'idle' | 'loading' | 'copied' | 'failed'
 
 function useCopyPage(url: string) {
   const [state, setState] = React.useState<CopyState>('idle')
-  const timeout = React.useRef<ReturnType<typeof setTimeout>>(undefined)
-  React.useEffect(() => () => clearTimeout(timeout.current), [])
+  const timeoutRef = React.useRef<ReturnType<typeof setTimeout>>(undefined)
+  React.useEffect(() => () => clearTimeout(timeoutRef.current), [])
 
   const copy = async (anchor: Element | null) => {
-    clearTimeout(timeout.current)
+    clearTimeout(timeoutRef.current)
     setState('loading')
     const result = await writeClipboard(() => fetchMarkdown(url))
     setState(result)
     showCopyToast(anchor, result === 'copied' ? 'Page copied as Markdown' : 'Copy failed')
-    timeout.current = setTimeout(() => setState('idle'), 2000)
+    timeoutRef.current = setTimeout(() => setState('idle'), 2000)
   }
 
   return { state, copy }

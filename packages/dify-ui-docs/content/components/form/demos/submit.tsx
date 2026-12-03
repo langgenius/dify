@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -24,27 +25,46 @@ const scopes = [
   { label: 'Manage knowledge', value: 'datasets:write' },
 ]
 
+async function createApiKey(values: ApiKeyValues) {
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  if (values.scopes.includes('datasets:write')) return { code: 'scope_forbidden' as const }
+  return { code: 'ok' as const }
+}
+
 export function FormSubmitDemo() {
-  const [submitting, setSubmitting] = React.useState(false)
+  const [errors, setErrors] = React.useState<Record<string, string>>({})
+  const [status, setStatus] = React.useState<'idle' | 'creating' | 'failed'>('idle')
   const [created, setCreated] = React.useState<ApiKeyValues>()
+
+  async function submit(values: ApiKeyValues) {
+    if (status === 'creating') return
+    setStatus('creating')
+    try {
+      const result = await createApiKey(values)
+      if (result.code === 'scope_forbidden') {
+        setErrors({ scopes: 'Only workspace admins can grant Manage knowledge.' })
+        setStatus('idle')
+        return
+      }
+      setErrors({})
+      setStatus('idle')
+      setCreated(values)
+    } catch {
+      setStatus('failed')
+    }
+  }
 
   return (
     <div className="grid w-80 gap-4">
       <Form<ApiKeyValues>
         aria-label="Create API key"
         className="grid gap-4"
-        onFormSubmit={(values) => {
-          if (submitting) return
-          setSubmitting(true)
-          setTimeout(() => {
-            setSubmitting(false)
-            setCreated(values)
-          }, 1000)
-        }}
+        errors={errors}
+        onFormSubmit={(values) => void submit(values)}
       >
         <Field name="name">
           <FieldLabel>Key name</FieldLabel>
-          <Input required placeholder="Production chatbot" autoComplete="off" />
+          <Input required autoComplete="off" />
           <FieldDescription>Only visible to workspace admins.</FieldDescription>
           <FieldError match="valueMissing">Enter a key name.</FieldError>
         </Field>
@@ -67,7 +87,17 @@ export function FormSubmitDemo() {
           </Fieldset>
           <FieldError />
         </Field>
-        <Button type="submit" variant="primary" loading={submitting} className="justify-self-end">
+        {status === 'failed' && (
+          <Alert type="error">
+            <AlertDescription>Could not create the key. Try again.</AlertDescription>
+          </Alert>
+        )}
+        <Button
+          type="submit"
+          variant="primary"
+          loading={status === 'creating'}
+          className="justify-self-end"
+        >
           Create key
         </Button>
       </Form>

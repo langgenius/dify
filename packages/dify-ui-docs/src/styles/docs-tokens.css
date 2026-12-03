@@ -1,11 +1,3 @@
-@font-face {
-  font-family: 'Paper Mono';
-  font-style: normal;
-  font-weight: 100 800;
-  font-display: swap;
-  src: url('/fonts/paper-mono.woff2') format('woff2');
-}
-
 @theme {
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial,

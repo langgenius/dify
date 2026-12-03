@@ -10,7 +10,7 @@ function AnchoredToasts() {
   const { toasts } = Toast.useToastManager()
   return (
     <Toast.Portal>
-      <Toast.Viewport className="outline-hidden">
+      <Toast.Viewport role="status" aria-label="Copy status" className="outline-hidden">
         {toasts.map((toast) => (
           <Toast.Positioner key={toast.id} toast={toast}>
             <Toast.Root

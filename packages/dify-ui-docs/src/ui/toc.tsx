@@ -47,7 +47,7 @@ function findActive(ids: string[]) {
 
 function useActiveHeading(ids: string[]) {
   const [active, setActive] = React.useState<string | null>(null)
-  const locked = React.useRef<string | null>(null)
+  const lockedRef = React.useRef<string | null>(null)
   const key = ids.join('\n')
 
   React.useEffect(() => {
@@ -56,7 +56,7 @@ function useActiveHeading(ids: string[]) {
     const update = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        if (locked.current === null) setActive(findActive(headingIds))
+        if (lockedRef.current === null) setActive(findActive(headingIds))
       })
     }
     update()
@@ -70,13 +70,13 @@ function useActiveHeading(ids: string[]) {
   }, [key])
 
   const lock = (id: string) => {
-    locked.current = id
+    lockedRef.current = id
     setActive(id)
     let timeout: ReturnType<typeof setTimeout>
     const release = () => {
       clearTimeout(timeout)
       window.removeEventListener('scrollend', release)
-      locked.current = null
+      lockedRef.current = null
     }
     timeout = setTimeout(release, 1000)
     window.addEventListener('scrollend', release, { once: true })
