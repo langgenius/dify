@@ -150,6 +150,14 @@
     "mention": "{commenter_name} در {app_name} از شما نام برده است.",
     "reply": "برای پاسخ به دیدگاه، [link]{application_title} را باز کنید[/link]."
   },
+  "log_export_ready": {
+    "subject": "خروجی گزارش‌ها آماده است",
+    "logo_alt": "نشان Dify",
+    "ready": "فایل CSV گزارش‌ها آمادهٔ دانلود است.",
+    "app_ready": "فایل CSV گزارش‌های «{app_name}» آمادهٔ دانلود است.",
+    "button": "دانلود CSV",
+    "expiration": "تا {expires_at} در دسترس است."
+  },
   "document_clean_notify": {
     "subject": "اطلاعیهٔ غیرفعال‌سازی خودکار اسناد پایگاه دانش Dify",
     "logo_alt": "نشان Dify",

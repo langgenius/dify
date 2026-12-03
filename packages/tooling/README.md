@@ -115,7 +115,7 @@ The non-code baseline and its repository-wide file scope live in `packages/tooli
 
 ### Type-aware Linting
 
-The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. `packages/dify-ui` and `sdks/nodejs-client` enforce the full type-aware correctness suite (including `typescript/no-unsafe-*`); `web/` enforces the core non-`no-unsafe-*` correctness suite (`no-floating-promises`, `no-misused-promises`, `no-unnecessary-type-assertion`, `switch-exhaustiveness-check`, etc.) with legacy counts baselined in `oxlint-suppressions.json`. These diagnostics cover only files inside Oxlint's scope (`packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped); run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
+The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. All TypeScript files across the monorepo enforce `typescript/no-deprecated` and the core type-aware correctness suite (`no-floating-promises`, `no-misused-promises`, `no-unnecessary-type-assertion`, `switch-exhaustiveness-check`, etc.), while `packages/dify-ui` and `sdks/nodejs-client` also enforce the strict `no-unsafe-*`, `require-await`, and `unbound-method` rules; legacy `web/` counts remain baselined in `oxlint-suppressions.json`. These diagnostics cover only files inside Oxlint's scope (`packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped); run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
 
 Vite+ runs type-aware rules through the `tsrs-lint` executable from its bundled tsrs. The catalog pins the same tsrs version for the `type-check` scripts, so both paths use one checker build.
 
@@ -199,7 +199,7 @@ Additional suppression guardrails enforced in `packages/tooling/lint.config.ts` 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:
 
 - `typescript/no-deprecated` rejects references to deprecated APIs across Web (including
-  tests, mocks, stories, and scripts); generated `consoleClient`, `consoleQuery`,
+  tests, mocks, and scripts); generated `consoleClient`, `consoleQuery`,
   `webAppClient`, `webAppQuery`, and marketplace clients remain allowed.
 - `no-restricted-globals` and `no-restricted-properties` reject direct global
   `fetch` / `XMLHttpRequest` references, including `window`, `globalThis`, `global`,
@@ -257,7 +257,7 @@ the translation calls.
   `mutationOptions({ onSuccess })` so `createPolicyQueryUtils` runs both the shared cache
   policy and caller side effects.
 - `dify/prefer-invalidate-query-keys` applies across `web/` (excluding tests, mocks,
-  stories, `web/service/query-invalidation.ts`, and
+  `web/service/query-invalidation.ts`, and
   `web/service/console/mutation-invalidation.ts`). It forbids direct
   `.invalidateQueries(...)` calls and directs callers to `invalidateQueryKeys`, which
   cancels in-flight first loads and unmounted/unobserved queries before invalidating

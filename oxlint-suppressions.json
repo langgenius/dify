@@ -751,11 +751,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/voice-input/index.stories.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
   "web/app/components/base/voice-input/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3137,7 +3132,7 @@
   },
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 4
+      "count": 3
     }
   },
   "web/features/home/home-content/home-content.tsx": {

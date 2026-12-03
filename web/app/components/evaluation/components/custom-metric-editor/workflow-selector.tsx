@@ -18,6 +18,7 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createWorkflowAppHref } from '@/app/components/apps/query-params'
 import { SearchInput } from '@/app/components/base/search-input'
+import { TextLink } from '@/app/components/base/text-link'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
 import { hasPermission } from '@/utils/permission'
@@ -162,13 +163,12 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
                 {t(($) => $['metrics.custom.noEvaluationWorkflows'])}
               </div>
               {canCreateWorkflowApp && (
-                <Link
-                  href={createWorkflowAppHref}
-                  className="inline-flex items-center gap-1 system-sm-medium text-text-accent hover:underline"
+                <TextLink
+                  className="system-sm-medium"
+                  render={<Link href={createWorkflowAppHref} />}
                 >
                   {t(($) => $['metrics.custom.createWorkflow'])}
-                  <span aria-hidden="true" className="i-ri-arrow-right-up-line h-3.5 w-3.5" />
-                </Link>
+                </TextLink>
               )}
             </div>
           ) : (

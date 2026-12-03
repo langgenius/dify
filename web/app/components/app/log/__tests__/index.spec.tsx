@@ -1,4 +1,4 @@
-import type { CloudSandboxPlanState } from '../cloud-sandbox-retention'
+import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
@@ -41,8 +41,9 @@ const mockPlanState = vi.hoisted(() => ({
   value: 'unrestricted' as CloudSandboxPlanState,
 }))
 
-vi.mock('../cloud-sandbox-retention', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../cloud-sandbox-retention')>()
+vi.mock('@/features/logs/filters/cloud-sandbox-retention', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/logs/filters/cloud-sandbox-retention')>()
   return {
     ...actual,
     useCloudSandboxPlanStatus: () => mockPlanState.value,
@@ -71,7 +72,7 @@ describe('Logs', () => {
     expect(screen.getByRole('heading', { name: /(?:^|\.)title(?=$|:)/ })).toBeInTheDocument()
     expect(screen.getByText(/(?:^|\.)description(?=$|:)/)).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: /(?:^|\.)operation\.learnMore(?=$|:)/ }),
+      screen.getByRole('link', { name: /(?:^|\.)operation\.learnMore(?=$|:| )/ }),
     ).toHaveAttribute('href', 'https://docs.example.com/use-dify/monitor/logs')
     expect(screen.getByText('retention-upgrade-notice')).toBeInTheDocument()
     expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()

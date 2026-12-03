@@ -1376,6 +1376,7 @@ source_modules =
     services.conversation_command_service
     services.conversation_query_service
     services.conversation_variable_command_service
+    services.retention.conversation.log_export_csv
 forbidden_modules =
     controllers
     extensions
@@ -1391,11 +1392,41 @@ name = Console conversation controllers reach persistence through the compositio
 type = forbidden
 source_modules =
     controllers.console.app.conversation
+    controllers.console.app.conversation_log_export
 forbidden_modules =
     extensions.ext_database
     models
     repositories
     services.conversation_service
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:log-export-application-boundary]
+name = Log export services are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.retention.log_export_command
+    services.retention.log_export_task
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+
+[importlinter:contract:workflow-app-log-controller-boundary]
+name = Workflow log controllers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_app_log
+    controllers.console.app.workflow_log_export
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    repositories
     sqlalchemy
 allow_indirect_imports = True
 

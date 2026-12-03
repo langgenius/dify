@@ -21,7 +21,7 @@ function FieldsetLegend({ className, ...props }: FieldsetLegendProps) {
   return (
     <BaseFieldset.Legend
       className={(state) =>
-        cn('mb-1 py-1 system-sm-medium text-text-secondary', resolveClassName(className, state))
+        cn('system-sm-medium text-text-secondary', resolveClassName(className, state))
       }
       {...props}
     />

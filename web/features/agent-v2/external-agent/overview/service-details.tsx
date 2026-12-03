@@ -1,6 +1,7 @@
 import type { ExternalAgentOverview } from '../model'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 
 export function ExternalAgentServiceDetails({
   provider,
@@ -37,15 +38,13 @@ export function ExternalAgentServiceDetails({
                 {t(($) => $['external.overview.providerDocs'])}
               </dt>
               <dd>
-                <a
+                <TextLink
                   href={documentationUrl}
                   target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 rounded-sm text-start system-xs-medium text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="text-start system-xs-medium"
                 >
                   {t(($) => $['external.overview.viewDocs'])}
-                  <span aria-hidden className="i-ri-arrow-right-up-line size-3.5 shrink-0" />
-                </a>
+                </TextLink>
               </dd>
             </div>
           )}

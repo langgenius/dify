@@ -122,7 +122,7 @@ const ExternalApiEditor = ({ api, pending, onSubmit }: ExternalApiEditorProps) =
   return (
     <>
       <DialogBody>
-        <fieldset disabled={pending}>
+        <fieldset disabled={pending} className="min-w-0">
           <ExternalAPIForm
             id={formId}
             value={formData}
