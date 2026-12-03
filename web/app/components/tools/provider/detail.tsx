@@ -32,7 +32,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { RiCloseLine } from '@remixicon/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -81,9 +81,9 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const canOpenCredentialSettings = isAuthed ? canUseCredential : canCreateCredential
   const canManageTools = useCanManageTools()
   const requestKey = `${collection.type}:${collection.id}:${collection.name}:${canManageTools}`
+  const activeRequestKeyRef = useRef<string | null>(null)
   const [settledKey, setSettledKey] = useState<string | null>(null)
-  const [isRefreshingDetail, setIsRefreshingDetail] = useState(false)
-  const isDetailLoading = isRefreshingDetail || settledKey !== requestKey
+  const isDetailLoading = settledKey !== requestKey
 
   // Built-in providers without a plugin never require credentials, so only model providers
   // open a credential dialog here. Plugin providers use the plugin detail panel instead.
@@ -122,12 +122,12 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const [showConfirmDelete, setShowConfirmDelete] = useState(false)
 
   const getCustomProvider = useCallback(
-    (isActive: () => boolean = () => true) => {
-      if (!canManageTools) return Promise.resolve()
+    (isActive: () => boolean = () => true): Promise<boolean> => {
+      if (!canManageTools) return Promise.resolve(true)
 
       return fetchCustomCollection(collection.name)
         .then((res) => {
-          if (!isActive()) return
+          if (!isActive()) return false
           if (
             res.credentials.auth_type === AuthType.apiKey &&
             !res.credentials.api_key_header_prefix
@@ -140,9 +140,11 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
             labels: collection.labels,
             provider: collection.name,
           })
+          return true
         })
         .catch((error: unknown) => {
           if (isActive()) reportRequestError(error)
+          return false
         })
     },
     [canManageTools, collection.labels, collection.name],
@@ -162,23 +164,25 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       consoleQuery.workspaces.current.toolProvider.api.tools.get.key(),
     ])
     onRefreshData()
-    setIsRefreshingDetail(true)
-    try {
-      await getCustomProvider()
-    } finally {
-      setIsRefreshingDetail(false)
+    const reloadKey = requestKey
+    setSettledKey(null)
+    const reloaded = await getCustomProvider(() => activeRequestKeyRef.current === reloadKey)
+    if (activeRequestKeyRef.current === reloadKey) {
+      if (reloaded) {
+        // Use fresh data from form submission to avoid race condition with collection.labels
+        setCustomCollection((prev) => (prev ? { ...prev, labels: data.labels } : null))
+        setSettledKey(reloadKey)
+      }
+      setIsShowEditCustomCollectionModal(false)
     }
-    // Use fresh data from form submission to avoid race condition with collection.labels
-    setCustomCollection((prev) => (prev ? { ...prev, labels: data.labels } : null))
-    setIsShowEditCustomCollectionModal(false)
   }
   // workflow provider
   const [workflowToolDrawerOpen, setWorkflowToolDrawerOpen] = useState(false)
   const getWorkflowToolProvider = useCallback(
-    (isActive: () => boolean = () => true) => {
+    (isActive: () => boolean = () => true): Promise<boolean> => {
       return fetchWorkflowToolDetail(collection.id)
         .then((res) => {
-          if (!isActive()) return
+          if (!isActive()) return false
           const payload = {
             ...res,
             parameters:
@@ -194,9 +198,11 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
             labels: res.tool?.labels || [],
           }
           setCustomCollection(payload)
+          return true
         })
         .catch((error: unknown) => {
           if (isActive()) reportRequestError(error)
+          return false
         })
     },
     [collection.id],
@@ -221,13 +227,11 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       consoleQuery.workspaces.current.toolProvider.workflow.tools.get.key(),
     ])
     onRefreshData()
+    const reloadKey = requestKey
     setWorkflowToolDrawerOpen(false)
-    setIsRefreshingDetail(true)
-    try {
-      await getWorkflowToolProvider()
-    } finally {
-      setIsRefreshingDetail(false)
-    }
+    setSettledKey(null)
+    const reloaded = await getWorkflowToolProvider(() => activeRequestKeyRef.current === reloadKey)
+    if (reloaded && activeRequestKeyRef.current === reloadKey) setSettledKey(reloadKey)
   }
   const { mutate: removeCustomTool, isPending: isDeletingCustomTool } = useMutation(
     consoleQuery.workspaces.current.toolProvider.api.delete.post.mutationOptions({
@@ -279,21 +283,24 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const visibleToolList = collection.type === CollectionType.workflow ? [] : toolList
 
   useEffect(() => {
+    activeRequestKeyRef.current = requestKey
     let active = true
     const isActive = () => active
-    const tasks: Promise<void>[] = []
+    const providerLoaded =
+      collection.type === CollectionType.custom && canManageTools
+        ? getCustomProvider(isActive)
+        : collection.type === CollectionType.workflow
+          ? getWorkflowToolProvider(isActive)
+          : Promise.resolve(true)
 
-    if (collection.type === CollectionType.custom && canManageTools)
-      tasks.push(getCustomProvider(isActive))
-    if (collection.type === CollectionType.workflow) tasks.push(getWorkflowToolProvider(isActive))
-    tasks.push(getProviderToolList(isActive))
-
-    void Promise.all(tasks).finally(() => {
-      if (active) setSettledKey(requestKey)
+    void Promise.all([providerLoaded, getProviderToolList(isActive)]).then(([isProviderLoaded]) => {
+      if (!active) return
+      setSettledKey(isProviderLoaded ? requestKey : null)
     })
 
     return () => {
       active = false
+      if (activeRequestKeyRef.current === requestKey) activeRequestKeyRef.current = null
     }
   }, [
     canManageTools,
