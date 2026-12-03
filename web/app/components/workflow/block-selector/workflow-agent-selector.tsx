@@ -8,7 +8,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInputClear } from '@/app/components/base/search-input'
@@ -49,20 +49,19 @@ export function WorkflowAgentSelectorContent({
     },
   })
   const keyword = useDebounce(search.trim(), { wait: 300 })
-  const [tagIds, setTagIds] = useState<string[]>([])
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
       input: { query: { type: 'agent' } },
-      enabled: tagIds.length > 0,
+      enabled: selectedTagIds.length > 0,
     }),
   )
-  useEffect(() => {
-    if (!tagCatalog.isSuccess || tagCatalog.isFetching) return
+  const tagIds = useMemo(() => {
+    if (!tagCatalog.isSuccess || tagCatalog.isFetching) return selectedTagIds
     const available = new Set(tagCatalog.data.map((tag) => tag.id))
-    if (tagIds.every((id) => available.has(id))) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- A deleted shared tag must not remain an invisible picker filter.
-    setTagIds((ids) => ids.filter((id) => available.has(id)))
-  }, [tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching, tagIds])
+    const validTagIds = selectedTagIds.filter((id) => available.has(id))
+    return validTagIds.length === selectedTagIds.length ? selectedTagIds : validTagIds
+  }, [selectedTagIds, tagCatalog.data, tagCatalog.isFetching, tagCatalog.isSuccess])
   const tagPortalRef = useRef<HTMLDivElement>(null)
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
@@ -216,7 +215,7 @@ export function WorkflowAgentSelectorContent({
             <CompactTagFilter
               type="agent"
               value={tagIds}
-              onChange={setTagIds}
+              onChange={setSelectedTagIds}
               container={tagPortalRef}
             />
           </InputGroupAddon>

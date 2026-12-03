@@ -71,16 +71,18 @@ function Conversation({
   const historyDefaults = useChatWithHistoryContext()
   const embeddedDefaults = useEmbeddedChatbotContext()
   const [inputs, setInputs] = useState(initialInputs)
+  const [prevInitializeDefaults, setPrevInitializeDefaults] = useState(false)
+  if (initializeDefaults && !prevInitializeDefaults) {
+    setPrevInitializeDefaults(true)
+    setInputs(defaultInputs)
+  }
   const inputsRef = useRef(inputs)
+  useEffect(() => {
+    inputsRef.current = inputs
+  }, [inputs])
   const [collapsed, setCollapsed] = useState(false)
   const [clearChatList, setClearChatList] = useState(false)
   useChat(undefined, undefined, undefined, undefined, clearChatList, setClearChatList)
-  useEffect(() => {
-    if (!initializeDefaults) return
-    inputsRef.current = defaultInputs
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Match the chat hooks: defaults arrive after the first form render.
-    setInputs(defaultInputs)
-  }, [initializeDefaults])
 
   const value = {
     appParams: createChatConfigFixture(),
@@ -138,7 +140,8 @@ function Conversation({
 
 describe.each(['published', 'embedded'] as const)('%s chat file inputs', (surface) => {
   it('shows single-file and file-list defaults when the parent initializes inputs after mount', () => {
-    render(<Conversation surface={surface} initializeDefaults />)
+    const { rerender } = render(<Conversation surface={surface} />)
+    rerender(<Conversation surface={surface} initializeDefaults />)
 
     expect(screen.getByText(singleFile.name)).toBeInTheDocument()
     expect(screen.getByText(listFile.name)).toBeInTheDocument()
@@ -147,7 +150,8 @@ describe.each(['published', 'embedded'] as const)('%s chat file inputs', (surfac
   it('keeps optional files cleared after reopening and submits explicit empty values', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
-    render(<Conversation surface={surface} initializeDefaults onSubmit={onSubmit} />)
+    const { rerender } = render(<Conversation surface={surface} onSubmit={onSubmit} />)
+    rerender(<Conversation surface={surface} initializeDefaults onSubmit={onSubmit} />)
 
     for (const file of [singleFile, listFile])
       await user.click(screen.getByRole('button', { name: `common.operation.remove ${file.name}` }))
