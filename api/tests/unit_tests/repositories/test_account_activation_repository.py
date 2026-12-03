@@ -8,6 +8,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
 
+from enums.account import TenantAccountJoinStatus
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from services.account_activation_service import ActivationCommitOutcomeUnknownError
@@ -197,6 +198,49 @@ class TestPersistActivation:
             assert account is not None
             assert (account.name, account.status, account.initialized_at) == ("Invited", AccountStatus.PENDING, None)
 
+    def test_disable_after_lookup_prevents_setup_and_workspace_switch(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        with sqlite_session_factory() as session:
+            account, tenant = _persist_invitation_state(session)
+            membership = TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.EDITOR)
+            previous = Tenant(name="Previous workspace")
+            session.add_all(
+                [previous, membership, TenantAccountJoin(tenant_id=previous.id, account_id=account.id, current=True)]
+            )
+            session.commit()
+        repository = SQLAlchemyAccountActivationRepository(sqlite_session_factory)
+        invitation = repository.resolve(
+            InvitationToken(account_id=account.id, workspace_id=tenant.id, email=account.email)
+        )
+        assert invitation is not None
+        assert invitation.membership_exists
+        with sqlite_session_factory.begin() as session:
+            stored = session.get_one(TenantAccountJoin, membership.id)
+            stored.status = TenantAccountJoinStatus.DISABLED
+
+        result = repository.activate(
+            invitation,
+            role="admin",
+            setup=AccountSetup(name="Changed", interface_language="en-US", timezone="UTC"),
+            create_membership=False,
+        )
+
+        assert result is None
+        with sqlite_session_factory() as session:
+            stored = session.get_one(TenantAccountJoin, membership.id)
+            assert (stored.status, stored.role, stored.current, stored.last_opened_at) == (
+                TenantAccountJoinStatus.DISABLED,
+                TenantAccountRole.EDITOR,
+                False,
+                None,
+            )
+            assert session.scalar(select(TenantAccountJoin.tenant_id).where(TenantAccountJoin.current)) == previous.id
+            account = session.get_one(Account, account.id)
+            assert (account.name, account.status, account.initialized_at) == ("Invited", AccountStatus.PENDING, None)
+            assert session.get_one(Tenant, tenant.id).status == TenantStatus.NORMAL
+
     def test_failed_activation_rolls_back_setup_and_workspace_switch_then_retries(
         self,
         sqlite_session_factory: sessionmaker[Session],
@@ -267,7 +311,7 @@ class TestPersistActivation:
                 ("account-2", "workspace-2", TenantAccountRole.NORMAL, True),
             ]
 
-    def test_locks_account_while_switching_current_workspace(
+    def test_locks_account_and_membership_while_switching_current_workspace(
         self,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
@@ -286,13 +330,11 @@ class TestPersistActivation:
             event.remove(sqlite_session_factory.class_, "do_orm_execute", capture_statement)
 
         assert result is not None
-        account_selects = [
-            str(statement.compile(dialect=postgresql.dialect()))
-            for statement in statements
-            if "FROM accounts" in str(statement.compile(dialect=postgresql.dialect()))
-        ]
-        assert len(account_selects) == 1
-        assert "FOR UPDATE" in account_selects[0]
+        queries = [str(statement.compile(dialect=postgresql.dialect())) for statement in statements]
+        for table in ("accounts", "tenant_account_joins"):
+            reads = [query for query in queries if query.startswith("SELECT") and f"FROM {table}" in query]
+            assert len(reads) == 1
+            assert "FOR UPDATE" in reads[0]
 
     def test_creates_membership_initializes_account_and_switches_workspace(
         self,

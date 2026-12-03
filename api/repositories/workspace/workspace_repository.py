@@ -9,6 +9,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.shared import AccountId
+from enums.account import TenantAccountJoinStatus
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models.account import (
@@ -459,6 +460,15 @@ class WorkspaceRepository(
             ).first()
             return replace(self._snapshot(row[0], row[1].role), current=row[1].current) if row else None
 
+    def member_status(self, workspace_id: str, account_id: str) -> TenantAccountJoinStatus | None:
+        """Read the seat status for this workspace/account pair, or None if it has no membership."""
+        with self._session_factory() as session:
+            return session.scalar(
+                select(TenantAccountJoin.status).where(
+                    TenantAccountJoin.tenant_id == workspace_id, TenantAccountJoin.account_id == account_id
+                )
+            )
+
     def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         if not account_id:
             return None
@@ -825,6 +835,7 @@ class WorkspaceRepository(
             )
 
     def count_members(self, workspace_id: str) -> int:
+        """Count all retained membership rows for the workspace, including disabled seats, as Billing does."""
         with self._session_factory() as session:
             return (
                 session.scalar(

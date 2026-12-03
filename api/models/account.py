@@ -12,7 +12,7 @@ from sqlalchemy import DateTime, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from configs import dify_config
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 
 from .base import TypeBase
 from .types import EnumText, LongText, StringUUID
@@ -237,6 +237,11 @@ class TenantAccountJoin(TypeBase):
         DateTime, server_default=func.current_timestamp(), nullable=False, init=False, onupdate=func.current_timestamp()
     )
     last_opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    status: Mapped[TenantAccountJoinStatus] = mapped_column(
+        EnumText(TenantAccountJoinStatus, length=16),
+        default=TenantAccountJoinStatus.ACTIVE,
+        server_default=TenantAccountJoinStatus.ACTIVE.value,
+    )
 
 
 class AccountIntegrate(TypeBase):

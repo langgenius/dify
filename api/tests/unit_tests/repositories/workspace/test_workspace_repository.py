@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountJoinStatus
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
@@ -242,6 +243,7 @@ class TestWorkspaceMembersCases:
                         tenant_id=workspace.id,
                         account_id=pending.id,
                         role=TenantAccountRole.NORMAL,
+                        status=TenantAccountJoinStatus.DISABLED,
                     ),
                     TenantAccountJoin(
                         tenant_id=workspace.id,
@@ -262,7 +264,9 @@ class TestWorkspaceMembersCases:
             )
             session.commit()
 
-        result = WorkspaceRepository(sqlite_session_factory).list_for_workspace(workspace.id)
+        repository = WorkspaceRepository(sqlite_session_factory)
+        assert repository.count_members(workspace.id) == 5
+        result = repository.list_for_workspace(workspace.id)
 
         by_id = {member.id: member for member in result}
         assert set(by_id) == {"active", "uninitialized", "pending", "banned", "closed"}
