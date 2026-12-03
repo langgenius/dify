@@ -113,10 +113,9 @@ it('rejects buffered mount commands when unmounted before the effect-pass drain'
       <Writer />
     </QueryTestingAdapter>,
   )
-  // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler synchronously before unmount triggers rejection; awaited immediately below.
-  const rejected = expect(command).rejects.toThrow('unmounts')
+  void command.catch(() => {})
   view.unmount()
-  await rejected
+  await expect(command).rejects.toThrow('unmounts')
   expect(onUrlUpdate).not.toHaveBeenCalled()
 })
 

@@ -1,45 +1,7 @@
 {
-  "cli/scripts/generate-command-tree.test.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "cli/scripts/install-cli.test.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "cli/scripts/install-r2.ps1.test.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "cli/src/net/transport.test.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "cli/src/sys/index.test.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "cli/test/skills/tree.test.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/__tests__/access-control/resource-pages.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    },
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/__tests__/billing/cloud-plan-payment-flow.test.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
     }
   },
   "web/__tests__/billing/pricing-modal-flow.test.tsx": {
@@ -49,16 +11,6 @@
   },
   "web/app/(auth)/account/oauth/authorize/page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/(auth)/device/__tests__/page-terminal.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 4
-    }
-  },
-  "web/app/(auth)/device/components/__tests__/authorize-account.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
       "count": 2
     }
   },
@@ -85,11 +37,6 @@
       "count": 1
     }
   },
-  "web/app/(auth)/signin/components/__tests__/sso-auth.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signin/invite-settings/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
@@ -98,11 +45,6 @@
   "web/app/(auth)/signup/check-code/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/(humanInputLayout)/form/[token]/__tests__/form.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
     }
   },
   "web/app/(shareLayout)/components/__tests__/account-login-callback.spec.tsx": {
@@ -156,26 +98,6 @@
       "count": 2
     }
   },
-  "web/app/account/(commonLayout)/account-page/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 4
-    }
-  },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/__tests__/loading.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/__tests__/scope-details.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 12
-    }
-  },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/__tests__/selection.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/app/account/(commonLayout)/account-page/personal-access-tokens/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -206,11 +128,6 @@
   },
   "web/app/account/(commonLayout)/delete-account/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/chat/[token]/migrate-conversations/__tests__/content.spec.tsx": {
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },
@@ -3241,16 +3158,6 @@
       "count": 1
     }
   },
-  "web/features/network-access/app-binding/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 15
-    }
-  },
-  "web/features/network-access/policy-editor/__tests__/focus.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 10
-    }
-  },
   "web/features/new-rag/agent-access/personal-token-dialogs.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3259,9 +3166,6 @@
   "web/features/new-rag/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    },
-    "vitest/no-conditional-expect": {
-      "count": 10
     }
   },
   "web/features/new-rag/create/page.tsx": {
@@ -3272,9 +3176,6 @@
   "web/features/new-rag/documents/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 27
     }
   },
   "web/features/new-rag/documents/bulk/use-bulk-actions.ts": {
@@ -3315,26 +3216,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/overview/__tests__/page-activity.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/overview/__tests__/page-indexing.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/overview/__tests__/page-metrics.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/overview/__tests__/page-onboarding.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/features/new-rag/quality/golden-question-dialog.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3367,9 +3248,6 @@
   },
   "web/features/new-rag/sources/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },
@@ -3404,16 +3282,6 @@
   "web/features/skills/detail/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/features/tag-management/__tests__/tag-item-editor-interaction.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 8
-    }
-  },
-  "web/features/tag-management/__tests__/tag-selector.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 11
     }
   },
   "web/hooks/use-metadata.ts": {
@@ -3451,66 +3319,6 @@
       "count": 1
     }
   },
-  "web/plugins/vite/__tests__/i18n-analysis.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/scripts/__tests__/gen-doc-paths.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/service/__tests__/ip-access-denied.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
-  "web/service/console/__tests__/agent-tag-policies.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/service/console/__tests__/apps-policies.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/service/console/__tests__/dataset-document-status-policies.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/service/console/__tests__/external-agent-query-policies.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/service/console/__tests__/workflow-stop-policies.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/service/console/__tests__/workspace-write-policies.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/service/console/client.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/service/console/endpoint-policies.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/service/http-error.spec.ts": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/service/share.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -3518,16 +3326,6 @@
   },
   "web/service/use-plugins.ts": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/service/webapp-entry.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/service/webapp/login.spec.ts": {
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },

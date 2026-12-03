@@ -19,6 +19,7 @@ import { resolveClassName } from '../internal/resolve-class-name'
 const Meter = BaseMeter.Root
 type MeterProps = BaseMeter.Root.Props
 
+// Same bar as ProgressTrack; change both together.
 const meterTrackClassName =
   'relative block h-1 w-full overflow-hidden rounded-md bg-components-progress-bar-bg'
 
@@ -33,6 +34,7 @@ function MeterTrack({ className, ...props }: MeterTrackProps) {
   )
 }
 
+// Same bar as ProgressIndicator; change both together.
 const meterIndicatorVariants = cva(
   'block h-full rounded-md transition-[width] motion-reduce:transition-none',
   {

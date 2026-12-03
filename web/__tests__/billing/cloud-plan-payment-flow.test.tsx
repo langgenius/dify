@@ -83,23 +83,31 @@ afterEach(() => {
 })
 
 describe('Cloud plan payment flow', () => {
-  it.each([
-    { plan: 'professional', interval: 'month', label: 'startBuilding' },
-    { plan: 'team', interval: 'year', label: 'getStarted' },
-  ] as const)(
-    'displays $plan pricing and redirects to its $interval checkout',
-    async ({ plan, interval, label }) => {
-      const user = userEvent.setup()
-      renderPlan({ plan, billingInterval: interval })
-      const price = ALL_PLANS[plan].price
-      expect(screen.getByText(`$${price * (interval === 'year' ? 10 : 1)}`)).toBeInTheDocument()
-      if (interval === 'year') expect(screen.getByText(`$${price * 12}`)).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: `billing.plansCommon.${label}` }))
-      await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/checkout'))
-      expect(mockGetSubscription).toHaveBeenCalledExactlyOnceWith({ query: { plan, interval } })
-      expect(mockGetInvoices).not.toHaveBeenCalled()
-    },
-  )
+  async function expectCheckoutRedirect(
+    plan: 'professional' | 'team',
+    interval: 'month' | 'year',
+    label: 'startBuilding' | 'getStarted',
+  ) {
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: `billing.plansCommon.${label}` }))
+    await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/checkout'))
+    expect(mockGetSubscription).toHaveBeenCalledExactlyOnceWith({ query: { plan, interval } })
+    expect(mockGetInvoices).not.toHaveBeenCalled()
+  }
+
+  it('displays professional pricing and redirects to its month checkout', async () => {
+    renderPlan({ plan: 'professional', billingInterval: 'month' })
+    expect(screen.getByText(`$${ALL_PLANS.professional.price}`)).toBeInTheDocument()
+    await expectCheckoutRedirect('professional', 'month', 'startBuilding')
+  })
+
+  it('displays team pricing and redirects to its year checkout', async () => {
+    renderPlan({ plan: 'team', billingInterval: 'year' })
+    const price = ALL_PLANS.team.price
+    expect(screen.getByText(`$${price * 10}`)).toBeInTheDocument()
+    expect(screen.getByText(`$${price * 12}`)).toBeInTheDocument()
+    await expectCheckoutRedirect('team', 'year', 'getStarted')
+  })
 
   it('explains a failed checkout and keeps the user on the plan', async () => {
     const user = userEvent.setup()
