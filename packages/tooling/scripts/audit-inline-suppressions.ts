@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, realpathSync } from 'node:fs'
+import { appendFileSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -20,20 +20,32 @@ export type SuppressionFinding = {
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '../../..')
 
-const DIFF_SCOPES = [
+export const DIFF_SCOPES = [
   'web',
   'packages',
+  'sdks/nodejs-client',
+  'cli',
+  'skills',
+  'connectors',
   'e2e',
   'scripts',
   ':(exclude)packages/tooling/plugins/eslint/',
   ':(exclude)web/public/',
-]
+] as const
 
 const SUPPRESSION_DIRECTIVE_PATTERN =
   /^(oxlint-disable(?:-next-line|-line)?|eslint-disable(?:-next-line|-line)?|@ts-(?:expect-error|ignore|nocheck))\b/
 
+const TS_DIRECTIVE_PATTERN = /^(@ts-(?:expect-error|ignore|nocheck))\b/
+
 function isHashCommentFile(filePath: string) {
   return filePath.endsWith('.yml') || filePath.endsWith('.yaml') || filePath.endsWith('.sh')
+}
+
+function classifyDirective(token: string): SuppressionKind {
+  if (token.startsWith('oxlint-disable')) return 'oxlint-disable'
+  if (token.startsWith('eslint-disable')) return 'eslint-disable'
+  return token as '@ts-expect-error' | '@ts-ignore' | '@ts-nocheck'
 }
 
 export function extractCommentSegments(line: string, filePath = ''): string[] {
@@ -81,40 +93,239 @@ export function extractCommentSegments(line: string, filePath = ''): string[] {
   return comments
 }
 
-function classifyDirective(token: string): SuppressionKind {
-  if (token.startsWith('oxlint-disable')) return 'oxlint-disable'
-  if (token.startsWith('eslint-disable')) return 'eslint-disable'
-  return token as '@ts-expect-error' | '@ts-ignore' | '@ts-nocheck'
+type CommentSpan = {
+  isBlock: boolean
+  startLine: number
+  body: string
 }
 
-export function parseDiffForSuppressions(diffText: string): SuppressionFinding[] {
+function scanSourceComments(source: string, filePath: string): CommentSpan[] {
+  const comments: CommentSpan[] = []
+  let quote: "'" | '"' | '`' | null = null
+  let line = 1
+
+  for (let index = 0; index < source.length; index++) {
+    const ch = source[index]!
+
+    if (quote !== null) {
+      if (ch === '\\') {
+        if (source[index + 1] === '\n') line++
+        index++
+        continue
+      }
+      if (ch === '\n') {
+        line++
+        // Single- and double-quoted JS strings cannot span unescaped newlines.
+        if (quote !== '`') quote = null
+        continue
+      }
+      if (ch === quote) quote = null
+      continue
+    }
+
+    if (ch === '\n') {
+      line++
+      continue
+    }
+
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch
+      continue
+    }
+
+    if (source.startsWith('//', index)) {
+      const startLine = line
+      const endIndex = source.indexOf('\n', index + 2)
+      const body = endIndex === -1 ? source.slice(index + 2) : source.slice(index + 2, endIndex)
+      comments.push({ isBlock: false, startLine, body })
+      if (endIndex === -1) break
+      index = endIndex - 1
+      continue
+    }
+
+    if (source.startsWith('/*', index)) {
+      const startLine = line
+      const closeIndex = source.indexOf('*/', index + 2)
+      const bodyEnd = closeIndex === -1 ? source.length : closeIndex
+      const body = source.slice(index + 2, bodyEnd)
+      comments.push({ isBlock: true, startLine, body })
+      for (let cursor = index + 2; cursor < bodyEnd; cursor++) {
+        if (source[cursor] === '\n') line++
+      }
+      if (closeIndex === -1) break
+      index = closeIndex + 1
+      continue
+    }
+
+    if (ch === '#' && isHashCommentFile(filePath)) {
+      const startLine = line
+      const endIndex = source.indexOf('\n', index + 1)
+      const body = endIndex === -1 ? source.slice(index + 1) : source.slice(index + 1, endIndex)
+      comments.push({ isBlock: false, startLine, body })
+      if (endIndex === -1) break
+      index = endIndex - 1
+    }
+  }
+
+  return comments
+}
+
+function reportBlockCommentSuppressions(
+  filePath: string,
+  span: CommentSpan,
+  sourceLines: string[],
+  addedLines: ReadonlySet<number>,
+  findings: SuppressionFinding[],
+  reportedLines: Set<number>,
+) {
+  let offset = 0
+  let firstContentLine = span.startLine
+  while (offset < span.body.length && /\s/u.test(span.body[offset]!)) {
+    if (span.body[offset] === '\n') firstContentLine++
+    offset++
+  }
+
+  const trimmedStart = span.body.slice(offset)
+  const directiveMatch = SUPPRESSION_DIRECTIVE_PATTERN.exec(trimmedStart)
+  if (directiveMatch) {
+    if (
+      (addedLines.has(firstContentLine) || addedLines.has(span.startLine)) &&
+      !reportedLines.has(firstContentLine)
+    ) {
+      reportedLines.add(firstContentLine)
+      findings.push({
+        file: filePath,
+        line: firstContentLine,
+        kind: classifyDirective(directiveMatch[1]!),
+        text: (sourceLines[firstContentLine - 1] ?? trimmedStart.split(/\r?\n/u)[0] ?? '').trim(),
+      })
+    }
+    return
+  }
+
+  // Also detect @ts-expect-error/@ts-ignore/@ts-nocheck on inner lines of multiline block comments.
+  const bodyLines = span.body.split(/\r?\n/u)
+  for (let lineOffset = 0; lineOffset < bodyLines.length; lineOffset++) {
+    const lineNum = span.startLine + lineOffset
+    if (!addedLines.has(lineNum) || reportedLines.has(lineNum)) continue
+    const cleaned = bodyLines[lineOffset]!.trim().replace(/^\*+\s*/u, '')
+    const tsMatch = TS_DIRECTIVE_PATTERN.exec(cleaned)
+    if (!tsMatch) continue
+    reportedLines.add(lineNum)
+    findings.push({
+      file: filePath,
+      line: lineNum,
+      kind: classifyDirective(tsMatch[1]!),
+      text: (sourceLines[lineNum - 1] ?? bodyLines[lineOffset]!).trim(),
+    })
+  }
+}
+
+export function findSuppressionsInSource(
+  source: string,
+  filePath: string,
+  addedLines: ReadonlySet<number>,
+): SuppressionFinding[] {
+  if (addedLines.size === 0) return []
+
+  const sourceLines = source.split(/\r?\n/u)
   const findings: SuppressionFinding[] = []
+  const reportedLines = new Set<number>()
+
+  for (const span of scanSourceComments(source, filePath)) {
+    if (span.isBlock) {
+      reportBlockCommentSuppressions(
+        filePath,
+        span,
+        sourceLines,
+        addedLines,
+        findings,
+        reportedLines,
+      )
+      continue
+    }
+
+    if (!addedLines.has(span.startLine) || reportedLines.has(span.startLine)) continue
+    const match = SUPPRESSION_DIRECTIVE_PATTERN.exec(span.body.trim())
+    if (!match) continue
+    reportedLines.add(span.startLine)
+    findings.push({
+      file: filePath,
+      line: span.startLine,
+      kind: classifyDirective(match[1]!),
+      text: (sourceLines[span.startLine - 1] ?? span.body).trim(),
+    })
+  }
+
+  return findings
+}
+
+function scanAddedDiffChunk(
+  filePath: string,
+  chunkStartLine: number,
+  chunkLines: string[],
+): SuppressionFinding[] {
+  const addedLines = new Set<number>()
+  for (let offset = 0; offset < chunkLines.length; offset++) addedLines.add(offset + 1)
+
+  return findSuppressionsInSource(chunkLines.join('\n'), filePath, addedLines).map((finding) => ({
+    ...finding,
+    line: chunkStartLine + finding.line - 1,
+  }))
+}
+
+export type ParseDiffOptions = {
+  readFile?: (filePath: string) => string | null
+}
+
+export function parseDiffForSuppressions(
+  diffText: string,
+  options: ParseDiffOptions = {},
+): SuppressionFinding[] {
+  type FileDiffRecord = {
+    addedLines: Set<number>
+    addedChunks: Array<{ startLine: number; lines: string[] }>
+  }
+
+  const files = new Map<string, FileDiffRecord>()
   let currentFile: string | null = null
   let newLine: number | null = null
+  let activeChunk: { startLine: number; lines: string[] } | null = null
+
+  const flushChunk = () => {
+    activeChunk = null
+  }
 
   for (const rawLine of diffText.split(/\r?\n/u)) {
     if (rawLine.startsWith('diff --git ')) {
+      flushChunk()
       currentFile = null
       newLine = null
       continue
     }
 
     if (rawLine === '+++ /dev/null') {
+      flushChunk()
       currentFile = null
       continue
     }
 
     if (rawLine.startsWith('+++ b/')) {
+      flushChunk()
       currentFile = rawLine.slice('+++ b/'.length)
+      if (!files.has(currentFile))
+        files.set(currentFile, { addedLines: new Set(), addedChunks: [] })
       continue
     }
 
     if (rawLine.startsWith('+++ ')) {
+      flushChunk()
       currentFile = null
       continue
     }
 
     if (rawLine.startsWith('@@ ')) {
+      flushChunk()
       const hunkMatch = /\+(\d+)(?:,\d+)?\s+@@/u.exec(rawLine)
       newLine = hunkMatch ? Number.parseInt(hunkMatch[1]!, 10) : null
       continue
@@ -123,28 +334,39 @@ export function parseDiffForSuppressions(diffText: string): SuppressionFinding[]
     if (currentFile === null || newLine === null) continue
 
     if (rawLine.startsWith(' ')) {
+      flushChunk()
       newLine++
       continue
     }
 
-    if (!rawLine.startsWith('+')) continue
-
-    const lineContent = rawLine.slice(1)
-    for (const comment of extractCommentSegments(lineContent, currentFile)) {
-      const trimmedComment = comment.trim()
-      const match = SUPPRESSION_DIRECTIVE_PATTERN.exec(trimmedComment)
-      if (!match) continue
-
-      findings.push({
-        file: currentFile,
-        line: newLine,
-        kind: classifyDirective(match[1]!),
-        text: lineContent.trim(),
-      })
-      break
+    if (!rawLine.startsWith('+')) {
+      flushChunk()
+      continue
     }
 
+    const record = files.get(currentFile)!
+    record.addedLines.add(newLine)
+    if (activeChunk === null) {
+      activeChunk = { startLine: newLine, lines: [] }
+      record.addedChunks.push(activeChunk)
+    }
+    activeChunk.lines.push(rawLine.slice(1))
     newLine++
+  }
+
+  const findings: SuppressionFinding[] = []
+  for (const [filePath, record] of files) {
+    if (record.addedLines.size === 0) continue
+
+    const source = options.readFile?.(filePath) ?? null
+    if (source !== null) {
+      findings.push(...findSuppressionsInSource(source, filePath, record.addedLines))
+      continue
+    }
+
+    for (const chunk of record.addedChunks) {
+      findings.push(...scanAddedDiffChunk(filePath, chunk.startLine, chunk.lines))
+    }
   }
 
   return findings
@@ -240,6 +462,14 @@ function runGitDiff(baseRev: string): string | null {
   return null
 }
 
+function readRepoFile(relativePath: string): string | null {
+  try {
+    return readFileSync(path.join(repoRoot, relativePath), 'utf8')
+  } catch {
+    return null
+  }
+}
+
 function main() {
   const baseRev = parseBaseArg(process.argv.slice(2))
   if (!baseRev) {
@@ -250,7 +480,7 @@ function main() {
   const diffText = runGitDiff(baseRev)
   if (diffText === null) return
 
-  const findings = parseDiffForSuppressions(diffText)
+  const findings = parseDiffForSuppressions(diffText, { readFile: readRepoFile })
 
   if (findings.length === 0) {
     console.log('Inline suppression audit: no new inline suppressions added.')

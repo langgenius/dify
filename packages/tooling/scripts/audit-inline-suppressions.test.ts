@@ -1,6 +1,8 @@
 import { expect, it } from 'vite-plus/test'
 import {
+  DIFF_SCOPES,
   extractCommentSegments,
+  findSuppressionsInSource,
   formatMarkdownSummary,
   formatNoticeAnnotation,
   parseDiffForSuppressions,
@@ -101,4 +103,67 @@ it('formats GitHub notice annotations and markdown step summaries', () => {
   expect(formatMarkdownSummary([finding])).toContain(
     '| `web/app/example.tsx` | 12 | `oxlint-disable` | `// oxlint-disable-next-line no-console -- CLI \\| debug` |',
   )
+})
+
+it('covers SDK, CLI, and all TS Common trees in DIFF_SCOPES', () => {
+  expect(DIFF_SCOPES).toContain('sdks/nodejs-client')
+  expect(DIFF_SCOPES).toContain('cli')
+  expect(DIFF_SCOPES).toContain('web')
+  expect(DIFF_SCOPES).toContain('packages')
+})
+
+it('preserves multiline block-comment context in both diff-only and full-source modes', () => {
+  const diff = [
+    'diff --git a/sdks/nodejs-client/src/client.ts b/sdks/nodejs-client/src/client.ts',
+    'index 1111111..2222222 100644',
+    '--- a/sdks/nodejs-client/src/client.ts',
+    '+++ b/sdks/nodejs-client/src/client.ts',
+    '@@ -5,0 +6,4 @@',
+    '+/*',
+    '+  oxlint-disable-next-line no-console -- debug logging',
+    '+*/',
+    '+console.log(1)',
+    '@@ -14,0 +19,3 @@',
+    '+/*',
+    '+  eslint-disable no-alert -- legacy confirmation',
+    '+*/',
+  ].join('\n')
+
+  expect(parseDiffForSuppressions(diff)).toEqual([
+    {
+      file: 'sdks/nodejs-client/src/client.ts',
+      line: 7,
+      kind: 'oxlint-disable',
+      text: 'oxlint-disable-next-line no-console -- debug logging',
+    },
+    {
+      file: 'sdks/nodejs-client/src/client.ts',
+      line: 20,
+      kind: 'eslint-disable',
+      text: 'eslint-disable no-alert -- legacy confirmation',
+    },
+  ])
+
+  // Also catches a directive line inserted inside an already-open block comment when reading the full file.
+  const fullSource = [
+    'const template = `',
+    '/* oxlint-disable-next-line no-console -- inside template literal */',
+    '`',
+    '/**',
+    ' * Documents oxlint-disable behavior without suppressing anything.',
+    ' */',
+    '/*',
+    '  oxlint-disable-next-line no-console -- inserted inside existing opener',
+    '*/',
+    'console.log(template)',
+  ].join('\n')
+
+  expect(findSuppressionsInSource(fullSource, 'cli/src/index.ts', new Set([2, 5, 8]))).toEqual([
+    {
+      file: 'cli/src/index.ts',
+      line: 8,
+      kind: 'oxlint-disable',
+      text: 'oxlint-disable-next-line no-console -- inserted inside existing opener',
+    },
+  ])
 })
