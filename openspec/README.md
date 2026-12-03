@@ -6,7 +6,7 @@ Two kinds of specification live here, in separate directories, plus the changes 
 | --- | --- | --- |
 | `specs/<capability>/spec.md` | **Product design**: the behaviour the product promises today, one capability per folder | Purpose (the goal) → Requirements (`SHALL`) → Scenarios (`WHEN` / `THEN`, the acceptance cases) |
 | `specs/<capability>/verification.md` | Which automated test proves each scenario today, what is not covered, and the scenarios that most deserve an executable end-to-end test | One table row per scenario |
-| `architecture/<topic>.md` | **Architecture and code rules**: constraints the team keeps, each distilled from something that broke | Rule → Why + Evidence (commits, review findings) → Test case |
+| `architecture/<topic>.md` | **Architecture and code rules for the whole repository**: constraints the team keeps, each distilled from a fix in the history or from a convention the repository documents or enforces | Rule → Why + Evidence (commits, convention source) → Test case |
 | `changes/<id>/` | A proposed change: proposal, design, spec deltas, tasks. Archived into `changes/archive/` when done, at which point its deltas become part of `specs/` | See `schemas/behavior-driven/` |
 
 ## Workflow
@@ -15,7 +15,7 @@ Two kinds of specification live here, in separate directories, plus the changes 
    **change** under `changes/<id>/` with a proposal, a design and delta specs; it is not an edit
    to `specs/` in place. Follow [`.agents/skills/dify-openspec/SKILL.md`](../.agents/skills/dify-openspec/SKILL.md).
 2. The design of a change **cites the architecture rule IDs** it relies on (for example
-   `DKB-SEC-01`), and says so explicitly when it needs an exception.
+   `DIFY-SEC-01`), and says so explicitly when it needs an exception.
 3. A **bug fix** either adds an evidence line to the rule it broke or adds a new rule. A fix
    that teaches nothing says why in its description.
 4. When the change is verified, archive it; the canonical spec and its `verification.md` are
@@ -38,6 +38,8 @@ Product design, one folder each under `specs/`:
 | [`knowledge-tidy`](specs/knowledge-tidy/spec.md) | Detecting and reviewing copies, overlap and factual conflicts |
 | [`knowledge-agent-access`](specs/knowledge-agent-access/spec.md) | Connecting personal agents over MCP: authorization, tokens, access rule, tools |
 
-Architecture and code rules for the Dify side are indexed in
-[`architecture/README.md`](architecture/README.md) (IDs `DKB-…`). Rules for the backend service
-itself live in the knowledge-fs repository under `openspec/architecture/` (IDs `KFS-…`).
+## Architecture and code rules
+
+The rules in [`architecture/README.md`](architecture/README.md) (IDs `DIFY-…`) apply to every
+change in the repository, not to one capability. The KnowledgeFS backend service keeps its own
+rule book in the knowledge-fs repository under `openspec/architecture/` (IDs `KFS-…`).

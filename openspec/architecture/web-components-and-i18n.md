@@ -1,283 +1,329 @@
-# Web components and i18n
+# Web components, accessibility and i18n
 
-Scope: the React components of the feature — `web/features/new-rag/**/*.tsx`, in particular
-`tidy/`, `agent-access/`, `documents/`, `quality/`, `list/`, `settings/`, `space/shell.tsx` — and
-their translations in `web/i18n/locales/*/knowledge-*.json`.
+Scope: React components in `web/` and `packages/dify-ui/` — dialogs and confirmations, focus and
+keyboard behaviour, component structure, translations in `web/i18n/locales/`, and what the bundle
+ships.
 
-Read with `web/AGENTS.md`, `web/features/new-rag/README.md` (ownership, translation namespaces)
-and the Dify UI overlay and form contracts it links. Data and cache rules are in
+Read with `web/AGENTS.md`, the Dify UI contracts it links (`packages/dify-ui/docs/overlays.md`,
+`packages/dify-ui/docs/forms.md`, `packages/dify-ui/docs/accessible-names-and-descriptions.md`),
+`web/docs/landmarks.md` and `web/docs/responsive-layout.md`. Data and cache rules are in
 [web-data-and-state.md](web-data-and-state.md).
 
 ## Rules
 
-### DKB-UI-01 — Ask before an action that destroys or overwrites, and say what is lost
+### DIFY-UI-01 — Ask before an action that destroys or overwrites, and say what is lost
 
-**Rule.** Every entry point of an action that removes content from retrieval or overwrites user
-edits (disable a document, keep-one merge, adopt a side, reindex, delete) MUST confirm first, and
-the confirmation names the object and the consequence ("the source file overwrites chunk edits").
-All entry points of the same action (row menu, bulk toolbar, detail page) share one confirmation
-component. The destructive choice is never the highlighted default when a non-destructive
-alternative exists; the alternatives are offered on equal footing.
+**Rule.** Every entry point of an action that deletes, overwrites user edits or removes content
+from use MUST confirm first; the confirmation names the object in the user's terms and states the
+consequence. All entry points of the same action (row menu, bulk toolbar, detail page) share one
+confirmation component. The destructive choice is never the highlighted default when a
+non-destructive alternative exists. A confirmation is asked only when there is something to
+lose, and a consent screen shows a subject the person can recognise (a name, the resources, the
+site it returns to) instead of a technical value such as a random port; a name a client gives
+itself is a hint, never an identity check.
 
-**Why.** Reindexing rebuilds chunks from the source file: one click silently discarded a passage
-a reviewer had just corrected through Tidy. Review cards that led with "disable this document"
-steered reviewers into removing whole documents from retrieval to settle one sentence.
+**Why.** One click silently discards work the user just did; a dialog that leads with the
+destructive option steers people into it; a confirmation for a harmless action, or one that shows
+"localhost:52159", trains people to approve without reading.
 
 **Evidence.**
 - `6e049b1ad51` feat(tidy): adopt one side of a conflict by patching the other document's indexed
   passage — "every reindex entry point (row menu, bulk toolbar, document page) now asks first and
-  says so"; adds `documents/reindex-confirm-dialog.tsx`.
+  says so".
 - `8de0ea2a52f` feat(tidy): review conflicts per document pair and stop defaulting to disabling a
   document — "neither is the highlighted default".
 - `530d8300cfd` fix(web): unify Agent, App, and Knowledge deletion confirmations (#44618).
+- `290590c5a36` fix: only confirm clearing nonempty workflow drafts (#45028);
+  `c497e930a6b` fix(workflow): confirm before saving an empty canvas (#43668).
+- `f09e5683102` fix(knowledge-agent): name the agent instead of a loopback port on the consent
+  page.
 
-**Test case.** `web/features/new-rag/documents/__tests__/reindex-confirm-dialog.spec.tsx` ›
-"warns that the source file overwrites chunk edits and reindexes only once confirmed";
-`tidy/__tests__/page.spec.tsx` › "keeps source comparison visible and explicitly confirms the
-document to disable", "offers keeping both overlapping documents on equal footing with disabling
-one"; `agent-access/__tests__/mcp-connector-panel.spec.tsx` › "deletes a personal token after
-confirmation".
+**Test case.** `web/features/new-rag/documents/__tests__/reindex-confirm-dialog.spec.tsx` › "warns
+that the source file overwrites chunk edits and reindexes only once confirmed";
+`web/app/components/workflow-app/hooks/__tests__/use-nodes-sync-draft.spec.ts` › "requires
+confirmation again when clearing the draft failed to save";
+`web/features/new-rag/agent-access/__tests__/authorize-page.spec.tsx` › "names the agent instead
+of a loopback port, and the site for a hosted agent".
 
-### DKB-UI-02 — A confirmation acts once, and goes away when its action stops being possible
+### DIFY-UI-02 — A confirmation acts once, stays while its request runs, and keeps its own failure
 
-**Rule.** A confirm or consent button MUST NOT be able to submit twice: it is disabled from the
-first press until the dialog has closed or the browser has left the page. A confirmation is shown
-only while its action can be started (`useReindexConfirmation(available)`): when the action
-begins, the selection changes or the permission is lost, the request is dropped, and it does not
-reappear by itself when the action becomes possible again.
+**Rule.** A confirm, consent or submit control MUST NOT be able to submit twice: it is disabled
+from the first press until the dialog has closed or the page has been left. While the request is
+pending the dialog holds focus and cannot be dismissed. If the request fails, the dialog stays
+open with its input intact, shows the failure inside itself and can be retried; the failure MUST
+NOT surface on the page behind, nor later if the dialog was cancelled meanwhile. A confirmation
+is shown only while its action can be started and is dropped — not re-shown later — when the
+action becomes unavailable.
 
-**Why.** Pressing Confirm again while the dialog animated out started a second reindex; the
-consent page could be approved twice while the browser returned to the agent; a confirmation left
-open over an unavailable action did nothing when confirmed.
+**Why.** Pressing Confirm again while the dialog animates out starts a second deletion, rotation
+or rebuild; a dialog that closes on failure prints the error away from the control that caused
+it and loses what the user typed.
 
 **Evidence.**
 - `56b627899eb` fix(knowledge-fs): address low-severity review findings — "the bulk and detail
-  confirmations close when the action becomes unavailable and cannot be confirmed twice".
-- `aeb882288dd` — "consent cannot be submitted twice".
-- `documents/use-reindex-confirmation.ts`; `agent-access/authorize-page.tsx`.
+  confirmations close when the action becomes unavailable and cannot be confirmed twice";
+  `aeb882288dd` — "consent cannot be submitted twice", "A failed dialog action no longer
+  reappears on the page".
+- `47527178f97` fix(web): prevent duplicate MCP URL rotations (#46877).
+- `899a43525d3` fix(web): keep credential deletion confirmation open while pending (#46872);
+  `0bb92431e8c` fix(web): keep WebApp regenerate confirmation open during pending requests and
+  failures (#47622).
+- `131e174ab8e` fix(web): guard plugin uninstall dialog during requests and restore focus (#47626);
+  `ec9cabd6c94` fix(web): protect pending MCP server configuration (#46828).
 
-**Test case.** `documents/__tests__/reindex-confirm-dialog.browser.spec.tsx` › "starts one
+**Test case.** `web/app/components/app/access-point/__tests__/mcp-card.spec.tsx` › "shows a failed
+rotation and allows retrying the same confirmation";
+`web/app/components/app/access-point/__tests__/web-app-card.spec.tsx` › "keeps the regenerate
+confirmation open on failure and closes after a successful retry";
+`web/features/new-rag/documents/__tests__/reindex-confirm-dialog.browser.spec.tsx` › "starts one
 reindex when confirm is pressed again while the dialog closes";
-`documents/__tests__/reindex-confirm-dialog.spec.tsx` › "drops the request when the reindex stops
-being available and does not bring it back"; `documents/__tests__/reindex-call-sites.spec.tsx` ›
-"withdraws the question when the row can no longer be reindexed";
-`agent-access/__tests__/authorize-page.spec.tsx` › "takes one decision: nothing can be sent again
-while the browser returns to the agent".
+`web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a cancelled
+confirmation in the dialog, not on the page".
 
-### DKB-UI-03 — An error raised by a dialog's action stays in that dialog
-
-**Rule.** A failure of an action started from a dialog is shown inside the dialog, which stays
-open with its input intact and can be retried; it MUST NOT surface on the page behind, and it
-MUST NOT surface later if the dialog was cancelled meanwhile. Each surface keeps its own error
-(`useAttempt`), cleared when a new attempt or a new dialog starts; the action's promise rejects
-with the cause and resolves only when the dialog may close.
-
-**Why.** A failed confirmation closed the dialog and printed the error on the page, away from the
-control that caused it, and the same error reappeared after the user had cancelled.
-
-**Evidence.**
-- `aeb882288dd` — "A failed dialog action no longer reappears on the page".
-- `tidy/use-tidy.ts` › `useAttempt`; `tidy/dialogs.tsx` › `DialogActions` ("Each resolves once
-  the dialog may close and rejects with the cause to show in it").
-
-**Test case.** `tidy/__tests__/page.spec.tsx` › "keeps the cost confirmation open on failure and
-allows an explicit retry", "leaves a failure of a cancelled confirmation in the dialog, not on
-the page".
-
-### DKB-UI-04 — A closing dialog keeps showing what it showed
+### DIFY-UI-03 — A closing dialog keeps showing what it showed
 
 **Rule.** The request a dialog renders MUST outlive `open=false` until the closing transition has
-finished: keep the request in state and toggle `open` separately (`useConfirmation`), key the
-content by an opening counter so each opening starts fresh, and reset mutation state when the
-dialog session ends, not on the `open` flag. Do not render `{open && <Content/>}` or clear the
-request in the close handler.
+finished: keep the request in state and toggle `open` separately, key the content by an opening
+counter so each opening starts fresh, and reset mutation state when the dialog session ends, not
+on the `open` flag. Do not render `{open && <Content/>}`, clear the request in the close handler,
+or keep an overlay permanently open and mount/unmount it instead.
 
-**Why.** Clearing the request on close emptied the popup while it was still animating out: the
-title and body vanished or switched to another variant for a few frames, and a pending mutation's
-state leaked into the next opening.
+**Why.** Clearing on close empties the popup while it is still animating out: title and body
+vanish or switch variant for a few frames, focus cannot return to the trigger, and a pending
+mutation's state leaks into the next opening.
 
 **Evidence.**
-- `aeb882288dd` — `tidy/confirmation.ts` ("The request stays after the dialog closes: the popup is
-  still on screen while it animates out").
 - `5f16a632706` fix(web): align dialog mutation cleanup with session lifetime (#44623);
   `09ec59c7b80` fix(web): align dialog lifecycles across accounts, knowledge, apps, skills, and
-  workflows (#46487).
+  workflows (#46487); `cfe6367531f` fix(web): preserve tool deletion confirmation lifecycle
+  (#46848); `68d0cffd004` fix(web): preserve permission set deletion confirmation (#46903).
+- `b4ec32a0083` fix(web): eliminate always-open overlay suppressions across Base UI dialogs and
+  drawers (#47667).
+- `aeb882288dd` — `web/features/new-rag/tidy/confirmation.ts` ("The request stays after the dialog
+  closes: the popup is still on screen while it animates out").
+- `packages/dify-ui/docs/overlays.md`.
 
-**Test case.** `tidy/__tests__/page.browser.spec.tsx` › "keeps showing what was asked while the
-dialog animates out".
+**Test case.** Lint rule `dify/no-always-open-overlay` (`packages/tooling/lint.config.ts`,
+`error`); `web/features/new-rag/tidy/__tests__/page.browser.spec.tsx` › "keeps showing what was
+asked while the dialog animates out";
+`web/app/components/tools/provider/__tests__/delete-confirmation.browser.spec.tsx`.
 
-### DKB-UI-05 — Return focus to where the user was, or to the nearest thing that still exists
+### DIFY-UI-04 — Return focus to where the user was, or to the nearest thing that still exists
 
 **Rule.** When a dialog or menu closes, focus returns to its trigger. When the action removed the
-trigger (the reviewed card left the queue, the deleted row is gone), focus MUST be sent
-explicitly to a stable container (`finalFocus` returning `false` after focusing the queue), never
-left on `<body>`. While an action is pending the dialog holds focus and cannot be dismissed.
+trigger (the deleted row, the handled card), focus MUST be sent explicitly to a stable neighbour
+— the next row, the list container, the create button when the list is now empty — never left on
+`<body>`. The focus move does not wait for a list refetch. A control keeps focus while its own
+content updates (clearing a value, typing in a search box).
 
-**Why.** After a review action the card and its button disappeared and keyboard focus fell to the
-top of the document: a keyboard or screen-reader user had to find the queue again after every
-decision.
-
-**Evidence.**
-- `12ab116fffd` fix(web): preserve focus and align deletion dialog lifecycles (#44743) — in
-  `documents/actions-dropdown.tsx` the rename dialog became a form (`RenameDocumentForm`,
-  `onClose`) inside a dialog its opener owns, so closing returns focus to the row's menu button.
-- `tidy/page.tsx` › `restoreQueueFocusRef`, `finalFocus`.
-
-**Test case.** `tidy/__tests__/page.browser.spec.tsx` › "restores keyboard focus to the toggle
-when token consent is cancelled", "keeps focus on the review queue after processing removes the
-evidence button"; `list/__tests__/delete-knowledge-space.browser.spec.tsx` › "returns focus to
-the menu button on cancellation"; `documents/__tests__/delete-document.browser.spec.tsx` › "holds
-focus and prevents dismissal while deletion is pending".
-
-### DKB-UI-06 — A dialog holding a draft does not close on a backdrop press, and submits as a form
-
-**Rule.** A dialog in which the user types (create, edit a source, edit or import golden
-questions) MUST set `disablePointerDismissal`; it closes through Cancel, Escape or a successful
-submit. Its fields live in a real `<form>` whose primary button is `type="submit"`.
-
-**Why.** A stray click outside the dialog discarded a half-written draft, and Enter in a field
-did nothing because the button was a click handler outside a form.
+**Why.** After each action keyboard and screen-reader users are thrown to the top of the document
+and have to find their place again.
 
 **Evidence.**
-- `f1b8e7f08bd` fix(web): keep draft dialogs open on backdrop press (#46778) — `create/page.tsx`,
-  `quality/golden-question-dialog.tsx`, `sources/source-edit-dialog.tsx` gain
-  `disablePointerDismissal`; the import dialog becomes a form.
+- `12ab116fffd` fix(web): preserve focus and align deletion dialog lifecycles (#44743).
+- `6ec4738a73c` fix(web): restore row focus after deleting resource access tokens (#46908);
+  `fd8d0440424` fix(web): restore list focus after deleting an IP policy (#46819);
+  `c213c714723` fix(web): return IP policy dialog focus without waiting for the list (#46816).
+- `07152b0383d` fix: retain model selector focus after clearing defaults (#44399);
+  `4fdf900f2a0` fix(web): keep marketplace catalog focus when the header slot hides on resize
+  (#47097).
 
-**Test case.** Gap: Given the golden-question dialog with typed text, When the backdrop is
-pressed, Then the dialog stays open with the text (a browser spec next to
-`quality/__tests__/golden-question-edit.browser.spec.tsx`).
+**Test case.**
+`web/app/components/header/account-setting/resource-access-token-page/__tests__/delete-token.browser.spec.tsx`
+› "returns focus to the opener on cancel and to the next row on successful deletion";
+`web/features/new-rag/list/__tests__/delete-knowledge-space.browser.spec.tsx` › "returns focus to
+the menu button on cancellation";
+`web/features/new-rag/tidy/__tests__/page.browser.spec.tsx` › "keeps focus on the review queue
+after processing removes the evidence button".
 
-### DKB-UI-07 — Split a component by responsibility before it becomes a page-sized file
+### DIFY-UI-05 — A dialog holding a draft does not close on a backdrop press, and submits as a form
 
-**Rule.** A route component composes; it does not fetch, group, decide and render in one file.
-The split used by Tidy is the reference: data hooks (`use-tidy.ts`, one hook per surface), pure
-planning logic (`review.ts`), registries (`kinds.ts`), one component per card type
-(`duplicate-group-card.tsx`, `pair-card.tsx`, `pair-group-card.tsx`, shared `card-parts.tsx`),
-lists (`findings-list.tsx`, `scan-list.tsx`), one dialog component per variant behind one
-dispatcher (`dialogs.tsx`). A file that needs a second responsibility is split in the change that
-adds it; a component mounts expensive children (a confirmation and the mutation behind it) only
-when asked.
+**Rule.** A dialog in which the user types MUST set `disablePointerDismissal`; it closes through
+Cancel, Escape or a successful submit. Save and submit flows live in a real form (Dify UI `Form`
+or a native `<form>`) with visible labels, accessible errors at the field and a primary button of
+`type="submit"`. Client-side validation is shown at the field, never in a toast.
 
-**Why.** `tidy/page.tsx` had grown to about 800 lines and `review-cards.tsx` to 861: the stale
-selection, the error shown on the wrong surface and the per-page grouping bug were all in code
-where state, requests and markup could not be reviewed separately. Every document row also
-mounted its own reindex dialog and mutation.
-
-**Evidence.**
-- `aeb882288dd` — "TidyPage is split into data hooks, a settings card, the scan and findings
-  lists and one dialog per variant" (`page.tsx` −803 lines).
-- `56b627899eb` — "review-cards.tsx is split by card type" (file of 861 lines deleted); "A
-  document row mounts its reindex confirmation only when asked".
-
-**Test case.** `documents/__tests__/reindex-call-sites.spec.tsx` › "gives a row its confirmation,
-and the action behind it, only once a reindex is asked for";
-`documents/__tests__/reindex-confirm-dialog.spec.tsx` › "stays out of the page until a reindex is
-requested". Gap: no size guard for components (only browser specs are capped, at 500 lines, by
-`web/scripts/check-browser-spec-policy.ts`); `agent-access/personal-token-dialogs.tsx` (632
-lines) and `mcp-connector-panel.tsx` (513) are already past the size that triggered both splits.
-
-### DKB-UI-08 — One typed registry per concept, checked against the contract type
-
-**Rule.** Everything the UI knows about the members of a set (finding kinds, review statuses,
-sections, known agents) lives in one registry object, declared
-`as const satisfies Record<ContractUnion, Entry>` where the union comes from the generated
-contract type (`KnowledgeFsTidyFindingResponse['kind']`). Tabs, filters, labels, icons and URL
-parsers are derived from the registry. No `switch` or ad-hoc map over the same values elsewhere.
-A set the product defines itself (agents) is one exported list whose entries carry everything
-agent-specific.
-
-**Why.** Kinds and statuses were spelled out in several components; a status the API returned
-had no label or no filter entry and such findings could not be reached. With `satisfies`, a
-member added to the contract does not compile until it has an entry.
+**Why.** A stray click outside the dialog discards a half-written draft, and Enter in a field
+does nothing because the button is a click handler outside a form.
 
 **Evidence.**
-- `aeb882288dd` — "Kinds and statuses have one typed registry" (`tidy/kinds.ts`); "Agents have
-  one registry" (`agent-access/agents.ts`, replacing constants in `agent-access.ts`).
-- `33fe3ac7ac3` — named enums in the console schema give the registry its key type
-  (DKB-PROXY-07).
+- `web/AGENTS.md` › Package Contracts ("Give save and submit flows a real form boundary with
+  visible labels and accessible errors"); `packages/dify-ui/docs/forms.md`.
+- `f1b8e7f08bd` fix(web): keep draft dialogs open on backdrop press (#46778).
+- `a6a6c03f854` fix(web): standardize the invitation account setup form (#46730).
+
+**Test case.** Gap: Given a dialog with typed text, When the backdrop is pressed, Then the dialog
+stays open with the text — a browser spec per draft dialog, or a lint rule that requires
+`disablePointerDismissal` on a `Dialog` that contains a form.
+
+### DIFY-UI-06 — Split a component by responsibility; the opener owns its dialog
+
+**Rule.** A route or page component composes; it does not fetch, group, decide and render in one
+file. Split into data hooks (one per surface), pure logic modules, registries, one component per
+item type and one dialog component per variant. A file that needs a second responsibility is
+split in the change that adds it. A dialog is owned by the feature (or the list) that opens it,
+not registered in a global provider, and a list mounts one dialog for the selected item rather
+than a dialog and its mutation per row.
+
+**Why.** In a page-sized file, state, requests and markup cannot be reviewed separately — that is
+where a stale selection, an error on the wrong surface and a per-page grouping bug hid. A dialog
+per row multiplies mounted mutations and makes focus return impossible to reason about.
+
+**Evidence.**
+- `aeb882288dd` — a page of about 800 lines "is split into data hooks, a settings card, the …
+  lists and one dialog per variant"; `56b627899eb` — an 861-line cards file "is split by card
+  type"; "A document row mounts its reindex confirmation only when asked".
+- `ca8578aca64` refactor(web): move dialog ownership to the features that open them (#46454);
+  `2c31d9709a5` refactor(web): own list item dialogs at the list (#47100).
+- `.agents/skills/how-to-write-component/SKILL.md`.
+
+**Test case.** `web/features/new-rag/documents/__tests__/reindex-call-sites.spec.tsx` › "gives a
+row its confirmation, and the action behind it, only once a reindex is asked for". Gap: no size
+guard for components (only browser specs are capped, at 500 lines, by
+`web/scripts/check-browser-spec-policy.ts`).
+
+### DIFY-UI-07 — One typed registry per concept, checked against the contract type
+
+**Rule.** Everything the UI knows about the members of a set (kinds, statuses, sections,
+providers) lives in one registry object declared
+`as const satisfies Record<ContractUnion, Entry>`, where the union comes from the generated
+contract type. Tabs, filters, labels, icons and URL parsers are derived from the registry; no
+`switch` or ad-hoc map over the same values elsewhere.
+
+**Why.** With the values spelled out in several components, a value the API starts returning has
+no label or filter entry and such items cannot be reached. With `satisfies`, a member added to
+the contract does not compile until it has an entry.
+
+**Evidence.**
+- `aeb882288dd` — "Kinds and statuses have one typed registry" (`web/features/new-rag/tidy/kinds.ts`);
+  "Agents have one registry" (`web/features/new-rag/agent-access/agents.ts`).
+- `33fe3ac7ac3` — named enums in the generated schema give the registry its key type
+  (DIFY-ARCH-04).
 
 **Test case.** `pnpm -C web type-check` (a missing registry entry is a compile error);
-`tidy/__tests__/kinds.spec.ts` › "puts every kind on exactly one tab besides the one that shows
-everything"; `agent-access/__tests__/agents.spec.ts` › "has distinct agents", "does not guess at
-a client it does not know".
+`web/features/new-rag/tidy/__tests__/kinds.spec.ts` › "puts every kind on exactly one tab besides
+the one that shows everything".
 
-### DKB-UI-09 — Every user-facing string is a translation key present in all 25 locales, product names included
+### DIFY-UI-08 — Every user-facing string is a translation key present in every locale
 
-**Rule.** No user-visible text, `aria-label` or title is a string literal — including the
-feature's own name. A key is added to `web/i18n/locales/en-US/` and to every other locale in the
-same commit with a localized value, in the namespace that owns the surface
-(`web/features/new-rag/README.md` table; shell and navigation labels stay in `knowledgeSpace`),
-and `web/i18n/resources.generated.d.ts` is regenerated. Removing a key removes it from every
-locale.
+**Rule.** No user-visible text, `aria-label` or title is a string literal — product and feature
+names included. A key is added to `web/i18n/locales/en-US/` and, in the same commit, to every
+other supported locale with a localised value in that locale's own terminology, in the namespace
+that owns the surface; `web/i18n/resources.generated.d.ts` is regenerated; removing a key removes
+it everywhere. Backend-rendered templates (emails) exist for every supported language too.
 
-**Why.** The sidebar item, page title and dialog title said "Tidy" in every language because the
-name was hard-coded in three places; the Chinese product name (内容体检) could not be shown.
+**Why.** A hard-coded name shows English in every language; a key missing in one locale shows the
+key or falls back silently; a locale filled by copying another shows the wrong script or
+terminology.
 
 **Evidence.**
+- `web/AGENTS.md` — "When adding or renaming a key, update every supported locale with the correct
+  localized value."
 - `c00770708c1` feat(tidy): call the feature 内容体检 in Chinese and translate its name in other
-  languages — `space/shell.tsx`: `'Tidy'` → `t(($) => $['tidy.name'])` (label, `aria-label`,
-  page title).
-- `e7e8dde32fb`, `aeb882288dd`, `f09e5683102` — each change of copy touches all 25 locale files
-  and the generated types.
+  languages — a product name hard-coded in three places.
+- `3065c411754` fix(web): translate the Evaluation copy in every locale (#47147);
+  `3d66c3a25d2` fix(web): use 评测 consistently for Evaluation in Chinese (#47161).
+- `7ae3af472c7` fix(i18n/zh-Hant): use Taiwan terminology and fix Simplified strings (#44175);
+  `32b610710b9` fix(i18n): repair broken tr-TR date formats and glued fragments (#41484).
+- `712f601dff3` fix(api): add zh-Hans account deletion success template (#43504).
 
-**Test case.** `pnpm -C web i18n:check` (`generate-i18n-types.ts --check` and `check-i18n.js`);
-CI "Check generated i18n types" (`vp run i18n:check-types`). Gap: no lint forbids string literals
-in JSX text or `aria-label` under `web/features/new-rag`.
+**Test case.** `pnpm -C web i18n:check` (`web/scripts/generate-i18n-types.ts --check` and
+`web/scripts/check-i18n.js`); CI "Check generated i18n types"; lint rules
+`dify/require-i18n-namespace` and `dify/require-t-function-namespace`. Gap: no lint rule forbids
+string literals in JSX text or `aria-label`.
 
-### DKB-UI-10 — Show a person something they can recognise before asking them to approve it
+### DIFY-UI-09 — Interactive things are real controls built from Dify UI primitives
 
-**Rule.** A consent or confirmation screen names its subject in the user's terms: the agent's
-name, the knowledge bases, the site it returns to. A technical value that means nothing to the
-approver (a random loopback port) is replaced by a description ("return to <agent> on this
-device"); hosted agents still show their redirect host. A name a client gives itself is displayed
-as a hint only and is never treated as an identity check.
+**Rule.** Anything the user can activate is a `button`, link or a `@langgenius/dify-ui`
+primitive with an accessible name — not a `div` with `onClick`. Menus, popovers, dialogs and
+tooltips use the Dify UI primitive that owns that behaviour; a hand-built look-alike (a popover
+acting as a menu, a wrapper that recreates overlay behaviour, a redundant controlled `open`
+state) is not allowed. Colours come from design tokens so every theme works, and the final
+focusable element keeps a visible focus indicator. Pages keep one `main` landmark from the
+layout.
 
-**Why.** The consent page for Claude Code showed "localhost:52159": a person cannot tell a
-legitimate callback from a hostile one from that, and approves blindly.
-
-**Evidence.**
-- `f09e5683102` fix(knowledge-agent): name the agent instead of a loopback port on the consent
-  page.
-- `agent-access/agents.ts` › `recogniseAgent` ("a hint for the eye, never an identity check").
-
-**Test case.** `agent-access/__tests__/authorize-page.spec.tsx` › "names the agent instead of a
-loopback port, and the site for a hosted agent".
-
-### DKB-UI-11 — Show what was dropped when the UI corrects stale input
-
-**Rule.** When a form opens on data that is no longer valid (a connection whose knowledge bases
-were blocked or deleted since), the UI removes the invalid entries, tells the user which were
-removed, and saves the rest; it MUST NOT send them back and fail, nor drop them silently. Ids a
-component generates for labels and descriptions come from `useId`, so two instances on one page
-do not collide.
-
-**Why.** Editing a connection re-submitted bases the member could no longer choose: the save was
-refused with a list of ids and the connection could not be edited at all.
+**Why.** A click-only `div` cannot be reached or operated with a keyboard and is invisible to
+assistive technology; a hand-built menu has no arrow-key navigation or focus return; a hard-coded
+colour is unreadable in dark mode.
 
 **Evidence.**
-- `aeb882288dd` — "Editing a connection drops knowledge bases that are blocked or gone".
-- `agent-access/personal-token-dialogs.tsx`, `agent-access/knowledge-base-options.ts`.
+- `web/AGENTS.md` › Package Contracts; `web/docs/landmarks.md`.
+- `47b92be2c68` fix(web): drop redundant cursor-pointer and turn click-only divs into buttons
+  (SNP-1321) (#47478).
+- `ac7364bef46` refactor(web): replace fake-menu popovers with Menu and drop redundant open state
+  (#47630); `c42ecb4fc60` fix(web): migrate explanatory info/question tooltips to Infotip (#47633).
+- `e4f5153090f` fix(web): eliminate all jsx-a11y oxlint suppressions (#47670);
+  `c04a9ae2383` fix(web): eliminate hardcoded light-only colors and fix keyboard accessibility
+  (#47603).
+- `518bd238f5d` fix: improve document list accessibility (#42826); `6b8e067e669` fix(web):
+  stabilize IP policy dialog keyboard and focus (#46779).
 
-**Test case.** `agent-access/__tests__/mcp-connector-panel.spec.tsx` › "drops knowledge bases a
-connection can no longer have, says so, and saves the rest", "names the bases the server
-refused"; `tidy/__tests__/page.spec.tsx` › "names each switch through ids of its own, so two
-pages in one document do not collide".
+**Test case.** Lint: `jsx-a11y/click-events-have-key-events`,
+`jsx-a11y/no-static-element-interactions`, `dify/no-redundant-cursor-pointer`
+(`packages/tooling/lint.config.ts`); `.github/workflows/accessibility-e2e.yml`.
 
-### DKB-UI-12 — Export only what another module imports, and render conditions as booleans
+### DIFY-UI-10 — Import only what a module exports for others; no cycles, no leaked render values
 
 **Rule.** A symbol is exported only when another file imports it; helpers used in one file stay
-module-private. A JSX condition is a boolean expression (`Boolean(children) || Boolean(error)`),
-not a value that React would render when falsy-but-not-false (`0`, `''`).
+module-private. Modules do not import each other in a cycle and do not re-export through barrel
+files. A component file exports components only. A JSX condition is a boolean expression, not a
+value React would render when falsy-but-not-false (`0`, `''`).
 
-**Why.** Unused exports fail the dead-code check after the feature review is finished, and hide
-which functions are a module's real interface; `{value && <X/>}` with a numeric or string value
-prints a stray `0` or leaks the value into the page.
+**Why.** Unused exports and cycles fail the dead-code job after review is finished and hide a
+module's real interface; a cycle makes load order decide which value is `undefined`;
+`{value && <X/>}` with a number prints a stray `0`.
 
 **Evidence.**
 - `33fe3ac7ac3` — "Web: exports nobody imports are no longer exported; one conditional render no
-  longer risks leaking a value" (`agent-access/agents.ts`, `tidy/review.ts`, `tidy/dialogs.tsx`).
+  longer risks leaking a value".
+- `fb10acdf221` refactor(web): eliminate circular dependencies in workflow components (#47538);
+  `8414caa4cb9`, `2c1ba703248`, `c47eb0d56ec` — the same for datasets and plugin services, base
+  form components and the prompt editor.
+- `c9380bc12af` refactor(web): clear react/only-export-components and no-barrel-files
+  suppressions (#47671).
 
-**Test case.** `pnpm knip` and `pnpm knip:production` from the repository root (CI: "Web and
-packages dead code check", "Web dead code check production"). Gap: the lint rule that reports a
-leaked conditional render was not identified in `packages/tooling/lint.config.ts`; confirm it is
-enabled for `web/features/new-rag` or add it.
+**Test case.** `pnpm knip`, `pnpm knip:cycles`, `pnpm knip:production` from the repository root
+(CI "Web and packages dead code check", "Web and packages circular dependency check", "Web dead
+code check production"); lint `no-barrel-files/no-barrel-files` and
+`react/only-export-components`. Gap: no enabled lint rule reports a leaked conditional render of
+a number or string.
+
+### DIFY-UI-11 — Heavy widgets load on demand and are not in the initial bundle
+
+**Rule.** A large dependency used on some screens only (code editor, chart library, per-node
+configuration panels) MUST be loaded lazily behind a skeleton, and MUST NOT be imported
+statically from a module that every route or a public page loads. A change that moves client
+bundle size past the reporting thresholds explains why in the pull request.
+
+**Why.** One static import puts megabytes of editor code into the first load of pages that never
+show an editor, including the public web app.
+
+**Evidence.**
+- `b1fbb695b2a` perf(web): lazy-load Monaco CodeEditor to drop it from public initial bundles
+  (#47589); `5f6bb5e6d38` perf(workflow): lazy load node configuration panels (#42970).
+- `web/docs/bundle-size.md`.
+
+**Test case.** `.github/workflows/web-bundle-size.yml` (compares client JS and CSS of the base
+and merge commits and comments past the thresholds);
+`web/app/components/workflow/nodes/__tests__/lazy-panel.spec.tsx`.
+
+### DIFY-UI-12 — One component tree at every width
+
+**Rule.** A responsive surface renders one component tree; CSS decides how it looks at each
+breakpoint. JavaScript reads the width only for behaviour CSS cannot express, through
+`@langgenius/dify-ui/use-media-query` at the Tailwind breakpoints. Do not render a different
+tree per breakpoint, copy the media query into state, or use width as a device check
+(`isMobile`).
+
+**Why.** Crossing a breakpoint — including by zooming — remounts the subtree and drops focus and
+local state; state and screen disagree after the width changes.
+
+**Evidence.**
+- `web/docs/responsive-layout.md`.
+- `4fdf900f2a0` fix(web): keep marketplace catalog focus when the header slot hides on resize
+  (#47097) — focus was lost when a breakpoint swapped the element that held it.
+
+**Test case.**
+`web/app/components/plugins/marketplace/home/__tests__/home-catalog-handoff.browser.spec.tsx` ›
+"keeps real catalog links keyboard-operable as the mobile header appears and disappears". Gap: no
+lint rule flags conditional rendering on a media-query hook.

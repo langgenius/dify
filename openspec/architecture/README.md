@@ -1,22 +1,22 @@
-# Agent Knowledge Base — architecture and code-convention rules
+# Architecture and code-convention rules
 
-This directory is the standing rule book for the **Agent Knowledge Base** feature in Dify: the
-KnowledgeFS proxy (`api/services/knowledge_fs`, `api/controllers/console/knowledge_fs`,
-`api/controllers/inner_api/knowledge_fs`), agent connections over MCP
-(`api/services/knowledge_agent`, `api/controllers/mcp/knowledge_agent.py`,
-`api/controllers/well_known.py`), the pinned contract (`api/knowledge-fs-contract`) and the web
-feature (`web/features/new-rag`, `web/service/console/policies/knowledge-fs.ts`,
-`web/service/knowledge-fs`).
+This directory is the standing rule book for the **whole repository**: the Python backend in
+`api/`, the web application in `web/`, the shared packages in `packages/`, and the CI that gates
+them. A rule applies to anyone changing any module; the feature named in a rule's evidence is
+only where the lesson was learned.
 
-It is not a changelog and not generic best practice. Every rule exists because a bug fix, review
-fix or refactor in this repository showed what happens without it; the rule cites that evidence
-and names the test or guard that fails when it is broken again. Rules for unrelated Dify areas do
-not belong here. Product behaviour (what the feature does for a user) lives in `openspec/specs/`.
+It is not a changelog and not generic best practice. Rules come from two sources:
 
-Rules for the KnowledgeFS backend service itself (ingestion, Tidy scanning, publication,
-migrations, paid model calls) live in the **knowledge-fs repository** under
-`openspec/architecture/`, with the prefix `KFS`. When a Dify change depends on upstream behaviour,
-cite the `KFS-…` rule next to the `DKB-…` one.
+1. **Fixes and optimisations in the git history.** Every bug fix implies a rule that would have
+   prevented the bug. A rule cites the commits that show what happens without it.
+2. **Conventions the repository already documents or enforces.** `AGENTS.md`, `api/AGENTS.md`,
+   `web/AGENTS.md`, `docs/BACKEND_*.md`, `web/docs/`, `api/.importlinter`, the guard scripts in
+   `scripts/`, the lint configuration in `packages/tooling/` and the workflows in
+   `.github/workflows/`. A rule names the document, lint rule or guard that states or enforces it.
+
+Those documents remain the owners of their mechanisms; a rule here does not restate them in full,
+it states the part a reviewer checks in a diff and links the evidence. Product behaviour (what a
+feature does for a user) lives in `openspec/specs/`.
 
 ## Rule format
 
@@ -28,62 +28,79 @@ alternative.
 
 **Why.** The failure this prevents, as a user, operator or the bill would see it.
 
-**Evidence.** Commits (short hash + subject + what was wrong and what the fix did), review
-findings, and the file that now embodies the rule.
+**Evidence.** Commits (short hash + subject + what was wrong and what the fix did) and/or the
+convention source (document, lint rule, guard script, configuration).
 
 **Test case.** An existing test (file › test title), a CI guard or lint rule (command), or
-"Gap:" followed by the concrete test that should be written.
+"Gap:" followed by the concrete check that should exist.
 ```
 
-- IDs are `DKB-<TOPIC>-<NN>` and are permanent. A retired rule keeps its number and is marked
+- IDs are `DIFY-<TOPIC>-<NN>` and are permanent. A retired rule keeps its number and is marked
   "Retired by <change>"; numbers are never reused.
-- Inside a file, rules are ordered by how much damage breaking them causes.
-- Evidence is real: only commits that exist in this repository's history (granular commits of the
-  Tidy + agent-connection work are on `origin/codex/tidy-v1`; `main` holds them as the squash
-  `d80a16f715c`, PR #45514) and only tests that exist under the cited path.
-- A rule whose test case starts with "Gap:" is itself a finding: the next change in that area
-  should close it.
+- The title, **Rule** and **Why** are written without feature vocabulary, so that they can be
+  applied to a different module. Feature names, paths and commits appear under **Evidence** and
+  **Test case** only.
+- Evidence is real: every cited commit exists in this repository (`git cat-file -e <hash>`), on
+  `origin/main` or — for the granular commits behind the squash `d80a16f715c`, PR #45514 — on
+  `origin/codex/tidy-v1`; every cited file and test exists in the tree.
+- A rule whose test case starts with or contains "Gap:" is itself a finding: the next change in
+  that area should close it.
 
 ## Index
 
-| File | Prefix | Governs |
-| --- | --- | --- |
-| [proxy-and-contract.md](proxy-and-contract.md) | `DKB-PROXY` | Dify as a strict proxy of KnowledgeFS: registered product operations and capabilities, the pinned contract and lock, DTO strictness, relayed failures, enum and schema single source, generated contracts |
-| [agent-access-security.md](agent-access-security.md) | `DKB-SEC` | The OAuth authorization server and the knowledge MCP endpoint: grant scope, per-request permission checks, tokens and rotation, caches, rate limits, Host/Origin, body caps, audit and exposure |
-| [backend-structure.md](backend-structure.md) | `DKB-API` | Layering and import direction, service cohesion, controller error mapping, transactions, locks and races, the repository style guards |
-| [web-data-and-state.md](web-data-and-state.md) | `DKB-WEB` | Query policies and invalidation, error ownership (`meta.errorToast`), polling, pagination and group actions, derived state, URL state, one request per user action |
-| [web-components-and-i18n.md](web-components-and-i18n.md) | `DKB-UI` | Confirmations, dialog lifecycles, focus, component size, typed registries, translations in all locales, unused exports |
-| [testing-and-ci.md](testing-and-ci.md) | `DKB-TEST` | The local gate versus CI jobs, Python test doubles, browser spec policy, coverage, contract and i18n checks, repository hygiene, the deploy branch |
+| File | Prefix | Rules | Governs |
+| --- | --- | --- | --- |
+| [backend-layering-and-typing.md](backend-layering-and-typing.md) | `DIFY-ARCH` | 10 | Import direction, where errors become HTTP, module cohesion, enums and type-checker escapes, `None` versus falsy, boundary validation, UTC time, feature availability, models and sessions |
+| [data-access-and-concurrency.md](data-access-and-concurrency.md) | `DIFY-DATA` | 14 | Owner scoping, transaction ownership, no slow work inside transactions or locks, effects after commit, atomic check-and-write, first-time creation, pagination, statement counts, database portability, sweeps, background tasks, shared process state |
+| [security-and-authorization.md](security-and-authorization.md) | `DIFY-SEC` | 11 | Permission per operation, authorising validated input, no cached decisions, credential lifecycle and audience, Host header, rate limits, SSRF-safe and bounded I/O, enumeration, safe messages and logs, escaping caller input |
+| [external-services-and-contracts.md](external-services-and-contracts.md) | `DIFY-EXT` | 7 | Typed registered clients, ownership of work across services, relayed failures and stable codes, schemas derived from models, generated and pinned artefacts, optional dependencies, deadlines and connection reuse |
+| [web-data-and-state.md](web-data-and-state.md) | `DIFY-WEB` | 13 | Generated clients, one request per action, complete groups, derived state, polling, cache policies, error ownership, server-side search, URL state, counts, save-then-close, client timers, secure-context APIs |
+| [web-components-and-i18n.md](web-components-and-i18n.md) | `DIFY-UI` | 12 | Confirmations, dialog lifecycle, focus, draft dialogs and forms, component structure, typed registries, translations, semantic controls and primitives, exports and cycles, lazy loading, responsive layout |
+| [testing-and-ci.md](testing-and-ci.md) | `DIFY-TEST` | 10 | Local gates, real objects and faithful fakes, behaviour-level tests, interleaving tests, determinism, browser spec data, skipped tests, suppressions, staging, deployment branches |
 
 ## Workflow obligations
 
 1. **A change cites the rules it relies on.** A design (an OpenSpec change under
-   `openspec/changes/`, or the PR description when there is no change document) that touches one
-   of the areas above lists the rule IDs it depends on or constrains, for example
-   "MCP tool `summarise`: DKB-SEC-01, DKB-SEC-02, DKB-PROXY-06". A reviewer checks the diff
-   against exactly those rules; a rule that had to be bent is named with the reason.
+   `openspec/changes/`, or the pull request description when there is no change document) lists
+   the rule IDs it depends on or constrains, for example "new token endpoint: DIFY-SEC-01,
+   DIFY-SEC-05, DIFY-DATA-05". A reviewer checks the diff against exactly those rules; a rule
+   that had to be bent is named with the reason.
 2. **A bug fix teaches something.** A fix either adds an evidence line (hash, subject, what was
    wrong) to the rule it broke, or adds a new rule with the next free number in the topic. A fix
    that does neither says why in its description ("typo, no rule applies"). A fix that closes a
-   "Gap:" replaces the gap with the test it added.
+   "Gap:" replaces the gap with the check it added.
 
-## Known hazards without a rule owner yet
+## Known gaps
 
-These were visible in history or in the current tree while the rules were written; each is
-referenced from the rule it threatens.
+General gaps that no rule's check covers yet; each is referenced from the rule it weakens.
 
-- `services/knowledge_agent/**` and `controllers/mcp/knowledge_agent.py` are outside the path
-  filter and the coverage targets of `.github/workflows/knowledge-fs-ci.yml` (which select
-  `*knowledge_fs*`), so the 90 % focused-coverage gate does not see the agent-access backend
-  (DKB-TEST-04).
-- `cov` and `glue-files`, the local outputs that were committed by mistake, are still not in
-  `.gitignore` (DKB-TEST-07).
-- Files far past the sizes that triggered earlier splits: `controllers/console/knowledge_fs/resources.py`
-  (about 4 300 lines), `services/knowledge_fs/product_dto.py` (about 4 000),
-  `data_facade.py` and `cutover.py` (about 2 900 each); on the web side
-  `agent-access/personal-token-dialogs.tsx` (632) and `mcp-connector-panel.tsx` (513)
-  (DKB-API-06, DKB-UI-07).
-- Nothing forbids `repositories/*` importing `services/*` in `api/.importlinter`
-  (DKB-API-05).
-- The deployment branch is spelled `deploy/konwledge` in workflow triggers; a correctly spelled
-  branch would silently run no KnowledgeFS gate (DKB-TEST-09).
+- **No guard for owner scoping.** Nothing finds a statement on a tenant-owned model that lacks
+  the tenant predicate (DIFY-DATA-01), an unescaped `LIKE` pattern (DIFY-SEC-11), a `value or
+  default` over a legal zero (DIFY-ARCH-06) or a new global `db.session` use (DIFY-ARCH-10).
+  The `scripts/check_no_new_*.py` mechanism (ast-grep plus a Git baseline) fits all four.
+- **No size or cohesion guard** for Python modules or React components (DIFY-ARCH-03,
+  DIFY-UI-06); only browser specs have a line cap.
+- **`repositories` → `services` imports** are forbidden per slice in `api/.importlinter`, not by
+  one generic contract (DIFY-ARCH-01).
+- **Generated contract drift is repaired, not blocked.** `autofix.yml` pushes regenerated
+  OpenAPI markdown and contract files; no job fails when the committed output is stale
+  (DIFY-EXT-05), and no test ties backend error codes to the web's `requestErrors` catalogue
+  (DIFY-EXT-03).
+- **No single local command runs every backend guard**; `make lint` runs six of ten and stops at
+  the first failure (DIFY-TEST-01).
+- **Suppression baselines can grow unnoticed** and skipped tests need no reason to pass CI
+  (DIFY-TEST-07, DIFY-TEST-08).
+- **Hard-coded UI strings are not linted**; only namespace use and locale completeness are
+  (DIFY-UI-08).
+- **No audit rule for delegated access in general.** Per-call audit records exist for one
+  delegated surface only; other token types have no equivalent assertion (see DIFY-SEC-05).
+- **Large binaries can be committed**; nothing rejects a new non-text file over a size limit
+  (DIFY-TEST-09).
+- **Workflow branch triggers are not checked** against the branches the deploy workflows use
+  (DIFY-TEST-10).
+
+## Related rule books
+
+The KnowledgeFS backend service keeps its own rule book in the knowledge-fs repository under
+`openspec/architecture/` (IDs `KFS-…`). A change here that depends on that service's behaviour
+cites the `KFS-…` rule next to the `DIFY-…` one.
