@@ -2,6 +2,7 @@ import {
   getExternalAgentInvocationId,
   hasExternalWaitReason,
   hasHumanInputWaitReason,
+  isExternalAgentExecutionForBinding,
   isExternalWaitExecution,
   isExternalWaitOnly,
 } from '../execution'
@@ -23,6 +24,36 @@ it('resolves the production and node-debug invocation references without treatin
   expect(
     getExternalAgentInvocationId({ execution_metadata: { agent_log: [{ message_id: 'native' }] } }),
   ).toBeUndefined()
+})
+
+it('requires both the agent identity and a start time after the binding second for an untracked run', () => {
+  const bindingEpoch = '00000000-07d1-7000-8000-000000000000'
+  const metadata = { agent_log: { agent_id: 'current-agent' } }
+
+  expect(
+    isExternalAgentExecutionForBinding(
+      { created_at: 3, execution_metadata: metadata },
+      'current-agent',
+      bindingEpoch,
+    ),
+  ).toBe(true)
+  expect(
+    isExternalAgentExecutionForBinding(
+      { created_at: 2, execution_metadata: metadata },
+      'current-agent',
+      bindingEpoch,
+    ),
+  ).toBe(false)
+  expect(
+    isExternalAgentExecutionForBinding(
+      { created_at: 3, execution_metadata: metadata },
+      'rebound-agent',
+      bindingEpoch,
+    ),
+  ).toBe(false)
+  expect(isExternalAgentExecutionForBinding({ created_at: 3 }, 'current-agent', bindingEpoch)).toBe(
+    false,
+  )
 })
 
 it('distinguishes engine external waits from both human input reason versions and mixed pauses', () => {
