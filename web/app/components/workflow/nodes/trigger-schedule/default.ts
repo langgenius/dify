@@ -161,8 +161,8 @@ const nodeDefault: NodeDefault<ScheduleTriggerNodeType> = {
     // Validate timezone format if provided (timezone will be auto-filled by use-config.ts if undefined)
     if (!errorMessages && payload.timezone) {
       try {
-        // oxlint-disable-next-line no-new -- Instantiating Intl.DateTimeFormat validates the IANA timeZone option by throwing RangeError on invalid values.
-        new Intl.DateTimeFormat(undefined, { timeZone: payload.timezone })
+        // Per ECMA-402, calling Intl.DateTimeFormat without `new` validates timeZone and throws RangeError on invalid values.
+        Intl.DateTimeFormat(undefined, { timeZone: payload.timezone })
       } catch {
         errorMessages = t(($) => $['nodes.triggerSchedule.invalidTimezone'], { ns: 'workflow' })
       }

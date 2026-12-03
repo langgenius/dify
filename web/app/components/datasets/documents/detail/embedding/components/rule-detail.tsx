@@ -5,9 +5,8 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ProcessMode } from '@/models/datasets'
+import { IndexingType, ProcessMode } from '@/models/datasets'
 import { indexMethodIcon, retrievalIcon } from '../../../../create/icons'
-import { IndexingType } from '../../../../create/step-two'
 import FieldInfo from '../../metadata/components/field-info'
 
 type RuleDetailProps = {

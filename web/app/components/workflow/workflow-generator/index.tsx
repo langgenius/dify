@@ -285,11 +285,7 @@ function WorkflowGeneratorModal() {
     return () => {
       abortInFlight()
     }
-    // The cleanup function reads refs only, so it's stable; we intentionally
-    // exclude ``abortInFlight`` from deps to avoid re-running this effect on
-    // every render.
-    // oxlint-disable-next-line react/exhaustive-deps -- Unmount cleanup runs once; abortInFlight reads mutable refs only.
-  }, [])
+  }, [abortInFlight])
 
   // Note: the modal is mounted lazily by ``mount.tsx`` which unmounts it when
   // ``isOpen`` flips to false, so transient state (instruction / plan / errors)
