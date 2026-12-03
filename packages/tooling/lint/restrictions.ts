@@ -285,7 +285,7 @@ const difyUiTestRestrictedProperties: RestrictedProperty[] = [
   {
     property: 'toHaveClass',
     message:
-      'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui/docs/testing.md).',
+      'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui-docs/content/contributing/testing/page.mdx).',
   },
 ]
 

@@ -204,7 +204,7 @@ Always pass `--project unit` or `--project browser`. Bare `vp test` runs both re
 - [Testing Library user-event convenience APIs]
 
 [Browser Mode Admission]: #browser-mode-admission
-[Dify UI testing contract]: ../../packages/dify-ui/docs/testing.md
+[Dify UI testing contract]: ../../packages/dify-ui-docs/content/contributing/testing/page.mdx
 [React Testing Library documentation]: https://testing-library.com/docs/react-testing-library/intro
 [Testing Library guiding principles]: https://testing-library.com/docs/guiding-principles
 [Testing Library query guidance]: https://testing-library.com/docs/queries/about
