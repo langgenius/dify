@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
 import httpx
@@ -79,7 +80,8 @@ def cloud_client(monkeypatch: pytest.MonkeyPatch) -> FakeTidbCloudClient:
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     recorded: list[float] = []
-    monkeypatch.setattr(tidb_service_module.time, "sleep", recorded.append)
+    # Replace only this module's time binding so background threads keep using real sleep.
+    monkeypatch.setattr(tidb_service_module, "time", SimpleNamespace(sleep=recorded.append))
     return recorded
 
 
