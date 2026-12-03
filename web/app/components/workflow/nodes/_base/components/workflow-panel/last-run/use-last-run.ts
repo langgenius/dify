@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { Params as OneStepRunParams } from '@/app/components/workflow/nodes/_base/hooks/use-one-step-run'
 // import
@@ -161,11 +162,18 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const externalSubmissionRef = useRef<string | undefined>(undefined)
   const externalScope = getExternalAgentSingleRunScope(resource, id, data)
-  const [singleRunTab, setSingleRunTab] = useState<{ scope: typeof externalScope }>()
-  const isRunAfterSingleRun = !!singleRunTab && singleRunTab.scope === externalScope
-  const setIsRunAfterSingleRun = useCallback(
-    (value: boolean) => setSingleRunTab(value ? { scope: externalScope } : undefined),
-    [externalScope],
+  const currentSingleRunScope = externalScope ?? null
+  const [singleRunTabScope, setSingleRunTabScope] = useState<string | null>()
+  const isRunAfterSingleRun = singleRunTabScope === currentSingleRunScope
+  const setIsRunAfterSingleRun = useCallback<Dispatch<SetStateAction<boolean>>>(
+    (action) => {
+      setSingleRunTabScope((previousScope) => {
+        const show =
+          typeof action === 'function' ? action(previousScope === currentSingleRunScope) : action
+        return show ? currentSingleRunScope : undefined
+      })
+    },
+    [currentSingleRunScope],
   )
   const getCurrentData = () =>
     flowStore
@@ -332,7 +340,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   }
 
   const handleTabClicked = useCallback((type: TabType) => {
-    setSingleRunTab(undefined)
+    setSingleRunTabScope(undefined)
     setTabType(type)
   }, [])
 
