@@ -499,11 +499,10 @@ class WorkflowPersistenceLayer(Layer):
                 WorkflowNodeExecutionStatus.EXCEPTION,
             }
             and isinstance(agent_log, Mapping)
-            and (isinstance(agent_log.get("invocation_id"), str) or isinstance(agent_log.get("binding_epoch"), str))
+            and isinstance(agent_log.get("invocation_id"), str)
         ):
             # An async/LogStore append is not acknowledgement of consuming the
-            # durable External result. Mirror the exact caller terminal in SQL,
-            # including binding-scoped failures that occurred before admission.
+            # durable External result. Mirror the exact caller terminal in SQL.
             self._workflow_node_execution_repository.save_synchronously(domain_execution)
         self._workflow_node_execution_repository.save_with_execution_data(domain_execution)
 

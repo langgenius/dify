@@ -841,6 +841,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
             <LastRun
               key={externalBindingEpoch ?? undefined}
               nodeId={id}
+              externalAgentId={externalRun?.agent_binding?.agent_id}
               externalBindingEpoch={externalBindingEpoch}
               pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
               canSingleRun={isSupportSingleRun}

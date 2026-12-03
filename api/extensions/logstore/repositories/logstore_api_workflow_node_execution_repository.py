@@ -195,16 +195,13 @@ class LogstoreAPIWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecutionRep
         app_id: str,
         workflow_id: str,
         node_id: str,
-        *,
-        match_current_external_binding: bool = False,
     ) -> WorkflowNodeExecutionModel | None:
         """Return latest trace, including the SQL-owned live External Node Test caller.
 
         External standalone waits and terminal consumption are persisted in SQL
         before an eventually visible LogStore append. They must retain their
         caller identity throughout that interval; other paused traces remain
-        excluded from the legacy LogStore query. Binding-scoped reads use the
-        durable SQL caller because its invocation records own binding identity.
+        excluded from the legacy LogStore query.
         """
         sql_external = None
         if self._session_maker is not None:
@@ -213,16 +210,11 @@ class LogstoreAPIWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecutionRep
                 app_id=app_id,
                 workflow_id=workflow_id,
                 node_id=node_id,
-                match_current_external_binding=match_current_external_binding,
             )
-            if match_current_external_binding:
-                return candidate
             if candidate is not None and candidate.triggered_from == WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP:
                 agent_log = candidate.execution_metadata_dict.get("agent_log")
                 if isinstance(agent_log, Mapping) and isinstance(agent_log.get("invocation_id"), str):
                     sql_external = candidate
-        if match_current_external_binding:
-            return None
         filter_values = {"tenant_id": tenant_id, "app_id": app_id, "workflow_id": workflow_id, "node_id": node_id}
         sql_filters = " AND ".join(f"{key} = '{escape_identifier(value)}'" for key, value in filter_values.items())
         search_query = " and ".join(

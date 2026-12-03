@@ -129,8 +129,6 @@ class DifyAPIWorkflowNodeExecutionRepository(Protocol):
         app_id: str,
         workflow_id: str,
         node_id: str,
-        *,
-        match_current_external_binding: bool = False,
     ) -> WorkflowNodeExecutionModel | None:
         """
         Get the most recent execution for a specific node.
@@ -143,8 +141,6 @@ class DifyAPIWorkflowNodeExecutionRepository(Protocol):
             app_id: The application identifier
             workflow_id: The workflow identifier
             node_id: The node identifier
-            match_current_external_binding: When true, select only executions
-                belonging to this node's current persisted draft External binding.
 
         Returns:
             The most recent WorkflowNodeExecutionModel for the node, or None if not found

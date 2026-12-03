@@ -79,18 +79,14 @@ export function useExternalAgentSingleRun({
 
   const acceptResult = async (result: NodeTracing) => {
     if (isPausedRef.current) return
+    setRunResult(result)
     const request = requestRef.current
     const isExternalResult = Boolean(getExternalAgentInvocationId(result))
-    if (isExternalResult && isPending(result.status)) {
-      setRunResult(result)
-      return
-    }
+    if (isExternalResult && isPending(result.status)) return
 
     if (isExternalResult && request) request.active = false
-    if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded && !isExternalResult) {
-      setRunResult(result)
+    if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded && !isExternalResult)
       return
-    }
 
     await refreshInspectVars(
       result,
