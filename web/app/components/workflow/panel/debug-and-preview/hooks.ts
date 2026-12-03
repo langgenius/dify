@@ -1,10 +1,12 @@
 import type { SuggestedQuestionsResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
-import type { ChatItem, ChatItemInTree, Inputs } from '@/app/components/base/chat/types'
+import type { ChatItem, ChatItemInTree } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { IOtherOptions } from '@/service/base'
+import type { Inputs } from '@/models/debug'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { ReasoningChunkResponse } from '@/types/workflow'
+import { useQueryClient } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit/compat'
 import { produce, setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -19,21 +21,31 @@ import {
 import { getProcessedInputs, processOpeningStatement } from '@/app/components/base/chat/chat/utils'
 import { getThreadMessages } from '@/app/components/base/chat/utils'
 import {
+  isWorkflowAgentToolLog,
+  upsertWorkflowToolActivity,
+} from '@/app/components/base/chat/workflow-agent-tool-activity'
+import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
 } from '@/app/components/base/file-uploader/utils'
+import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/external-run-tracing'
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { toast } from '@/app/notifications'
-import { sseGet } from '@/service/base'
-import { useInvalidateAllLastRun } from '@/service/use-workflow'
+import { reportRequestError } from '@/app/query-error-toast'
+import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { submitHumanInputForm } from '@/service/workflow'
+import { workflowRunEventsRequest } from '@/service/workflow-events'
+import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
 import { DEFAULT_ITER_TIMES, DEFAULT_LOOP_TIMES } from '../../constants'
-import { useHooksStore } from '../../hooks-store'
+import { useHooksStore } from '../../hooks-store/store'
 import { useSetWorkflowVarsWithValue } from '../../hooks/use-set-workflow-vars-with-value'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useWorkflowStore } from '../../store'
+import { agentLogItemFromStream } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
+import { useWorkflowStore } from '../../store/workflow'
 import { NodeRunningStatus, WorkflowRunningStatus } from '../../types'
 
 type SendCallback = {
@@ -50,6 +62,7 @@ export const useChat = (
   },
   prevChatTree?: ChatItemInTree[],
   stopChat?: (taskId: string) => void,
+  retireDebugWorkspaces?: () => void,
 ) => {
   const { t } = useTranslation(['appDebug'])
   const { handleRun } = useWorkflowRun()
@@ -62,10 +75,15 @@ export const useChat = (
   const workflowEventsAbortControllerRef = useRef<AbortController | null>(null)
   const resource = useAtomValue(editorResourceAtom)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
-  const invalidAllLastRun = useInvalidateAllLastRun(resource)
+  const queryClient = useQueryClient()
+  const invalidAllLastRun = useCallback(
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
+    [queryClient, resource],
+  )
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
   const cancelSuggestedQuestionsRef = useRef<(() => void) | null>(null)
+  const retireDebugWorkspacesRef = useRef(retireDebugWorkspaces)
   const { setIterTimes, setLoopTimes } = workflowStore.getState()
   const store = useStoreApi()
 
@@ -145,6 +163,19 @@ export const useChat = (
     }
   }, [])
 
+  useEffect(() => {
+    retireDebugWorkspacesRef.current = retireDebugWorkspaces
+  }, [retireDebugWorkspaces])
+
+  // Closing the panel unmounts this hook and ends the editor's debugging. A page
+  // refresh loses the Conversation id, so the server retires the editor's whole
+  // debug set on this app rather than only the id this mount knows about.
+  useEffect(() => {
+    return () => {
+      retireDebugWorkspacesRef.current?.()
+    }
+  }, [])
+
   /** Find the target node by bfs and then operate on it */
   const produceChatTreeNode = useCallback(
     (targetId: string, operation: (node: ChatItemInTree) => void) => {
@@ -197,6 +228,7 @@ export const useChat = (
 
   const handleRestart = useCallback(() => {
     handleStop()
+    retireDebugWorkspacesRef.current?.()
     conversationIdRef.current = ''
     taskIdRef.current = ''
     setIterTimes(DEFAULT_ITER_TIMES)
@@ -476,6 +508,7 @@ export const useChat = (
             ...responseItem.workflowProcess!,
             status: data.status as WorkflowRunningStatus,
             error: data.error,
+            pauseReasons: undefined,
           }
           updateCurrentQAOnTree({
             placeholderQuestionId,
@@ -484,8 +517,32 @@ export const useChat = (
             parentId: params.parent_message_id,
           })
         },
+        onExternalWorkflowSnapshot: (run, executions) => {
+          responseItem.workflowProcess = {
+            ...responseItem.workflowProcess!,
+            status: run.status as WorkflowRunningStatus,
+            error: run.error ?? undefined,
+            pauseReasons:
+              run.status === 'paused' && executions.some(isExternalAgentWaiting)
+                ? responseItem.workflowProcess?.pauseReasons
+                : undefined,
+            tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
+          }
+          if (run.outputs && typeof run.outputs === 'object' && !Array.isArray(run.outputs)) {
+            const values = Object.values(run.outputs)
+            if (values.length === 1 && typeof values[0] === 'string')
+              responseItem.content = values[0]
+          }
+          handleResponding(run.status === 'paused' || run.status === 'running')
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: params.parent_message_id,
+          })
+        },
         onIterationStart: ({ data }) => {
-          responseItem.workflowProcess!.tracing!.push({
+          responseItem.workflowProcess!.tracing.push({
             ...data,
             status: NodeRunningStatus.Running,
           })
@@ -497,7 +554,7 @@ export const useChat = (
           })
         },
         onIterationFinish: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.id === data.id,
           )
           if (currentTracingIndex > -1) {
@@ -514,7 +571,7 @@ export const useChat = (
           }
         },
         onLoopStart: ({ data }) => {
-          responseItem.workflowProcess!.tracing!.push({
+          responseItem.workflowProcess!.tracing.push({
             ...data,
             status: NodeRunningStatus.Running,
           })
@@ -526,7 +583,7 @@ export const useChat = (
           })
         },
         onLoopFinish: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.id === data.id,
           )
           if (currentTracingIndex > -1) {
@@ -543,16 +600,16 @@ export const useChat = (
           }
         },
         onNodeStarted: ({ data }) => {
-          const currentIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.node_id === data.node_id,
           )
           if (currentIndex > -1) {
-            responseItem.workflowProcess!.tracing![currentIndex] = {
+            responseItem.workflowProcess!.tracing[currentIndex] = {
               ...data,
               status: NodeRunningStatus.Running,
             }
           } else {
-            responseItem.workflowProcess!.tracing!.push({
+            responseItem.workflowProcess!.tracing.push({
               ...data,
               status: NodeRunningStatus.Running,
             })
@@ -565,7 +622,7 @@ export const useChat = (
           })
         },
         onNodeRetry: ({ data }) => {
-          responseItem.workflowProcess!.tracing!.push(data)
+          responseItem.workflowProcess!.tracing.push(data)
 
           updateCurrentQAOnTree({
             placeholderQuestionId,
@@ -575,7 +632,7 @@ export const useChat = (
           })
         },
         onNodeFinished: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.id === data.id,
           )
           if (currentTracingIndex > -1) {
@@ -592,49 +649,53 @@ export const useChat = (
           }
         },
         onAgentLog: ({ data }) => {
-          const currentNodeIndex = responseItem.workflowProcess!.tracing!.findIndex(
-            (item) => item.node_id === data.node_id,
-          )
-          if (currentNodeIndex > -1) {
-            const current = responseItem.workflowProcess!.tracing![currentNodeIndex]!
+          upsertWorkflowToolActivity(responseItem, data)
+          if (!isWorkflowAgentToolLog(data)) {
+            const item = agentLogItemFromStream(data)
+            const currentNodeIndex = responseItem.workflowProcess!.tracing.findIndex(
+              (tracing) => tracing.node_id === item.node_id,
+            )
+            if (currentNodeIndex > -1) {
+              const current = responseItem.workflowProcess!.tracing[currentNodeIndex]!
 
-            if (current!.execution_metadata) {
-              if (current!.execution_metadata.agent_log) {
-                const currentLogIndex = current!.execution_metadata.agent_log.findIndex(
-                  (log) => log.message_id === data.message_id,
-                )
-                if (currentLogIndex > -1) {
-                  current!.execution_metadata.agent_log[currentLogIndex] = {
-                    ...current!.execution_metadata.agent_log[currentLogIndex],
-                    ...data,
+              if (current.execution_metadata) {
+                if (current.execution_metadata.agent_log) {
+                  const currentLogIndex = current.execution_metadata.agent_log.findIndex(
+                    (log) => log.message_id === item.message_id,
+                  )
+                  if (currentLogIndex > -1) {
+                    current.execution_metadata.agent_log[currentLogIndex] = {
+                      ...current.execution_metadata.agent_log[currentLogIndex],
+                      ...item,
+                    }
+                  } else {
+                    current.execution_metadata.agent_log.push(item)
                   }
                 } else {
-                  current!.execution_metadata.agent_log.push(data)
+                  current.execution_metadata.agent_log = [item]
                 }
               } else {
-                current!.execution_metadata.agent_log = [data]
+                current.execution_metadata = {
+                  agent_log: [item],
+                } as any
               }
-            } else {
-              current!.execution_metadata = {
-                agent_log: [data],
-              } as any
-            }
 
-            responseItem.workflowProcess!.tracing[currentNodeIndex] = {
-              ...current,
+              responseItem.workflowProcess!.tracing[currentNodeIndex] = {
+                ...current,
+              }
             }
-
-            updateCurrentQAOnTree({
-              placeholderQuestionId,
-              questionItem,
-              responseItem,
-              parentId: params.parent_message_id,
-            })
           }
+
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: params.parent_message_id,
+          })
         },
         onHumanInputRequired: ({ data }) => {
           updatePendingHumanInputForm(responseItem, data)
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.node_id === data.node_id,
           )
           if (currentTracingIndex > -1) {
@@ -666,8 +727,12 @@ export const useChat = (
             parentId: params.parent_message_id,
           })
         },
-        onWorkflowPaused: ({ data: _data }) => {
-          responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+        onWorkflowPaused: ({ data }) => {
+          responseItem.workflowProcess = {
+            ...responseItem.workflowProcess!,
+            status: WorkflowRunningStatus.Paused,
+            pauseReasons: data.reasons,
+          }
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -700,7 +765,12 @@ export const useChat = (
     const form = threadMessages
       .flatMap((item) => item.humanInputFormDataList ?? [])
       .find((item) => item.form_token === formToken)
-    await submitHumanInputForm(formToken, formData, form?.form_version)
+    try {
+      await submitHumanInputForm(formToken, formData, form?.form_version)
+    } catch (error) {
+      reportRequestError(error)
+      throw error
+    }
   }
 
   const getHumanInputNodeData = (nodeID: string) => {
@@ -713,9 +783,7 @@ export const useChat = (
   const handleResume = useCallback(
     (messageId: string, workflowRunId: string, { onGetSuggestedQuestions }: SendCallback) => {
       // Re-subscribe to workflow events for the specific message
-      const url = `/workflow/${workflowRunId}/events?include_state_snapshot=true&continue_on_pause=true`
-
-      const otherOptions: IOtherOptions = {
+      const otherOptions: StreamCallbacks = {
         getAbortController: (abortController) => {
           workflowEventsAbortControllerRef.current = abortController
         },
@@ -840,7 +908,7 @@ export const useChat = (
                 (item.execution_metadata?.parallel_id ===
                   iterationFinishedData.execution_metadata?.parallel_id ||
                   item.parallel_id === iterationFinishedData.execution_metadata?.parallel_id),
-            )!
+            )
             if (iterationIndex > -1) {
               tracing[iterationIndex] = {
                 ...tracing[iterationIndex],
@@ -916,7 +984,7 @@ export const useChat = (
                 (item.execution_metadata?.parallel_id ===
                   loopFinishedData.execution_metadata?.parallel_id ||
                   item.parallel_id === loopFinishedData.execution_metadata?.parallel_id),
-            )!
+            )
             if (loopIndex > -1) {
               tracing[loopIndex] = {
                 ...tracing[loopIndex],
@@ -949,16 +1017,25 @@ export const useChat = (
             updateHumanInputFormTimeout(responseItem, humanInputFormTimeoutData)
           })
         },
-        onWorkflowPaused: () => {
+        onWorkflowPaused: ({ data }) => {
           updateChatTreeNode(messageId, (responseItem) => {
-            responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+            responseItem.workflowProcess = {
+              ...responseItem.workflowProcess!,
+              status: WorkflowRunningStatus.Paused,
+              pauseReasons: data.reasons,
+            }
+          })
+        },
+        onAgentLog: ({ data }) => {
+          updateChatTreeNode(messageId, (responseItem) => {
+            upsertWorkflowToolActivity(responseItem, data)
           })
         },
       }
 
       if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
 
-      sseGet(url, {}, otherOptions)
+      streamEvents(workflowRunEventsRequest(workflowRunId), otherOptions)
     },
     [
       updateChatTreeNode,

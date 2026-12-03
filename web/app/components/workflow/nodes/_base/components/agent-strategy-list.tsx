@@ -12,7 +12,7 @@ import {
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
 import { useId, useMemo, useRef, useState } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import Empty from '@/app/components/tools/provider/empty'
 import { useGetLanguage } from '@/context/i18n'
@@ -29,6 +29,29 @@ type StrategyPreview = {
   strategy: AgentStrategyEntity
 }
 type OnSelectStrategy = (provider: AgentProviderResponse, strategy: AgentStrategyEntity) => void
+
+function StrategyBlockIcon({
+  provider,
+  size,
+  className,
+}: {
+  provider: AgentProviderResponse
+  size?: 'md'
+  className: string
+}) {
+  const { getIconUrl } = useGetIcon()
+  const { icon, icon_dark } = provider.declaration.identity
+  return (
+    <BlockIcon
+      size={size}
+      className={className}
+      type={BlockEnum.Tool}
+      pluginCategory="agent-strategy"
+      toolIcon={icon ? getIconUrl(icon) : undefined}
+      toolIconDark={icon_dark ? getIconUrl(icon_dark) : undefined}
+    />
+  )
+}
 
 function StrategyAction({
   provider,
@@ -54,7 +77,7 @@ function StrategyAction({
             variant="ghost"
             size="medium"
             aria-describedby={description ? descriptionId : undefined}
-            className="w-full justify-between pr-1 pl-5.25 text-left focus-visible:ring-inset"
+            className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:ring-inset"
             onClick={() => {
               onSelect(provider, strategy)
               trackEvent('tool_selected', {
@@ -63,7 +86,7 @@ function StrategyAction({
               })
             }}
           >
-            <div className="truncate border-l-2 border-divider-subtle py-2 pl-4 system-sm-medium text-text-secondary">
+            <div className="truncate border-s-2 border-divider-subtle py-2 ps-4 system-sm-medium text-text-secondary">
               {renderI18nObject(strategy.identity.label, language)}
             </div>
           </Button>
@@ -88,32 +111,23 @@ function StrategyProvider({
   onSelect: OnSelectStrategy
 }) {
   const language = useGetLanguage()
-  const { getIconUrl } = useGetIcon()
   const panelId = useId()
   return (
     <Collapsible className="mb-1 last-of-type:mb-0">
       <div className="group/item relative flex w-full items-center rounded-lg">
         <CollapsibleTrigger
           aria-controls={panelId}
-          className="group/collapsible flex h-8 min-h-8 w-full min-w-0 touch-manipulation items-center justify-start gap-0 rounded-lg bg-transparent pr-2 pl-3 text-start system-sm-medium text-text-secondary select-none group-hover/item:bg-state-base-hover hover:bg-state-base-hover hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary"
+          className="group/collapsible flex h-8 min-h-8 w-full min-w-0 touch-manipulation items-center justify-start gap-0 rounded-lg bg-transparent ps-3 pe-2 text-start system-sm-medium text-text-secondary select-none group-hover/item:bg-state-base-hover hover:bg-state-base-hover hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary"
         >
-          <BlockIcon
-            className="shrink-0"
-            type={BlockEnum.Tool}
-            toolIcon={
-              provider.declaration.identity.icon
-                ? getIconUrl(provider.declaration.identity.icon)
-                : ''
-            }
-          />
-          <div className="ml-2 flex w-0 grow items-center text-sm text-text-primary">
+          <StrategyBlockIcon className="shrink-0" provider={provider} />
+          <div className="ms-2 flex w-0 grow items-center text-sm text-text-primary">
             <span className="max-w-62.5 truncate">
               {renderI18nObject(provider.declaration.identity.label, language)}
             </span>
           </div>
           <span
             aria-hidden
-            className="ml-2 i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary transition-transform group-data-panel-open/collapsible:rotate-90 motion-reduce:transition-none"
+            className="ms-2 i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary transition-transform group-data-panel-open/collapsible:rotate-90 motion-reduce:transition-none"
           />
         </CollapsibleTrigger>
       </div>
@@ -144,7 +158,6 @@ export function AgentStrategyList({
   className?: string
 }) {
   const language = useGetLanguage()
-  const { getIconUrl } = useGetIcon()
   const [previewCardHandle] = useState(() => createPreviewCardHandle<StrategyPreview>())
   const itemRefsRef = useRef<Record<string, HTMLDivElement | null>>({})
   const { letters, flatGroups, authorGroups } = useMemo(() => {
@@ -189,7 +202,7 @@ export function AgentStrategyList({
       )}
       {viewType === ViewType.flat ? (
         <div className="flex w-full min-w-0">
-          <div className="mr-1 min-w-0 grow">
+          <div className="me-1 min-w-0 grow">
             {flatGroups.flatMap(({ letter, providers }) =>
               providers.map((provider, index) => (
                 <div
@@ -234,16 +247,7 @@ export function AgentStrategyList({
         {({ payload }) =>
           payload && (
             <BlockSelectorPreviewCardContent>
-              <BlockIcon
-                size="md"
-                className="mb-2"
-                type={BlockEnum.Tool}
-                toolIcon={
-                  payload.provider.declaration.identity.icon
-                    ? getIconUrl(payload.provider.declaration.identity.icon)
-                    : ''
-                }
-              />
+              <StrategyBlockIcon size="md" className="mb-2" provider={payload.provider} />
               <div className="mb-1 text-sm/5 wrap-break-word text-text-primary">
                 {renderI18nObject(payload.strategy.identity.label, language)}
               </div>

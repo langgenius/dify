@@ -1,7 +1,7 @@
 'use client'
 
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { SkillFileMutationCoordinator } from './shared'
+import type { SkillDraftMutationCoordinator } from './mutations'
 import {
   AlertDialog,
   AlertDialogConfirmButton,
@@ -11,31 +11,26 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { useSkillPermissions } from '../permissions'
-import { SkillBuilderPanel } from './builder-panel'
-import { FileEditor } from './file-editor'
-import { FileTree } from './file-tree'
-import {
-  deriveSkillDetailFromDraftFiles,
-  findFileByPath,
-  getFirstTextFile,
-  isDirectory,
-  setSkillDetailCache,
-  showSkillErrorToast,
-} from './shared'
-import { DetailSkeleton } from './shell'
-import { VersionPanel } from './version-panel'
+import { SkillBuilderPanel } from './builder/panel'
+import { deriveSkillDetailFromDraftFiles } from './draft'
+import { SkillFileEditor } from './files/editor'
+import { isDirectory } from './files/file-format'
+import { SkillFileTree } from './files/tree'
+import { findFileByPath, getFirstTextFile } from './files/tree-model'
+import { SkillDetailSkeleton } from './skeleton'
+import { SkillVersionPanel } from './versions/panel'
 
 export function SkillDetailPage({ skillId }: { skillId: string }) {
   const { t } = useTranslation(['skill'])
-  const queryClient = useQueryClient()
   const { canEdit, canPublish, canDelete } = useSkillPermissions()
   const [selectedPath, setSelectedPath] = useState<string>()
   const [openFilePaths, setOpenFilePaths] = useState<string[]>([])
@@ -54,7 +49,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     publishedAt: number
     versionNumber: number
   } | null>(null)
-  const fileMutationCoordinator = useMemo<SkillFileMutationCoordinator>(
+  const draftMutationCoordinator = useMemo<SkillDraftMutationCoordinator>(
     () => ({
       latestDetail: undefined,
       queue: Promise.resolve(),
@@ -89,22 +84,34 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const activeVersionId = selectedVersionId === undefined ? defaultVersionId : selectedVersionId
   const versionDetailQuery = useQuery({
     ...consoleQuery.workspaces.current.skills.bySkillId.versions.byVersionId.get.queryOptions({
-      input: {
-        params: {
-          skill_id: skillId,
-          version_id: activeVersionId ?? '',
-        },
-      },
+      input: activeVersionId
+        ? { params: { skill_id: skillId, version_id: activeVersionId } }
+        : skipToken,
     }),
-    enabled: !!activeVersionId,
   })
   const publishMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.publish.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const queriedDetail = detailQuery.data
-  const baseDetail = draftDetailOverride ?? queriedDetail
+  const [prevSkillId, setPrevSkillId] = useState(skillId)
+  let effectiveDraftDetailOverride = draftDetailOverride
+  if (prevSkillId !== skillId) {
+    setPrevSkillId(skillId)
+    effectiveDraftDetailOverride = undefined
+    setDraftDetailOverride(undefined)
+    setHasLocalUnpublishedChanges(false)
+    setPublishedOverride(null)
+  } else if (
+    draftDetailOverride &&
+    queriedDetail &&
+    queriedDetail.updated_at > draftDetailOverride.updated_at
+  ) {
+    effectiveDraftDetailOverride = undefined
+    setDraftDetailOverride(undefined)
+  }
+  const baseDetail = effectiveDraftDetailOverride ?? queriedDetail
   const detail = useMemo<SkillDetailResponse | undefined>(() => {
     if (!baseDetail || !publishedOverride) return baseDetail
 
@@ -117,10 +124,10 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   }, [baseDetail, publishedOverride])
   if (
     detail &&
-    (!fileMutationCoordinator.latestDetail ||
-      detail.updated_at > fileMutationCoordinator.latestDetail.updated_at)
+    (!draftMutationCoordinator.latestDetail ||
+      detail.updated_at > draftMutationCoordinator.latestDetail.updated_at)
   )
-    fileMutationCoordinator.latestDetail = detail
+    draftMutationCoordinator.latestDetail = detail
   const draftFiles = detail?.files ?? []
   const readonlyFiles = versionDetailQuery.data?.files ?? []
   const activeFiles = activeVersionId ? readonlyFiles : draftFiles
@@ -141,17 +148,6 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const selectedVersion = versions.find((version) => version.id === activeVersionId)
 
   useDocumentTitle(detail?.display_name ?? t(($) => $['skillManagement.title']))
-
-  useEffect(() => {
-    setDraftDetailOverride(undefined)
-    setHasLocalUnpublishedChanges(false)
-    setPublishedOverride(null)
-  }, [skillId])
-
-  useEffect(() => {
-    if (!draftDetailOverride || !queriedDetail) return
-    if (queriedDetail.updated_at > draftDetailOverride.updated_at) setDraftDetailOverride(undefined)
-  }, [draftDetailOverride, queriedDetail])
 
   const handleDraftDetailChange = useCallback((nextDetail: SkillDetailResponse) => {
     setDraftDetailOverride(deriveSkillDetailFromDraftFiles(nextDetail))
@@ -213,7 +209,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
         body: {},
       },
       {
-        onSuccess: async (version) => {
+        onSuccess: (version) => {
           toast.success(t(($) => $['skillManagement.detail.publishSuccess']))
           setPublishedOverride({
             id: version.id,
@@ -221,46 +217,9 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
             versionNumber: version.version_number,
           })
           setHasLocalUnpublishedChanges(false)
-          const detailQueryKey = consoleQuery.workspaces.current.skills.bySkillId.get.key({
-            type: 'query',
-            input: {
-              params: {
-                skill_id: skillId,
-              },
-            },
-          })
-          if (detail) {
-            setSkillDetailCache(queryClient, skillId, {
-              ...detail,
-              latest_published_at: version.created_at,
-              latest_published_version_id: version.id,
-              latest_published_version_number: version.version_number,
-            })
-          }
-          await queryClient.invalidateQueries({ queryKey: detailQueryKey })
-          await queryClient.refetchQueries({ queryKey: detailQueryKey, type: 'active' })
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.workspaces.current.skills.bySkillId.versions.get.key({
-              type: 'query',
-              input: {
-                params: {
-                  skill_id: skillId,
-                },
-              },
-            }),
-          })
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.workspaces.current.skills.get.key({ type: 'query' }),
-          })
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.workspaces.current.skills.get.key({ type: 'infinite' }),
-          })
         },
         onError: (error) => {
-          showSkillErrorToast(
-            error,
-            t(($) => $['skillManagement.detail.publishFailed']),
-          )
+          toast.error(getErrorMessage(error) ?? t(($) => $['skillManagement.detail.publishFailed']))
         },
       },
     )
@@ -289,7 +248,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
     setPreviewFilePath(undefined)
   }
 
-  if (detailQuery.isPending) return <DetailSkeleton />
+  if (detailQuery.isPending) return <SkillDetailSkeleton />
 
   if (detailQuery.isError || !detail) {
     return (
@@ -313,12 +272,12 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   return (
     <div className="flex h-0 min-w-0 grow overflow-hidden bg-background-body">
       <div className="flex min-h-0 min-w-0 flex-1">
-        <FileTree
+        <SkillFileTree
           canDelete={canDelete}
           canEdit={canEdit}
           collapsed={sidebarCollapsed}
           detail={detail}
-          fileMutationCoordinator={fileMutationCoordinator}
+          draftMutationCoordinator={draftMutationCoordinator}
           files={activeFiles}
           onCollapsedChange={setSidebarCollapsed}
           onSelect={handleOpenFile}
@@ -326,12 +285,12 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           selectedPath={activeSelectedPath}
           skillId={skillId}
         />
-        <FileEditor
+        <SkillFileEditor
           canPublish={canPublish}
-          key={`${activeVersionId ?? 'draft'}:${activeSelectedPath ?? 'empty'}`}
+          key={skillId}
           detail={detail}
           file={selectedFile}
-          fileMutationCoordinator={fileMutationCoordinator}
+          draftMutationCoordinator={draftMutationCoordinator}
           hasLocalUnpublishedChanges={hasLocalUnpublishedChanges}
           onCloseFile={handleCloseFile}
           onDraftDetailChange={handleDraftDetailChange}
@@ -398,7 +357,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           />
         )}
         {rightPanelMode === 'versions' && (
-          <VersionPanel
+          <SkillVersionPanel
             skillId={skillId}
             versions={versions}
             selectedVersionId={activeVersionId}

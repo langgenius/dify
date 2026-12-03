@@ -1,7 +1,7 @@
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { editorCollaborationEnabledAtom } from '../editor-resource/state'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { ControlMode, WorkflowRunningStatus } from '../types'
 import { useEdgesInteractionsWithoutSync } from './use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'

@@ -49,6 +49,8 @@ const AppsContent = () => {
     'source' | 'templateId'
   > | null>(null)
   const [isShowTryAppPanel, setIsShowTryAppPanel] = useState(false)
+  const [hasOpenedTryApp, setHasOpenedTryApp] = useState(false)
+  if (isShowTryAppPanel && currApp && !hasOpenedTryApp) setHasOpenedTryApp(true)
   const hideTryAppPanel = useCallback(() => {
     setIsShowTryAppPanel(false)
   }, [])
@@ -104,6 +106,14 @@ const AppsContent = () => {
   }, [])
 
   const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
+  const [hasOpenedDSLConfirm, setHasOpenedDSLConfirm] = useState(false)
+  if (showDSLConfirmModal && !hasOpenedDSLConfirm) setHasOpenedDSLConfirm(true)
+  const isTemplateModalOpen = Boolean(canCreateApp && templateId && !templateDismissedRef.current)
+  const [retainedTemplateId, setRetainedTemplateId] = useState<string | null>(() =>
+    isTemplateModalOpen ? templateId : null,
+  )
+  if (isTemplateModalOpen && templateId && templateId !== retainedTemplateId)
+    setRetainedTemplateId(templateId)
 
   const handleCloseTemplateModal = useCallback(() => {
     templateDismissedRef.current = true
@@ -159,12 +169,9 @@ const AppsContent = () => {
       hideTryAppPanel()
 
       try {
-        const detail = await consoleClient.explore.apps.byAppId.get(
-          {
-            params: { app_id: currApp.app_id },
-          },
-          { context: { silent: true } },
-        )
+        const detail = await consoleClient.explore.apps.byAppId.get({
+          params: { app_id: currApp.app_id },
+        })
         currentCreateAppModeRef.current = detail.mode
         const payload = {
           ...getTemplateImportSource(detail),
@@ -199,8 +206,9 @@ const AppsContent = () => {
       <EducationExpireNotice />
       <div className="relative flex h-0 shrink-0 grow flex-col overflow-hidden bg-background-body">
         <List onCreateLearnDify={handleCreateLearnDify} onTryLearnDify={openTryAppPanel} />
-        {isShowTryAppPanel && currApp && (
+        {hasOpenedTryApp && currApp && (
           <TryApp
+            open={isShowTryAppPanel}
             appId={currApp.app_id}
             canTrial={currApp.can_trial}
             categories={currApp.categories}
@@ -211,8 +219,9 @@ const AppsContent = () => {
           />
         )}
 
-        {showDSLConfirmModal && (
+        {hasOpenedDSLConfirm && (
           <DSLConfirmModal
+            open={showDSLConfirmModal}
             versions={versions}
             onCancel={() => setShowDSLConfirmModal(false)}
             onConfirm={onConfirmDSL}
@@ -254,9 +263,10 @@ const AppsContent = () => {
           </DialogContent>
         </Dialog>
 
-        {canCreateApp && templateId && !templateDismissedRef.current && (
+        {retainedTemplateId && (
           <ImportFromMarketplaceTemplateModal
-            templateId={templateId}
+            open={isTemplateModalOpen}
+            templateId={retainedTemplateId}
             onClose={handleCloseTemplateModal}
             onConfirm={handleMarketplaceTemplateConfirm}
           />

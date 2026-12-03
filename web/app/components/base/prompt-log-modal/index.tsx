@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { useClickAway } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import Card from './card'
@@ -14,14 +14,17 @@ type PromptLogModalProps = {
 const PromptLogModal: FC<PromptLogModalProps> = ({ currentLogItem, width, onCancel }) => {
   const { t } = useTranslation(['common'])
   const ref = useRef(null)
-  const [mounted, setMounted] = useState(false)
+  const mountedRef = useRef(false)
 
   useClickAway(() => {
-    if (mounted) onCancel()
+    if (mountedRef.current) onCancel()
   }, ref)
 
   useEffect(() => {
-    setMounted(true)
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
 
   if (!currentLogItem || !currentLogItem.log) return null
@@ -38,7 +41,7 @@ const PromptLogModal: FC<PromptLogModalProps> = ({ currentLogItem, width, onCanc
       }}
       ref={ref}
     >
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular pr-5 pl-6">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
         <div className="text-base font-semibold text-text-primary">PROMPT LOG</div>
         <div className="flex items-center">
           {currentLogItem.log?.length === 1 && (
@@ -51,7 +54,7 @@ const PromptLogModal: FC<PromptLogModalProps> = ({ currentLogItem, width, onCanc
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={onCancel}
-            className="flex size-6 cursor-pointer items-center justify-center rounded-md border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-components-button-secondary-accent-border"
+            className="flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-components-button-secondary-accent-border"
           >
             <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
           </button>

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models import Dataset
 from models.agent import Agent, AgentHomeSnapshot, AgentScope, AgentSource, AgentStatus, AgentWorkingResourceStatus
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
@@ -16,7 +17,10 @@ def _service(session_factory: sessionmaker[Session]) -> module.WorkspaceResource
     return module.WorkspaceResourceCleanupService(
         session_factory=session_factory,
         apps=ConsoleAppRepository(session_factory=session_factory),
-        datasets=SQLAlchemyDatasetRepository(session_factory=session_factory),
+        datasets=SQLAlchemyDatasetRepository(
+            revoke_keys_after_commit=lambda _session, _tokens: None,
+            session_factory=session_factory,
+        ),
         agent_resources=WorkspaceResourceCleanupRepository(session_factory=session_factory),
     )
 
@@ -75,7 +79,9 @@ def test_agent_sweep_covers_all_scopes_and_retains_other_tenants(
 
 
 def test_dataset_deletion_schedules_even_without_index_configuration(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sqlite_session.add_all(
         [
@@ -84,18 +90,26 @@ def test_dataset_deletion_schedules_even_without_index_configuration(
         ]
     )
     sqlite_session.commit()
-    cleanup = Mock()
-    monkeypatch.setattr(module, "clean_dataset_task", cleanup)
-    monkeypatch.setattr(module.dataset_api_key_bindings, "delete_keys_scoped_only_to", Mock())
-    monkeypatch.setattr(module, "build_resource_access_token_cleanup_service", Mock())
+    cleanup_dispatch = Mock()
+    monkeypatch.setattr(module, "dispatch_dataset_cleanup", cleanup_dispatch)
     _service(sqlite_session_factory)._delete_dataset("target", "other-dataset")
-    cleanup.delay.assert_not_called()
+    cleanup_dispatch.assert_not_called()
+
+    def assert_committed(_cleanup: object) -> None:
+        sqlite_session.expire_all()
+        assert sqlite_session.get(Dataset, "dataset") is None
+
+    cleanup_dispatch.side_effect = assert_committed
     _service(sqlite_session_factory)._delete_dataset("target", "dataset")
-    cleanup.delay.assert_called_once()
-    assert cleanup.delay.call_args.args[:2] == ("dataset", "target")
     sqlite_session.expire_all()
     assert sqlite_session.get(Dataset, "dataset") is None
     assert sqlite_session.get(Dataset, "other-dataset") is not None
+    cleanup_dispatch.assert_called_once()
+    cleanup = cleanup_dispatch.call_args.args[0]
+    assert cleanup.id == "dataset"
+    assert cleanup.workspace_id == "target"
+    assert cleanup.indexing_technique is None
+    assert cleanup.doc_form == "text_model"
 
 
 def test_agent_collection_failure_propagates_and_retirement_can_be_retried(
@@ -283,8 +297,6 @@ def test_direct_cleanup_does_not_resolve_a_console_login(
 def test_tenant_home_snapshot_retirement_is_tenant_scoped_and_idempotent(sqlite_session: Session) -> None:
     from datetime import datetime
 
-    from services.agent.home_snapshot_service import AgentHomeSnapshotService
-
     retired_at = datetime(2026, 1, 1)
     sqlite_session.add_all(
         [
@@ -301,7 +313,7 @@ def test_tenant_home_snapshot_retirement_is_tenant_scoped_and_idempotent(sqlite_
         ]
     )
     sqlite_session.commit()
-    ids = AgentHomeSnapshotService.retire_all_for_tenant(session=sqlite_session, tenant_id="target")
+    ids = AgentWorkspaceRepository(session=sqlite_session).retire_home_snapshots_for_tenant(tenant_id="target")
     sqlite_session.commit()
     assert set(ids) == {"active", "retired"}
     active = sqlite_session.get(AgentHomeSnapshot, "active")

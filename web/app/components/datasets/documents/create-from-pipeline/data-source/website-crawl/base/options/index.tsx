@@ -59,7 +59,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
     // When the step change
     if (step !== CrawlStep.init) foldHide()
     else foldShow()
-  }, [step])
+  }, [step, foldHide, foldShow])
 
   const isRunning = step === CrawlStep.running
 
@@ -73,8 +73,9 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
       }}
     >
       <div className="flex items-center gap-x-1 px-4 py-2">
-        <div
-          className="flex grow cursor-pointer items-center gap-x-0.5 select-none"
+        <button
+          type="button"
+          className="flex grow items-center gap-x-0.5 text-start select-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={foldToggle}
         >
           <span className="system-sm-semibold-uppercase text-text-secondary">
@@ -87,7 +88,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
               cn('size-4 shrink-0 text-text-quaternary', fold && '-rotate-90'),
             )}
           />
-        </div>
+        </button>
         <Button
           variant="primary"
           onClick={form.handleSubmit}
@@ -106,13 +107,9 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
       </div>
       {!fold && (
         <div className="flex flex-col gap-3 border-t border-divider-subtle px-4 py-3">
-          {configurations.map((config, index) => {
-            const FieldComponent = BaseField({
-              initialData,
-              config,
-            })
-            return <FieldComponent key={index} form={form} />
-          })}
+          {configurations.map((config) => (
+            <BaseField key={config.variable} form={form} config={config} />
+          ))}
         </div>
       )}
     </form>

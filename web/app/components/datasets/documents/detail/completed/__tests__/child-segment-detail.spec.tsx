@@ -10,7 +10,7 @@ vi.mock('../../context', () => ({
   useDocumentContext: (select: (state: { canEdit: boolean }) => unknown) =>
     select({ canEdit: true }),
 }))
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (
     select: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
   ) => select({ fullScreen: false, toggleFullScreen: vi.fn() }),

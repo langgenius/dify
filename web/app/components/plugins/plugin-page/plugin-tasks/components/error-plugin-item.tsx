@@ -9,6 +9,7 @@ import useWorkspacePluginInstallPermission from '@/app/components/plugins/instal
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { toPluginText } from '@/app/components/plugins/install-plugin/utils'
 import { PluginSource } from '@/app/components/plugins/types'
+import { reportRequestError } from '@/app/query-error-toast'
 import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import PluginItem from './plugin-item'
 
@@ -41,7 +42,7 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,
         type: info.category as Plugin['type'],
-        category: info.category as Plugin['category'],
+        category: info.category,
         name: name!,
         org: org!,
         version: info.latest_version,
@@ -63,8 +64,8 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       }
       setInstallPayload({ uniqueIdentifier: info.latest_package_identifier, manifest })
       setShowInstallModal(true)
-    } catch {
-      // silently fail
+    } catch (error) {
+      reportRequestError(error)
     } finally {
       setIsFetching(false)
     }
@@ -129,12 +130,13 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         action={renderAction()}
         onClear={onClear}
       />
-      {showInstallModal && installPayload && canInstallPlugin && (
+      {installPayload && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={showInstallModal}
             uniqueIdentifier={installPayload.uniqueIdentifier}
             manifest={installPayload.manifest}
             onClose={() => setShowInstallModal(false)}

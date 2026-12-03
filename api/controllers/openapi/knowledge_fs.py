@@ -4,8 +4,9 @@ Each difyctl filesystem command maps to an independent custom method under the
 ``fs`` resource. Public request and response models remain independent from the
 internal KnowledgeFS product DTOs.
 
-All operations are read-only, require an OAuth account bearer with workspace
-read scope, and re-check the knowledge-space tenant boundary in the product
+All operations are read-only, require an account bearer (OAuth, or a personal
+access token whose scope includes the workspace) with workspace read scope, and
+re-check the knowledge-space tenant boundary in the product
 facade.  Deliberately indistinguishable space/path misses share one 404 code so
 callers cannot use this surface to enumerate hidden resources.
 Commands are unavailable when the server-side KnowledgeFS feature is disabled.
@@ -22,6 +23,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 from werkzeug.exceptions import NotFound
 
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
@@ -94,7 +96,8 @@ _OPEN_RESPONSE_VALUE_DESCRIPTION = (
     "Open response value. Clients must tolerate unknown future values and fall back to generic display behavior."
 )
 _READ_SECURITY_DESCRIPTION = (
-    "Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before "
+    "Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope "
+    "includes the workspace. Authentication and workspace scope are checked before "
     "request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing "
     "Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation "
     "audit events."
@@ -111,7 +114,7 @@ _CONTENT_CONTINUATION_DESCRIPTION = (
 
 _KNOWLEDGE_FS_ERROR_RESPONSES = {
     400: "Invalid Agent Knowledge Base request",
-    401: "Missing or invalid OAuth account bearer",
+    401: "Missing or invalid account bearer",
     403: "Caller lacks workspace or Agent Knowledge Base read access",
     404: "Agent Knowledge Base or entry is missing or hidden",
     409: "Requested consistency conflicts with current state",
@@ -581,6 +584,7 @@ class KnowledgeFsEntryListApi(Resource):
 
     @endpoint(
         op="knowledge_fs.ls",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="List an Agent Knowledge Base directory (ls)",
         examples=(
@@ -626,6 +630,7 @@ class KnowledgeFsEntryListApi(Resource):
 class KnowledgeFsEntryTreeApi(Resource):
     @endpoint(
         op="knowledge_fs.tree",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Traverse an Agent Knowledge Base directory (tree)",
         examples=(
@@ -675,6 +680,7 @@ class KnowledgeFsEntryTreeApi(Resource):
 class KnowledgeFsEntryContentSearchApi(Resource):
     @endpoint(
         op="knowledge_fs.grep",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Search Agent Knowledge Base content (grep)",
         examples=(
@@ -724,6 +730,7 @@ class KnowledgeFsEntryContentSearchApi(Resource):
 class KnowledgeFsEntrySearchApi(Resource):
     @endpoint(
         op="knowledge_fs.find",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Find Agent Knowledge Base entries (find)",
         examples=(
@@ -776,6 +783,7 @@ class KnowledgeFsEntryCompareApi(Resource):
 
     @endpoint(
         op="knowledge_fs.diff",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Compare two Agent Knowledge Base entries (diff)",
         examples=(
@@ -826,6 +834,7 @@ class KnowledgeFsEntryCompareApi(Resource):
 class KnowledgeFsEntryReadContentApi(Resource):
     @endpoint(
         op="knowledge_fs.cat",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Read Agent Knowledge Base entry content (cat)",
         examples=(
@@ -874,6 +883,7 @@ class KnowledgeFsEntryReadContentApi(Resource):
 class KnowledgeFsEntryInspectApi(Resource):
     @endpoint(
         op="knowledge_fs.stat",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Inspect an Agent Knowledge Base entry (stat)",
         examples=(

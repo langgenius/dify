@@ -12,7 +12,7 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
@@ -44,6 +44,13 @@ function WorkspaceSwitchControls({
   onSortChange: (value: WorkspaceSort) => void
 }) {
   const { t } = useTranslation(['common', 'navigation'])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus()
+  }, [searchOpen])
+
   const sortMenuLabel = t(($) => $['mainNav.workspace.sort.openMenu'], {
     ns: 'navigation',
   })
@@ -63,7 +70,7 @@ function WorkspaceSwitchControls({
   ]
 
   return (
-    <Collapsible>
+    <Collapsible open={searchOpen} onOpenChange={setSearchOpen}>
       <div className="flex items-start gap-0.5 py-1 ps-3 pe-2">
         <div className="flex min-w-0 flex-1 items-center justify-center py-1">
           <span
@@ -122,10 +129,10 @@ function WorkspaceSwitchControls({
       <CollapsiblePanel>
         <div className="px-2 pt-0.5 pb-2">
           <SearchInput
+            ref={searchInputRef}
             value={searchText}
             onValueChange={onSearchTextChange}
             placeholder={t(($) => $['mainNav.workspace.searchPlaceholder'], { ns: 'navigation' })}
-            autoFocus
           />
         </div>
       </CollapsiblePanel>
@@ -211,7 +218,7 @@ export function WorkspaceSwitcher({
                     type="button"
                     aria-current={workspace.current ? 'true' : undefined}
                     title={workspaceName}
-                    className="group flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+                    className="group flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
                     onClick={() => {
                       onSwitchWorkspace(workspace.id)
                     }}

@@ -8,12 +8,17 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
+import { useDebounceFn } from 'ahooks'
 import dynamic from 'next/dynamic'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
-import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/hooks'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import {
+  MARKETPLACE_PANEL_CACHE_OPTIONS,
+  useMarketplacePlugins,
+} from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import PluginList from '@/app/components/workflow/block-selector/marketplace-plugin/list'
 import { useGetLanguage } from '@/context/i18n'
@@ -42,7 +47,7 @@ const NotFoundWarn = (props: { title: string; description: ReactNode }) => {
       <InfotipTrigger
         aria-label={title}
         iconVariant="warning"
-        iconSize="large"
+        size="lg"
         className="text-text-destructive"
       />
       <InfotipContent className="w-45">
@@ -80,7 +85,7 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
       provider.declaration.identity.name.toLowerCase().includes(query.toLowerCase()),
     )
   }, [query, providers.data])
-  const { strategyStatus, refetch: refetchStrategyInfo } = useStrategyInfo(
+  const { strategyStatus } = useStrategyInfo(
     value?.agent_strategy_provider_name,
     value?.agent_strategy_name,
   )
@@ -106,29 +111,31 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
   const selectedProvider = providers.data?.find(
     (provider) => provider.declaration.identity.name === value?.agent_strategy_provider_name,
   )
-  const icon = selectedProvider?.declaration.identity.icon
-    ? getIconUrl(selectedProvider.declaration.identity.icon)
-    : undefined
+  const identity = selectedProvider?.declaration.identity
   const { t } = useTranslation(['workflowAgent'])
 
   const wrapElemRef = useRef<HTMLDivElement>(null)
 
-  const { queryPluginsWithDebounced: fetchPlugins, plugins: marketplacePlugins = [] } =
-    useMarketplacePlugins()
+  // The marketplace list follows the last non-empty search, 500 ms after typing stops.
+  const [marketplaceQueryText, setMarketplaceQueryText] = useState<string>()
+  const { run: searchMarketplace } = useDebounceFn(setMarketplaceQueryText, { wait: 500 })
+  const { data: marketplacePluginsData } = useMarketplacePlugins(
+    marketplaceQueryText === undefined
+      ? undefined
+      : { query: marketplaceQueryText, category: PluginCategoryEnum.agent },
+    { keepPreviousResults: false, ...MARKETPLACE_PANEL_CACHE_OPTIONS },
+  )
   const notInstalledPlugins = useMemo(() => {
     const installedPluginIds = new Set((providers.data ?? []).map((provider) => provider.plugin_id))
-    return marketplacePlugins.filter((plugin) => !installedPluginIds.has(plugin.plugin_id))
-  }, [marketplacePlugins, providers.data])
+    return (marketplacePluginsData?.pages.flatMap((page) => page.plugins) ?? []).filter(
+      (plugin) => !installedPluginIds.has(plugin.plugin_id),
+    )
+  }, [marketplacePluginsData, providers.data])
 
   useEffect(() => {
     if (!marketplace) return
-    if (query) {
-      fetchPlugins({
-        query,
-        category: PluginCategoryEnum.agent,
-      })
-    }
-  }, [marketplace, fetchPlugins, query])
+    if (query) searchMarketplace(query)
+  }, [marketplace, searchMarketplace, query])
 
   const pluginRef = useRef<ListRef>(null)
 
@@ -137,14 +144,13 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
       <PopoverTrigger
         render={
           <div className="flex h-8 w-full items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 select-none hover:bg-state-base-hover-alt">
-            {icon && (
+            {value && (
               <div className="flex size-6 items-center justify-center">
-                <img
-                  src={icon}
-                  width={20}
-                  height={20}
-                  className="rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge"
-                  alt=""
+                <PluginIdentityIcon
+                  size={20}
+                  src={identity?.icon ? getIconUrl(identity.icon) : undefined}
+                  darkSrc={identity?.icon_dark ? getIconUrl(identity.icon_dark) : undefined}
+                  category="agent-strategy"
                 />
               </div>
             )}
@@ -159,7 +165,7 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
               {value?.agent_strategy_label ||
                 t(($) => $['nodes.agent.strategy.selectTip'], { ns: 'workflowAgent' })}
             </p>
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ms-auto flex items-center gap-1">
               {showInstallButton && value?.plugin_unique_identifier && (
                 <InstallPluginButton
                   onClick={(e) => e.stopPropagation()}
@@ -202,9 +208,6 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
                       </p>
                     </div>
                   }
-                  onChange={() => {
-                    refetchStrategyInfo()
-                  }}
                 />
               )}
             </div>

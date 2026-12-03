@@ -1,4 +1,3 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { RAGPipelineVariables } from '@/models/pipeline'
@@ -133,7 +132,7 @@ function renderMain(
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: { isWorkflowDataLoaded: true, knowledgeName: 'Documentation' },
     },
   )
@@ -185,7 +184,6 @@ it.each([
             }),
           }),
         }),
-        expect.anything(),
       )
     } else {
       expect(api.saveDraft).not.toHaveBeenCalled()
@@ -272,10 +270,10 @@ it('exports the pipeline with secrets only after confirmation and downloads the 
   await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('button', { name: 'workflow.env.export.export' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  expect(api.exportPipeline).toHaveBeenCalledExactlyOnceWith(
-    { params: { pipeline_id: 'pipeline-1' }, query: { include_secret: 'true' } },
-    { context: { silent: true } },
-  )
+  expect(api.exportPipeline).toHaveBeenCalledExactlyOnceWith({
+    params: { pipeline_id: 'pipeline-1' },
+    query: { include_secret: 'true' },
+  })
   expect(downloads).toHaveLength(1)
   expect(downloads[0]!.filename).toBe('Documentation.pipeline')
   expect(await downloads[0]!.blob.text()).toBe('kind: rag_pipeline')

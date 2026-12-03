@@ -30,7 +30,8 @@ import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import AppCard from '../app-card'
-import Sidebar, { AppCategories, AppCategoryLabel } from './sidebar'
+import { AppCategories } from './constants'
+import Sidebar, { AppCategoryLabel } from './sidebar'
 
 const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
 
@@ -67,7 +68,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   }
 
   const [currentType, setCurrentType] = useState<AppType[]>([])
-  const [currCategory, setCurrCategory] = useState<AppCategories | string>(allCategoriesEn)
+  const [currCategory, setCurrCategory] = useState<string>(allCategoriesEn)
 
   const { data, isLoading } = useQuery(
     consoleQuery.explore.apps.get.queryOptions({
@@ -130,6 +131,10 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
 
   const [currApp, setCurrApp] = React.useState<RecommendedAppResponse | null>(null)
   const [previewApp, setPreviewApp] = React.useState<RecommendedAppResponse | null>(null)
+  const [retainedPreviewApp, setRetainedPreviewApp] = React.useState<RecommendedAppResponse | null>(
+    null,
+  )
+  if (previewApp && previewApp !== retainedPreviewApp) setRetainedPreviewApp(previewApp)
   const [isShowCreateModal, setIsShowCreateModal] = React.useState(false)
   const createNameRef = React.useRef<HTMLInputElement>(null)
   const [showDSLConfirmModal, setShowDSLConfirmModal] = React.useState(false)
@@ -144,10 +149,9 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     try {
       const detail = await queryClient.query({
         ...consoleQuery.explore.apps.byAppId.get.queryOptions({
-          context: { silent: true },
+          meta: { errorToast: false },
           input: { params: { app_id: currApp.app_id } },
         }),
-        staleTime: 0,
       })
       if (
         !canCreateTemplate(detail.mode) ||
@@ -350,25 +354,25 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
           )}
         </DialogContent>
       </Dialog>
-      {showDSLConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={() => setShowDSLConfirmModal(false)}
-          onConfirm={onConfirmDSL}
-          confirmLoading={isFetching}
-        />
-      )}
-      {previewApp && (
+      <DSLConfirmModal
+        open={showDSLConfirmModal}
+        versions={versions}
+        onCancel={() => setShowDSLConfirmModal(false)}
+        onConfirm={onConfirmDSL}
+        confirmLoading={isFetching}
+      />
+      {retainedPreviewApp && (
         <TryApp
-          appId={previewApp.app_id}
-          canTrial={previewApp.can_trial}
-          categories={previewApp.categories}
-          templateName={previewApp.app?.name}
-          templateMode={previewApp.app?.mode}
-          canCreate={canCreateTemplate(previewApp.app?.mode)}
+          open={Boolean(previewApp)}
+          appId={retainedPreviewApp.app_id}
+          canTrial={retainedPreviewApp.can_trial}
+          categories={retainedPreviewApp.categories}
+          templateName={retainedPreviewApp.app?.name}
+          templateMode={retainedPreviewApp.app?.mode}
+          canCreate={canCreateTemplate(retainedPreviewApp.app?.mode)}
           onClose={() => setPreviewApp(null)}
           onCreate={() => {
-            setCurrApp(previewApp)
+            setCurrApp(retainedPreviewApp)
             setPreviewApp(null)
             setIsShowCreateModal(true)
           }}

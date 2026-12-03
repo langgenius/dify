@@ -20,27 +20,27 @@ import { Workflow } from '@/app/components/workflow'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { useCollaboration } from '@/app/components/workflow/collaboration/hooks/use-collaboration'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store'
+import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useInspectVarsCrudCommon as useInspectVarsCrud } from '@/app/components/workflow/hooks/use-inspect-vars-crud-common'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import HumanInputMigrationProvider from '@/app/components/workflow/nodes/human-input-v2/migration/provider'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
-import { fetchWorkflowDraft } from '@/service/workflow'
+import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { useDSLByCanEdit } from '../hooks/use-DSL'
-import { useGetRunAndTraceUrl } from '../hooks/use-get-run-and-trace-url'
 import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
 import { useWorkflowRunByCanEdit } from '../hooks/use-workflow-run'
-import { useWorkflowStartRunByCanEdit } from '../hooks/use-workflow-start-run'
+import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
 import WorkflowChildren from './workflow-children'
+import WorkflowPanel from './workflow-panel'
 
 type WorkflowMainProps = Pick<WorkflowProps, 'nodes' | 'edges' | 'viewport'>
 type WorkflowDataUpdatePayload = Pick<
@@ -77,8 +77,10 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     () => ({
       getState: () => ({
         getNodes: () => reactFlow.getNodes(),
+        // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
         setNodes: (nodesToSet: Node[]) => reactFlow.setNodes(nodesToSet),
         getEdges: () => reactFlow.getEdges(),
+        // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
         setEdges: (edgesToSet: Edge[]) => reactFlow.setEdges(edgesToSet),
       }),
     }),
@@ -106,6 +108,12 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     isConnected,
     isEnabled: isCollaborationEnabled,
   } = useCollaboration(appId || '', appACLCapabilities.canEdit, reactFlowStore)
+  const isCollaborationGraphLoading =
+    isCollaborationEnabled &&
+    (collaborationGraphState.appId !== appId || !collaborationGraphState.isReady)
+  const loadingPanelInset = useStore((state) =>
+    isCollaborationGraphLoading ? state.rightPanelWidth : undefined,
+  )
   const myUserId = useMemo(
     () => (isCollaborationEnabled && isConnected ? 'current-user' : null),
     [isCollaborationEnabled, isConnected],
@@ -197,7 +205,11 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
           nextEnvSecrets[environmentVariable.id] =
             environmentVariable.value === HIDDEN_SECRET_VALUE
               ? envSecrets[environmentVariable.id] || HIDDEN_SECRET_VALUE
-              : String(environmentVariable.value)
+              : typeof environmentVariable.value === 'string' ||
+                  typeof environmentVariable.value === 'number' ||
+                  typeof environmentVariable.value === 'boolean'
+                ? String(environmentVariable.value)
+                : JSON.stringify(environmentVariable.value)
           return { ...environmentVariable, value: HIDDEN_SECRET_VALUE }
         })
         setEnvSecrets(nextEnvSecrets)
@@ -264,7 +276,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         const updateGeneration = ++varsUpdateGenerationRef.current
         const syncRequest = varsUpdateSyncRequestRef.current
         try {
-          const response = await fetchWorkflowDraft(`/apps/${appId}/workflows/draft`)
+          const response = await fetchAppWorkflowDraft(appId)
           const snapshot = { generation: updateGeneration, response, syncRequest }
           if (
             !varsUpdateLatestSuccessfulRef.current ||
@@ -299,7 +311,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
           }
 
           try {
-            const response = await fetchWorkflowDraft(`/apps/${appId}/workflows/draft`)
+            const response = await fetchAppWorkflowDraft(appId)
             const snapshot = { generation: updateGeneration, response, syncRequest }
             if (
               !varsUpdateLatestSuccessfulRef.current ||
@@ -332,7 +344,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
     const unsubscribe = collaborationManager.onWorkflowUpdate(async () => {
       try {
-        const response = await fetchWorkflowDraft(`/apps/${appId}/workflows/draft`)
+        const response = await fetchAppWorkflowDraft(appId)
 
         if (response.hash)
           workflowStore.getState().setSyncWorkflowDraftHash(response.hash, response.graph)
@@ -430,9 +442,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowTriggerWebhookRunInWorkflow,
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
-  } = useWorkflowStartRunByCanEdit(appACLCapabilities.canEdit)
+  } = useWorkflowStartRun(handleRun, doSyncWorkflowDraft)
   const availableNodesMetaData = useWorkflowNodeCatalog()
-  const { getWorkflowRunAndTraceUrl } = useGetRunAndTraceUrl()
   const { exportCheck, handleExportDSL, isExporting } = useDSLByCanEdit(appACLCapabilities.canEdit)
 
   const fileSettings = useFeatures((state) => state.features.file)
@@ -473,7 +484,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       handleWorkflowTriggerPluginRunInWorkflow,
       handleWorkflowRunAllTriggersInWorkflow,
       availableNodesMetaData,
-      getWorkflowRunAndTraceUrl,
       exportCheck,
       handleExportDSL,
       isExporting,
@@ -517,7 +527,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
-    getWorkflowRunAndTraceUrl,
     exportCheck,
     handleExportDSL,
     isExporting,
@@ -553,54 +562,55 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
             cursors={filteredCursors}
             myUserId={myUserId}
             onlineUsers={onlineUsers}
+            sidePanel={<WorkflowPanel />}
           >
             <WorkflowChildren />
+            {isCollaborationGraphLoading && (
+              <div
+                data-testid="collaboration-graph-loading"
+                className={cn(
+                  'absolute inset-0 flex items-start justify-center pt-16 transition-[opacity,visibility] delay-300 duration-150 motion-reduce:duration-0 starting:invisible starting:opacity-0',
+                  !joinFailure && 'cursor-wait',
+                )}
+                style={{ paddingInlineEnd: loadingPanelInset }}
+              >
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-3 py-2 system-xs-medium text-text-secondary shadow-lg backdrop-blur-[5px]"
+                >
+                  {joinFailure ? (
+                    <>
+                      <span>
+                        {joinFailure === 'denied'
+                          ? t(($) => $['collaboration.joinDenied'], { ns: 'workflow' })
+                          : t(($) => $['collaboration.joinUnavailable'], { ns: 'workflow' })}
+                      </span>
+                      {joinFailure !== 'session_unavailable' && (
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          onClick={() => window.location.reload()}
+                        >
+                          {t(($) => $['collaboration.reloadPage'], { ns: 'workflow' })}
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-loader-4-line size-4 animate-spin text-text-accent motion-reduce:animate-none"
+                      />
+                      <span>{t(($) => $['common.syncingData'], { ns: 'workflow' })}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </Workflow>
         </HumanInputMigrationProvider>
       </HooksStoreContextProvider>
-      {isCollaborationEnabled &&
-        (collaborationGraphState.appId !== appId || !collaborationGraphState.isReady) && (
-          <div
-            data-testid="collaboration-graph-loading"
-            className={cn(
-              'absolute inset-0 z-50 flex items-center justify-center',
-              !joinFailure && 'cursor-wait',
-            )}
-          >
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-3 py-2 system-xs-medium text-text-secondary shadow-lg backdrop-blur-[5px]"
-            >
-              {joinFailure ? (
-                <>
-                  <span>
-                    {joinFailure === 'denied'
-                      ? t(($) => $['collaboration.joinDenied'], { ns: 'workflow' })
-                      : t(($) => $['collaboration.joinUnavailable'], { ns: 'workflow' })}
-                  </span>
-                  {joinFailure !== 'session_unavailable' && (
-                    <Button
-                      size="small"
-                      variant="secondary"
-                      onClick={() => window.location.reload()}
-                    >
-                      {t(($) => $['collaboration.reloadPage'], { ns: 'workflow' })}
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="i-ri-loader-4-line size-4 animate-spin text-text-accent motion-reduce:animate-none"
-                  />
-                  <span>{t(($) => $['common.syncingData'], { ns: 'workflow' })}</span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
     </div>
   )
 }

@@ -12,10 +12,10 @@ import {
 } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
-import { API_PREFIX } from '@/config'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -34,6 +34,7 @@ type Props = Readonly<{
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   className?: string
+  onDelete?: () => void
   plugin: PluginDetail
 }>
 
@@ -41,6 +42,7 @@ const PluginItem: FC<Props> = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   className,
+  onDelete,
   plugin,
 }) => {
   const { t } = useTranslation(['plugin'])
@@ -49,12 +51,10 @@ const PluginItem: FC<Props> = ({
     v.selectedItem?.type === 'plugin' ? v.selectedItem.id : undefined,
   )
   const setSelectedItem = usePluginPageContext((v) => v.setSelectedItem)
-  const { refreshPluginList } = useRefreshPluginList()
 
   const {
     source,
     tenant_id,
-    installation_id,
     plugin_unique_identifier,
     meta,
     plugin_id,
@@ -98,22 +98,11 @@ const PluginItem: FC<Props> = ({
     return status === 'deleted' && !!deprecated_reason
   }, [status, deprecated_reason])
 
-  const handleDelete = useCallback(() => {
-    refreshPluginList({ category } as any)
-  }, [category, refreshPluginList])
-
   const getValueFromI18nObject = useRenderI18nObject()
   const title = getValueFromI18nObject(label)
   const titleId = React.useId()
   const descriptionText = getValueFromI18nObject(description)
   const marketplace = useMarketplace()
-  const iconFileName = theme === 'dark' && icon_dark ? icon_dark : icon
-  const iconSrc = iconFileName
-    ? iconFileName.startsWith('http')
-      ? iconFileName
-      : `${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenant_id}&filename=${iconFileName}`
-    : ''
-
   return (
     <div
       className={cn(
@@ -128,7 +117,7 @@ const PluginItem: FC<Props> = ({
       <button
         type="button"
         aria-labelledby={titleId}
-        className="absolute inset-0 z-10 cursor-pointer rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="absolute inset-0 z-10 rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
         onClick={() => setSelectedItem({ type: 'plugin', id: plugin.plugin_id })}
       />
       <div
@@ -139,17 +128,12 @@ const PluginItem: FC<Props> = ({
       >
         {/* Header */}
         <div className="flex">
-          <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl border border-components-panel-border-subtle">
-            <img
-              className="size-full"
-              decoding="async"
-              height={40}
-              loading="lazy"
-              src={iconSrc}
-              alt=""
-              width={40}
-            />
-          </div>
+          <PluginIdentityIcon
+            size={40}
+            src={getWorkspacePluginIconUrl(icon, tenant_id)}
+            darkSrc={getWorkspacePluginIconUrl(icon_dark, tenant_id)}
+            category={category}
+          />
           <div className="ms-3 w-0 grow">
             <div className="flex h-5 items-center">
               <div id={titleId} className="min-w-0">
@@ -200,15 +184,13 @@ const PluginItem: FC<Props> = ({
               <div className="pointer-events-none absolute inset-e-0 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
                 <Action
                   pluginUniqueIdentifier={plugin_unique_identifier}
-                  installationId={installation_id}
                   author={author}
                   pluginName={name}
-                  usedInApps={5}
                   isShowFetchNewVersion={canUpdatePlugin && source === PluginSource.github}
                   isShowInfo={source === PluginSource.github}
                   isShowDelete={canDeletePlugin}
                   meta={meta}
-                  onDelete={handleDelete}
+                  onDelete={onDelete}
                   category={category}
                 />
               </div>

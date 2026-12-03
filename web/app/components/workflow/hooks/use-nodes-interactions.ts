@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { getConnectedEdges, getOutgoers, useReactFlow } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { consoleQuery } from '@/service/console'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import {
@@ -49,24 +50,26 @@ import { useNodeIterationInteractions } from '../nodes/iteration/use-interaction
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { useNodeLoopInteractions } from '../nodes/loop/use-interactions'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, ControlMode, isTriggerNode } from '../types'
 import {
-  generateNewNode,
-  genNewNodeTitleFromOld,
-  getNestedNodePosition,
-  getNodeCatalogType,
-  getNodeCustomTypeByNodeDataType,
-  getNodesConnectedSourceOrTargetHandleIdsMap,
-  getNodesWithSameDefaultDataType,
-  getTopLeftNodePosition,
   isClipboardEdgeStructurallyValid,
   isClipboardNodeStructurallyValid,
   isClipboardValueCompatibleWithDefault,
   readWorkflowClipboard,
   sanitizeClipboardValueByDefault,
   writeWorkflowClipboard,
-} from '../utils'
+} from '../utils/clipboard'
+import {
+  generateNewNode,
+  genNewNodeTitleFromOld,
+  getNestedNodePosition,
+  getNodeCatalogType,
+  getNodeCustomTypeByNodeDataType,
+  getNodesWithSameDefaultDataType,
+  getTopLeftNodePosition,
+} from '../utils/node'
+import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../utils/workflow'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
 import { useAutoGenerateWebhookUrl } from './use-auto-generate-webhook-url'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
@@ -174,7 +177,6 @@ export const useNodesInteractions = () => {
   const isChatflow = useAtomValue(isChatflowAtom)
   const { data: appDslVersion = '' } = useQuery(
     consoleQuery.appDslVersion.get.queryOptions({
-      staleTime: Infinity,
       select: (data) => data.app_dsl_version,
     }),
   )
@@ -190,10 +192,7 @@ export const useNodesInteractions = () => {
   const { handleNodeIterationChildDrag, handleNodeIterationChildrenCopy } =
     useNodeIterationInteractions()
   const { handleNodeLoopChildDrag, handleNodeLoopChildrenCopy } = useNodeLoopInteractions()
-  const dragNodeStartPosition = useRef({ x: 0, y: 0 } as {
-    x: number
-    y: number
-  })
+  const dragNodeStartPosition = useRef({ x: 0, y: 0 })
   const { nodesMap: nodesMetaDataMap } = useNodesMetaData()
 
   const { saveStateToHistory, undo, redo } = useWorkflowHistory()
@@ -485,7 +484,7 @@ export const useNodesInteractions = () => {
       })
       setEdges(newEdges, false)
     },
-    [collaborativeWorkflow],
+    [collaborativeWorkflow, workflowStore],
   )
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
@@ -575,13 +574,7 @@ export const useNodesInteractions = () => {
         nodeId: targetNode?.id,
       })
     },
-    [
-      getNodesReadOnly,
-      collaborativeWorkflow,
-      workflowStore,
-      handleSyncWorkflowDraft,
-      saveStateToHistory,
-    ],
+    [getNodesReadOnly, collaborativeWorkflow, handleSyncWorkflowDraft, saveStateToHistory],
   )
 
   const handleNodeConnectStart = useCallback<OnConnectStart>(
@@ -1107,7 +1100,7 @@ export const useNodesInteractions = () => {
           )
         }
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -1269,7 +1262,7 @@ export const useNodesInteractions = () => {
             [...nodes, newNode],
           )
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -2121,6 +2114,14 @@ export const useNodesInteractions = () => {
     })
 
     nodesToPaste.forEach((node, index) => {
+      if (isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding) {
+        // The new node receives its own binding epoch when its draft is saved.
+        node.data.agent_binding = { ...node.data.agent_binding, binding_epoch: undefined }
+        delete node.data._externalSingleRunExecutionId
+        delete node.data._externalSingleRunCreatedAt
+        delete node.data._singleRunningStatus
+        delete node.data._isSingleRun
+      }
       const remappedNode = getNodeUsedVars(node).reduce((currentNode, selector) => {
         if (!Array.isArray(selector) || !selector.length) return currentNode
         const mappedNodeId = idMapping[selector[0]!]
@@ -2405,7 +2406,7 @@ export const useNodesInteractions = () => {
       }
     })
 
-    const outgoers = getOutgoers(selectedNode as Node, nodes as Node[], edges)
+    const outgoers = getOutgoers(selectedNode, nodes as Node[], edges)
     for (let currIdx = 0; currIdx < outgoers.length; currIdx++) {
       const node = outgoers[currIdx]
       const outgoersForNode = getOutgoers(node!, nodes as Node[], edges)

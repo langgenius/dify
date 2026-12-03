@@ -3,7 +3,7 @@ import type { PluginPageTab } from '../../context'
 import type { FilterState } from '../../filter-management'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
@@ -49,12 +49,10 @@ function renderEmpty({
 } = {}) {
   const initialFilters: FilterState = { categories: [], tags: [], searchQuery: '', ...filters }
   function Caller() {
-    const containerRef = useRef<HTMLDivElement>(null)
     const [activeTab, setActiveTab] = useState<PluginPageTab>('plugins')
     const [customOpen, setCustomOpen] = useState(false)
     const value = useMemo(
       () => ({
-        containerRef,
         selectedItem: undefined,
         setSelectedItem: () => {},
         filters: initialFilters,

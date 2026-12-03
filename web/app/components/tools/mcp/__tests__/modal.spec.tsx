@@ -81,6 +81,11 @@ mockEmojiData()
 describe('MCP server configuration', () => {
   it('submits a new server with defaults and the uploaded icon id, then closes', async () => {
     const { user, onConfirm, onHide } = setup()
+    const icon = screen.getByRole('button', { name: 'tools.mcp.modal.changeIcon' })
+    const glyph = icon.querySelector('.i-custom-vender-other-mcp')
+    expect(glyph).toBeVisible()
+    expect(glyph?.parentElement).toHaveStyle({ background: '#6366F1' })
+    expect(glyph).toHaveStyle({ color: '#000' })
     expect(submitButton()).toBeDisabled()
     await fillRequiredFields(user)
     await waitFor(() => expect(submitButton()).toBeEnabled())
@@ -89,7 +94,7 @@ describe('MCP server configuration', () => {
     expect(request).toHaveBeenCalledWith(
       expect.stringContaining('/remote-files/upload'),
       expect.anything(),
-      expect.objectContaining({ silent: true }),
+      expect.any(Object),
     )
     expect(request.mock.calls[0]?.[2]?.request?.method).toBe('POST')
     expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({

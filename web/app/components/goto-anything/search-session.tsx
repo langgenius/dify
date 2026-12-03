@@ -27,6 +27,7 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
 import { useGetLanguage } from '@/context/i18n'
 import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
@@ -34,6 +35,7 @@ import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { useMarketplace, useMarketplacePluginSearch } from '@/features/marketplace/client'
 import { usePathname, useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { isImeComposing } from '@/utils/ime'
 import { createActions, getActionSearchTerm, matchAction } from './actions'
 import { agentSearchQueryOptions } from './actions/agent'
 import { appSearchQueryOptions } from './actions/app'
@@ -270,7 +272,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
   )
   const pluginSearchQuery = useMarketplacePluginSearch(debouncedSearchTerm, {
     enabled: pluginSearchEnabled,
-    select: (plugins) => parsePluginSearchResults(plugins, defaultLocale),
+    select: (plugins) => parsePluginSearchResults(plugins.map(toPluginCard), defaultLocale),
   })
   const skillSearchQuery = useQuery(
     skillSearchQueryOptions(debouncedSearchTerm, {
@@ -401,8 +403,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
   }
 
   function handleKeyDownCapture(event: KeyboardEvent<HTMLElement>) {
-    // oxlint-disable-next-line typescript/no-deprecated -- Safari reports IME composition through keyCode 229.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isImeComposing(event)) return
     if (event.target !== inputRef.current) return
 
     if (event.key === 'Escape' && surface === 'drawer' && term) {

@@ -2,7 +2,7 @@ import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { AppSourceType } from '@/service/share'
-import { useResultRunState } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 
 const { stopChatMessageRespondingMock, stopWorkflowMessageMock, updateFeedbackMock } = vi.hoisted(
   () => ({
@@ -25,7 +25,7 @@ vi.mock('@/service/share', async () => {
   }
 })
 
-describe('useResultRunState', () => {
+describe('useResultRun', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     window.history.replaceState({}, '', '/')
@@ -39,7 +39,7 @@ describe('useResultRunState', () => {
     const notify = vi.fn()
     const onRunControlChange = vi.fn()
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appId: 'app-1',
         appSourceType: AppSourceType.webApp,
         controlStopResponding: 0,
@@ -74,7 +74,6 @@ describe('useResultRunState', () => {
       'task-1',
       AppSourceType.webApp,
       'app-1',
-      { silent: true },
     )
     expect(controller.signal.aborted).toBe(true)
   })
@@ -88,7 +87,7 @@ describe('useResultRunState', () => {
         isWorkflow ? '/workflow/stop-test' : '/completion/stop-test',
       )
       const scope = captureAppAccessScope()
-      const error = new Response(null, { status: 403 })
+      const error = new Error('IP access denied')
       const stop = isWorkflow ? stopWorkflowMessageMock : stopChatMessageRespondingMock
       stop.mockImplementationOnce(async () => {
         handleAppAccessError(403, { code: 'ip_access_denied' }, scope, error)
@@ -96,7 +95,7 @@ describe('useResultRunState', () => {
       })
       const notify = vi.fn()
       const { result } = renderHook(() =>
-        useResultRunState({
+        useResultRun({
           appSourceType: AppSourceType.webApp,
           isWorkflow,
           notify,
@@ -132,7 +131,7 @@ describe('useResultRunState', () => {
     const notify = vi.fn()
     const onRunControlChange = vi.fn()
     const { result, unmount } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.webApp,
         isWorkflow: false,
         notify,
@@ -189,7 +188,7 @@ describe('useResultRunState', () => {
     const scope = captureAppAccessScope()
     const notify = vi.fn()
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.webApp,
         isWorkflow: true,
         notify,
@@ -213,7 +212,7 @@ describe('useResultRunState', () => {
     const onRunControlChange = vi.fn()
     const { result, rerender } = renderHook(
       ({ controlStopResponding }) =>
-        useResultRunState({
+        useResultRun({
           appId: 'app-2',
           appSourceType: AppSourceType.installedApp,
           controlStopResponding,
@@ -270,7 +269,7 @@ describe('useResultRunState', () => {
   it('should stop workflow requests through the workflow stop API', async () => {
     const notify = vi.fn()
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appId: 'app-3',
         appSourceType: AppSourceType.installedApp,
         controlStopResponding: 0,
@@ -292,7 +291,6 @@ describe('useResultRunState', () => {
       'task-3',
       AppSourceType.installedApp,
       'app-3',
-      { silent: true },
     )
   })
 
@@ -301,7 +299,7 @@ describe('useResultRunState', () => {
     stopChatMessageRespondingMock.mockRejectedValueOnce('stop failed')
 
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.webApp,
         controlStopResponding: 0,
         isWorkflow: false,
@@ -328,7 +326,6 @@ describe('useResultRunState', () => {
       'task-4',
       AppSourceType.webApp,
       '',
-      { silent: true },
     )
     expect(notify).toHaveBeenCalledWith({
       type: 'error',
@@ -342,7 +339,7 @@ describe('useResultRunState', () => {
     stopWorkflowMessageMock.mockRejectedValueOnce(new Error('workflow stop failed'))
 
     const { result } = renderHook(() =>
-      useResultRunState({
+      useResultRun({
         appSourceType: AppSourceType.installedApp,
         controlStopResponding: 0,
         isWorkflow: true,
@@ -363,7 +360,6 @@ describe('useResultRunState', () => {
       'task-5',
       AppSourceType.installedApp,
       '',
-      { silent: true },
     )
     expect(notify).toHaveBeenCalledWith({
       type: 'error',

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, override
 
 from pydantic import ValidationError
 
+from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import build_dify_model_access
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError
@@ -25,7 +26,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.rerank_entities import RerankResult
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
-from graphon.variables import ArrayFileSegment, FileSegment, StringSegment
+from graphon.variables import ArrayFileSegment, FileSegment, SecretSegment, StringSegment
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from graphon.variables.template_resolution import convert_template
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
@@ -204,6 +205,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
 
     @override
     def _run(self) -> NodeRunResult:
+        """Return failed node results for moderation errors without performing unfiltered retrieval."""
         started_at = time.perf_counter()
         usage = LLMUsage.empty_usage()
         try:
@@ -252,7 +254,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
                 metadata=self._usage_metadata(usage),
                 llm_usage=usage,
             )
-        except KnowledgeFSRetrievalV2NodeError as exc:
+        except (KnowledgeFSRetrievalV2NodeError, ModerationInvocationError) as exc:
             logger.warning("KnowledgeFS v2 retrieval failed: %s", exc)
             return NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
@@ -274,7 +276,10 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         }
 
     def _resolve_query(self) -> str:
-        """Return the bound query text, or an empty string when the node relies on query images."""
+        """Read a string or secret query without mutating the pool; absent text returns an empty string.
+
+        Unsupported types and queries exceeding 16,000 characters raise a configuration error.
+        """
 
         selector = self._node_data.query_variable_selector
         if not selector:
@@ -282,7 +287,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         variable = self.runtime_state.variable_pool.get(selector)
         if variable is None:
             return ""
-        if not isinstance(variable, StringSegment):
+        if not isinstance(variable, (StringSegment, SecretSegment)):
             raise KnowledgeFSRetrievalConfigurationError("Agent Knowledge Base query variable must be a string")
         query = variable.value.strip()
         if len(query) > 16_000:
@@ -508,6 +513,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         run_context: DifyRunContext,
         query: str,
     ) -> KnowledgeFSAutomaticMetadataFilterOutcome:
+        """Resolve filters without downgrading moderation failure to unfiltered retrieval."""
         model_config = self._node_data.metadata_model_config
         if model_config is None:
             raise KnowledgeFSRetrievalConfigurationError(
@@ -534,7 +540,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
                 query=query,
                 field_names=field_names,
             )
-        except KnowledgeFSRetrievalV2NodeError:
+        except (KnowledgeFSRetrievalV2NodeError, ModerationInvocationError):
             raise
         except Exception:
             # Match the legacy node: an LLM or parsing failure degrades to unfiltered retrieval

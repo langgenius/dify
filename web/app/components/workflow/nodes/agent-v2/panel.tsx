@@ -7,6 +7,7 @@ import type { AgentRosterNodeData } from '../../block-selector/types'
 import type { NodePanelProps } from '../../types'
 import type { AgentV2NodeType } from './types'
 import type { AgentOutputTypeOptionValue } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
+import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation } from '@tanstack/react-query'
@@ -21,21 +22,24 @@ import {
   extractAgentOutputNames,
   replaceAgentOutputName,
 } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
-import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
+import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
+import { useWorkflow } from '@/app/components/workflow/hooks/use-workflow'
+import { useStore } from '@/app/components/workflow/store/workflow'
+import { AgentRosterConfigurationPanel } from '@/features/agent-v2/agent-editor/roster-panel'
+import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/workflow-panel'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import { consoleQuery } from '@/service/console'
 import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
 import useNodeCrud from '../_base/hooks/use-node-crud'
-import {
-  WorkflowInlineAgentConfigureWorkspace,
-  WorkflowRosterAgentOrchestratePanelContent,
-} from './components/agent-orchestrate-panel-content'
 import { AgentOutputRoutes } from './components/agent-output-routes'
 import { AgentOutputVariables } from './components/agent-output-variables'
 import { OutputEditCard } from './components/agent-output-variables/edit-card'
 import { createDraft, isDefaultOutput } from './components/agent-output-variables/utils'
 import { AgentRosterField } from './components/agent-roster-field'
+import { AgentSessionContinuityField } from './components/agent-session-continuity-field'
 import { AgentTaskField } from './components/agent-task-field'
+import { WorkflowAgentMetadataFilter } from './components/knowledge-metadata-filter'
 import { SaveInlineAgentToRosterDialog } from './components/save-inline-agent-to-roster-dialog'
 import {
   useAgentRosterDetail,
@@ -136,9 +140,12 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   } | null>(null)
   const [isOutputVariablesCollapsed, setIsOutputVariablesCollapsed] = useState(true)
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
+  const { removeBranchEdges } = useEdgesInteractions()
+  const { removeUsedVarInNodes } = useWorkflow()
   const openInlineAgentPanelNodeId = useStore((state) => state.openInlineAgentPanelNodeId)
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const resource = useAtomValue(editorResourceAtom)
+  const isChatflow = useAtomValue(isChatflowAtom)
   const drawerPortalContainerRef = useRef<HTMLDivElement>(null)
   const [localDeclaredOutputs, setLocalDeclaredOutputs] = useState<DeclaredOutputConfig[] | null>(
     null,
@@ -297,6 +304,46 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
       )
     },
     [handleNodeDataUpdateWithSyncDraft, id, inputs, setOpenInlineAgentPanelNodeId],
+  )
+
+  const handleExternalChange = useCallback(
+    (agent: ExternalAgentWorkflowPreviewAgent) => {
+      if (resource.kind !== 'app') return
+      setIsRosterAgentPanelOpen(false)
+      setOpenInlineAgentPanelNodeId(undefined)
+      const current = inputsRef.current
+      const external = createExternalAgentWorkflowPreviewData(agent)
+      if (current.agent_output_routes?.enabled) {
+        removeUsedVarInNodes([id, 'switch'])
+        removeBranchEdges(id, current.agent_output_routes.routes?.map((route) => route.id) ?? [])
+      }
+      handleNodeDataUpdateWithSyncDraft(
+        {
+          id,
+          data: {
+            ...external,
+            agent_task: current.agent_task ?? '',
+            agent_output_routes: undefined,
+            _targetBranches: [],
+            default_value: undefined,
+            retry_config: undefined,
+            agent_roster: undefined,
+            _openInlineAgentPanel: undefined,
+            _singleRunningStatus: undefined,
+            _isSingleRun: undefined,
+          },
+        },
+        { sync: true, notRefreshWhenSyncError: true },
+      )
+    },
+    [
+      handleNodeDataUpdateWithSyncDraft,
+      id,
+      removeBranchEdges,
+      removeUsedVarInNodes,
+      resource,
+      setOpenInlineAgentPanelNodeId,
+    ],
   )
 
   const handleRosterCopySuccess = useCallback(
@@ -679,7 +726,8 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           panelBody={
             isAgentPanelOpen && displayedAgent ? (
               isInlineAgentReady || isInlineAgentPending ? (
-                <WorkflowInlineAgentConfigureWorkspace
+                <WorkflowInlineAgentEditor
+                  metadataFilter={WorkflowAgentMetadataFilter}
                   agentId={inlineAgentId ?? undefined}
                   resource={inlineAgentResource ?? undefined}
                   inlineComposerState={inlineComposerStateForPanel}
@@ -691,7 +739,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
                   open={isAgentPanelOpen}
                 />
               ) : (
-                <WorkflowRosterAgentOrchestratePanelContent
+                <AgentRosterConfigurationPanel
                   agentId={rosterAgentId}
                   nodeId={id}
                   open={isAgentPanelOpen}
@@ -707,6 +755,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           portalContainerRef={drawerPortalContainerRef}
           showPanelDetailActions={!isInlineAgentReady && !isInlineAgentPending}
           onChange={handleRosterChange}
+          onSelectExternal={resource.kind === 'app' ? handleExternalChange : undefined}
           onMakeCopy={rosterAgentId ? handleMakeRosterCopy : undefined}
           onPanelOpenChange={handleAgentPanelOpenChange}
           onRetry={isInlineAgentLoadError ? () => void inlineAgentQuery.refetch() : undefined}
@@ -723,12 +772,13 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         >
           <AgentTaskField
             id={id}
-            data={inputs}
+            value={inputs.agent_task || ''}
             outputs={declaredOutputs}
             onChange={handleTaskChange}
             onEditOutput={handleEditTaskOutput}
             onOutputsChange={handleDeclaredOutputsChange}
           />
+          {isChatflow && <AgentSessionContinuityField id={id} data={inputs} />}
           <AgentOutputRoutes id={id} data={inputs} />
           <AgentOutputVariables
             collapsed={isOutputVariablesCollapsed}

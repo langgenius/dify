@@ -3,8 +3,7 @@ import { RiSparklingFill } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-type INoDataProps = {}
-const NoData: FC<INoDataProps> = () => {
+const NoData: FC = () => {
   const { t } = useTranslation(['share'])
   return (
     <div className="flex size-full flex-col items-center justify-center">

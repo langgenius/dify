@@ -16,9 +16,10 @@ import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skel
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import useInspectVarsCrud from '@/app/components/workflow/hooks/use-inspect-vars-crud'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleClient } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import Form from '../../_base/components/before-run-form/form'
 import {
   buildSubmitData,
@@ -28,7 +29,8 @@ import {
 import { HumanInputDraftSyncError, syncHumanInputDraft } from '../shared/sync-draft'
 import { normalizeHumanInputFormInput } from '../shared/types'
 import { getHumanInputPreviewInputs } from './form-content-preview-inputs'
-import { Note, rehypeNotes, rehypeVariable, Variable } from './variable-in-markdown'
+import { Note, Variable } from './variable-in-markdown'
+import { rehypeNotes, rehypeVariable } from './variable-in-markdown-rehype'
 
 const NODE_ID_RE = /#([^#.]+)([.#])/g
 const i18nPrefix = 'nodes.humanInput'
@@ -62,7 +64,8 @@ const FormContentPreview: FC<FormContentPreviewProps> = ({
 
   const renderInputPreview = React.useCallback(
     ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
-      const name = String(node?.properties?.dataName ?? '')
+      const dataName = node?.properties?.dataName
+      const name = typeof dataName === 'string' ? dataName : ''
       const input = formInputs.find((i) => i.output_variable_name === name)
       if (!input) {
         return (
@@ -166,6 +169,7 @@ const ServerPreviewTrigger = ({
   availableNodes = [],
 }: PreviewTriggerProps & { nodeId: string }) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'common', 'workflowHumanInput'])
+  const describeRequestError = useRequestErrorDescriber()
   const resource = useAtomValue(editorResourceAtom)
   const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { hasSetInspectVar, systemVars, conversationVars } = useInspectVarsCrud()
@@ -197,6 +201,7 @@ const ServerPreviewTrigger = ({
     },
   ]
   const preview = useMutation({
+    meta: { errorToast: false },
     mutationFn: async ({ inputs }: { inputs: Record<string, unknown>; session: number }) => {
       if (resource.kind !== 'app') throw new Error('Missing application')
       await syncHumanInputDraft(doSyncWorkflowDraft)
@@ -204,13 +209,10 @@ const ServerPreviewTrigger = ({
         resource.mode === 'workflow'
           ? consoleClient.apps.byAppId.workflows.draft.humanInput.nodes.byNodeId.form
           : consoleClient.apps.byAppId.advancedChat.workflows.draft.humanInput.nodes.byNodeId.form
-      const response = await api.preview.post(
-        {
-          params: { app_id: resource.appId, node_id: nodeId },
-          body: { inputs },
-        },
-        { context: { silent: true } },
-      )
+      const response = await api.preview.post({
+        params: { app_id: resource.appId, node_id: nodeId },
+        body: { inputs },
+      })
       return {
         content: response.form_content,
         formInputs: (response.inputs ?? []).map((input) =>
@@ -292,8 +294,16 @@ const ServerPreviewTrigger = ({
               {preview.isError ? (
                 <p role="alert">
                   {preview.error instanceof HumanInputDraftSyncError
-                    ? t(($) => $['nodes.humanInputV2.template.testSaveFailed'], { ns: 'workflow' })
-                    : t(($) => $.error, { ns: 'common' })}
+                    ? describeRequestError(
+                        preview.error.cause,
+                        t(($) => $['nodes.humanInputV2.template.testSaveFailed'], {
+                          ns: 'workflow',
+                        }),
+                      )
+                    : describeRequestError(
+                        preview.error,
+                        t(($) => $.error, { ns: 'common' }),
+                      )}
                 </p>
               ) : inputVars.length ? (
                 <p className="system-sm-semibold text-text-secondary">

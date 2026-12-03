@@ -18,8 +18,9 @@ CLIENT_SHARED_DTO_DEPENDENCIES = {
 SERVER_RUNTIME_DEPENDENCIES = {
     "e2b>=2.55.1,<3.0.0",
     "fastapi==0.136.0",
-    "graphon==0.8.0",
+    "graphon==0.9.0",
     "grpcio>=1.60.0,<2.0.0",
+    "h2>=4.0.0,<5.0.0",
     "jsonschema>=4.23.0,<5.0.0",
     "jwcrypto>=1.5.6,<2",
     "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
@@ -28,7 +29,9 @@ SERVER_RUNTIME_DEPENDENCIES = {
     "pydantic-ai-slim[anthropic,google,openai]==2.53.0",
     "pydantic-settings>=2.12.0,<3.0.0",
     "redis>=7.4.0,<8.0.0",
+    "referencing>=0.37.0,<0.38.0",
     "uvicorn[standard]==0.46.0",
+    "websockets>=15.0,<17.0",
 }
 
 DEV_DEPENDENCIES = {

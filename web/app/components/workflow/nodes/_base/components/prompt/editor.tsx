@@ -20,7 +20,7 @@ import { editorResourceKindAtom } from '@/app/components/workflow/editor-resourc
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import ToggleExpandBtn from '@/app/components/workflow/nodes/_base/components/toggle-expand-btn'
 import useToggleExpend from '@/app/components/workflow/nodes/_base/hooks/use-toggle-expend'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useWorkflowVariableType } from '../../../../hooks/use-workflow-variables'
 import { BlockEnum, EditionType } from '../../../../types'
@@ -160,7 +160,7 @@ const Editor: FC<Props> = ({
             containerClassName,
           )}
         >
-          <div className={cn('flex items-center justify-between pt-1 pr-2 pl-3', headerClassName)}>
+          <div className={cn('flex items-center justify-between ps-3 pe-2 pt-1', headerClassName)}>
             <div className="flex gap-2">
               <div
                 className={cn(
@@ -207,7 +207,7 @@ const Editor: FC<Props> = ({
                 <PromptGeneratorBtn
                   nodeId={nodeId!}
                   editorId={editorId}
-                  className="ml-1.25"
+                  className="ms-1.25"
                   onGenerated={onGenerated}
                   modelConfig={modelConfig}
                   currentPrompt={value}

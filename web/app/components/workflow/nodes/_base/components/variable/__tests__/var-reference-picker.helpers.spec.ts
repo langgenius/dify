@@ -226,7 +226,7 @@ describe('var-reference-picker.helpers', () => {
     const value = 'selected'
     const schema: Partial<CredentialFormSchema> = {
       type: 'dynamic-select',
-    } as Partial<CredentialFormSchema>
+    }
 
     expect(
       getDynamicSelectSchema({

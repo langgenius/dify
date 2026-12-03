@@ -13,9 +13,10 @@ import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/com
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { ModelModeType } from '@/types/app'
-import { useMittContext } from '../visual-editor/context'
+import { useMittContext } from '../visual-editor/mitt-context'
 import { useVisualEditorStore } from '../visual-editor/store'
-import { SchemaGeneratorDark, SchemaGeneratorLight } from './assets'
+import SchemaGeneratorDark from './assets/schema-generator-dark'
+import SchemaGeneratorLight from './assets/schema-generator-light'
 import GeneratedResult from './generated-result'
 import PromptEditor from './prompt-editor'
 

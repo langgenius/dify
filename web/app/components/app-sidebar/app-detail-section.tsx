@@ -1,29 +1,57 @@
 'use client'
 
+import type { IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import { getAppIdFromPathname } from '@/app/components/app/app-detail-route'
+import { getCloudSandboxPlanState } from '@/app/components/app/log/cloud-sandbox-retention'
+import {
+  getInitialChatLogListQueryOptions,
+  getInitialCompletionLogListQueryOptions,
+} from '@/app/components/app/log/list-query'
+import { getInitialOverviewPeriodQuery } from '@/app/components/app/overview/app-chart-utils'
+import { getOverviewChartQueryOptions } from '@/app/components/app/overview/chart-queries'
+import { getInitialWorkflowLogListQueryOptions } from '@/app/components/app/workflow-log/list-query'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
+import { APP_PAGE_LIMIT } from '@/config'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
+import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { AppInfoView } from './app-info'
-import AppInfoHeader from './app-info/app-info-header'
+import { AppInfoHeader } from './app-info/app-info-header'
 import { getAppModeLabel } from './app-info/app-mode-labels'
 import NavLink from './nav-link'
 
+type AppDetailTabId =
+  | 'promptEng'
+  | 'evaluation'
+  | 'accessPoint'
+  | 'deploy'
+  | 'logs'
+  | 'annotations'
+  | 'overview'
+  | 'accessConfig'
+
 type AppDetailNavItem = {
+  id: AppDetailTabId
   name: string
   href: string
   icon: string
   selectedIcon: string
+  disabled?: boolean
+  disabledReason?: string
 }
 
 const isLogsNavItem = (item: AppDetailNavItem) => item.href.endsWith('/logs')
@@ -50,9 +78,41 @@ const AppDetailSection = ({ expand = true }: AppDetailSectionProps) => {
   return <AppDetailContent key={appId} appId={appId} expand={expand} />
 }
 
+function AppDetailNavLink({
+  item,
+  expand,
+  pathname,
+  onPrefetch,
+}: {
+  item: AppDetailNavItem
+  expand: boolean
+  pathname: string
+  onPrefetch: (tabId: AppDetailTabId, prefetch: IntentPrefetcher) => void
+}) {
+  const intentHandlers = usePrefetchOnIntent({
+    enabled: !item.disabled && pathname !== item.href,
+    onPrefetch: (prefetch) => onPrefetch(item.id, prefetch),
+  })
+
+  return (
+    <NavLink
+      mode={expand ? 'expand' : 'collapse'}
+      iconMap={{ selected: item.selectedIcon, normal: item.icon }}
+      name={item.name}
+      href={item.href}
+      disabled={item.disabled}
+      disabledReason={item.disabledReason}
+      pathname={pathname}
+      {...intentHandlers}
+    />
+  )
+}
+
 function AppDetailContent({ appId, expand }: { appId: string; expand: boolean }) {
-  const { t } = useTranslation(['app', 'common', 'navigation'])
+  const { t } = useTranslation(['app', 'common', 'navigation', 'evaluation'])
+  const locale = useLocale()
   const pathname = usePathname()
+  const queryClient = useQueryClient()
   const [detailQuery, featuresQuery, profileQuery] = useQueries({
     queries: [
       consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
@@ -61,41 +121,72 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
     ],
   })
   const systemFeatures = featuresQuery.data
+  const { data: workspaceFeatures } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (features) => ({
+        isEvaluationVisible: selectEvaluationEntryVisible(features),
+        evaluationEnabled: features.evaluation_enabled,
+        subscriptionPlan: features.billing?.subscription?.plan,
+      }),
+    }),
+  )
+  const isEvaluationVisible = workspaceFeatures?.isEvaluationVisible ?? false
   const currentUserId = profileQuery.data?.profile.id
+  const userTimezone = profileQuery.data?.profile.timezone ?? undefined
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures?.rbac_enabled
   const appDetail = detailQuery.data
 
-  const navigation = useMemo<AppDetailNavItem[]>(() => {
-    if (!appDetail || !systemFeatures || !currentUserId) return []
+  const appACLCapabilities = useMemo(() => {
+    if (!appDetail || !currentUserId) return null
 
-    const appId = appDetail.id
-    const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
-    const supportsAnnotations = appDetail.mode !== 'workflow' && appDetail.mode !== 'completion'
-    const supportsResourceAccess = appDetail.mode !== 'agent'
-    const appACLCapabilities = getAppACLCapabilities(appDetail.permission_keys, {
+    return getAppACLCapabilities(appDetail.permission_keys, {
       currentUserId,
       resourceMaintainer: appDetail.maintainer,
       workspacePermissionKeys,
       isRbacEnabled,
     })
+  }, [appDetail, currentUserId, isRbacEnabled, workspacePermissionKeys])
+
+  const navigation = useMemo<AppDetailNavItem[]>(() => {
+    if (!appDetail || !systemFeatures || !appACLCapabilities) return []
+
+    const resolvedAppId = appDetail.id
+    const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
+    const supportsAnnotations = appDetail.mode !== 'workflow' && appDetail.mode !== 'completion'
+    const supportsResourceAccess = appDetail.mode !== 'agent'
 
     return [
       ...(appACLCapabilities.canAccessLayout
         ? [
             {
+              id: 'promptEng' as const,
               name: t(($) => $['appMenus.promptEng'], { ns: 'common' }),
-              href: `/app/${appId}/${isWorkflowApp ? 'workflow' : 'configuration'}`,
+              href: `/app/${resolvedAppId}/${isWorkflowApp ? 'workflow' : 'configuration'}`,
               icon: 'i-ri-terminal-window-line',
               selectedIcon: 'i-ri-terminal-window-fill',
+            },
+          ]
+        : []),
+      ...(appDetail.mode === 'workflow' && appACLCapabilities.canViewLayout && isEvaluationVisible
+        ? [
+            {
+              id: 'evaluation' as const,
+              name: t(($) => $.title, { ns: 'evaluation' }),
+              href: `/app/${resolvedAppId}/evaluation`,
+              icon: 'i-ri-flask-line',
+              selectedIcon: 'i-ri-flask-fill',
+              disabled: !appDetail.workflow,
+              disabledReason: t(($) => $.unavailableUntilPublished, { ns: 'evaluation' }),
             },
           ]
         : []),
       ...(appACLCapabilities.canViewAccessPoint
         ? [
             {
+              id: 'accessPoint' as const,
               name: t(($) => $['appMenus.accessPoint'], { ns: 'common' }),
-              href: `/app/${appId}/access-point`,
+              href: `/app/${resolvedAppId}/access-point`,
               icon: 'i-custom-vender-agent-v2-access-point',
               selectedIcon: 'i-custom-vender-agent-v2-access-point',
             },
@@ -104,8 +195,9 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       ...(isWorkflowApp && appACLCapabilities.canDeploy
         ? [
             {
+              id: 'deploy' as const,
               name: t(($) => $['appMenus.deploy'], { ns: 'common' }),
-              href: `/app/${appId}/deploy`,
+              href: `/app/${resolvedAppId}/deploy`,
               icon: 'i-ri-instance-line',
               selectedIcon: 'i-ri-instance-fill',
             },
@@ -114,8 +206,9 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       ...(appACLCapabilities.canAccessLogAndAnnotation
         ? [
             {
+              id: 'logs' as const,
               name: t(($) => $['appMenus.logs'], { ns: 'common' }),
-              href: `/app/${appId}/logs`,
+              href: `/app/${resolvedAppId}/logs`,
               icon: 'i-ri-file-list-3-line',
               selectedIcon: 'i-ri-file-list-3-fill',
             },
@@ -124,8 +217,9 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       ...(appACLCapabilities.canAccessLogAndAnnotation && supportsAnnotations
         ? [
             {
+              id: 'annotations' as const,
               name: t(($) => $['appMenus.annotations'], { ns: 'common' }),
-              href: `/app/${appId}/annotations`,
+              href: `/app/${resolvedAppId}/annotations`,
               icon: 'i-custom-vender-line-general-annotations size-4',
               selectedIcon: 'i-custom-vender-line-general-annotations size-4',
             },
@@ -134,8 +228,9 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       ...(appACLCapabilities.canMonitor
         ? [
             {
+              id: 'overview' as const,
               name: t(($) => $['appMenus.overview'], { ns: 'common' }),
-              href: `/app/${appId}/overview`,
+              href: `/app/${resolvedAppId}/overview`,
               icon: 'i-ri-dashboard-2-line',
               selectedIcon: 'i-ri-dashboard-2-fill',
             },
@@ -144,15 +239,187 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       ...(supportsResourceAccess && appACLCapabilities.canAccessConfig
         ? [
             {
+              id: 'accessConfig' as const,
               name: t(($) => $['settings.resourceAccess'], { ns: 'navigation' }),
-              href: `/app/${appId}/access-config`,
+              href: `/app/${resolvedAppId}/access-config`,
               icon: 'i-ri-lock-2-line',
               selectedIcon: 'i-ri-lock-2-fill',
             },
           ]
         : []),
     ]
-  }, [appDetail, t, currentUserId, workspacePermissionKeys, isRbacEnabled, systemFeatures])
+  }, [appACLCapabilities, appDetail, isEvaluationVisible, systemFeatures, t])
+
+  const prefetchTab = (tabId: AppDetailTabId, prefetch: IntentPrefetcher) => {
+    if (!appDetail || !systemFeatures || !appACLCapabilities) return
+
+    const resolvedAppId = appDetail.id
+    const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
+    const planState = getCloudSandboxPlanState(
+      systemFeatures.deployment_edition,
+      workspaceFeatures?.subscriptionPlan,
+    )
+
+    switch (tabId) {
+      case 'promptEng': {
+        if (!appACLCapabilities.canAccessLayout) return
+        if (isWorkflowApp) {
+          prefetch(appWorkflowQueryOptions(resolvedAppId))
+          return
+        }
+        prefetch(consoleQuery.files.upload.get.queryOptions())
+        return
+      }
+      case 'evaluation': {
+        if (
+          appDetail.mode !== 'workflow' ||
+          !appDetail.workflow ||
+          !appACLCapabilities.canViewLayout ||
+          !workspaceFeatures?.evaluationEnabled
+        )
+          return
+        prefetch(appWorkflowQueryOptions(resolvedAppId))
+        return
+      }
+      case 'accessPoint': {
+        if (!appACLCapabilities.canViewAccessPoint) return
+        prefetch(
+          consoleQuery.apps.byAppId.server.get.queryOptions({
+            input: { params: { app_id: resolvedAppId } },
+          }),
+        )
+        if (isWorkflowApp) {
+          prefetch(
+            consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
+              input: { params: { app_id: resolvedAppId } },
+            }),
+          )
+          const workspaceSummary = queryClient.getQueryData(
+            consoleQuery.workspaces.current.summary.get.queryKey(),
+          )
+          const canReadWorkflow =
+            appACLCapabilities.canViewLayout &&
+            (systemFeatures.rbac_enabled ||
+              (workspaceSummary !== undefined &&
+                ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
+          if (canReadWorkflow) prefetch(appWorkflowQueryOptions(resolvedAppId))
+        }
+        if (appDetail.mode === 'workflow') {
+          prefetch(
+            consoleQuery.apps.byAppId.triggers.get.queryOptions({
+              input: { params: { app_id: resolvedAppId } },
+            }),
+          )
+        }
+        return
+      }
+      case 'deploy': {
+        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return
+        prefetch(appWorkflowQueryOptions(resolvedAppId))
+        prefetch(
+          consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
+            input: { params: { app_id: resolvedAppId } },
+          }),
+        )
+        prefetch(
+          consoleQuery.enterprise.appDeploy.deploymentService.listEnvironmentDeployments.queryOptions(
+            {
+              input: { params: { app_id: resolvedAppId } },
+            },
+          ),
+        )
+        return
+      }
+      case 'logs': {
+        if (!appACLCapabilities.canAccessLogAndAnnotation) return
+        if (appDetail.mode === 'workflow') {
+          prefetch(
+            getInitialWorkflowLogListQueryOptions({
+              appId: resolvedAppId,
+              timezone: userTimezone,
+              planState,
+            }),
+          )
+          return
+        }
+        if (appDetail.mode !== 'completion') {
+          prefetch(
+            getInitialChatLogListQueryOptions({
+              appId: resolvedAppId,
+              planState,
+            }),
+          )
+        } else {
+          prefetch(
+            getInitialCompletionLogListQueryOptions({
+              appId: resolvedAppId,
+              planState,
+            }),
+          )
+        }
+        prefetch(
+          consoleQuery.apps.byAppId.annotations.count.get.queryOptions({
+            input: { params: { app_id: resolvedAppId } },
+          }),
+        )
+        return
+      }
+      case 'annotations': {
+        const supportsAnnotations = appDetail.mode !== 'workflow' && appDetail.mode !== 'completion'
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !supportsAnnotations) return
+        prefetch(
+          consoleQuery.apps.byAppId.annotations.get.queryOptions({
+            input: {
+              params: { app_id: resolvedAppId },
+              query: { page: 1, limit: APP_PAGE_LIMIT, keyword: '' },
+            },
+          }),
+        )
+        prefetch(
+          consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({
+            input: { params: { app_id: resolvedAppId } },
+          }),
+        )
+        return
+      }
+      case 'overview': {
+        if (!appACLCapabilities.canMonitor) return
+        const periodQuery = getInitialOverviewPeriodQuery(systemFeatures.deployment_edition)
+        getOverviewChartQueryOptions(resolvedAppId, appDetail.mode, periodQuery).forEach(
+          (options) => {
+            prefetch(options)
+          },
+        )
+        if (appACLCapabilities.canConfigureTracing) {
+          prefetch(
+            consoleQuery.apps.byAppId.trace.get.queryOptions({
+              input: { params: { app_id: resolvedAppId } },
+            }),
+          )
+        }
+        return
+      }
+      case 'accessConfig': {
+        if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return
+        const language = getAccessControlTemplateLanguage(locale)
+        prefetch(
+          consoleQuery.workspaces.current.rbac.apps.byAppId.accessPolicy.get.queryOptions({
+            input: { params: { app_id: resolvedAppId }, query: { language } },
+          }),
+        )
+        prefetch(
+          consoleQuery.workspaces.current.rbac.apps.byAppId.whitelist.get.queryOptions({
+            input: { params: { app_id: resolvedAppId } },
+          }),
+        )
+        prefetch(
+          consoleQuery.workspaces.current.rbac.apps.byAppId.whitelistConfig.get.queryOptions({
+            input: { params: { app_id: resolvedAppId } },
+          }),
+        )
+      }
+    }
+  }
 
   const failedQuery = [detailQuery, featuresQuery, profileQuery].find(
     (query) => query.isError && !query.data,
@@ -181,7 +448,9 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           <AppInfoHeader
             expand={expand}
             appName={appTitle}
-            modeLabel={appDetail ? getAppModeLabel(appDetail.mode, t) : undefined}
+            modeLabel={
+              appDetail ? getAppModeLabel(appDetail.mode, t, appDetail.workflow_kind) : undefined
+            }
             operationGroups={[]}
             icon={appDetail}
           />
@@ -213,12 +482,11 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           return (
             <Fragment key={item.href}>
               {shouldRenderDividerBefore && renderNavDivider(`${item.href}-before`, expand)}
-              <NavLink
-                mode={expand ? 'expand' : 'collapse'}
-                iconMap={{ selected: item.selectedIcon, normal: item.icon }}
-                name={item.name}
-                href={item.href}
+              <AppDetailNavLink
+                item={item}
+                expand={expand}
                 pathname={pathname}
+                onPrefetch={prefetchTab}
               />
               {shouldRenderDividerAfter && renderNavDivider(`${item.href}-after`, expand)}
             </Fragment>

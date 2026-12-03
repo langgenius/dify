@@ -4,7 +4,7 @@ import type { LoopNodeType } from './types'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { LOOP_NODE_MAX_COUNT } from '@/config'
 import { TransferMethod } from '@/types/app'
 import { VarType } from '../../types'
@@ -67,7 +67,7 @@ const nodeDefault: NodeDefault<LoopNodeType> = {
           const isSet = condition.sub_variable_condition.conditions.every((c) => {
             if (!c.comparison_operator) return false
 
-            if (isEmptyRelatedOperator(c.comparison_operator!)) return true
+            if (isEmptyRelatedOperator(c.comparison_operator)) return true
 
             return !!c.value
           })

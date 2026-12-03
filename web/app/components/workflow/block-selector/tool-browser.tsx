@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import type { Plugin } from '../../plugins/types'
 import type { BlockEnum, ToolWithProvider } from '../types'
 import type { ToolDefaultValue, ToolValue } from './types'
@@ -67,7 +67,7 @@ function ToolCategoryEmptyState({ type }: { type: ToolType }) {
             className="inline-flex items-center rounded-md system-xs-regular text-text-tertiary hover:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           >
             <span>{tip}</span>
-            <span aria-hidden className="ml-0.5 i-ri-arrow-right-up-line size-3" />
+            <span aria-hidden className="ms-0.5 i-ri-arrow-right-up-line size-3" />
           </Link>
         ) : undefined
       }
@@ -279,7 +279,7 @@ function ToolBrowser({
             <button
               type="button"
               className={cn(
-                'flex h-6 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden',
+                'flex h-6 items-center rounded-md border-0 bg-transparent px-2 hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden',
                 'text-xs font-medium text-text-secondary',
                 activeTab === tab.key && 'bg-state-base-hover-alt',
               )}
@@ -347,7 +347,7 @@ function ToolBrowser({
               <PluginList
                 marketplace={marketplace}
                 ref={pluginRef}
-                wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                wrapElemRef={wrapElemRef}
                 list={notInstalledPlugins}
                 searchText={trimmedSearchText}
                 category={PluginCategoryEnum.tool}
@@ -383,7 +383,7 @@ function ToolBrowser({
               rel="noopener noreferrer"
             >
               <span>{t(($) => $.findMoreInMarketplace, { ns: 'plugin' })}</span>
-              <span aria-hidden className="ml-0.5 i-ri-arrow-right-up-line size-3" />
+              <span aria-hidden className="ms-0.5 i-ri-arrow-right-up-line size-3" />
             </Link>
           </footer>
         )}

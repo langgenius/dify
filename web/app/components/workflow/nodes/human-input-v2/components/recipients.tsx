@@ -33,7 +33,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
-import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInEditor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-editor'
 import { VarType } from '@/app/components/workflow/types'
 import {
   currentWorkspaceAtom,
@@ -42,6 +42,8 @@ import {
 } from '@/context/workspace-state'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { isImeComposing } from '@/utils/ime'
 import { getContactRecipientQueryOptions } from '../contact-queries'
 import {
   addRecipient,
@@ -87,6 +89,7 @@ const RecipientsContent = ({
   workspace: { name: string; contactCount?: number }
 }) => {
   const { t } = useTranslation(['workflow', 'contacts', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const keyword = useDebounce(query.trim(), { wait: 300 })
@@ -120,7 +123,7 @@ const RecipientsContent = ({
       initialPageParam: 1,
       getNextPageParam: (page) => (page.page * page.limit < page.total ? page.page + 1 : undefined),
       enabled: open,
-      context: { silent: true },
+      meta: { errorToast: false },
       retry: false,
     }),
   )
@@ -497,7 +500,8 @@ const RecipientsContent = ({
                           <InfotipTrigger
                             aria-label={infoName(item.label)}
                             iconVariant="information"
-                            iconSize="small"
+                            size="sm"
+                            className="m-0.5"
                           />
                           <InfotipContent side="left" align="start">
                             <InfotipTitle className="wrap-anywhere">
@@ -535,9 +539,7 @@ const RecipientsContent = ({
                     }
                     className="min-w-4 py-0.5"
                     onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return
-                      // oxlint-disable-next-line typescript/no-deprecated -- Safari can report 229 without isComposing while confirming IME text.
-                      if (event.nativeEvent.keyCode === 229) return
+                      if (isImeComposing(event)) return
                       if (event.key === '/' && !query.trim()) {
                         event.preventDefault()
                         variableTriggerRef.current?.click()
@@ -773,7 +775,10 @@ const RecipientsContent = ({
                 {isDebouncing || search.isPending
                   ? t(($) => $['nodes.humanInputV2.recipients.loading'], { ns: 'workflow' })
                   : search.isError
-                    ? t(($) => $['nodes.humanInputV2.recipients.loadError'], { ns: 'workflow' })
+                    ? describeRequestError(
+                        search.error,
+                        t(($) => $['nodes.humanInputV2.recipients.loadError'], { ns: 'workflow' }),
+                      )
                     : t(($) => $['nodes.humanInputV2.recipients.resultCount'], {
                         ns: 'workflow',
                         count: results.length,
@@ -903,7 +908,8 @@ const Recipients = (props: RecipientsProps) => {
       input,
       queryKey: [...operation.queryKey({ input }), { workspaceId }],
       select: (response) => response.total,
-      context: { silent: true },
+      // Optional count badge; it is hidden when the count cannot load.
+      meta: { errorToast: false },
       retry: false,
     }),
   )

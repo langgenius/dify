@@ -21,6 +21,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import Action from '@/app/components/workflow/block-selector/marketplace-plugin/action'
 import { useFeaturedTriggersCollapsed } from '@/app/components/workflow/block-selector/storage'
 import { useGetLanguage } from '@/context/i18n'
@@ -131,13 +132,13 @@ const FeaturedTriggers = ({
       open={!isCollapsed}
       onOpenChange={(open) => setIsCollapsed(!open)}
     >
-      <CollapsibleTrigger className="group/collapsible ml-2 flex min-h-0 w-fit touch-manipulation items-center justify-start gap-0 rounded-md px-2 py-1 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary">
+      <CollapsibleTrigger className="group/collapsible ms-2 flex min-h-0 w-fit touch-manipulation items-center justify-start gap-0 rounded-md px-2 py-1 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary">
         <span className="system-xs-medium text-text-primary">
           {t(($) => $['tabs.featuredTools'], { ns: 'workflow' })}
         </span>
         <span
           aria-hidden
-          className="ml-0.5 i-custom-vender-solid-arrows-arrow-down-round-fill size-4 -rotate-90 text-text-tertiary transition-transform group-data-panel-open/collapsible:rotate-0 motion-reduce:transition-none"
+          className="ms-0.5 i-custom-vender-solid-arrows-arrow-down-round-fill size-4 -rotate-90 text-text-tertiary transition-transform group-data-panel-open/collapsible:rotate-0 motion-reduce:transition-none"
         />
       </CollapsibleTrigger>
 
@@ -194,7 +195,7 @@ const FeaturedTriggers = ({
           <Button
             variant="ghost"
             size="medium"
-            className="group mt-1 w-full justify-start pr-2 pl-3 text-left text-text-tertiary hover:text-text-secondary focus-visible:ring-inset"
+            className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:ring-inset"
             onClick={() => {
               setVisibleCount((count) => {
                 if (count >= maxAvailable) return INITIAL_VISIBLE_COUNT
@@ -203,7 +204,7 @@ const FeaturedTriggers = ({
               })
             }}
           >
-            <div className="flex items-center pl-1 text-text-tertiary group-hover:text-text-secondary group-focus-visible:text-text-secondary">
+            <div className="flex items-center ps-1 text-text-tertiary group-hover:text-text-secondary group-focus-visible:text-text-secondary">
               <span
                 aria-hidden
                 className="i-ri-more-line size-4 group-hover:hidden group-focus-visible:hidden"
@@ -291,12 +292,13 @@ function FeaturedTriggerUninstalledItem({
         type={BlockEnum.TriggerPlugin}
         size="sm"
         toolIcon={plugin.icon}
+        toolIconDark={getDarkIconUrl(plugin.icon, plugin.icon_dark)}
       />
-      <span className="ml-2 truncate system-sm-medium text-text-secondary">{label}</span>
+      <span className="ms-2 truncate system-sm-medium text-text-secondary">{label}</span>
       <span
         aria-hidden
         className={cn(
-          'ml-auto shrink-0 pl-2 system-xs-regular text-text-tertiary',
+          'ms-auto shrink-0 ps-2 system-xs-regular text-text-tertiary',
           actionOpen
             ? 'invisible'
             : 'group-focus-within:invisible group-hover:invisible [@media(hover:none)]:invisible',
@@ -323,7 +325,7 @@ function FeaturedTriggerUninstalledItem({
         )}
         <div
           className={cn(
-            'absolute inset-y-0 right-1 flex items-center gap-1 system-xs-medium text-components-button-secondary-accent-text opacity-0',
+            'absolute inset-y-0 inset-e-1 flex items-center gap-1 system-xs-medium text-components-button-secondary-accent-text opacity-0',
             actionOpen
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
@@ -352,12 +354,13 @@ function FeaturedTriggerUninstalledItem({
           />
         </div>
       </div>
-      {isInstallModalOpen && canInstallPlugin && (
+      {canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={isInstallModalOpen}
             uniqueIdentifier={plugin.latest_package_identifier}
             manifest={plugin}
             onSuccess={async () => {
@@ -388,6 +391,7 @@ function FeaturedTriggerPreviewCard({ payload }: FeaturedTriggerPreviewCardProps
         className="mb-2"
         type={BlockEnum.TriggerPlugin}
         toolIcon={payload.plugin.icon}
+        toolIconDark={getDarkIconUrl(payload.plugin.icon, payload.plugin.icon_dark)}
       />
       <div className="mb-1 text-sm/5 text-text-primary">{payload.label}</div>
       <div className="text-xs leading-4.5 wrap-break-word text-text-secondary">

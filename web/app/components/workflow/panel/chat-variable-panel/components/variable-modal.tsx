@@ -6,7 +6,7 @@ import { RiCloseLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 import { useVariableModalState } from './use-variable-modal-state'
@@ -81,9 +81,14 @@ const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
           ? t(($) => $['chatVariable.modal.title'], { ns: 'workflow' })
           : t(($) => $['chatVariable.modal.editTitle'], { ns: 'workflow' })}
         <div className="flex items-center">
-          <div className="flex size-6 cursor-pointer items-center justify-center" onClick={onClose}>
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            onClick={onClose}
+          >
             <RiCloseLine className="size-4 text-text-tertiary" />
-          </div>
+          </button>
         </div>
       </div>
       <div className="max-h-120 overflow-y-auto px-4 py-2">

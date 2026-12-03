@@ -9,8 +9,13 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as render,
+} from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { DocumentContext } from '../../context'
 import Completed from '../index'
@@ -99,10 +104,12 @@ let serverSegments: SegmentResponse[]
 async function renderChunks(canEdit: boolean, docForm: ChunkingMode = ChunkingMode.text) {
   const view = render(
     <EventEmitterContextProvider>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- Dataset detail uses use-context-selector. */}
-      <DatasetDetailContext.Provider value={{ dataset: createDatasetFixture({ id: 'dataset-1' }) }}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- Document context uses use-context-selector. */}
-        <DocumentContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
+        value={{ dataset: createDatasetFixture({ id: 'dataset-1' }) }}
+      >
+        <ContextSelectorProvider
+          context={DocumentContext}
           value={{ datasetId: 'dataset-1', documentId: 'document-1', docForm, parentMode, canEdit }}
         >
           <Completed
@@ -111,9 +118,11 @@ async function renderChunks(canEdit: boolean, docForm: ChunkingMode = ChunkingMo
             onNewSegmentModalChange={vi.fn()}
             importStatus={undefined}
           />
-        </DocumentContext.Provider>
-      </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
+      </ContextSelectorProvider>
     </EventEmitterContextProvider>,
+    // Like the app, refresh a mutation's domain after it succeeds.
+    { queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }) },
   )
   await screen.findByText(parentMode === 'full-doc' ? 'Child chunk content' : 'Chunk content')
   return view
@@ -137,15 +146,26 @@ describe('Chunk permissions', () => {
       page: 1,
       limit: 10,
     })
-    api.switch.mockResolvedValue({ result: 'success' })
+    // Writes reach the server list, which the invalidation fallback refetches.
+    api.switch.mockImplementation(async ({ params, query }) => {
+      serverSegments = serverSegments.map((item) =>
+        query?.segment_id?.includes(item.id)
+          ? { ...item, enabled: params.action === 'enable' }
+          : item,
+      )
+      return { result: 'success' }
+    })
     api.remove.mockImplementation(async () => {
       serverSegments = []
       return { result: 'success' }
     })
-    api.update.mockImplementation(async ({ body }) => ({
-      data: { ...segment, ...body },
-      doc_form: ChunkingMode.text,
-    }))
+    api.update.mockImplementation(async ({ body }) => {
+      serverSegments = serverSegments.map((item) => ({ ...item, ...body }))
+      return {
+        data: { ...segment, ...body },
+        doc_form: ChunkingMode.text,
+      }
+    })
     parentMode = 'paragraph'
   })
 

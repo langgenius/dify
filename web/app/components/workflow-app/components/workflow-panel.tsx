@@ -9,7 +9,7 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import Panel from '@/app/components/workflow/panel'
 import CommentsPanel from '@/app/components/workflow/panel/comments-panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 
 const MessageLogModal = dynamic(() => import('@/app/components/base/message-log-modal'), {
@@ -84,10 +84,9 @@ const WorkflowPanel = () => {
   )
   const versionHistoryPanelProps = useMemo(() => {
     return {
-      getVersionListUrl: `/apps/${appId}/workflows`,
       latestVersionId: appDetail.workflow?.id,
     }
-  }, [appId, appDetail.workflow?.id])
+  }, [appDetail.workflow?.id])
 
   const panelProps: PanelProps = useMemo(() => {
     return {

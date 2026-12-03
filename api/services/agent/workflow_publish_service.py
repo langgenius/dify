@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
+from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
@@ -25,10 +27,16 @@ from models.agent_config_entities import (
     WorkflowPreviousNodeOutputRef,
 )
 from models.workflow import Workflow
+from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.prompt_mentions import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
+)
+from services.agent.session_policy import (
+    apply_workflow_agent_session_policy_to_node_data,
+    merge_workflow_agent_session_policy,
 )
 from services.entities.agent_entities import (
     ComposerSavePayload,
@@ -36,6 +44,8 @@ from services.entities.agent_entities import (
     ComposerSoulLockPayload,
     ComposerVariant,
 )
+from services.external_agents.workflow_portability import iter_external_nodes
+from services.file_reference_parser import added_trusted_upload_file_ids, trusted_upload_file_ids
 
 
 class _InlineAgentUnavailableError(ValueError):
@@ -72,8 +82,18 @@ class WorkflowAgentPublishService:
         runtime/publish reads WorkflowAgentNodeBinding. This
         response-only projection keeps reads aligned without writing binding
         details back into the stored graph JSON.
+
+        Preconditions: the caller has admitted the workflow owner and binding
+        version. Postconditions: copied node session fields equal the persisted
+        jobs and cannot come from untrusted graph generation values; the input
+        workflow graph and live session resources are not modified.
         """
-        graph = cast(dict[str, Any], copy.deepcopy(draft_workflow.graph_dict))
+        graph = project_external_bindings(
+            session=session,
+            workflow=draft_workflow,
+            graph=copy.deepcopy(draft_workflow.graph_dict),
+            binding_version=binding_version,
+        )
         agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
         if not agent_nodes:
             return graph
@@ -104,6 +124,7 @@ class WorkflowAgentPublishService:
                     "current_snapshot_id": binding.current_snapshot_id,
                 }
             node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
+            apply_workflow_agent_session_policy_to_node_data(node_data=node_data, node_job=node_job)
             if node_job.workflow_prompt is not None:
                 node_data[cls._AGENT_TASK_KEY] = node_job.workflow_prompt
             node_data[cls._AGENT_OUTPUT_ROUTES_KEY] = node_job.output_routes.model_dump(mode="json")
@@ -248,22 +269,45 @@ class WorkflowAgentPublishService:
         draft_workflow: Workflow,
         account_id: str,
     ) -> set[str]:
-        agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict))
+        """Synchronize admitted graph edits with binding-owned node jobs.
+
+        Preconditions: the caller holds the owning draft row lock, or is creating
+        a new draft in its transaction. Postconditions: each persisted session
+        policy comes from trusted binding state plus an explicitly validated mode;
+        graph generations are server-owned and match the saved node jobs. No
+        working session resource is retired by a mode change. Failures leave
+        commit or rollback to the caller.
+        """
+        graph = draft_workflow.graph_dict
+        agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+        external_node_ids = {identifier for identifier, _data in iter_external_nodes(graph)}
         existing_bindings = list(
             session.scalars(
-                select(WorkflowAgentNodeBinding).where(
+                select(WorkflowAgentNodeBinding)
+                .where(
                     WorkflowAgentNodeBinding.tenant_id == draft_workflow.tenant_id,
                     WorkflowAgentNodeBinding.app_id == draft_workflow.app_id,
                     WorkflowAgentNodeBinding.workflow_id == draft_workflow.id,
                     WorkflowAgentNodeBinding.workflow_version == cls._DRAFT_WORKFLOW_VERSION,
                 )
+                .with_for_update()
+                .execution_options(populate_existing=True)
             ).all()
         )
         existing_by_node_id = {binding.node_id: binding for binding in existing_bindings}
+        if external_node_ids:
+            role = session.scalar(
+                select(TenantAccountJoin.role).where(
+                    TenantAccountJoin.tenant_id == draft_workflow.tenant_id,
+                    TenantAccountJoin.account_id == account_id,
+                )
+            )
+            if role not in {"owner", "admin", "editor"}:
+                raise ValueError("Workspace editor access is required to bind an External Agent.")
         retirement_candidates: set[str] = set()
 
         for binding in existing_bindings:
-            if binding.node_id not in agent_nodes:
+            if binding.node_id not in agent_nodes and binding.node_id not in external_node_ids:
                 if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and binding.agent_id:
                     retirement_candidates.add(binding.agent_id)
                 session.delete(binding)
@@ -286,7 +330,7 @@ class WorkflowAgentPublishService:
                 and existing_binding.agent_id
                 else None
             )
-            cls._sync_agent_binding_for_node(
+            saved_binding = cls._sync_agent_binding_for_node(
                 session=session,
                 draft_workflow=draft_workflow,
                 node_id=node_id,
@@ -295,6 +339,7 @@ class WorkflowAgentPublishService:
                 existing_binding=existing_binding,
                 account_id=account_id,
             )
+            existing_by_node_id[node_id] = saved_binding
             if (
                 replaced_inline_agent_id
                 and existing_binding is not None
@@ -304,6 +349,17 @@ class WorkflowAgentPublishService:
                 )
             ):
                 retirement_candidates.add(replaced_inline_agent_id)
+        for node_id, node_data in agent_nodes.items():
+            binding = existing_by_node_id.get(node_id)
+            if isinstance(node_data, dict) and binding is not None:
+                apply_workflow_agent_session_policy_to_node_data(
+                    node_data=node_data,
+                    node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
+                )
+            elif isinstance(node_data, dict):
+                node_data.pop("agent_session_generation", None)
+        draft_workflow.graph = json.dumps(graph)
+        sync_external_bindings(session=session, workflow=draft_workflow, account_id=account_id)
         session.flush()
         return retirement_candidates
 
@@ -332,7 +388,14 @@ class WorkflowAgentPublishService:
         node_binding: Mapping[str, Any],
         existing_binding: WorkflowAgentNodeBinding | None,
         account_id: str,
-    ) -> None:
+    ) -> WorkflowAgentNodeBinding:
+        """Persist one graph node's binding and return its trusted node job owner.
+
+        Preconditions: the caller owns the locked draft and has admitted the
+        graph binding payload. Postconditions: the saved binding has a validated
+        node job with a server-owned session generation; unavailable Agent
+        references raise ValueError before the caller commits.
+        """
         binding_type = node_binding.get("binding_type")
         agent_id = node_binding.get("agent_id")
         if not isinstance(agent_id, str) or not agent_id:
@@ -342,6 +405,7 @@ class WorkflowAgentPublishService:
             existing_binding=existing_binding,
             node_data=node_data,
         )
+        previous_node_job = existing_binding.node_job_config_dict if existing_binding is not None else None
 
         if binding_type == WorkflowAgentBindingType.ROSTER_AGENT.value:
             agent, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
@@ -406,7 +470,22 @@ class WorkflowAgentPublishService:
         binding.binding_type = resolved_binding_type
         binding.agent_id = agent.id
         binding.current_snapshot_id = current_snapshot_id
+        binding.binding_epoch = None
+        binding.external_job_config = {}
+        binding.original_reference = None
         binding.updated_by = account_id
+        session.flush()
+        added_file_ids = added_trusted_upload_file_ids(
+            previous=previous_node_job,
+            current=binding.node_job_config_dict,
+        )
+        if added_file_ids:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=draft_workflow.tenant_id,
+                upload_file_ids=tuple(added_file_ids),
+            )
+        return binding
 
     @classmethod
     def _resolve_existing_inline_binding_agent(
@@ -568,10 +647,19 @@ class WorkflowAgentPublishService:
         existing_binding: WorkflowAgentNodeBinding | None,
         node_data: Mapping[str, Any],
     ) -> WorkflowNodeJobConfig:
+        """Merge graph-owned inputs with a trusted binding's session policy.
+
+        Preconditions: the binding belongs to the caller's locked draft, or is
+        absent for a new node. Postconditions: omitted session mode preserves the
+        saved value, mode changes rotate generation, and incoming generation is
+        ignored. Invalid explicit modes raise ValidationError without mutation
+        of the previous job.
+        """
         if existing_binding and existing_binding.node_job_config:
             node_job = WorkflowNodeJobConfig.model_validate(existing_binding.node_job_config_dict)
         else:
             node_job = WorkflowNodeJobConfig()
+        previous_node_job = node_job.model_copy(deep=True) if existing_binding is not None else None
 
         agent_task = node_data.get(cls._AGENT_TASK_KEY)
         if isinstance(agent_task, str):
@@ -593,7 +681,18 @@ class WorkflowAgentPublishService:
                 raise ValueError("Workflow Agent node has invalid agent_declared_outputs.") from exc
 
         node_job.output_routes = WorkflowOutputRoutes.model_validate(node_data.get(cls._AGENT_OUTPUT_ROUTES_KEY, {}))
-        return node_job
+        requested_enabled = (
+            WorkflowNodeJobConfig.model_validate(
+                {"continue_agent_session": node_data["continue_agent_session"]}
+            ).continue_agent_session
+            if "continue_agent_session" in node_data
+            else None
+        )
+        return merge_workflow_agent_session_policy(
+            previous=previous_node_job,
+            node_job=node_job,
+            requested_enabled=requested_enabled,
+        )
 
     @classmethod
     def _previous_node_output_refs_from_prompt(cls, prompt: str) -> list[WorkflowPreviousNodeOutputRef]:
@@ -613,28 +712,42 @@ class WorkflowAgentPublishService:
         Only copied inline bindings add owners for workflow-only Agents.
         Publishing does not release existing draft or historical inline owners,
         produces no retirement candidates.
+
+        Preconditions: the caller holds the refreshed source draft row lock.
+        Postconditions: fresh source jobs, including mode and generation, are
+        copied into the new version in the caller's transaction; concurrent
+        draft writers cannot change the graph/job pair before it commits.
         """
         node_ids = {
             node_id for node_id, _node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict)
         }
+        external_node_ids = {node_id for node_id, _data in iter_external_nodes(draft_workflow.graph_dict)}
+        node_ids.update(external_node_ids)
         if not node_ids:
             return
 
         bindings = session.scalars(
-            select(WorkflowAgentNodeBinding).where(
+            select(WorkflowAgentNodeBinding)
+            .where(
                 WorkflowAgentNodeBinding.tenant_id == draft_workflow.tenant_id,
                 WorkflowAgentNodeBinding.app_id == draft_workflow.app_id,
                 WorkflowAgentNodeBinding.workflow_id == draft_workflow.id,
                 WorkflowAgentNodeBinding.workflow_version == draft_workflow.version,
                 WorkflowAgentNodeBinding.node_id.in_(node_ids),
             )
+            .execution_options(populate_existing=True)
         ).all()
         if not bindings:
             return
 
+        copied_file_ids: set[str] = set()
         for binding in bindings:
             current_snapshot_id = binding.current_snapshot_id
-            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT and binding.agent_id:
+            if (
+                binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+                and binding.agent_id
+                and binding.node_id not in external_node_ids
+            ):
                 _, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
                     session=session,
                     draft_workflow=draft_workflow,
@@ -651,10 +764,21 @@ class WorkflowAgentPublishService:
                 agent_id=binding.agent_id,
                 current_snapshot_id=current_snapshot_id,
                 node_job_config=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
+                binding_epoch=binding.binding_epoch,
+                external_job_config=copy.deepcopy(binding.external_job_config),
+                original_reference=copy.deepcopy(binding.original_reference),
                 created_by=binding.created_by,
                 updated_by=binding.updated_by,
             )
             session.add(copied)
+            copied_file_ids.update(trusted_upload_file_ids(copied.node_job_config_dict))
+        session.flush()
+        if copied_file_ids:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=draft_workflow.tenant_id,
+                upload_file_ids=tuple(copied_file_ids),
+            )
 
     @classmethod
     def restore_agent_node_bindings_to_draft(
@@ -688,8 +812,15 @@ class WorkflowAgentPublishService:
                 WorkflowAgentNodeBinding.workflow_version == source_workflow.version,
             )
         ).all()
+        source_external_ids = {identifier for identifier, _data in iter_external_nodes(source_workflow.graph_dict)}
+        existing_by_node = {binding.node_id: binding for binding in existing}
+        restored_file_ids: set[str] = set()
         for source in source_bindings:
-            if source.binding_type == WorkflowAgentBindingType.ROSTER_AGENT and source.agent_id:
+            if (
+                source.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+                and source.agent_id
+                and source.node_id not in source_external_ids
+            ):
                 cls._resolve_roster_agent_graph_binding(
                     session=session,
                     draft_workflow=draft_workflow,
@@ -704,6 +835,18 @@ class WorkflowAgentPublishService:
         for source in source_bindings:
             agent_id = source.agent_id
             snapshot_id = source.current_snapshot_id
+            existing_binding = existing_by_node.get(source.node_id)
+            epoch = source.binding_epoch
+            if source.node_id in source_external_ids:
+                from libs.uuid_utils import uuidv7
+
+                epoch = (
+                    existing_binding.binding_epoch
+                    if existing_binding and existing_binding.agent_id == agent_id
+                    else str(uuidv7())
+                    if agent_id
+                    else None
+                )
             if source.binding_type == WorkflowAgentBindingType.INLINE_AGENT and agent_id and snapshot_id:
                 try:
                     cls._resolve_inline_agent_graph_binding(
@@ -723,20 +866,29 @@ class WorkflowAgentPublishService:
                         account_id=account_id,
                     )
                     agent_id = agent.id
-            session.add(
-                WorkflowAgentNodeBinding(
-                    tenant_id=draft_workflow.tenant_id,
-                    app_id=draft_workflow.app_id,
-                    workflow_id=draft_workflow.id,
-                    workflow_version=cls._DRAFT_WORKFLOW_VERSION,
-                    node_id=source.node_id,
-                    binding_type=source.binding_type,
-                    agent_id=agent_id,
-                    current_snapshot_id=snapshot_id,
-                    node_job_config=WorkflowNodeJobConfig.model_validate(source.node_job_config_dict),
-                    created_by=account_id,
-                    updated_by=account_id,
-                )
+            restored = WorkflowAgentNodeBinding(
+                tenant_id=draft_workflow.tenant_id,
+                app_id=draft_workflow.app_id,
+                workflow_id=draft_workflow.id,
+                workflow_version=cls._DRAFT_WORKFLOW_VERSION,
+                node_id=source.node_id,
+                binding_type=source.binding_type,
+                agent_id=agent_id,
+                current_snapshot_id=snapshot_id,
+                node_job_config=WorkflowNodeJobConfig.model_validate(source.node_job_config_dict),
+                binding_epoch=epoch,
+                external_job_config=copy.deepcopy(source.external_job_config),
+                original_reference=copy.deepcopy(source.original_reference),
+                created_by=account_id,
+                updated_by=account_id,
             )
+            session.add(restored)
+            restored_file_ids.update(trusted_upload_file_ids(restored.node_job_config_dict))
         session.flush()
+        if restored_file_ids:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=draft_workflow.tenant_id,
+                upload_file_ids=tuple(restored_file_ids),
+            )
         return retirement_candidates

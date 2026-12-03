@@ -285,11 +285,7 @@ function WorkflowGeneratorModal() {
     return () => {
       abortInFlight()
     }
-    // The cleanup function reads refs only, so it's stable; we intentionally
-    // exclude ``abortInFlight`` from deps to avoid re-running this effect on
-    // every render.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [])
+  }, [abortInFlight])
 
   // Note: the modal is mounted lazily by ``mount.tsx`` which unmounts it when
   // ``isOpen`` flips to false, so transient state (instruction / plan / errors)
@@ -370,10 +366,9 @@ function WorkflowGeneratorModal() {
     let currentGraph: WorkflowGraph | undefined
     if (isRefine && currentAppId) {
       try {
-        const draft = await consoleClient.apps.byAppId.workflows.draft.get(
-          { params: { app_id: currentAppId } },
-          { context: { silent: true } },
-        )
+        const draft = await consoleClient.apps.byAppId.workflows.draft.get({
+          params: { app_id: currentAppId },
+        })
         // Validate the generator's graph requirements without stripping editor metadata.
         if (zWorkflowGraph.safeParse(draft.graph).success) {
           const graph = draft.graph as WorkflowGraph
@@ -425,7 +420,6 @@ function WorkflowGeneratorModal() {
       onError: (msg) => {
         if (!settled) {
           generateWorkflow(body, {
-            silent: true,
             getAbortController: (c) => {
               abortRef.current = c
             },
@@ -587,6 +581,7 @@ function WorkflowGeneratorModal() {
   return (
     <Dialog
       open={isOpen}
+      disablePointerDismissal
       onOpenChange={(open) => {
         if (!open) {
           // Cancel any in-flight request BEFORE closing the store — a

@@ -1,29 +1,33 @@
 'use client'
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { QueryKey, UseQueryOptions } from '@tanstack/react-query'
 import type { Dayjs } from 'dayjs'
 import type { SelectorParam } from 'i18next'
 import type { ReactNode } from 'react'
 import type { ChartRow } from './app-chart-utils'
+import type { BizChartConfig, ChartResponse } from './chart-queries'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useQueries } from '@tanstack/react-query'
-import ReactECharts from 'echarts-for-react/esm/core'
+import ReactECharts from 'echarts-for-react/lib/core'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { echarts } from '@/app/components/base/line-chart/echarts'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
-import { consoleQuery } from '@/service/console'
 import {
   buildChartOptions,
   CHART_TYPE_CONFIG,
-  defaultPeriod,
   getChartValueField,
   getDefaultChartData,
+  getDefaultPeriod,
   getSummaryValue,
   getTokenSummary,
   hasNonZeroChartData,
 } from './app-chart-utils'
+import {
+  CHART_TRANSLATION_SELECTOR_MAP,
+  getOverviewChartConfigs,
+  getOverviewChartQueryOptions,
+} from './chart-queries'
 
 export type PeriodParams = {
   name: string
@@ -91,7 +95,7 @@ function ChartFrame({
           </div>
           {explanation && (
             <Infotip>
-              <InfotipTrigger aria-labelledby={titleId} className="ml-1" />
+              <InfotipTrigger aria-labelledby={titleId} className="ms-1" />
               <InfotipContent aria-labelledby={titleId} className="w-60">
                 {explanation}
               </InfotipContent>
@@ -166,55 +170,6 @@ const Chart: React.FC<IChartProps> = ({
   )
 }
 
-type ChartResponse = {
-  data: ChartRow[]
-}
-
-type ChartQueryOptions<TData extends ChartResponse> = (
-  id: string,
-  query?: PeriodParams['query'],
-) => UseQueryOptions<TData, Error, TData, QueryKey>
-
-const CHART_TRANSLATION_SELECTOR_MAP = {
-  'analysis.activeUsers.explanation': ($) => $['analysis.activeUsers.explanation'],
-  'analysis.activeUsers.title': ($) => $['analysis.activeUsers.title'],
-  'analysis.avgResponseTime.explanation': ($) => $['analysis.avgResponseTime.explanation'],
-  'analysis.avgResponseTime.title': ($) => $['analysis.avgResponseTime.title'],
-  'analysis.avgSessionInteractions.explanation': ($) =>
-    $['analysis.avgSessionInteractions.explanation'],
-  'analysis.avgSessionInteractions.title': ($) => $['analysis.avgSessionInteractions.title'],
-  'analysis.avgUserInteractions.explanation': ($) => $['analysis.avgUserInteractions.explanation'],
-  'analysis.avgUserInteractions.title': ($) => $['analysis.avgUserInteractions.title'],
-  'analysis.ms': ($) => $['analysis.ms'],
-  'analysis.tokenPS': ($) => $['analysis.tokenPS'],
-  'analysis.tokenUsage.explanation': ($) => $['analysis.tokenUsage.explanation'],
-  'analysis.tokenUsage.title': ($) => $['analysis.tokenUsage.title'],
-  'analysis.totalConversations.explanation': ($) => $['analysis.totalConversations.explanation'],
-  'analysis.totalConversations.title': ($) => $['analysis.totalConversations.title'],
-  'analysis.totalMessages.explanation': ($) => $['analysis.totalMessages.explanation'],
-  'analysis.totalMessages.title': ($) => $['analysis.totalMessages.title'],
-  'analysis.tps.explanation': ($) => $['analysis.tps.explanation'],
-  'analysis.tps.title': ($) => $['analysis.tps.title'],
-  'analysis.userSatisfactionRate.explanation': ($) =>
-    $['analysis.userSatisfactionRate.explanation'],
-  'analysis.userSatisfactionRate.title': ($) => $['analysis.userSatisfactionRate.title'],
-} satisfies Record<string, SelectorParam<'appOverview'>>
-
-type ChartTranslationKey = keyof typeof CHART_TRANSLATION_SELECTOR_MAP
-
-type BizChartConfig<TData extends ChartResponse> = {
-  chartType: keyof typeof CHART_TYPE_CONFIG
-  titleKey: ChartTranslationKey
-  explanationKey: ChartTranslationKey
-  queryOptions: ChartQueryOptions<TData>
-  valueKey?: string
-  emptyValueKey?: string
-  yMaxWhenEmpty: number
-  isAvg?: boolean
-  unitKey?: ChartTranslationKey
-  className?: string
-}
-
 function ChartCard({
   response,
   pending,
@@ -280,7 +235,7 @@ function ChartCard({
   const noDataFlag = !response.data || response.data.length === 0
   const fallbackData = {
     data: getDefaultChartData({
-      ...(period.query ?? defaultPeriod),
+      ...(period.query ?? getDefaultPeriod()),
       ...(fallbackKey ? { key: fallbackKey } : {}),
     }),
   }
@@ -307,203 +262,10 @@ function ChartCard({
   )
 }
 
-const MessagesChart: BizChartConfig<ChartResponse> = {
-  chartType: 'messages',
-  titleKey: 'analysis.totalMessages.title',
-  explanationKey: 'analysis.totalMessages.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.dailyMessages.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'message_count',
-  emptyValueKey: 'message_count',
-  yMaxWhenEmpty: 500,
-}
-
-const ConversationsChart: BizChartConfig<ChartResponse> = {
-  chartType: 'conversations',
-  titleKey: 'analysis.totalConversations.title',
-  explanationKey: 'analysis.totalConversations.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.dailyConversations.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'conversation_count',
-  emptyValueKey: 'conversation_count',
-  yMaxWhenEmpty: 500,
-}
-
-const EndUsersChart: BizChartConfig<ChartResponse> = {
-  chartType: 'endUsers',
-  titleKey: 'analysis.activeUsers.title',
-  explanationKey: 'analysis.activeUsers.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.dailyEndUsers.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'terminal_count',
-  emptyValueKey: 'terminal_count',
-  yMaxWhenEmpty: 500,
-}
-
-const AvgSessionInteractions: BizChartConfig<ChartResponse> = {
-  chartType: 'conversations',
-  titleKey: 'analysis.avgSessionInteractions.title',
-  explanationKey: 'analysis.avgSessionInteractions.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.averageSessionInteractions.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'interactions',
-  emptyValueKey: 'interactions',
-  yMaxWhenEmpty: 500,
-  isAvg: true,
-}
-
-const AvgResponseTime: BizChartConfig<ChartResponse> = {
-  chartType: 'conversations',
-  titleKey: 'analysis.avgResponseTime.title',
-  explanationKey: 'analysis.avgResponseTime.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.averageResponseTime.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'latency',
-  emptyValueKey: 'latency',
-  yMaxWhenEmpty: 500,
-  isAvg: true,
-  unitKey: 'analysis.ms',
-}
-
-const TokenPerSecond: BizChartConfig<ChartResponse> = {
-  chartType: 'conversations',
-  titleKey: 'analysis.tps.title',
-  explanationKey: 'analysis.tps.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.tokensPerSecond.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'tps',
-  emptyValueKey: 'tps',
-  yMaxWhenEmpty: 100,
-  isAvg: true,
-  unitKey: 'analysis.tokenPS',
-  className: 'min-w-0',
-}
-
-const UserSatisfactionRate: BizChartConfig<ChartResponse> = {
-  chartType: 'endUsers',
-  titleKey: 'analysis.userSatisfactionRate.title',
-  explanationKey: 'analysis.userSatisfactionRate.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.userSatisfactionRate.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'rate',
-  emptyValueKey: 'rate',
-  yMaxWhenEmpty: 1000,
-  isAvg: true,
-  className: 'h-full',
-}
-
-const CostChart: BizChartConfig<ChartResponse> = {
-  chartType: 'costs',
-  titleKey: 'analysis.tokenUsage.title',
-  explanationKey: 'analysis.tokenUsage.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.statistics.tokenCosts.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'token_count',
-  emptyValueKey: 'token_count',
-  yMaxWhenEmpty: 100,
-}
-
-const WorkflowMessagesChart: BizChartConfig<ChartResponse> = {
-  chartType: 'conversations',
-  titleKey: 'analysis.totalMessages.title',
-  explanationKey: 'analysis.totalMessages.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.workflow.statistics.dailyConversations.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'runs',
-  emptyValueKey: 'runs',
-  yMaxWhenEmpty: 500,
-}
-
-const WorkflowDailyTerminalsChart: BizChartConfig<ChartResponse> = {
-  chartType: 'endUsers',
-  titleKey: 'analysis.activeUsers.title',
-  explanationKey: 'analysis.activeUsers.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.workflow.statistics.dailyTerminals.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'terminal_count',
-  emptyValueKey: 'terminal_count',
-  yMaxWhenEmpty: 500,
-}
-
-const WorkflowCostChart: BizChartConfig<ChartResponse> = {
-  chartType: 'workflowCosts',
-  titleKey: 'analysis.tokenUsage.title',
-  explanationKey: 'analysis.tokenUsage.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.workflow.statistics.tokenCosts.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'token_count',
-  emptyValueKey: 'token_count',
-  yMaxWhenEmpty: 100,
-}
-
-const AvgUserInteractions: BizChartConfig<ChartResponse> = {
-  chartType: 'conversations',
-  titleKey: 'analysis.avgUserInteractions.title',
-  explanationKey: 'analysis.avgUserInteractions.explanation',
-  queryOptions: (id, query) =>
-    consoleQuery.apps.byAppId.workflow.statistics.averageAppInteractions.get.queryOptions({
-      input: { params: { app_id: id }, query },
-    }),
-  valueKey: 'interactions',
-  emptyValueKey: 'interactions',
-  yMaxWhenEmpty: 500,
-  isAvg: true,
-}
-const workflowCharts = [
-  WorkflowMessagesChart,
-  WorkflowDailyTerminalsChart,
-  WorkflowCostChart,
-  AvgUserInteractions,
-]
-const completionCharts = [
-  ConversationsChart,
-  EndUsersChart,
-  AvgResponseTime,
-  TokenPerSecond,
-  UserSatisfactionRate,
-  CostChart,
-]
-const chatCharts = [
-  ConversationsChart,
-  EndUsersChart,
-  AvgSessionInteractions,
-  TokenPerSecond,
-  UserSatisfactionRate,
-  CostChart,
-  MessagesChart,
-]
-
 export function AppCharts({ id, period, appMode }: AppChartsProps) {
-  const configs =
-    appMode === 'workflow'
-      ? workflowCharts
-      : appMode === 'completion'
-        ? completionCharts
-        : chatCharts
+  const configs = getOverviewChartConfigs(appMode)
   const queries = useQueries({
-    queries: configs.map((config) => config.queryOptions(id, period.query)),
+    queries: getOverviewChartQueryOptions(id, appMode, period.query),
   })
   const pending = queries.some((query) => query.isPending)
   const retryFailedQueries = () => {

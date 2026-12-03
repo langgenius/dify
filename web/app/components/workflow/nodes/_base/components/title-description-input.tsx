@@ -2,6 +2,7 @@ import type { Ref } from 'react'
 import { memo, useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
+import { isImeComposing } from '@/utils/ime'
 
 type TitleInputProps = {
   value: string
@@ -28,10 +29,10 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
   }, [])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      ;(e.target as HTMLInputElement).blur()
-    }
+    if (e.key !== 'Enter') return
+    if (isImeComposing(e)) return
+    e.preventDefault()
+    e.currentTarget.blur()
   }, [])
 
   // Sync local state with incoming collaborative updates so remote title edits appear immediately.
@@ -42,7 +43,7 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
   }, [value])
 
   return (
-    <div className="mr-2 min-w-0 grow">
+    <div className="me-2 min-w-0 grow">
       <label htmlFor={inputId} className="sr-only">
         {t(($) => $['common.nodeTitle'], { ns: 'workflow' })}
       </label>

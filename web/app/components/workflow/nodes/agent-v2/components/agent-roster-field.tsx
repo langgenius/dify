@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import type { AgentRosterNodeData } from '@/app/components/workflow/block-selector/types'
+import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -21,14 +22,11 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Suspense, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import {
-  AgentSelectorMenu,
-  AgentSelectorMenuContent,
-  AgentSelectorMenuTrigger,
-} from '@/app/components/workflow/block-selector/agent-selector'
+import { WorkflowAgentSelectorContent } from '@/app/components/workflow/block-selector/workflow-agent-selector'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import { EditInConsoleLink } from './edit-in-console-link'
@@ -273,7 +271,9 @@ function AgentRosterDrawer({
                 })}
                 className="min-h-0 flex-1 overflow-hidden bg-components-panel-bg"
               >
-                {children ?? <div className="h-full min-h-80 bg-components-panel-bg" />}
+                <Suspense fallback={<InlineAgentLoading />}>
+                  {children ?? <div className="h-full min-h-80 bg-components-panel-bg" />}
+                </Suspense>
               </div>
             </DrawerContent>
           </DrawerPopup>
@@ -342,6 +342,7 @@ export function AgentRosterField({
   showPanelDetailActions = true,
   portalContainerRef,
   onChange,
+  onSelectExternal,
   onMakeCopy,
   onPanelOpenChange,
   onRetry,
@@ -363,6 +364,7 @@ export function AgentRosterField({
   showPanelDetailActions?: boolean
   portalContainerRef: RefObject<HTMLDivElement | null>
   onChange: (agent: AgentRosterNodeData) => void
+  onSelectExternal?: (agent: ExternalAgentWorkflowPreviewAgent) => void
   onMakeCopy?: () => void
   onPanelOpenChange?: (open: boolean) => void
   onRetry?: () => void
@@ -372,6 +374,7 @@ export function AgentRosterField({
   const { t } = useTranslation(['common', 'workflow', 'workflowAgent', 'agentRoster'])
   const labelId = useId()
   const [localPanelOpen, setLocalPanelOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const panelOpen = isPanelOpen ?? localPanelOpen
   const setPanelOpen = onPanelOpenChange ?? setLocalPanelOpen
   const inlineSetupName = t(($) => $[`${i18nPrefix}.roster.inlineSetup.name`], {
@@ -411,7 +414,7 @@ export function AgentRosterField({
       type="button"
       aria-label={t(($) => $[`${i18nPrefix}.roster.openPanel`], { ns: 'workflowAgent', name })}
       aria-busy={isLoading || undefined}
-      className="flex h-13 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       onClick={onClick}
     >
       {isLoading ? loadingContent : agentContent}
@@ -430,8 +433,8 @@ export function AgentRosterField({
         >
           {t(($) => $['nodes.agent.roster.label'], { ns: 'workflow' })}
         </span>
-        <AgentSelectorMenu>
-          <AgentSelectorMenuTrigger
+        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+          <PopoverTrigger
             render={
               <Button
                 variant="ghost"
@@ -442,9 +445,19 @@ export function AgentRosterField({
             }
           >
             {t(($) => $[`${i18nPrefix}.roster.change`], { ns: 'workflowAgent' })}
-          </AgentSelectorMenuTrigger>
-          <AgentSelectorMenuContent onSelect={onChange} onStartFromScratch={onStartFromScratch} />
-        </AgentSelectorMenu>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-92 max-w-[calc(100vw-2rem)] overflow-visible">
+            <PopoverTitle className="sr-only">
+              {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
+            </PopoverTitle>
+            <WorkflowAgentSelectorContent
+              onSelect={onChange}
+              onSelectExternal={onSelectExternal}
+              onStartFromScratch={onStartFromScratch}
+              onRequestClose={() => setPickerOpen(false)}
+            />
+          </PopoverContent>
+        </Popover>
       </div>
       {errorMessage ? (
         <div

@@ -122,7 +122,7 @@ const ToolPicker: FC<Props> = ({
                 onValueChange={setQuery}
                 tags={tags}
                 onTagsChange={setTags}
-                placeholder={t(($) => $.searchTools, { ns: 'plugin' })!}
+                placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
               />
             </div>
             <div className="flex items-center justify-between bg-components-panel-bg px-3 pb-2">
@@ -132,7 +132,7 @@ const ToolPicker: FC<Props> = ({
                     type="button"
                     aria-pressed={effectivePluginType === tab.key}
                     className={cn(
-                      'flex h-6 shrink-0 cursor-pointer items-center rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
+                      'flex h-6 shrink-0 items-center rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
                       effectivePluginType === tab.key &&
                         'bg-state-base-hover-alt system-xs-semibold text-text-primary',
                     )}
