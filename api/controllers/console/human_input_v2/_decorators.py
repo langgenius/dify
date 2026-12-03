@@ -14,9 +14,8 @@ from controllers.console.wraps import (
     account_initialization_required,
     setup_required,
 )
-from libs.login import login_required
-from models import Account
-from models.account import TenantAccountRole
+from enums.account import TenantAccountRole
+from libs.login import current_account_with_tenant, login_required
 from services.feature_service import FeatureService
 
 
@@ -50,7 +49,7 @@ def workspace_email_channel_api_admission[**P, R](view: Callable[P, R]) -> Calla
 
 def _workspace_permission_required[**P, R](
     permission: RBACPermission,
-    legacy_roles: frozenset[TenantAccountRole],
+    legacy_role_allowed: Callable[[TenantAccountRole | None], bool],
 ) -> Callable[[Callable[P, R]], Callable[P, R | Response]]:
     """Authorize an initialized console account using its active Workspace.
 
@@ -63,22 +62,23 @@ def _workspace_permission_required[**P, R](
 
         @wraps(checked)
         def admitted(*args: P.args, **kwargs: P.kwargs) -> R:
-            from libs.login import current_user
-
-            user = current_user._get_current_object()
-            if not isinstance(user, Account) or (not dify_config.RBAC_ENABLED and user.role not in legacy_roles):
+            if dify_config.RBAC_ENABLED:
+                return checked(*args, **kwargs)
+            account, _ = current_account_with_tenant()
+            if not legacy_role_allowed(account.role):
                 raise Forbidden()
-            return checked(*args, **kwargs)
+            return view(*args, **kwargs)
 
         return setup_required(login_required(account_initialization_required(admitted)))
 
     return decorate
 
 
-_ADMIN_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
-_EDIT_ROLES = _ADMIN_ROLES | {TenantAccountRole.EDITOR}
-
-require_channel_manage = _workspace_permission_required(RBACPermission.CHANNEL_MANAGE, _ADMIN_ROLES)
-require_contact_manage = _workspace_permission_required(RBACPermission.CONTACT_MANAGE, _ADMIN_ROLES)
-require_contact_view = _workspace_permission_required(RBACPermission.CONTACT_VIEW, _ADMIN_ROLES)
-require_contact_options = _workspace_permission_required(RBACPermission.APP_EDIT, _EDIT_ROLES)
+require_channel_manage = _workspace_permission_required(
+    RBACPermission.CHANNEL_MANAGE, TenantAccountRole.is_privileged_role
+)
+require_contact_manage = _workspace_permission_required(
+    RBACPermission.CONTACT_MANAGE, TenantAccountRole.is_privileged_role
+)
+require_contact_view = _workspace_permission_required(RBACPermission.CONTACT_VIEW, TenantAccountRole.is_privileged_role)
+require_contact_options = _workspace_permission_required(RBACPermission.APP_EDIT, TenantAccountRole.is_editing_role)
