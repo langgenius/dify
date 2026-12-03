@@ -6,6 +6,7 @@ import type {
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useStore as useReactFlowStore } from 'reactflow'
 import { replaceAgentOutputName } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
@@ -22,6 +23,7 @@ import { AgentOutputVariables } from '@/app/components/workflow/nodes/agent-v2/c
 import { useCreateInlineAgentBinding } from '@/app/components/workflow/nodes/agent-v2/hooks'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
 import { toExternalAgentOverview } from '../model'
 import { ExternalAgentField } from './agent-field'
 import { externalAgentDefaultWaitLimit, getExternalAgentDeclaredOutputs } from './defaults'
@@ -63,6 +65,33 @@ export function ExternalAgentWorkflowPreviewPanel({
       select: toExternalAgentOverview,
     }),
   )
+  const originalReference = data.agent_binding?.original_reference
+  const originalAgentId = originalReference?.agent_id
+  const originalWorkspaceId = originalReference?.workspace_id
+  // A deleted Agent may still have an ID in the graph until the draft is saved.
+  const missingAgentId = isNotFoundError(agent.error) ? agentId : undefined
+  const matchingNodeCount = useReactFlowStore(({ nodeInternals }) => {
+    if (
+      (agentId && !missingAgentId) ||
+      typeof originalAgentId !== 'string' ||
+      !originalAgentId ||
+      typeof originalWorkspaceId !== 'string' ||
+      !originalWorkspaceId
+    )
+      return 0
+    let count = 0
+    for (const node of nodeInternals.values()) {
+      if (node.id === id || !isExternalAgentWorkflowPreviewData(node.data)) continue
+      const binding = node.data.agent_binding
+      if (binding?.agent_id && binding.agent_id !== missingAgentId) continue
+      if (
+        binding?.original_reference?.agent_id === originalAgentId &&
+        binding.original_reference.workspace_id === originalWorkspaceId
+      )
+        count += 1
+    }
+    return count
+  })
   const { changeAgent, isChanging, hasError } = useExternalAgentBinding(id)
   const switchToDifyAgent = useCallback(
     (binding: AgentBinding, title?: string) => {
@@ -180,12 +209,16 @@ export function ExternalAgentWorkflowPreviewPanel({
       <ExternalAgentField
         binding={data.agent_binding}
         overview={agent.data}
+        matchingNodeCount={matchingNodeCount}
         isChanging={isChanging || isStartingFromScratch}
         hasError={hasError || hasStartFromScratchError}
         readOnly={nodesReadOnly}
-        onChange={(selectedAgent) => {
+        onChange={(selectedAgent, includeMatching) => {
           setHasStartFromScratchError(false)
-          return changeAgent(selectedAgent, agent.data?.agent.name)
+          return changeAgent(selectedAgent, {
+            includeMatching,
+            previousName: agent.data?.agent.name,
+          })
         }}
         onSelectDify={selectDifyAgent}
         onStartFromScratch={() => void startFromScratch()}

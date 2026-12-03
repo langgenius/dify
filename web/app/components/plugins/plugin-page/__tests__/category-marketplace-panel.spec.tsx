@@ -134,7 +134,9 @@ it.each([Category.trigger, Category.agent, Category.extension])(
       },
       expect.anything(),
     )
-    const link = screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' })
+    const link = screen.getByRole('link', {
+      name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+    })
     const url = new URL(link.getAttribute('href')!, window.location.origin)
     expect(url.pathname).toBe(`/plugins/${category}`)
     expect(url.searchParams.get('theme')).toBe('light')

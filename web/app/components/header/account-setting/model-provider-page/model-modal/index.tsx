@@ -32,6 +32,7 @@ import Badge from '@/app/components/base/badge'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { useAuth } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth'
 import { useCredentialData } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-data'
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
@@ -356,22 +357,17 @@ const ModelModal: FC<ModelModalProps> = ({
       </DialogBody>
       <DialogFooter>
         {provider.help && (provider.help.title || provider.help.url) && (
-          <a
+          <TextLink
             href={provider.help?.url[language] || provider.help?.url.en_US}
             target="_blank"
-            rel="noopener noreferrer"
-            className="me-auto inline-block align-middle system-xs-regular text-text-accent"
+            className="me-auto inline-block align-middle system-xs-regular"
             onClick={(e) => !provider.help?.url && e.preventDefault()}
           >
             {provider.help.title?.[language] ||
               provider.help.url[language] ||
               provider.help.title?.en_US ||
               provider.help.url.en_US}
-            <span
-              aria-hidden
-              className="ms-1 -mt-0.5 i-custom-vender-line-general-link-external-02 inline-block h-3 w-3 align-middle rtl:-scale-x-100"
-            />
-          </a>
+          </TextLink>
         )}
         {isEditMode && (
           <Button

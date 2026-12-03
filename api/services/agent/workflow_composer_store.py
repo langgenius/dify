@@ -1,10 +1,12 @@
 """Persistence contracts for the Workflow and Snippet Composer."""
 
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import NamedTuple, Protocol, TypedDict
 
-from services.agent.app_composer_store import AgentComposerIdentity, AgentComposerSnapshot
+from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from services.agent.app_composer_store import AgentComposerDatasetLabel, AgentComposerIdentity, AgentComposerSnapshot
 from services.entities.agent_entities import ComposerSaveStrategy, ComposerVariant
 
 
@@ -76,6 +78,19 @@ class WorkflowComposerState:
     debug_conversation_message_count: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class WorkflowComposerCandidateSource:
+    """Detach the current draft graph, jobs, editor variables, and Soul metadata."""
+
+    graph: Mapping[str, object] = field(default_factory=dict)
+    node_job: WorkflowNodeJobConfig | None = None
+    agent_soul: AgentSoulConfig | None = None
+    upstream_jobs: Mapping[str, WorkflowNodeJobConfig] = field(default_factory=dict)
+    draft_variables: Mapping[str, list[tuple[str, str | None]]] = field(default_factory=dict)
+    system_variables: list[tuple[str, str | None]] = field(default_factory=list)
+    datasets: Mapping[str, AgentComposerDatasetLabel] = field(default_factory=dict)
+
+
 class WorkflowComposerStore(Protocol):
     """Resolve tenant-owned targets and return detached Composer state."""
 
@@ -112,6 +127,20 @@ class WorkflowComposerStore(Protocol):
 
     def impact(self, *, tenant_id: str, target: WorkflowComposerTarget, snapshot_id: str | None) -> WorkflowAgentImpact:
         """Return the selected snapshot's tenant-scoped references after admitting the target."""
+        ...
+
+    def require_target(self, *, tenant_id: str, target: WorkflowComposerTarget) -> None:
+        """Reject a missing or ineligible App or Snippet without requiring a draft."""
+        ...
+
+    def missing_composer_datasets(self, *, tenant_id: str, dataset_ids: list[str]) -> list[str]:
+        """Return malformed and unavailable dataset IDs in the request order."""
+        ...
+
+    def candidate_source(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, account_id: str
+    ) -> WorkflowComposerCandidateSource:
+        """Return detached metadata for an owned target, or empty data when its draft is absent."""
         ...
 
 
