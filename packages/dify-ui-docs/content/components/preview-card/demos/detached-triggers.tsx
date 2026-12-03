@@ -25,7 +25,7 @@ const shippingGuide: DocumentPreview = {
 }
 
 const linkClassName =
-  'rounded-xs font-medium text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
+  'rounded-xs font-medium text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid'
 
 export function PreviewCardDetachedTriggersDemo() {
   const [handle] = React.useState(() => createPreviewCardHandle<DocumentPreview>())

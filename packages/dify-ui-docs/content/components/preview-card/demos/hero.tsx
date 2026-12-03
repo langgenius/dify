@@ -17,7 +17,7 @@ export function PreviewCardHeroDemo() {
         <PreviewCard>
           <PreviewCardTrigger
             href="#members/ada-lovelace"
-            className="rounded-xs font-medium text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-xs font-medium text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             Ada Lovelace
           </PreviewCardTrigger>

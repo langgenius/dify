@@ -29,7 +29,7 @@ export function PreviewCardDelayDemo() {
                 delay={200}
                 closeDelay={100}
                 href={`#members/${member.id}`}
-                className="truncate rounded-xs system-sm-medium text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="truncate rounded-xs system-sm-medium text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 {member.name}
               </PreviewCardTrigger>

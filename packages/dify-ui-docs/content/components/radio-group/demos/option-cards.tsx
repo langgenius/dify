@@ -40,7 +40,7 @@ export function RadioGroupOptionCardsDemo() {
               render={<button type="button" />}
               aria-labelledby={`${id}-${technique.value}-title`}
               aria-describedby={`${id}-${technique.value}-description`}
-              className="flex w-full items-start gap-3 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start outline-hidden hover:bg-components-option-card-option-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg"
+              className="flex w-full items-start gap-3 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start hover:bg-components-option-card-option-bg-hover focus-visible:outline-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg"
             >
               <span className="flex min-w-0 grow flex-col gap-0.5">
                 <span

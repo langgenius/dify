@@ -11,7 +11,7 @@ export function InfotipLinkDemo() {
             Describe the agent’s task and the rules it follows.{' '}
             <a
               href="https://docs.dify.ai"
-              className="rounded-xs text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="rounded-xs text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               target="_blank"
               rel="noreferrer"
             >
