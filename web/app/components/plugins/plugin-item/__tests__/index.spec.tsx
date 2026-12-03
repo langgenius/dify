@@ -46,7 +46,6 @@ function PluginPageBoundary({ children }: { children: ReactNode }) {
   return (
     <PluginPageContextProvider
       value={{
-        containerRef: { current: null },
         selectedItem,
         setSelectedItem,
         filters: { categories: [], tags: [], searchQuery: '' },

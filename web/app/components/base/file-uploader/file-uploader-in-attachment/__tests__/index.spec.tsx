@@ -9,7 +9,6 @@ import { TransferMethod } from '@/types/app'
 import { fileUpload } from '../../utils'
 import FileUploaderInAttachmentWrapper from '../index'
 
-// oxlint-disable-next-line typescript/no-deprecated -- Defer the generated client's transport response to test uploads across session changes.
 const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 vi.mock('@/service/base', () => ({ request }))
 vi.mock('@/next/navigation', () => ({ useParams: () => ({}), usePathname: () => '/' }))

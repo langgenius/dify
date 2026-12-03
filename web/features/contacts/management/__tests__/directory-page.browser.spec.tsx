@@ -1,69 +1,109 @@
 import type { HumanInputContact } from '@dify/contracts/api/console/workspaces/types.gen'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { ContactsManagementProvider } from '../composition'
+import { channelSummary } from '@/features/contacts/im-platform/__tests__/fixtures/channel-client'
+import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
+import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
+import { installFakeApi } from '@/test/fake-api'
+import { createTestQueryClient } from '@/test/query-client'
+import { ContactsManagementRuntimeProvider } from '../composition'
 import { ContactsDirectoryPage } from '../directory-page'
-import { alice, bob, managerContext } from './fixtures/data'
+import { alice, bob } from './fixtures/data'
 
-const api = vi.hoisted(() => ({
-  list: vi.fn(),
-  details: vi.fn(),
-  remove: vi.fn(),
-  channels: vi.fn(),
-}))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.humanInput.v2.contacts.get': api.list,
-      'workspaces.current.humanInput.v2.contacts.byContactId.get': api.details,
-      'workspaces.current.humanInput.v2.contacts.remove.post': api.remove,
-      'workspaces.current.humanInput.v2.channels.get': api.channels,
-    }),
-  }
-})
-async function setup(contacts: HumanInputContact[] = [alice, bob], canManage = true) {
-  api.list.mockImplementation(
-    async ({ query }: { query?: { limit: number; group?: string } } = {}) => {
-      const data = contacts.filter((contact) => !query?.group || contact.type === query.group)
-      const limit = query?.limit ?? 20
-      return { data: data.slice(0, limit), limit, total: data.length, page: 1 }
+const identityId = '01a18a00-0000-7000-8000-000000000003'
+
+async function setup(
+  contacts: HumanInputContact[] = [alice, bob],
+  permissionKeys = ['contact.manage'],
+  searchParams = '',
+) {
+  const fake = installFakeApi({
+    console: {
+      workspaces: {
+        current: {
+          humanInput: {
+            v2: {
+              contacts: {
+                get: (input) => {
+                  const query = input?.query
+                  const data = contacts.filter(
+                    (contact) => !query?.group || contact.type === query.group,
+                  )
+                  const limit = query?.limit ?? 20
+                  return { data: data.slice(0, limit), limit, total: data.length, page: 1 }
+                },
+                byContactId: {
+                  get: ({ params }) => ({
+                    contact: contacts.find((contact) => contact.id === params.contact_id)!,
+                    im_binding_details: [],
+                  }),
+                  imBindings: {
+                    put: ({ params }) => ({
+                      contact: contacts.find((contact) => contact.id === params.contact_id)!,
+                    }),
+                  },
+                },
+              },
+              channels: {
+                get: () => ({
+                  channels: [
+                    channelSummary({ id: 'channel-email', kind: 'email', provider: 'resend' }),
+                    channelSummary({ id: 'channel-feishu', provider: 'feishu' }),
+                  ],
+                }),
+              },
+              imIdentities: {
+                get: () => ({
+                  data: [
+                    {
+                      id: identityId,
+                      provider: 'feishu',
+                      provider_user_id: 'alice-im',
+                      binding_status: 'unbound',
+                    },
+                  ],
+                  limit: 20,
+                  page: 1,
+                  total: 1,
+                }),
+              },
+            },
+          },
+        },
+      },
     },
-  )
-  api.details.mockImplementation(async ({ params }: { params: { contact_id: string } }) => ({
-    contact: contacts.find((contact) => contact.id === params.contact_id),
-    im_binding_details: [],
-  }))
-  api.channels.mockResolvedValue({ channels: [] })
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  })
+  onTestFinished(fake)
+  const queryClient = createTestQueryClient()
+  seedCurrentWorkspaceQuery(queryClient, { role: 'normal' })
+  seedFeatures(queryClient, { im_centrally_managed: false })
+  seedSystemFeatures(queryClient)
+  seedWorkspacePermissionsQuery(queryClient, permissionKeys)
   const screen = await render(
-    <QueryClientProvider client={queryClient}>
-      <NuqsTestingAdapter hasMemory>
-        <ContactsManagementProvider
-          context={{
-            ...managerContext,
-            permissions: { ...managerContext.permissions, canManageContacts: canManage },
-          }}
-        >
-          <div className="h-screen">
+    <QueryClientTestProvider queryClient={queryClient}>
+      <NuqsTestingAdapter hasMemory searchParams={searchParams}>
+        <ContactsManagementRuntimeProvider>
+          <div className="isolate h-screen">
             <ContactsDirectoryPage />
           </div>
-        </ContactsManagementProvider>
+        </ContactsManagementRuntimeProvider>
       </NuqsTestingAdapter>
-    </QueryClientProvider>,
+    </QueryClientTestProvider>,
   )
-  return { screen, queryClient }
+  return { screen, queryClient, api: fake.console.workspaces.current.humanInput.v2 }
 }
 
 it.each([true, false])(
   'opens details from the full row without consuming selection, with management=%s',
   async (canManage) => {
     await page.viewport(1280, 720)
-    const { screen, queryClient } = await setup([alice, bob], canManage)
+    const { screen, queryClient } = await setup(
+      [alice, bob],
+      [canManage ? 'contact.manage' : 'contact.view'],
+    )
     try {
       const row = screen.getByRole('row', { name: /Alice/ })
       const trigger = row.getByRole('button', { name: /Alice alice@example.com/ })
@@ -75,6 +115,9 @@ it.each([true, false])(
         await expect.element(checkbox).toBeChecked()
         await expect.element(details).not.toBeInTheDocument()
         await checkbox.click()
+      } else {
+        await expect.element(row.getByRole('checkbox')).not.toBeInTheDocument()
+        await expect.element(screen.getByText('contacts.directory.viewOnly')).toBeVisible()
       }
       for (const index of [1, 2, 3]) {
         const cell = row.getByRole('cell').nth(index + (canManage ? 1 : 0))
@@ -102,6 +145,45 @@ it.each([true, false])(
   },
 )
 
+it('denies the directory and its deep-linked detail to a channel manager without contact permissions', async () => {
+  const { screen, queryClient, api } = await setup(
+    [alice],
+    ['channel.manage'],
+    `?contact_id=${alice.id}`,
+  )
+  try {
+    await expect.element(screen.getByText('contacts.directory.noAccessTitle')).toBeVisible()
+    expect(api.contacts.get).not.toHaveBeenCalled()
+    expect(api.contacts.byContactId.get).not.toHaveBeenCalled()
+  } finally {
+    queryClient.clear()
+  }
+})
+
+it('binds an IM identity from the configured workspace channels', async () => {
+  const { screen, queryClient, api } = await setup(
+    [{ ...alice, type: 'workspace' }],
+    ['contact.manage'],
+    `?contact_id=${alice.id}`,
+  )
+  try {
+    const panel = screen.getByRole('region', { name: 'Alice', exact: true })
+    await panel.getByRole('button', { name: 'contacts.imBinding.bind' }).click()
+    const dialog = page.getByRole('dialog', { name: /imBinding.changeTitle.*Feishu/ })
+    await dialog.getByRole('combobox', { name: 'contacts.imBinding.contactLabel' }).click()
+    await page.getByRole('option', { name: /alice-im/ }).click()
+    await dialog.getByRole('button', { name: 'contacts.imBinding.saveBinding' }).click()
+    await expect.element(dialog).not.toBeInTheDocument()
+    expect(api.channels.get).toHaveBeenCalledOnce()
+    expect(api.contacts.byContactId.imBindings.put).toHaveBeenCalledWith({
+      params: { contact_id: alice.id },
+      body: { identity_id: identityId },
+    })
+  } finally {
+    queryClient.clear()
+  }
+})
+
 it('keeps keyboard-focused final rows above the floating bulk bar', async () => {
   await page.viewport(1280, 500)
   const contacts = Array.from({ length: 20 }, (_, index) => ({
@@ -121,6 +203,62 @@ it('keeps keyboard-focused final rows above the floating bulk bar', async () => 
     expect(last.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
       bar.element().getBoundingClientRect().top,
     )
+  } finally {
+    queryClient.clear()
+  }
+})
+
+it('vertically centers header and row checkboxes and coordinates selection via CheckboxGroup', async () => {
+  await page.viewport(1280, 720)
+  const { screen, queryClient } = await setup([alice, bob])
+  try {
+    const selectAll = screen.getByRole('checkbox', { name: 'contacts.directory.selectAll' })
+    const aliceCheckbox = screen.getByRole('checkbox', { name: /selectContact.*Alice/ })
+    const bobCheckbox = screen.getByRole('checkbox', { name: /selectContact.*Bob/ })
+    await expect.element(selectAll).toBeVisible()
+    await expect.element(aliceCheckbox).toBeVisible()
+
+    const headerRowRect = selectAll.element().closest('tr')!.getBoundingClientRect()
+    const headerCbRect = selectAll.element().getBoundingClientRect()
+    expect(
+      Math.abs(
+        (headerCbRect.top + headerCbRect.bottom) / 2 -
+          (headerRowRect.top + headerRowRect.bottom) / 2,
+      ),
+    ).toBeLessThanOrEqual(0.5)
+
+    const bodyRowRect = aliceCheckbox.element().closest('tr')!.getBoundingClientRect()
+    const bodyCbRect = aliceCheckbox.element().getBoundingClientRect()
+    expect(
+      Math.abs(
+        (bodyCbRect.top + bodyCbRect.bottom) / 2 - (bodyRowRect.top + bodyRowRect.bottom) / 2,
+      ),
+    ).toBeLessThanOrEqual(0.5)
+
+    await aliceCheckbox.click()
+    await expect.element(selectAll).toHaveAttribute('aria-checked', 'mixed')
+    await selectAll.click()
+    await expect.element(selectAll).toBeChecked()
+    await expect.element(aliceCheckbox).toBeChecked()
+    await expect.element(bobCheckbox).toBeChecked()
+    await selectAll.click()
+    await expect.element(selectAll).not.toBeChecked()
+    await expect.element(aliceCheckbox).not.toBeChecked()
+    await expect.element(bobCheckbox).not.toBeChecked()
+  } finally {
+    queryClient.clear()
+  }
+})
+
+it('keeps the select-all checkbox unchecked and disabled when only workspace contacts are listed', async () => {
+  await page.viewport(1280, 720)
+  const workspaceContact: HumanInputContact = { ...alice, type: 'workspace' }
+  const { screen, queryClient } = await setup([workspaceContact])
+  try {
+    const selectAll = screen.getByRole('checkbox', { name: 'contacts.directory.selectAll' })
+    await expect.element(selectAll).toBeVisible()
+    await expect.element(selectAll).toBeDisabled()
+    await expect.element(selectAll).not.toBeChecked()
   } finally {
     queryClient.clear()
   }

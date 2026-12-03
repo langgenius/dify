@@ -18,6 +18,7 @@ import BillingPage from '@/app/components/billing/billing-page'
 import CustomPage from '@/app/components/custom/custom-page'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
 import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
+import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import {
   currentWorkspaceAtom,
@@ -28,7 +29,6 @@ import {
 import { env } from '@/env'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/feature-flag'
-import { useChannelDocLink } from '@/features/contacts/im-platform/use-channel-doc-link'
 import { canReadNetworkAccessAtom } from '@/features/network-access/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -83,7 +83,7 @@ export default function AccountSetting({
   ])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
   const enableReplaceWebAppLogo = featuresQuery.data?.can_replace_logo
-  const docLink = useChannelDocLink()
+  const docLink = useDocLink()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -98,8 +98,9 @@ export default function AccountSetting({
     systemFeatures.deployment_edition === 'CLOUD' && !isCurrentWorkspaceDatasetOperator
   const canViewWorkflowLogArchives =
     systemFeatures.deployment_edition === 'CLOUD' && isCurrentWorkspaceManager
+  const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
-    isCurrentWorkspaceManager &&
+    canManageChannels &&
     featuresQuery.isSuccess &&
     isContactsImPlatformEnabled(selectIMCentrallyManaged(featuresQuery.data))
   const canViewIpPolicies = useAtomValue(canReadNetworkAccessAtom)
@@ -337,7 +338,7 @@ export default function AccountSetting({
                     {activeMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
                     {activeMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM && (
                       <ContactsImPlatformAccountSettingPage
-                        canManage={isCurrentWorkspaceManager}
+                        canManage={canManageChannels}
                         organizationId={currentWorkspace.id}
                       />
                     )}

@@ -19,7 +19,7 @@ import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { LanguagesSupported } from '@/i18n/language'
 import { DataSourceProvider } from '@/models/common'
-import { ChunkingMode, ProcessMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType, ProcessMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import {
   GeneralChunkingOptions,
@@ -29,7 +29,6 @@ import {
   StepTwoFooter,
 } from './components'
 import {
-  IndexingType,
   MAXIMUM_CHUNK_TOKEN_LENGTH,
   useDocumentCreation,
   useIndexingConfig,
@@ -39,7 +38,7 @@ import {
 } from './hooks'
 import { isProcessMode, toSegmentationRules } from './process-rule'
 
-// oxlint-disable-next-line no-barrel-files/no-barrel-files
+// oxlint-disable-next-line no-barrel-files/no-barrel-files -- Preserve the public IndexingType re-export for step-two callers.
 export { IndexingType }
 
 const StepTwo: FC<StepTwoProps> = ({
@@ -171,20 +170,21 @@ const StepTwo: FC<StepTwoProps> = ({
   })
 
   // Fetch default process rule
-  const fetchDefaultProcessRuleMutation = useMutation({
-    ...consoleQuery.datasets.processRule.get.mutationOptions(),
-    onSuccess(data) {
-      const defaultRules = data.rules ? toSegmentationRules(data.rules) : undefined
-      if (defaultRules) {
-        segmentation.setSegmentIdentifier(defaultRules.segmentation.separator)
-        segmentation.setMaxChunkLength(defaultRules.segmentation.max_tokens)
-        segmentation.setOverlap(defaultRules.segmentation.chunk_overlap!)
-        segmentation.setRules(defaultRules.pre_processing_rules)
-        segmentation.setDefaultConfig(defaultRules)
-      }
-      segmentation.setLimitMaxChunkLength(data.limits.indexing_max_segmentation_tokens_length)
-    },
-  })
+  const fetchDefaultProcessRuleMutation = useMutation(
+    consoleQuery.datasets.processRule.get.mutationOptions({
+      onSuccess(data) {
+        const defaultRules = data.rules ? toSegmentationRules(data.rules) : undefined
+        if (defaultRules) {
+          segmentation.setSegmentIdentifier(defaultRules.segmentation.separator)
+          segmentation.setMaxChunkLength(defaultRules.segmentation.max_tokens)
+          segmentation.setOverlap(defaultRules.segmentation.chunk_overlap!)
+          segmentation.setRules(defaultRules.pre_processing_rules)
+          segmentation.setDefaultConfig(defaultRules)
+        }
+        segmentation.setLimitMaxChunkLength(data.limits.indexing_max_segmentation_tokens_length)
+      },
+    }),
+  )
 
   // Event handlers
   const handleDocFormChange = useCallback(

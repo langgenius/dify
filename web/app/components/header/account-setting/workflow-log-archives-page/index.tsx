@@ -35,6 +35,7 @@ import { API_PREFIX } from '@/config'
 import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
 
 const numberFormatter = new Intl.NumberFormat()
@@ -325,7 +326,7 @@ function ArchivedLogsUpgradeBanner() {
       </div>
       <button
         type="button"
-        className="flex h-10 w-30 shrink-0 cursor-pointer items-center justify-center rounded-3xl border-none bg-white p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
+        className="flex h-10 w-30 shrink-0 items-center justify-center rounded-3xl border-none bg-white p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
         onClick={() => setPricing('open')}
       >
         {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
@@ -349,8 +350,12 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
   const archiveMonth = formatMonth(archive.year, archive.month)
   const deleteArchiveMutation = useMutation(
     consoleQuery.workflowRunArchives.byYear.byMonth.delete.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
+  )
+  const deleteErrorMessage = useRequestErrorMessage(
+    deleteArchiveMutation.error,
+    t(($) => $['archives.delete.requestFailed'], { ns: 'appLog' }),
   )
   const isDeletionActive = isDeletingStatus(archive.deletion_status)
   const isDeleting = deleteArchiveMutation.isPending || isDeletionActive
@@ -379,7 +384,9 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
     }),
   )
   const createDownloadMutation = useMutation(
-    consoleQuery.workflowRunArchives.downloads.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.workflowRunArchives.downloads.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const currentTask = latestDownloadTask(cachedTask, taskQuery.data)
   const isTaskPreparing = isPreparingStatus(currentTask?.status)
@@ -573,7 +580,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
                   {deleteArchiveMutation.isError && (
                     <AlertDialogBody>
                       <div role="alert" className="system-sm-regular text-text-destructive">
-                        {t(($) => $['archives.delete.requestFailed'], { ns: 'appLog' })}
+                        {deleteErrorMessage}
                       </div>
                     </AlertDialogBody>
                   )}

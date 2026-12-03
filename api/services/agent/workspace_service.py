@@ -33,7 +33,13 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
-from repositories.agent_workspace_repository import AgentWorkspaceRepository, workflow_tool_workspace_owned_by_app
+from repositories.agent.agent_workspace_repository import (
+    AgentWorkspaceRepository,
+    validate_binding_generation,
+    workflow_tool_workspace_owned_by_app,
+)
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.file_reference_parser import added_trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
@@ -192,14 +198,27 @@ class AgentWorkspaceService:
     ) -> None:
         with session_factory.create_session() as session:
             binding = session.scalar(
-                select(AgentWorkspaceBinding).where(
+                select(AgentWorkspaceBinding)
+                .where(
                     AgentWorkspaceBinding.id == binding_id,
                     AgentWorkspaceBinding.tenant_id == tenant_id,
                     AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
                 )
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
             if binding is None:
                 raise AgentWorkspaceNotFoundError("ACTIVE Binding is unavailable")
+            added_file_ids = added_trusted_upload_file_ids(
+                previous=binding.session_snapshot,
+                current=session_snapshot,
+            )
+            if added_file_ids:
+                lock_and_validate_owned_upload_files_in_session(
+                    session,
+                    tenant_id=tenant_id,
+                    upload_file_ids=tuple(added_file_ids),
+                )
             binding.session_snapshot = session_snapshot
             session.commit()
 
@@ -391,14 +410,13 @@ class AgentWorkspaceService:
         agent_config_version_id: str,
         agent_config_version_kind: AgentConfigVersionKind,
     ) -> None:
-        if (
-            binding.base_home_snapshot_id != base_home_snapshot_id
-            or binding.agent_config_version_id != agent_config_version_id
-            or binding.agent_config_version_kind != agent_config_version_kind
-        ):
-            raise AgentWorkspaceBindingGenerationMismatchError(
-                "ACTIVE Binding belongs to a different Agent config/Home generation"
-            )
+        """Require an owner-checked binding to match the expected Agent config and Home generation."""
+        validate_binding_generation(
+            binding,
+            base_home_snapshot_id=base_home_snapshot_id,
+            agent_config_version_id=agent_config_version_id,
+            agent_config_version_kind=agent_config_version_kind,
+        )
 
     @staticmethod
     def _client() -> Client:

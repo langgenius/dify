@@ -42,9 +42,22 @@ class WorkspaceMemberWrite:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceMemberRemovalRequest:
+    """Facts passed to member-removal receivers. Permission keys are absent under legacy roles."""
+
+    workspace_id: str
+    account_id: str
+    actor_account_id: str
+    account_status: str
+    permission_keys: frozenset[str] | None
+    keep_as_platform_contact: bool
+
+
+@dataclass(frozen=True, slots=True)
 class WorkspaceMemberRemoval:
     account_id: str
     email: str
+    account_deleted: bool = False
 
 
 @dataclass(frozen=True)
@@ -182,6 +195,7 @@ class WorkspaceMemberRecord(NamedTuple):
 class WorkspaceMemberPage:
     members: tuple[WorkspaceMemberRecord, ...]
     total: int
+    pending_total: int = 0
 
 
 class WorkspaceMemberRoleSubject(NamedTuple):
@@ -207,6 +221,18 @@ class WorkspaceCreation:
     id: str
     name: str
     encrypt_public_key: str
-    trial_credits: int
     plugin_upgrade_time: int
     plugin_upgrade_settings: Mapping[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceActivation:
+    """Account-level Builder origin, independent of current workspace membership.
+
+    A missing workspace ID means there is no usable membership. A missing creation
+    time means no first creation or legacy baseline is recorded. Joining an
+    existing workspace does not change this origin.
+    """
+
+    workspace_id: str | None
+    first_workspace_created_at: datetime | None

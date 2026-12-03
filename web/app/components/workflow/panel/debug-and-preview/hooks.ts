@@ -3,8 +3,9 @@ import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/a
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatItem, ChatItemInTree, Inputs } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { ReasoningChunkResponse } from '@/types/workflow'
+import { useQueryClient } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit/compat'
 import { produce, setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -26,12 +27,17 @@ import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
 } from '@/app/components/base/file-uploader/utils'
+import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/external-run-tracing'
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { toast } from '@/app/notifications'
-import { sseGet } from '@/service/base'
-import { useInvalidateAllLastRun } from '@/service/use-workflow'
+import { reportRequestError } from '@/app/query-error-toast'
+import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { submitHumanInputForm } from '@/service/workflow'
+import { workflowRunEventsRequest } from '@/service/workflow-events'
+import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
 import { DEFAULT_ITER_TIMES, DEFAULT_LOOP_TIMES } from '../../constants'
 import { useHooksStore } from '../../hooks-store'
@@ -68,7 +74,11 @@ export const useChat = (
   const workflowEventsAbortControllerRef = useRef<AbortController | null>(null)
   const resource = useAtomValue(editorResourceAtom)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
-  const invalidAllLastRun = useInvalidateAllLastRun(resource)
+  const queryClient = useQueryClient()
+  const invalidAllLastRun = useCallback(
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
+    [queryClient, resource],
+  )
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
   const cancelSuggestedQuestionsRef = useRef<(() => void) | null>(null)
@@ -497,7 +507,32 @@ export const useChat = (
             ...responseItem.workflowProcess!,
             status: data.status as WorkflowRunningStatus,
             error: data.error,
+            pauseReasons: undefined,
           }
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: params.parent_message_id,
+          })
+        },
+        onExternalWorkflowSnapshot: (run, executions) => {
+          responseItem.workflowProcess = {
+            ...responseItem.workflowProcess!,
+            status: run.status as WorkflowRunningStatus,
+            error: run.error ?? undefined,
+            pauseReasons:
+              run.status === 'paused' && executions.some(isExternalAgentWaiting)
+                ? responseItem.workflowProcess?.pauseReasons
+                : undefined,
+            tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
+          }
+          if (run.outputs && typeof run.outputs === 'object' && !Array.isArray(run.outputs)) {
+            const values = Object.values(run.outputs)
+            if (values.length === 1 && typeof values[0] === 'string')
+              responseItem.content = values[0]
+          }
+          handleResponding(run.status === 'paused' || run.status === 'running')
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -691,8 +726,12 @@ export const useChat = (
             parentId: params.parent_message_id,
           })
         },
-        onWorkflowPaused: ({ data: _data }) => {
-          responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+        onWorkflowPaused: ({ data }) => {
+          responseItem.workflowProcess = {
+            ...responseItem.workflowProcess!,
+            status: WorkflowRunningStatus.Paused,
+            pauseReasons: data.reasons,
+          }
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -725,7 +764,12 @@ export const useChat = (
     const form = threadMessages
       .flatMap((item) => item.humanInputFormDataList ?? [])
       .find((item) => item.form_token === formToken)
-    await submitHumanInputForm(formToken, formData, form?.form_version)
+    try {
+      await submitHumanInputForm(formToken, formData, form?.form_version)
+    } catch (error) {
+      reportRequestError(error)
+      throw error
+    }
   }
 
   const getHumanInputNodeData = (nodeID: string) => {
@@ -738,9 +782,7 @@ export const useChat = (
   const handleResume = useCallback(
     (messageId: string, workflowRunId: string, { onGetSuggestedQuestions }: SendCallback) => {
       // Re-subscribe to workflow events for the specific message
-      const url = `/workflow/${workflowRunId}/events?include_state_snapshot=true&continue_on_pause=true`
-
-      const otherOptions: IOtherOptions = {
+      const otherOptions: StreamCallbacks = {
         getAbortController: (abortController) => {
           workflowEventsAbortControllerRef.current = abortController
         },
@@ -974,9 +1016,13 @@ export const useChat = (
             updateHumanInputFormTimeout(responseItem, humanInputFormTimeoutData)
           })
         },
-        onWorkflowPaused: () => {
+        onWorkflowPaused: ({ data }) => {
           updateChatTreeNode(messageId, (responseItem) => {
-            responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+            responseItem.workflowProcess = {
+              ...responseItem.workflowProcess!,
+              status: WorkflowRunningStatus.Paused,
+              pauseReasons: data.reasons,
+            }
           })
         },
         onAgentLog: ({ data }) => {
@@ -988,7 +1034,7 @@ export const useChat = (
 
       if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
 
-      sseGet(url, {}, otherOptions)
+      streamEvents(workflowRunEventsRequest(workflowRunId), otherOptions)
     },
     [
       updateChatTreeNode,

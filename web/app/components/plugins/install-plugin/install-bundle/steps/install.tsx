@@ -1,20 +1,20 @@
 'use client'
 import type { FC } from 'react'
-import type { Dependency, InstallStatusResponse, Plugin, VersionInfo } from '../../../types'
+import type { Dependency, InstallStatusResponse } from '../../../types'
 import type { InstallBundleCompleteCallback } from '../index'
-import type { ExposeRefs } from './install-multi'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { RiLoader2Line } from '@remixicon/react'
 import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCanInstallPluginFromMarketplace } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { useInstallOrUpdate, usePluginTaskList } from '@/service/use-plugins'
 import { TaskStatus } from '../../../types'
 import checkTaskStatus from '../../base/check-task-status'
 import useRefreshPluginList from '../../hooks/use-refresh-plugin-list'
-import { getPluginKey } from './hooks/use-install-multi-state'
+import { getPluginKey, useInstallMultiState } from './hooks/use-install-multi-state'
 import InstallMulti from './install-multi'
 
 const i18nPrefix = 'installModal'
@@ -37,29 +37,26 @@ const Install: FC<Props> = ({
   isHideButton,
 }) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const [selectedPlugins, setSelectedPlugins] = React.useState<Plugin[]>([])
-  const [selectedIndexes, setSelectedIndexes] = React.useState<number[]>([])
-  const selectedPluginsNum = selectedPlugins.length
-  const installMultiRef = useRef<ExposeRefs>(null)
+  const summaryId = useId()
   const { refreshPluginList } = useRefreshPluginList()
-  const [isSelectAll, setIsSelectAll] = useState(false)
-  const handleClickSelectAll = useCallback(() => {
-    if (isSelectAll) installMultiRef.current?.deSelectAllPlugins()
-    else installMultiRef.current?.selectAllPlugins()
-  }, [isSelectAll])
-  const [canInstall, setCanInstall] = React.useState(false)
-  const [installedInfo, setInstalledInfo] = useState<Record<string, VersionInfo> | undefined>(
-    undefined,
-  )
-
-  const handleLoadedAllPlugin = useCallback(
-    (installedInfo: Record<string, VersionInfo> | undefined) => {
-      handleClickSelectAll()
-      setInstalledInfo(installedInfo)
-      setCanInstall(true)
-    },
-    [],
-  )
+  const {
+    plugins,
+    errorIndexes,
+    handleGitHubPluginFetched,
+    handleGitHubPluginFetchError,
+    getVersionInfo,
+    installableIndexes,
+    installedInfo,
+  } = useInstallMultiState({ allPlugins })
+  const canInstall = installedInfo !== undefined
+  const installableKeys = installableIndexes.map(String)
+  const [selection, setSelection] = useState<string[]>()
+  const selectedKeys = canInstall
+    ? (selection?.filter((key) => installableKeys.includes(key)) ?? installableKeys)
+    : []
+  const selectedIndexes = installableIndexes.filter((index) => selectedKeys.includes(String(index)))
+  const selectedPlugins = selectedIndexes.flatMap((index) => plugins[index] ?? [])
+  const selectedPluginsNum = selectedPlugins.length
 
   const { check, stop } = checkTaskStatus()
 
@@ -68,7 +65,7 @@ const Install: FC<Props> = ({
     onCancel()
   }, [onCancel, stop])
 
-  const { handleRefetch } = usePluginTaskList()
+  const { invalidatePluginTasks } = usePluginTaskList()
   const getSelectedVersionInfo = useCallback(() => {
     return selectedPlugins.map((plugin) => {
       const pluginDetail = installedInfo?.[getPluginKey(plugin)]
@@ -105,7 +102,7 @@ const Install: FC<Props> = ({
         return
       }
       // if not all settled, keep checking the status of the plugins
-      handleRefetch()
+      void invalidatePluginTasks()
       const installStatus = await Promise.all(
         res.map(async (item, index) => {
           if (item.status !== TaskStatus.running) {
@@ -128,59 +125,27 @@ const Install: FC<Props> = ({
     },
   })
   const handleInstall = () => {
+    if (!installedInfo) return
     onStartToInstall?.()
     installOrUpdate({
-      payload: allPlugins.filter((_d, index) => selectedIndexes.includes(index)),
+      payload: selectedIndexes.map((index) => allPlugins[index]!),
       plugin: selectedPlugins,
-      installedInfo: installedInfo!,
+      installedInfo,
     })
   }
-  const [isIndeterminate, setIsIndeterminate] = useState(false)
-  const handleSelectAll = useCallback((plugins: Plugin[], selectedIndexes: number[]) => {
-    setSelectedPlugins(plugins)
-    setSelectedIndexes(selectedIndexes)
-    setIsSelectAll(true)
-    setIsIndeterminate(false)
-  }, [])
-  const handleDeSelectAll = useCallback(() => {
-    setSelectedPlugins([])
-    setSelectedIndexes([])
-    setIsSelectAll(false)
-    setIsIndeterminate(false)
-  }, [])
-
-  const handleSelect = useCallback(
-    (plugin: Plugin, selectedIndex: number, allPluginsLength: number) => {
-      const isSelected = !!selectedPlugins.find((p) => p.plugin_id === plugin.plugin_id)
-      let nextSelectedPlugins
-      if (isSelected)
-        nextSelectedPlugins = selectedPlugins.filter((p) => p.plugin_id !== plugin.plugin_id)
-      else nextSelectedPlugins = [...selectedPlugins, plugin]
-      setSelectedPlugins(nextSelectedPlugins)
-      const nextSelectedIndexes = isSelected
-        ? selectedIndexes.filter((i) => i !== selectedIndex)
-        : [...selectedIndexes, selectedIndex]
-      setSelectedIndexes(nextSelectedIndexes)
-      if (nextSelectedPlugins.length === 0) {
-        setIsSelectAll(false)
-        setIsIndeterminate(false)
-      } else if (nextSelectedPlugins.length === allPluginsLength) {
-        setIsSelectAll(true)
-        setIsIndeterminate(false)
-      } else {
-        setIsIndeterminate(true)
-        setIsSelectAll(false)
-      }
-    },
-    [selectedPlugins, selectedIndexes],
-  )
-
   const { canInstallPluginFromMarketplace } = useCanInstallPluginFromMarketplace()
   return (
-    <div className="flex min-h-0 flex-1 flex-col self-stretch overflow-hidden">
+    <CheckboxGroup
+      aria-labelledby={summaryId}
+      className="flex min-h-0 flex-1 flex-col self-stretch overflow-hidden"
+      value={selectedKeys}
+      onValueChange={setSelection}
+      allValues={installableKeys}
+      disabled={!canInstall || isInstalling}
+    >
       <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-4 self-stretch overflow-hidden px-6 py-3">
         <div className="system-md-regular text-text-secondary">
-          <p>
+          <p id={summaryId}>
             {t(
               ($) =>
                 $[
@@ -192,13 +157,12 @@ const Install: FC<Props> = ({
         </div>
         <div className="flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto rounded-2xl bg-background-section-burn p-2">
           <InstallMulti
-            ref={installMultiRef}
             allPlugins={allPlugins}
-            selectedPlugins={selectedPlugins}
-            onSelect={handleSelect}
-            onSelectAll={handleSelectAll}
-            onDeSelectAll={handleDeSelectAll}
-            onLoadedAllPlugin={handleLoadedAllPlugin}
+            plugins={plugins}
+            errorIndexes={errorIndexes}
+            getVersionInfo={getVersionInfo}
+            onGitHubPluginFetched={handleGitHubPluginFetched}
+            onGitHubPluginFetchError={handleGitHubPluginFetchError}
             isFromMarketPlace={isFromMarketPlace}
           />
         </div>
@@ -210,12 +174,12 @@ const Install: FC<Props> = ({
             {canInstall && (
               <label className="flex cursor-pointer items-center gap-x-2">
                 <Checkbox
-                  checked={isSelectAll}
-                  indeterminate={isIndeterminate}
-                  onCheckedChange={() => handleClickSelectAll()}
+                  parent={installableKeys.length > 0}
+                  checked={installableKeys.length === 0 ? false : undefined}
+                  disabled={installableKeys.length === 0}
                 />
                 <span className="system-sm-medium text-text-secondary">
-                  {isSelectAll
+                  {installableKeys.length > 0 && selectedKeys.length === installableKeys.length
                     ? t(($) => $['operation.deSelectAll'], { ns: 'common' })
                     : t(($) => $['operation.selectAll'], { ns: 'common' })}
                 </span>
@@ -249,7 +213,7 @@ const Install: FC<Props> = ({
           </div>
         </div>
       )}
-    </div>
+    </CheckboxGroup>
   )
 }
 export default React.memo(Install)

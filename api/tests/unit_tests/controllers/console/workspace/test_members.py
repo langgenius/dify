@@ -178,6 +178,19 @@ def services(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return services
 
 
+def test_member_page_delegates_bounded_query(app: Flask, services: Mock) -> None:
+    context = RequestContext("request", None, "actor", "workspace")
+    services.workspaces.member_queries.list_current_page.return_value = ((), 51, 2)
+    with app.test_request_context("/?page=3&limit=30&keyword=%20alex%20&language=zh"):
+        api = MemberListApi()
+        result, status = unwrap(api.get)(api, context)
+    assert (status, result) == (HTTPStatus.OK, {"accounts": [], "total": 51, "pending_total": 2})
+    services.workspaces.member_queries.list_current_page.assert_called_once_with(
+        context, page=3, limit=30, keyword="alex", language="zh"
+    )
+    services.workspaces.member_queries.list_current.assert_not_called()
+
+
 def test_pending_invitation_endpoint_scopes_to_active_workspace_and_omits_tokens(app: Flask, services: Mock) -> None:
     workspace_id = uuid4()
     context = RequestContext("request", None, "actor", str(workspace_id))
@@ -243,11 +256,26 @@ def test_member_mutation_delegates_admitted_ids(app: Flask, services: Mock, oper
             response, status = unwrap(api.delete)(api, context, "member")
             assert status == 200
             assert response == {"result": "success", "tenant_id": "workspace"}
-            services.workspaces.members.remove.assert_called_once_with("workspace", "member", "actor")
+            services.workspaces.members.remove.assert_called_once_with(
+                "workspace", "member", "actor", keep_as_platform_contact=False
+            )
         else:
             api = MemberUpdateRoleApi()
             assert unwrap(api.put)(api, context, "member") == {"result": "success"}
             services.workspaces.members.update_role.assert_called_once_with("workspace", "member", "editor", "actor")
+
+
+@pytest.mark.parametrize(("query_value", "keep"), [("true", True), ("false", False)])
+def test_remove_member_passes_platform_contact_option(app: Flask, services: Mock, query_value: str, keep: bool) -> None:
+    api = MemberCancelInviteApi()
+    member_id = uuid4()
+    with app.test_request_context("/", method="DELETE", query_string={"keep_as_platform_contact": query_value}):
+        _, status = unwrap(api.delete)(api, RequestContext("request", None, "actor", "workspace"), member_id)
+
+    assert status == HTTPStatus.OK
+    services.workspaces.members.remove.assert_called_once_with(
+        "workspace", str(member_id), "actor", keep_as_platform_contact=keep
+    )
 
 
 @pytest.mark.parametrize("operation", ["remove", "update_role"])

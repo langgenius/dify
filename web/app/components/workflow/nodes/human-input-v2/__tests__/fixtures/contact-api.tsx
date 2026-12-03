@@ -6,12 +6,13 @@ import type {
   ListContactsResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactElement } from 'react'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
 import { createTestQueryClient } from '@/test/query-client'
 
 export const contactApi = {
@@ -34,6 +35,7 @@ export const testConsoleQuery = createTanstackQueryUtils({
   workspaces: {
     current: {
       summary: { get: contactApi.summary },
+      rbac: { myPermissions: { get: async () => createWorkspacePermissionsFixture() } },
       humanInput: {
         v2: {
           contacts: { get: contactApi.contacts },
@@ -60,7 +62,7 @@ export const organizationContact = {
 export function resetContactApi() {
   contactApi.features
     .mockReset()
-    .mockResolvedValue({ ...zGetFeaturesResponse.parse({}), im_centrally_managed: true })
+    .mockResolvedValue(createFeaturesFixture({ im_centrally_managed: true }))
   contactApi.contacts.mockReset().mockResolvedValue({ data: [], total: 7, page: 1, limit: 1 })
   contactApi.options
     .mockReset()
@@ -71,15 +73,19 @@ export function resetContactApi() {
     ),
   }))
 }
-export function renderContactOwner(ui: ReactElement, role: 'owner' | 'editor' = 'owner') {
+export function renderContactOwner(ui: ReactElement, permissionKeys: string[] = []) {
   const client = createTestQueryClient()
   client.setQueryData(testConsoleQuery.workspaces.current.summary.get.queryKey(), {
     id: 'workspace-1',
     name: 'QA workspace',
-    role,
+    role: 'normal',
     plan: null,
     credits: null,
   } satisfies CurrentWorkspaceSummaryResponse)
+  client.setQueryData(
+    testConsoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
+    createWorkspacePermissionsFixture(permissionKeys),
+  )
   const store = createStore()
   store.set(queryClientAtom, client)
   return {

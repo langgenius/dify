@@ -84,7 +84,12 @@ describe('AccessRulesEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockMembers.accounts = []
-    mockMembersQuery.mockImplementation(() => Promise.resolve({ accounts: mockMembers.accounts }))
+    mockMembersQuery.mockImplementation(({ query: { page, limit, keyword } }) => {
+      const matches = (mockMembers.accounts ?? []).filter((member) =>
+        `${member.name} ${member.email}`.toLowerCase().includes(keyword.toLowerCase()),
+      )
+      return { accounts: matches.slice((page - 1) * limit, page * limit), total: matches.length }
+    })
   })
 
   it('should render loading state before empty or row content', () => {
@@ -515,7 +520,13 @@ describe('AccessRulesEditor', () => {
   it('should filter add-member candidates by name and email, not by the row action text', async () => {
     const user = userEvent.setup()
     mockMembers.accounts = [
-      createMember({ id: 'account-3', name: 'Evan', email: 'evan@example.com' }),
+      ...Array.from({ length: 50 }, (_, i) =>
+        createMember({
+          id: `evan-${i}`,
+          name: `Evan ${i}`,
+          email: `evan${i}@example.com`,
+        }),
+      ),
       createMember(),
     ]
 
@@ -539,8 +550,16 @@ describe('AccessRulesEditor', () => {
     })
     const search = within(dialog).getByRole('searchbox', { name: 'common.operation.search' })
 
+    expect(within(dialog).queryByRole('menuitem', { name: /Mia/ })).not.toBeInTheDocument()
+    await user.click(await within(dialog).findByRole('menuitem', { name: /loadMore/ }))
+    expect(await within(dialog).findByRole('menuitem', { name: /Mia/ })).toBeInTheDocument()
+    expect(mockMembersQuery).toHaveBeenCalledWith({ query: { page: 2, limit: 50, keyword: '' } })
+    expect(within(dialog).queryByRole('menuitem', { name: /loadMore/ })).not.toBeInTheDocument()
     await user.type(search, 'mia@')
-    expect(within(dialog).getByRole('menuitem', { name: /Mia/ })).toBeInTheDocument()
+    expect(await within(dialog).findByRole('menuitem', { name: /Mia/ })).toBeInTheDocument()
+    expect(mockMembersQuery).toHaveBeenCalledWith({
+      query: { page: 1, limit: 50, keyword: 'mia@' },
+    })
     expect(within(dialog).queryByRole('menuitem', { name: /Evan/ })).not.toBeInTheDocument()
 
     // Every row shows the add action, so a query for its text must not match them all.

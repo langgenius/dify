@@ -28,7 +28,7 @@ from core.human_input_v2.resolved_form import ParagraphInput, SelectInput
 from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums import DeploymentEdition
-from extensions.ext_mail import mail
+from extensions.ext_mail import Mail
 from graphon.variables.segments import ArrayStringSegment, StringSegment
 from graphon.variables.variables import StringVariable
 from libs.datetime_utils import naive_utc_now
@@ -59,6 +59,7 @@ from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmail
 from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from services.human_input_v2 import email_client, message_template_test_service
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
 from services.human_input_v2.message_template_test_service import (
     MessageTemplateSendError,
@@ -281,17 +282,32 @@ def test_email_renders_and_sends_only_to_editor_with_a_real_test_form(
     assert not context.requested_channels
 
 
+@dataclass
+class _RecordingMailClient:
+    messages: list[dict[str, str]] = field(default_factory=list)
+    failure: ResendError | None = None
+
+    def send(self, message: dict[str, str], /) -> None:
+        """Record the validated message, or raise the configured provider error."""
+        if self.failure is not None:
+            raise self.failure
+        self.messages.append(message)
+
+
 @pytest.fixture
-def global_mail_send(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    send = Mock(spec=mail.send)
-    monkeypatch.setattr(mail, "is_inited", lambda: True)
-    monkeypatch.setattr(mail, "send", send)
-    return send
+def global_mail_client(monkeypatch: pytest.MonkeyPatch) -> _RecordingMailClient:
+    """Use an initialized global Mail with an in-memory transport for this test."""
+    client = _RecordingMailClient()
+    mail = Mail(client, default_send_from="approvals@example.com")
+    monkeypatch.setattr(email_client, "mail", mail)
+    monkeypatch.setattr(message_template_test_service, "mail", mail)
+    return client
 
 
 def test_enterprise_sends_editor_form_link_with_global_mail_without_workspace_provider(
-    context: _Context, global_mail_send: Mock, monkeypatch: pytest.MonkeyPatch
+    context: _Context, global_mail_client: _RecordingMailClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Enterprise delivers to the editor through global mail when no workspace provider exists."""
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
     with context.sessions.begin() as session:
         session.execute(delete(HumanInputEmailProvider))
@@ -299,8 +315,8 @@ def test_enterprise_sends_editor_form_link_with_global_mail_without_workspace_pr
     assert DebugChannel.EMAIL in context.service.list_channels()
     context.send(**{"#start.name#": "Alice"})
 
-    global_mail_send.assert_called_once()
-    sent = global_mail_send.call_args.kwargs
+    assert len(global_mail_client.messages) == 1
+    sent = global_mail_client.messages[0]
     assert sent["to"] == "editor@example.com"
     assert sent["subject"] == "Review Alice"
     token = urlsplit(_request_url(sent["html"])).path.rsplit("/", 1)[1]
@@ -311,8 +327,9 @@ def test_enterprise_sends_editor_form_link_with_global_mail_without_workspace_pr
 
 
 def test_cloud_without_workspace_provider_rejects_before_creating_form_even_with_global_mail(
-    context: _Context, global_mail_send: Mock, monkeypatch: pytest.MonkeyPatch
+    context: _Context, global_mail_client: _RecordingMailClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Cloud without a workspace provider rejects the request before creating a form or sending mail."""
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     with context.sessions.begin() as session:
         session.execute(delete(HumanInputEmailProvider))
@@ -320,16 +337,17 @@ def test_cloud_without_workspace_provider_rejects_before_creating_form_even_with
     with pytest.raises(MessageTemplateTestError, match="configured"):
         context.send(**{"#start.name#": "Alice"})
 
-    global_mail_send.assert_not_called()
+    assert not global_mail_client.messages
     with context.sessions() as session:
         assert session.query(HumanInputForm).count() == 0
 
 
 def test_enterprise_global_provider_rejection_is_reported_as_a_send_failure(
-    context: _Context, global_mail_send: Mock, monkeypatch: pytest.MonkeyPatch
+    context: _Context, global_mail_client: _RecordingMailClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A global provider rejection raises a send error with provider details withheld."""
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
-    global_mail_send.side_effect = ResendError(403, "forbidden", "private-provider-detail", "")
+    global_mail_client.failure = ResendError(403, "forbidden", "private-provider-detail", "")
 
     with pytest.raises(MessageTemplateSendError) as raised:
         context.send(**{"#start.name#": "Alice"})

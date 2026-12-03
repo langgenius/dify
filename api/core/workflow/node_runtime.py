@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast, overload, override
@@ -78,6 +79,8 @@ from graphon.nodes.tool_runtime_entities import (
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models.dataset import SegmentAttachmentBinding
 from models.model import UploadFile
+from services.file_adapters import build_file_service
+from services.file_service import UploadFileCreator
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 from .human_input_adapter import (
@@ -126,9 +129,15 @@ if TYPE_CHECKING:
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from graphon.nodes.llm.file_saver import LLMFileSaver
     from graphon.nodes.tool.entities import ToolNodeData
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
 _file_access_controller = DatabaseFileAccessController()
+
+
+def build_knowledge_index_files() -> UploadFileCreator:
+    """Build the upload capability used by knowledge index nodes."""
+    return build_file_service(session_factory=session_factory.get_session_maker())
 
 
 def resolve_dify_run_context(run_context: Mapping[str, Any] | DifyRunContext) -> DifyRunContext:
@@ -571,14 +580,21 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
     def __init__(
         self,
         run_context: Mapping[str, Any] | DifyRunContext,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
         session_maker: sessionmaker[Session] | None = None,
         execution_driver: WorkflowRunDriver | None = None,
         workflow_tools: Mapping[str, WorkflowTool] | None = None,
+        graph: Mapping[str, Any] | None = None,
+        workflow_id: str | None = None,
     ) -> None:
         self._run_context = resolve_dify_run_context(run_context)
         self._file_reference_factory = DifyFileReferenceFactory(self._run_context)
         self._session_maker = session_maker
+        self._graph = deepcopy(graph) if graph is not None else None
+        self._workflow_id = workflow_id
         self._execution_driver = execution_driver
+        self._knowledge_retrieval = knowledge_retrieval
         self._workflow_tools = workflow_tools if workflow_tools is not None else {}
 
     @property
@@ -598,27 +614,51 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
         variable_pool,
         node_execution_id: str | None = None,
     ) -> ToolRuntimeHandle:
-        try:
-            tool_runtime = ToolManager.get_workflow_tool_runtime(
-                self._run_context.tenant_id,
-                self._run_context.app_id,
-                node_id,
-                self._build_tool_runtime_spec(node_data),
-                self._run_context.user_id,
-                self._run_context.invoke_from,
-                variable_pool,
+        source = node_data.get("credential_source", "workspace")
+        if source == "workspace":
+            try:
+                tool_runtime = ToolManager.get_workflow_tool_runtime(
+                    self._run_context.tenant_id,
+                    self._run_context.app_id,
+                    node_id,
+                    self._build_tool_runtime_spec(node_data),
+                    self._run_context.user_id,
+                    self._run_context.invoke_from,
+                    variable_pool,
+                    execution_driver=self._execution_driver,
+                    knowledge_retrieval=self._knowledge_retrieval,
+                    workflow_tool_definition=(
+                        self._workflow_tools.get(node_data.provider_id)
+                        if self._is_workflow_tool_provider(node_data)
+                        else None
+                    ),
+                )
+            except ToolNodeError:
+                raise
+            except Exception as exc:
+                raise ToolRuntimeResolutionError(str(exc)) from exc
+        else:
+            from extensions.application_services.end_user_connections import get_tool_runtime
+
+            if source not in ("end_user", "reuse_node") or self._graph is None or self._workflow_id is None:
+                raise ToolRuntimeResolutionError("Tool authentication requires its execution graph.")
+            tool_runtime = get_tool_runtime(
+                run_context=self._run_context,
+                workflow_id=self._workflow_id,
+                graph=self._graph,
+                node_id=node_id,
+                spec=self._build_tool_runtime_spec(node_data),
+                variable_pool=variable_pool,
                 execution_driver=self._execution_driver,
                 workflow_tool_definition=(
                     self._workflow_tools.get(node_data.provider_id)
                     if self._is_workflow_tool_provider(node_data)
                     else None
                 ),
+                knowledge_retrieval=self._knowledge_retrieval,
             )
-            tool_runtime.runtime.dify_run_context = self._run_context
-        except ToolNodeError:
-            raise
-        except Exception as exc:
-            raise ToolRuntimeResolutionError(str(exc)) from exc
+
+        tool_runtime.runtime.dify_run_context = self._run_context
 
         conversation_id = (
             None if variable_pool is None else get_system_text(variable_pool, SystemVariableKey.CONVERSATION_ID)

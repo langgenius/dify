@@ -6,7 +6,7 @@ const currentWorkspacePermissionsQueryKey = consoleQueryKey(
   'workspaces.current.rbac.myPermissions.get',
 )
 
-const createWorkspacePermissionsFixture = (
+export const createWorkspacePermissionsFixture = (
   permissionKeys: readonly string[] = [],
 ): MyPermissionsResponse => ({
   workspace: {
@@ -35,6 +35,7 @@ export const ensureWorkspacePermissionsQuery = (
   queryClient: QueryClient,
   permissionKeys: readonly string[] = [],
 ) => {
+  // oxlint-disable-next-line dify/no-query-data-type-parameters -- consoleQueryKey builds an untagged key so partial console mocks cannot supply a DataTag
   const existingPermissions = queryClient.getQueryData<MyPermissionsResponse>(
     currentWorkspacePermissionsQueryKey,
   )
