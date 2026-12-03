@@ -182,7 +182,7 @@ const FileUploadSetting: FC<Props> = ({
             />
           }
         >
-          <FieldsetLegend className="mb-0 py-0 system-sm-semibold leading-8!">
+          <FieldsetLegend className="system-sm-semibold leading-8">
             {t(($) => $['variableConfig.uploadFileTypes'], { ns: 'appDebug' })}
           </FieldsetLegend>
           <div className="grid grid-cols-3 gap-2">

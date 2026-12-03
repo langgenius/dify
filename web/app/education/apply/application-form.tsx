@@ -247,7 +247,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                 />
               }
             >
-              <FieldsetLegend className="flex h-6 items-center py-0 system-md-semibold text-text-secondary">
+              <FieldsetLegend className="mb-1 flex h-6 items-center system-md-semibold text-text-secondary">
                 {t(($) => $['form.terms.title'], { ns: 'education' })}
               </FieldsetLegend>
               <FieldDescription className="mb-1 py-0 system-md-regular text-text-tertiary">
