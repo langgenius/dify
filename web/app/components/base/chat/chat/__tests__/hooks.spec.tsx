@@ -1146,15 +1146,34 @@ describe('useChat', () => {
       })
       const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
       await act(async () => {
-        callbacks.onError('Request failed')
-        await callbacks.onCompleted(true, 'Request failed')
+        callbacks.onError('TypeError: Failed to fetch')
+        await callbacks.onCompleted(true, 'TypeError: Failed to fetch')
       })
 
-      expect(result.current.chatList.at(-1)).toMatchObject({
-        isError: true,
-        errorMessage: 'Request failed',
-      })
+      // A browser failure has no server reason, so the answer keeps the generic one.
+      expect(result.current.chatList.at(-1)?.isError).toBe(true)
+      expect(result.current.chatList.at(-1)?.errorMessage).toBeUndefined()
       expect(onConversationComplete).not.toHaveBeenCalled()
+    })
+
+    it('keeps the generic reason when the stream breaks in the browser', async () => {
+      const { result } = renderHookWithConsoleQuery(() => useChat({} as ChatConfig))
+
+      act(() => {
+        void result.current.handleSend(streams.sender('chat-messages'), { query: 'translate' }, {})
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      await act(async () => {
+        callbacks.onData('Partial', true, { messageId: 'answer-1', conversationId: 'c-1' })
+        callbacks.onError('TypeError: network error', 'stream_read_error', {
+          conversationId: 'c-1',
+          messageId: 'answer-1',
+        })
+        await callbacks.onCompleted(true, 'TypeError: network error')
+      })
+
+      expect(result.current.chatList.at(-1)?.isError).toBe(true)
+      expect(result.current.chatList.at(-1)?.errorMessage).toBeUndefined()
     })
 
     it('keeps the generic reason on a failed Agent answer', async () => {
