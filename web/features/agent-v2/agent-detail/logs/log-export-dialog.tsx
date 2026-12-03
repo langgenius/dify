@@ -1,0 +1,235 @@
+import type { ComponentProps } from 'react'
+import type { AgentLogFilters } from './log-filters'
+import type { LastLogExportDetails, LogExportTaskStatus } from '@/features/log-export/types'
+import type { LogIdentity } from '@/features/logs/filters/log-identity'
+import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  LogExportFiltersForm,
+  LogExportTrigger,
+  LogExportUpgradeContent,
+} from '@/features/log-export/dialog'
+import { LogExportProgress } from '@/features/log-export/progress-content'
+import {
+  logExportLatestQueryConfig,
+  logExportPreviewQueryConfig,
+  useLogExportCancellation,
+  useLogExportFileUrl,
+  useLogExportFiltersPhase,
+  useLogExportOpen,
+} from '@/features/log-export/use-log-export'
+import { logIdentityLabels } from '@/features/logs/filters/log-identity'
+import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
+import { logDayjs } from '@/features/logs/filters/log-time-range'
+import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
+import { consoleQuery } from '@/service/console'
+import { AgentLogSourcePicker } from './components/source-picker'
+import { agentLogPeriods, toAgentLogQuery } from './log-filters'
+
+const exportsApi = consoleQuery.agent.byAgentId.logExports
+const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
+
+type AgentLogExportDialogProps = {
+  agentId: string
+  currentFilters: AgentLogFilters
+  sourcePicker: Pick<
+    ComponentProps<typeof AgentLogSourcePicker>,
+    'groups' | 'isLoading' | 'isError' | 'onRetry'
+  >
+  identityOptions: LogIdentity[]
+  planState: CloudSandboxPlanState
+  timezone: string
+}
+
+function AgentLogExportFilters({
+  agentId,
+  currentFilters,
+  sourcePicker,
+  identityOptions,
+  timezone,
+  fileUrlForTask,
+  onOpenProgress,
+  appName,
+}: Omit<AgentLogExportDialogProps, 'planState'> & {
+  appName: string
+  fileUrlForTask: (taskId: string) => string | undefined
+  onOpenProgress: (task: LogExportTaskStatus) => void
+}) {
+  const { t } = useTranslation(['appLog', 'agentV2'])
+  const [selection, setSelection] = useState(currentFilters)
+  const [openedAt] = useState(() => Date.now())
+  const params = { agent_id: agentId }
+  const query = toAgentLogQuery(selection, timezone, openedAt)
+  const sourceOptions = sourcePicker.groups.flatMap((group) => group.sources ?? [])
+
+  const latest = useQuery(
+    exportsApi.latest.get.queryOptions({
+      input: { params },
+      ...logExportLatestQueryConfig,
+    }),
+  )
+  const createMutation = useMutation(
+    exportsApi.post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: onOpenProgress,
+    }),
+  )
+  const { phase, taskInProgress, latestError, createError, markSubmitted, retryStatus } =
+    useLogExportFiltersPhase({
+      latest,
+      submitting: createMutation.isPending,
+      createError: createMutation.error,
+    })
+  const preview = useQuery(
+    exportsApi.preview.get.queryOptions({
+      input: phase === 'selecting' ? { params, query } : skipToken,
+      ...logExportPreviewQueryConfig,
+    }),
+  )
+
+  const previewData = preview.isError ? undefined : preview.data
+  const counts = previewData?.counts
+    ? { rows: previewData.counts.row_count, logs: previewData.counts.log_count }
+    : undefined
+
+  const task = latest.data?.task ?? null
+  let lastExport: LastLogExportDetails | null = null
+  if (task && phase !== 'checking') {
+    const parsedEnd = task.filters.end ? logDayjs(task.filters.end) : undefined
+    const inclusiveEnd =
+      parsedEnd && parsedEnd.isValid()
+        ? parsedEnd.subtract(1, 'minute').toISOString()
+        : task.filters.end
+    lastExport = {
+      status: task.status,
+      fileUrl: fileUrlForTask(task.task_id),
+      expiresAt: task.expires_at,
+      onViewProgress: taskInProgress ? () => onOpenProgress(task) : undefined,
+      start: task.filters.start,
+      end: inclusiveEnd,
+      sources: task.filters.sources.map(
+        (id) => sourceOptions.find((source) => source.id === id)?.app_name ?? id,
+      ),
+      identities: logIdentityLabels(task.filters, task.identity_labels ?? []),
+    }
+  }
+
+  const disabled = phase !== 'selecting'
+
+  return (
+    <LogExportFiltersForm
+      appName={appName}
+      timezone={timezone}
+      phase={phase}
+      taskInProgress={taskInProgress}
+      submitting={createMutation.isPending}
+      pendingPreview={preview.isPending || preview.isFetching}
+      counts={counts}
+      previewDescription={t(($) => $['export.previewAgentDescription'], { ns: 'appLog' })}
+      latestError={latestError}
+      createError={createError}
+      lastExport={lastExport}
+      onRetryStatus={retryStatus}
+      onSubmit={() => {
+        markSubmitted()
+        createMutation.mutate({
+          params,
+          body: {
+            ...toAgentLogQuery(selection, timezone),
+            estimated_rows: counts?.rows,
+            identity_labels: selection.identities.length ? selection.identities : undefined,
+          },
+        })
+      }}
+    >
+      <LogTimeRangePicker
+        variant="field"
+        value={selection}
+        options={agentLogPeriods.map((period) => ({
+          value: period,
+          label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),
+        }))}
+        timezone={timezone}
+        onChange={({ period, customRange }) =>
+          setSelection((previous) => ({ ...previous, period, customRange }))
+        }
+        disabled={disabled}
+      />
+      <AgentLogSourcePicker
+        {...sourcePicker}
+        value={selection.sources}
+        onChange={(sources) => setSelection((previous) => ({ ...previous, sources }))}
+        disabled={disabled}
+        showLabel
+      />
+      <LogIdentityField
+        variant="field"
+        identityOptionsApi={identityOptionsApi}
+        params={params}
+        options={identityOptions}
+        value={selection.identities}
+        onChange={(identities) => setSelection((previous) => ({ ...previous, identities }))}
+        disabled={disabled}
+      />
+    </LogExportFiltersForm>
+  )
+}
+
+function AgentLogExportSession({
+  onCanceled,
+  ...props
+}: AgentLogExportDialogProps & { onCanceled: () => void }) {
+  const { data: agentName = '' } = useQuery(
+    consoleQuery.agent.byAgentId.get.queryOptions({
+      input: { params: { agent_id: props.agentId } },
+      select: (agent) => agent.name,
+    }),
+  )
+  const [progressTask, setProgressTask] = useState<LogExportTaskStatus | null>(null)
+  const fileUrlForTask = useLogExportFileUrl('agent', props.agentId)
+  const cancellation = useLogExportCancellation({
+    cancel: exportsApi.byTaskId.cancel.post,
+    onCanceled,
+  })
+
+  if (progressTask) {
+    return (
+      <LogExportProgress
+        byTaskId={exportsApi.byTaskId}
+        params={{ agent_id: props.agentId, task_id: progressTask.task_id }}
+        appName={agentName}
+        initialTask={progressTask}
+        fileUrl={fileUrlForTask(progressTask.task_id)}
+        cancellation={cancellation}
+      />
+    )
+  }
+
+  return (
+    <AgentLogExportFilters
+      {...props}
+      appName={agentName}
+      fileUrlForTask={fileUrlForTask}
+      onOpenProgress={setProgressTask}
+    />
+  )
+}
+
+export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
+  const dialog = useLogExportOpen(exportsApi.post.mutationKey())
+
+  return (
+    <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
+      <LogExportTrigger disabled={props.planState === 'pending'} />
+      <DialogContent>
+        {props.planState === 'sandbox' && <LogExportUpgradeContent />}
+        {props.planState === 'unrestricted' && (
+          <AgentLogExportSession {...props} onCanceled={dialog.close} />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

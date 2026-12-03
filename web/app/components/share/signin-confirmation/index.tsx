@@ -90,7 +90,7 @@ export default function SignInConfirmation({
               <FieldsetLegend
                 id={`${id}-title`}
                 render={<h1>{t(($) => $['history.title'], { ns: 'login' })}</h1>}
-                className="m-0 p-0 title-4xl-semi-bold text-text-primary"
+                className="title-4xl-semi-bold text-text-primary"
               />
               <p id={`${id}-description`} className="body-md-regular text-text-tertiary">
                 {t(($) => $['history.description'], { ns: 'login', appName: app.title })}

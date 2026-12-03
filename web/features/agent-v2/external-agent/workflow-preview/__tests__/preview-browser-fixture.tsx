@@ -196,7 +196,9 @@ export async function renderExternalAgentWorkflow({
   }
 }
 
-export function createSerializedWorkflowDraftStorage() {
+export function createSerializedWorkflowDraftStorage({
+  rebindEpoch,
+}: { rebindEpoch?: string } = {}) {
   let saved = JSON.stringify(createWorkflowResponseFixture())
   let revision = 0
   const save: typeof consoleClient.apps.byAppId.workflows.draft.post = async ({ body }) => {
@@ -255,7 +257,7 @@ export function createSerializedWorkflowDraftStorage() {
           !(body.include_matching && !binding?.agent_id && matchesOriginal)
         )
           return node
-        const epoch = `epoch-${revision}`
+        const epoch = rebindEpoch ?? `epoch-${revision}`
         bindingEpochs[node.id] = epoch
         return {
           ...node,

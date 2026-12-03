@@ -256,6 +256,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
       const expectedKey = getInitialCompletionLogListQueryOptions({
         appId: 'app-1',
         planState: 'unrestricted',
+        timezone: 'Asia/Shanghai',
       }).queryKey
 
       fireEvent.focus(logsLink)

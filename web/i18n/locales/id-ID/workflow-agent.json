@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Masukkan angka yang valid.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Masukkan objek JSON.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Nilai default",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Masukkan nilai default yang sesuai dengan tipe yang dideklarasikan.",
   "nodes.agent.outputVars.delete": "Hapus {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Deskripsi",
   "nodes.agent.outputVars.descriptionPlaceholder": "Tambahkan deskripsi",
