@@ -1,4 +1,5 @@
 import type { AgentSoulDifyToolConfig } from '@dify/contracts/api/console/apps/types.gen'
+import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import type {
   BatchGetContactOptionsResponse,
   ToolProviderListResponse,
@@ -33,6 +34,7 @@ import {
   createExternalAgentCapabilities,
   createExternalAgentDetail,
 } from '@/test/console/external-agents'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryWrapper,
@@ -65,6 +67,7 @@ import { useChecklist, useChecklistBeforePublish, useWorkflowRunValidation } fro
 
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
 const resolveContacts = vi.hoisted(() => vi.fn<() => Promise<BatchGetContactOptionsResponse>>())
+const resolveFeatures = vi.hoisted(() => vi.fn<() => Promise<GetFeaturesResponse>>())
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -72,6 +75,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': resolveFeatures,
       'workspaces.current.humanInput.v2.contactOptions.batch.get': resolveContacts,
     }),
   }
@@ -209,6 +213,7 @@ function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions
 beforeEach(() => {
   mockHitlIm.enabled = true
   resolveContacts.mockReset().mockResolvedValue({ data: [] })
+  resolveFeatures.mockReset().mockRejectedValue(new Error('Unexpected features request'))
   resetFixtureCounters()
   marketplace.mockReset().mockImplementation((input) => {
     throw new Error(`Unexpected marketplace request: ${JSON.stringify(input)}`)
@@ -1152,10 +1157,25 @@ describe('useChecklist', () => {
 })
 
 describe('useChecklistBeforePublish', () => {
-  it('redirects an over-limit Cloud draft to the Checklist while still allowing Test Run', async () => {
+  it('allows publishing after the workspace depth limit increases beyond the cached limit', async () => {
     const queryClient = createChecklistQueryClient()
     seedSystemFeatures(queryClient, { deployment_edition: 'CLOUD' })
     seedFeatures(queryClient, { workflow_max_tree_depth: 2 })
+    resolveFeatures.mockResolvedValue(createFeaturesFixture({ workflow_max_tree_depth: 3 }))
+    const { nodes, edges } = buildConnectedGraph()
+    const { wrapper } = createChecklistWrapper(
+      { nodes: initialNodes(nodes, edges), edges },
+      { queryClient },
+    )
+    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+
+    await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(true))
+  })
+
+  it('redirects an over-limit Cloud draft to the Checklist while still allowing Test Run', async () => {
+    const queryClient = createChecklistQueryClient()
+    seedSystemFeatures(queryClient, { deployment_edition: 'CLOUD' })
+    resolveFeatures.mockResolvedValue(seedFeatures(queryClient, { workflow_max_tree_depth: 2 }))
     const { nodes, edges } = buildConnectedGraph()
     const { wrapper } = createChecklistWrapper(
       { nodes: initialNodes(nodes, edges), edges },
@@ -1194,7 +1214,9 @@ describe('useChecklistBeforePublish', () => {
     async ({ edition, depthLimit, expectedError }) => {
       const queryClient = createChecklistQueryClient()
       seedSystemFeatures(queryClient, { deployment_edition: edition })
-      seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
+      resolveFeatures.mockResolvedValue(
+        seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit }),
+      )
       const { nodes, edges } = buildConnectedGraph()
       const { wrapper } = createChecklistWrapper(
         { nodes: initialNodes(nodes, edges), edges },
@@ -1215,7 +1237,9 @@ describe('useChecklistBeforePublish', () => {
     async ({ edition, depthLimit }) => {
       const queryClient = createChecklistQueryClient()
       seedSystemFeatures(queryClient, { deployment_edition: edition })
-      seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
+      resolveFeatures.mockResolvedValue(
+        seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit }),
+      )
       const { nodes, edges } = buildConnectedGraph()
       const { wrapper } = createChecklistWrapper(
         { nodes: initialNodes(nodes, edges), edges },

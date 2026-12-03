@@ -17,9 +17,10 @@ import WorkflowChecklist from '@/app/components/workflow/header/checklist'
 import codeDefault from '@/app/components/workflow/nodes/code/default'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { installFakeApi } from '@/test/fake-api'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import FeaturesTrigger from '../features-trigger'
 
 function edgesForDepth(nodes: Node[], depth: number) {
@@ -41,7 +42,11 @@ function GraphControls({ ref }: { ref: Ref<{ setEdges: (edges: Edge[]) => void }
 const nodeTypes = { [CUSTOM_NODE]: () => null }
 
 async function renderDepthChecklist(plan: CloudPlan, depth: number) {
-  onTestFinished(guardUnexpectedFetch())
+  const features = createFeaturesFixture({
+    workflow_max_tree_depth: plan === 'sandbox' ? 30 : 100,
+    billing: { subscription: { plan } },
+  })
+  onTestFinished(installFakeApi({ console: { features: { get: () => features } } }))
   const nodes = [
     createStartNode({ data: { variables: [] } }),
     ...Array.from({ length: 100 }, () =>
@@ -51,10 +56,7 @@ async function renderDepthChecklist(plan: CloudPlan, depth: number) {
   const { queryClient } = createConsoleQueryWrapper({
     appDslVersion: '0.6.0',
     systemFeatures: { deployment_edition: 'CLOUD' },
-    features: {
-      workflow_max_tree_depth: plan === 'sandbox' ? 30 : 100,
-      billing: { subscription: { plan } },
-    },
+    features,
     workspacePermissionKeys: [],
   })
   queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])

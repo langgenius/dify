@@ -918,7 +918,9 @@ export const useChecklistBeforePublish = ({
     const usesCloudDepthLimit = resourceKind === 'app' && deploymentEdition === 'CLOUD'
     if (usesCloudDepthLimit) {
       try {
-        const features = await queryClient.query(consoleQuery.features.get.queryOptions())
+        const features = await queryClient.query(
+          consoleQuery.features.get.queryOptions({ staleTime: 0 }),
+        )
         if (features.workflow_max_tree_depth == null)
           throw new Error('Missing Cloud workflow depth limit')
         depthLimit = features.workflow_max_tree_depth
