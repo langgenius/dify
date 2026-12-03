@@ -15,6 +15,7 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -51,7 +52,7 @@ class Acceptance:
         self.email, self.password, self.fixture_urls = email, password, fixture_urls
         self.editor_email, self.editor_password = editor_email, editor_password
         self.run_id = uuid4().hex
-        self.report: dict[str, object] = {"run_id": self.run_id, "requests": [], "checks": [], "targets": []}
+        self.report: dict[str, Any] = {"run_id": self.run_id, "requests": [], "checks": [], "targets": []}
 
     def request(
         self, method: str, path: str, *, payload: dict | None = None, expected: int = 200, editor: bool = False
@@ -92,7 +93,8 @@ class Acceptance:
             )
             require(value.get("result") == "success", "Console login did not succeed")
             csrf = client.cookies.get("csrf_token") or client.cookies.get("__Host-csrf_token")
-            require(bool(csrf), "Console login did not issue a CSRF cookie")
+            if not csrf:
+                raise AcceptanceError("Console login did not issue a CSRF cookie")
             client.headers["X-CSRF-Token"] = csrf
             profile = self.request("GET", "/account/profile", editor=label == "B")
             actors.append({"label": label, "id": profile["id"]})

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field, computed_field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from fields.app_fields import Tag
 from fields.base import ResponseModel
@@ -377,12 +377,13 @@ class ComposerDraftResponse(ResponseModel):
     agent_soul: AgentSoulConfig
     config_revision: str = "0"
     candidate_operation: ComposerCandidateReceipt | None = None
+    invalid_call_agent_ids: list[str] = Field(default_factory=list, json_schema_extra={"readOnly": True})
 
-    @computed_field
-    @property
-    def invalid_call_agent_ids(self) -> list[str]:
-        """Mark retained prompt references whose candidate was removed."""
-        return invalid_agent_mention_ids(self.agent_soul)
+    @model_validator(mode="after")
+    def mark_invalid_call_agents(self) -> "ComposerDraftResponse":
+        """Derive unresolved membership when serializing existing draft responses."""
+        self.invalid_call_agent_ids = invalid_agent_mention_ids(self.agent_soul)
+        return self
 
 
 class WorkflowAgentComposerResponse(ComposerDraftResponse):

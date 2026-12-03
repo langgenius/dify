@@ -14,6 +14,7 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
 from tests.e2e_tests.agent_composer.candidate_retry_acceptance import Acceptance, require
 
@@ -74,9 +75,10 @@ class FullConfigAcceptance(Acceptance):
             runtime=[],
         )
 
+    @override
     def create_target(self, variant: str) -> tuple[str, dict]:
         """Create real configured drafts with a runnable Workflow and legacy-shaped first save."""
-        name = f"Composer full {variant} {self.run_id[:12]}"
+        name = f"Composer full {variant} {self.run_id[:12]} {len(self.report['targets'])}"
         if variant == "agent_app":
             created = self.request("POST", "/agent", payload={"name": name}, expected=201)
             agent_id = created.get("agent_id") or created["id"]
@@ -375,6 +377,7 @@ class FullConfigAcceptance(Acceptance):
         self.assert_unchanged(app_path, latest)
         self.check("agent_app:stale_builder_apply_after_raw_token_change_conflicts_without_write")
 
+    @override
     def run(self) -> dict:
         """Return only completed assertions; any blocked mandatory phase fails the full run."""
         self.report["started_at"] = datetime.now(UTC).isoformat()
