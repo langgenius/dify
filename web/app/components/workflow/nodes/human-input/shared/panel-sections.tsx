@@ -4,7 +4,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
-import { useId, useLayoutEffect, useRef } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
@@ -24,6 +24,102 @@ const getOutputVarType = (input: FormInputItem): VarType => {
   if (input.type === 'file') return VarType.file
   if (input.type === 'file-list') return VarType.arrayFile
   return VarType.string
+}
+
+type ActionRowKeyEntry = {
+  action: UserAction
+  key: string
+}
+
+type ActionRowKeysState = {
+  nodeId: string
+  actions: UserAction[]
+  entries: ActionRowKeyEntry[]
+  nextKeyId: number
+}
+
+const createInitialActionRowKeysState = (
+  nodeId: string,
+  actions: UserAction[],
+): ActionRowKeysState => {
+  let nextKeyId = 0
+  const entries = actions.map((action) => {
+    nextKeyId += 1
+    return { action, key: `${nodeId}-action-${nextKeyId}` }
+  })
+  return { nodeId, actions, entries, nextKeyId }
+}
+
+const reconcileActionRowKeysState = (
+  prev: ActionRowKeysState,
+  nodeId: string,
+  actions: UserAction[],
+): ActionRowKeysState => {
+  if (prev.nodeId !== nodeId) return createInitialActionRowKeysState(nodeId, actions)
+
+  const prevEntries = prev.entries
+  const usedPrevIndices = new Set<number>()
+  const matchedKeys: Array<string | undefined> = Array.from({ length: actions.length })
+
+  // Pass 1: preserve exact object references first.
+  actions.forEach((action, index) => {
+    const prevIndex = prevEntries.findIndex(
+      (entry, entryIndex) => !usedPrevIndices.has(entryIndex) && entry.action === action,
+    )
+    if (prevIndex !== -1) {
+      usedPrevIndices.add(prevIndex)
+      matchedKeys[index] = prevEntries[prevIndex]!.key
+    }
+  })
+
+  // Pass 2: match freshly cloned objects (such as collaboration updates) by non-empty action ID,
+  // preferring the same position when duplicate IDs temporarily exist.
+  actions.forEach((action, index) => {
+    if (matchedKeys[index] !== undefined || !action.id) return
+    if (
+      index < prevEntries.length &&
+      !usedPrevIndices.has(index) &&
+      prevEntries[index]!.action.id === action.id
+    ) {
+      usedPrevIndices.add(index)
+      matchedKeys[index] = prevEntries[index]!.key
+      return
+    }
+    const prevIndex = prevEntries.findIndex(
+      (entry, entryIndex) => !usedPrevIndices.has(entryIndex) && entry.action.id === action.id,
+    )
+    if (prevIndex !== -1) {
+      usedPrevIndices.add(prevIndex)
+      matchedKeys[index] = prevEntries[prevIndex]!.key
+    }
+  })
+
+  // Pass 3: match in-place edits (renaming or clearing an ID) when row count is unchanged,
+  // or match cloned empty-ID rows at the same index when another row was added/removed.
+  actions.forEach((action, index) => {
+    if (
+      matchedKeys[index] !== undefined ||
+      index >= prevEntries.length ||
+      usedPrevIndices.has(index)
+    )
+      return
+    const prevAction = prevEntries[index]!.action
+    if (actions.length === prevEntries.length || (!action.id && !prevAction.id)) {
+      usedPrevIndices.add(index)
+      matchedKeys[index] = prevEntries[index]!.key
+    }
+  })
+
+  // Pass 4: assign fresh keys to newly added rows.
+  let nextKeyId = prev.nextKeyId
+  const entries = actions.map((action, index) => {
+    const existingKey = matchedKeys[index]
+    if (existingKey !== undefined) return { action, key: existingKey }
+    nextKeyId += 1
+    return { action, key: `${nodeId}-action-${nextKeyId}` }
+  })
+
+  return { nodeId, actions, entries, nextKeyId }
 }
 
 export type HumanInputSharedPanelConfig<T extends HumanInputSharedNodeType> = {
@@ -79,19 +175,15 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
   const addActionRef = useRef<HTMLButtonElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
   const actionFocusRef = useRef<number | undefined>(undefined)
-  const nextActionKeyRef = useRef(0)
-  const actionRowKeysRef = useRef<WeakMap<UserAction, string> | null>(null)
-  if (actionRowKeysRef.current === null) {
-    const keys = new WeakMap<UserAction, string>()
-    inputs.user_actions.forEach((action, index) => {
-      keys.set(action, `${id}-init-${index}`)
-    })
-    actionRowKeysRef.current = keys
-  }
-  const createActionRowKey = () => {
-    nextActionKeyRef.current += 1
-    return `${id}-action-${nextActionKeyRef.current}`
-  }
+  const [actionRowKeysState, setActionRowKeysState] = useState(() =>
+    createInitialActionRowKeysState(id, inputs.user_actions),
+  )
+  const currentActionRowKeysState =
+    actionRowKeysState.nodeId === id && actionRowKeysState.actions === inputs.user_actions
+      ? actionRowKeysState
+      : reconcileActionRowKeysState(actionRowKeysState, id, inputs.user_actions)
+  if (currentActionRowKeysState !== actionRowKeysState)
+    setActionRowKeysState(currentActionRowKeysState)
 
   useLayoutEffect(() => {
     const index = actionFocusRef.current
@@ -105,16 +197,14 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
     const existingIds = new Set(inputs.user_actions.map((action) => action.id))
     let index = inputs.user_actions.length + 1
     while (existingIds.has(`action_${index}`)) index += 1
-    const newAction: UserAction = {
+    handleUserActionAdd({
       id: `action_${index}`,
       title: t(($) => $[`${i18nPrefix}.userActions.defaultTitle`], {
         ns: 'workflowHumanInput',
         index,
       }),
       button_style: UserActionButtonType.Default,
-    }
-    actionRowKeysRef.current?.set(newAction, createActionRowKey())
-    handleUserActionAdd(newAction)
+    })
   }
 
   return (
@@ -226,21 +316,13 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
             {t(($) => $[`${i18nPrefix}.userActions.emptyTip`], { ns: 'workflowHumanInput' })}
           </div>
         )}
-        {!!inputs.user_actions.length && (
+        {!!currentActionRowKeysState.entries.length && (
           <div ref={actionsRef} className="space-y-2">
-            {inputs.user_actions.map((action, index) => (
+            {currentActionRowKeysState.entries.map(({ action, key }, index) => (
               <UserActionItem
-                key={actionRowKeysRef.current?.get(action) ?? `${id}-${action.id}`}
+                key={key}
                 data={action}
-                onChange={(data) => {
-                  const keys = actionRowKeysRef.current
-                  if (keys) {
-                    const existingKey =
-                      keys.get(action) ?? (action.id ? `${id}-${action.id}` : createActionRowKey())
-                    keys.set(data, existingKey)
-                  }
-                  handleUserActionChange(index, data)
-                }}
+                onChange={(data) => handleUserActionChange(index, data)}
                 onDelete={(actionId) => {
                   actionFocusRef.current = Math.max(
                     0,

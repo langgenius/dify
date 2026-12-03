@@ -1,8 +1,8 @@
 import type { HumanInputSharedPanelConfig } from '../panel-sections'
 import type { HumanInputSharedNodeType, UserAction } from '../types'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { BlockEnum } from '@/app/components/workflow/types'
 import HumanInputSharedPanelSections from '../panel-sections'
 import { UserActionButtonType } from '../types'
@@ -185,4 +185,129 @@ it('returns focus to Add when the last action is removed', async () => {
   render(<ActionPanel actions={[initialActions[0]!]} />)
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   expect(screen.getByRole('button', { name: 'common.operation.add' })).toHaveFocus()
+})
+
+describe('HumanInputSharedPanelSections collaboration replacement updates', () => {
+  const ControlledActionPanel = ({
+    initial = initialActions,
+    onReady,
+  }: {
+    initial?: UserAction[]
+    onReady?: (controls: { syncClonedActions: () => void; remoteDeleteFirst: () => void }) => void
+  }) => {
+    const [actions, setActions] = useState(initial)
+    onReady?.({
+      syncClonedActions: () => setActions((current) => current.map((action) => ({ ...action }))),
+      remoteDeleteFirst: () =>
+        setActions((current) => current.slice(1).map((action) => ({ ...action }))),
+    })
+    const config: HumanInputSharedPanelConfig<HumanInputSharedNodeType> = {
+      inputs: {
+        title: 'Human Input',
+        desc: '',
+        type: BlockEnum.HumanInput,
+        form_content: '',
+        inputs: [],
+        user_actions: actions,
+        timeout: 1,
+        timeout_unit: 'hour',
+      },
+      readOnly: false,
+      editorKey: 0,
+      structuredOutputCollapsed: true,
+      setStructuredOutputCollapsed: vi.fn(),
+      handleUserActionAdd: (action) => setActions((current) => [...current, action]),
+      handleUserActionChange: (index, action) =>
+        setActions((current) =>
+          current.map((item, itemIndex) => (itemIndex === index ? action : item)),
+        ),
+      handleUserActionDelete: (id) =>
+        setActions((current) => current.filter((action) => action.id !== id)),
+      handleTimeoutChange: vi.fn(),
+      handleFormContentChange: vi.fn(),
+      handleFormInputsChange: vi.fn(),
+      handleFormInputItemRename: vi.fn(),
+      handleFormInputItemRemove: vi.fn(),
+    }
+
+    return (
+      <HumanInputSharedPanelSections
+        id="human-input"
+        config={config}
+        availableVars={[]}
+        availableNodes={[]}
+      />
+    )
+  }
+
+  it('preserves row DOM identity and input focus across cloned collaboration updates', async () => {
+    const user = userEvent.setup()
+    let controls: { syncClonedActions: () => void; remoteDeleteFirst: () => void } | undefined
+    render(
+      <StrictMode>
+        <ControlledActionPanel
+          onReady={(c) => {
+            controls = c
+          }}
+        />
+      </StrictMode>,
+    )
+
+    const approveInput = screen.getByDisplayValue('approve')
+    await user.click(approveInput)
+    expect(approveInput).toHaveFocus()
+
+    act(() => {
+      controls?.syncClonedActions()
+    })
+
+    expect(screen.getByDisplayValue('approve')).toBe(approveInput)
+    expect(approveInput).toHaveFocus()
+  })
+
+  it('preserves row DOM identity and focus across cloned updates while an action ID is temporarily empty', async () => {
+    const user = userEvent.setup()
+    let controls: { syncClonedActions: () => void; remoteDeleteFirst: () => void } | undefined
+    render(
+      <ControlledActionPanel
+        onReady={(c) => {
+          controls = c
+        }}
+      />,
+    )
+
+    const approveInput = screen.getByDisplayValue('approve')
+    await user.clear(approveInput)
+    expect(approveInput).toHaveValue('')
+    expect(approveInput).toHaveFocus()
+
+    act(() => {
+      controls?.syncClonedActions()
+    })
+
+    expect(getActionIds()[0]).toBe(approveInput)
+    expect(approveInput).toHaveFocus()
+    expect(getActionTitles()[0]).toHaveValue('Approve')
+  })
+
+  it('preserves surviving row DOM identity when a remote update clones actions and removes an earlier row', () => {
+    let controls: { syncClonedActions: () => void; remoteDeleteFirst: () => void } | undefined
+    render(
+      <ControlledActionPanel
+        onReady={(c) => {
+          controls = c
+        }}
+      />,
+    )
+
+    const deferInput = screen.getByDisplayValue('defer')
+    const rejectInput = screen.getByDisplayValue('reject')
+
+    act(() => {
+      controls?.remoteDeleteFirst()
+    })
+
+    expect(screen.getByDisplayValue('defer')).toBe(deferInput)
+    expect(screen.getByDisplayValue('reject')).toBe(rejectInput)
+  })
 })
