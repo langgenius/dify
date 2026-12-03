@@ -396,6 +396,12 @@ class HostedModerationConfig(BaseSettings):
         default=5_000,
     )
 
+    HOSTED_MODERATION_REQUEST_TIMEOUT_MS: PositiveInt = Field(
+        description="Maximum milliseconds for one admitted hosted moderation HTTP request, including its response body",
+        default=5_000,
+        le=120_000,
+    )
+
     HOSTED_MODERATION_CHECK_TIMEOUT_MS: PositiveInt = Field(
         description="Milliseconds shared by all live batches for queueing, RPM admission and HTTP response bodies",
         default=15_000,

@@ -67,6 +67,7 @@ def build_platform_moderation_service() -> BatchedHostedModerationService:
         )
         client = OpenAIHostedModerationClient(
             http_client=ssrf_proxy,
+            request_timeout_ms=dify_config.HOSTED_MODERATION_REQUEST_TIMEOUT_MS,
             acquire_slot_ms=partial(limiter.acquire_ms, "global"),
             api_key=api_key,
             base_url=dify_config.HOSTED_OPENAI_API_BASE,

@@ -64,6 +64,7 @@ def _client(
 ) -> OpenAIHostedModerationClient:
     return OpenAIHostedModerationClient(
         http_client=ssrf_module.ssrf_proxy,
+        request_timeout_ms=15_000,
         acquire_slot_ms=acquire_slot_ms,
         api_key=api_key,
         base_url=base_url,
@@ -415,15 +416,20 @@ def test_queue_redis_retry_and_http_use_one_deadline(
 
 
 @pytest.mark.parametrize("cooperative", [True, False], ids=["greenlet", "native"])
-def test_configured_check_deadline_includes_the_open_response_body(
+@pytest.mark.parametrize("short_request", [False, True], ids=["check-deadline", "request-timeout"])
+def test_configured_deadlines_include_the_open_response_body(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     hosted_moderation_quota: MagicMock,
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
     cooperative: bool,
+    short_request: bool,
 ) -> None:
     config_overrides(
-        HOSTED_OPENAI_API_KEY="server-key", HOSTED_MODERATION_CACHE_TTL=0, HOSTED_MODERATION_CHECK_TIMEOUT_MS=80
+        HOSTED_OPENAI_API_KEY="server-key",
+        HOSTED_MODERATION_CACHE_TTL=0,
+        HOSTED_MODERATION_CHECK_TIMEOUT_MS=5_000 if short_request else 80,
+        HOSTED_MODERATION_REQUEST_TIMEOUT_MS=80 if short_request else 5_000,
     )
     monkeypatch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: cooperative)
     requests, responses = openai_transport
@@ -448,7 +454,8 @@ def test_configured_check_deadline_includes_the_open_response_body(
     body = SlowBody()
     responses.append(httpx.Response(200, stream=body))
     service = build_platform_moderation_service()
-    with gate, gevent.Timeout(1), pytest.raises(HostedModerationCheckTimeoutError):
+    reason = "request timed out" if short_request else "check timed out"
+    with gate, gevent.Timeout(1), pytest.raises(HostedModerationUnavailableError, match=reason):
         service.check_segments(
             AppRequestContext(tenant_id="tenant", app_id="app"),
             rule=ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}}),
@@ -458,7 +465,8 @@ def test_configured_check_deadline_includes_the_open_response_body(
     gevent.get_hub().threadpool.join()
     hosted_moderation_quota.assert_called_once()
     assert body.closed
-    assert len(requests) == 1
+    (request,) = requests
+    assert all(0 < seconds <= 0.080 for seconds in request.extensions["timeout"].values())
 
 
 @pytest.mark.parametrize("parent_cancels", [False, True], ids=["check-deadline", "parent-cancel"])
