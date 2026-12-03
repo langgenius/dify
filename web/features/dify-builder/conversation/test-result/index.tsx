@@ -1,4 +1,5 @@
 import type { TestResultCard as TestResultPayload } from '@dify/contracts/api/console/dify-builder/types.gen'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -17,9 +18,11 @@ import { TestResultOutputs } from './outputs'
 export const TestResultCard = ({
   payload,
   invalidated,
+  defaultOutputsOpen = true,
 }: {
   payload: TestResultPayload
   invalidated: boolean
+  defaultOutputsOpen?: boolean
 }) => {
   const { locale, renderText } = useBuilderText(payload.reply_language)
   const { t } = useTranslation(['difyBuilder'], { lng: locale })
@@ -91,38 +94,72 @@ export const TestResultCard = ({
             </dd>
           </dl>
         )}
-        <ScrollArea className="max-h-80 min-w-0 rounded-sm">
-          <ScrollAreaViewport
-            role="region"
-            aria-label={outputsLabel}
-            style={{ overflowX: 'hidden' }}
-            className="max-h-80"
-          >
-            <ScrollAreaContent style={{ minWidth: 0 }} className="pe-3 pb-1">
-              {payload.terminal_outputs != null ? (
-                <TestResultOutputs outputs={payload.terminal_outputs} />
-              ) : appId && payload.dify_run_id ? (
-                <TestResultNativeOutputs
-                  key={`${appId}:${payload.dify_run_id}`}
-                  appId={appId}
-                  runId={payload.dify_run_id}
-                  failureReason={renderText(payload.failure_reason)}
-                />
-              ) : (
-                <p>
-                  {outcome === 'execution_failed' && !payload.dify_run_id
-                    ? t(($) => $['testResult.noOutputs'], { ns: 'difyBuilder' })
-                    : t(($) => $['testResult.outputsUnavailable'], {
-                        ns: 'difyBuilder',
-                      })}
-                </p>
-              )}
-            </ScrollAreaContent>
-          </ScrollAreaViewport>
-          <ScrollAreaScrollbar>
-            <ScrollAreaThumb />
-          </ScrollAreaScrollbar>
-        </ScrollArea>
+        {payload.terminal_outputs == null && appId && payload.dify_run_id && !defaultOutputsOpen ? (
+          <Collapsible className="rounded-lg border border-components-panel-border bg-components-panel-bg p-1">
+            <CollapsibleTrigger className="group/outputs flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-start system-sm-medium text-text-secondary hover:bg-components-panel-on-panel-item-bg-hover data-panel-open:text-text-primary">
+              <span>{outputsLabel}</span>
+              <span
+                aria-hidden
+                className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-150 group-data-panel-open/outputs:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open/outputs:-rotate-90"
+              />
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <ScrollArea className="max-h-80 min-w-0 rounded-sm px-2.5 pt-1 pb-2">
+                <ScrollAreaViewport
+                  role="region"
+                  aria-label={outputsLabel}
+                  style={{ overflowX: 'hidden' }}
+                  className="max-h-80"
+                >
+                  <ScrollAreaContent style={{ minWidth: 0 }} className="pe-3 pb-1">
+                    <TestResultNativeOutputs
+                      key={`${appId}:${payload.dify_run_id}`}
+                      appId={appId}
+                      runId={payload.dify_run_id}
+                      failureReason={renderText(payload.failure_reason)}
+                    />
+                  </ScrollAreaContent>
+                </ScrollAreaViewport>
+                <ScrollAreaScrollbar>
+                  <ScrollAreaThumb />
+                </ScrollAreaScrollbar>
+              </ScrollArea>
+            </CollapsiblePanel>
+          </Collapsible>
+        ) : (
+          <ScrollArea className="max-h-80 min-w-0 rounded-sm">
+            <ScrollAreaViewport
+              role="region"
+              aria-label={outputsLabel}
+              style={{ overflowX: 'hidden' }}
+              className="max-h-80"
+            >
+              <ScrollAreaContent style={{ minWidth: 0 }} className="pe-3 pb-1">
+                {payload.terminal_outputs != null ? (
+                  <TestResultOutputs outputs={payload.terminal_outputs} />
+                ) : appId && payload.dify_run_id ? (
+                  <TestResultNativeOutputs
+                    key={`${appId}:${payload.dify_run_id}`}
+                    appId={appId}
+                    runId={payload.dify_run_id}
+                    failureReason={renderText(payload.failure_reason)}
+                  />
+                ) : (
+                  <p>
+                    {outcome === 'execution_failed' && !payload.dify_run_id
+                      ? t(($) => $['testResult.noOutputs'], { ns: 'difyBuilder' })
+                      : t(($) => $['testResult.outputsUnavailable'], {
+                          ns: 'difyBuilder',
+                        })}
+                  </p>
+                )}
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+          </ScrollArea>
+        )}
         {appId && payload.dify_run_id && (
           <TestResultRunDetails appId={appId} runId={payload.dify_run_id} />
         )}

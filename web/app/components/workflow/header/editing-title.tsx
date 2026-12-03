@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import useTimestamp from '@/hooks/use-timestamp'
 
@@ -17,7 +17,7 @@ function EditingTitle({ saveStatus }: { saveStatus?: ReactNode }) {
     <div
       role="status"
       aria-label={t(($) => $['common.workflowSaveStatus'], { ns: 'workflow' })}
-      className="h-4 system-xs-regular text-text-tertiary"
+      className="max-h-8 min-h-4 system-xs-regular text-text-tertiary"
     >
       {saveStatus ??
         (!!draftUpdatedAt && (

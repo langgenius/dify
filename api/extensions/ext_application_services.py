@@ -2,10 +2,12 @@
 
 import json
 import logging
+import secrets
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import cast
 from uuid import uuid4
 
@@ -101,7 +103,9 @@ from repositories.explore_banner_query_repository import ExploreBannerQueryRepos
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
+from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
@@ -140,11 +144,13 @@ from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
+from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.invite_options import AgentInviteOptionsService
-from services.agent.observability_contracts import AgentObservability
+from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
+from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_gateway import WorkflowComposerGateway
 from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_tool_inner_service import AgentToolInnerService
@@ -194,6 +200,7 @@ from services.end_user_connections.runtime import ConnectionRuntimeService
 from services.end_user_connections.selections import ConnectionSelectionService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.enterprise.rbac_service import RBACService
+from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.entities.file_grant_entities import FileGrantLimits
 from services.errors.enterprise import EnterpriseServiceError
 from services.explore_banner_query_service import ExploreBannerQueryService
@@ -204,6 +211,14 @@ from services.file_adapters import build_file_service
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
+from services.file_transfer import (
+    BUSY_RETRY_AFTER,
+    DOWNLOAD_LINK_LIFE,
+    MAX_UNPACKED_FILES,
+    UPLOAD_LINK_LIFE,
+    FileTransferService,
+    TransferLimits,
+)
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InitValidationService
 from services.inner_mail_service import InnerMailService
@@ -258,6 +273,19 @@ from services.recommended_app_package_service import RecommendedAppPackageServic
 from services.recommended_app_query_service import RecommendedAppQueryService
 from services.remote_file_service import RemoteFileService
 from services.resource_access_token_service import ResourceAccessTokenService
+from services.retention.agent.log_export_csv import AgentLogCsvWriter
+from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
+from services.retention.log_export_command import LogExportCommandService
+from services.retention.log_export_email import LogExportEmailNotifications
+from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
+from services.retention.log_export_task import (
+    AgentLogExportTask,
+    ConversationLogExportTask,
+    LogExportKind,
+    LogExportTaskService,
+    WorkflowLogExportTask,
+)
+from services.retention.log_export_task_cache import RedisLogExportTasks
 from services.retention.workflow_run.archive_download_adapters import (
     dispatch_workflow_run_archive_deletion_task,
     dispatch_workflow_run_archive_download_task,
@@ -265,6 +293,7 @@ from services.retention.workflow_run.archive_download_adapters import (
 )
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
+from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
 from services.run_job import RunJobService
 from services.saved_message_service import SavedMessageService
 from services.schema_definition_service import SchemaDefinitionService
@@ -299,6 +328,7 @@ from services.web_passport_gateways import (
 from services.web_passport_service import WebPassportService
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
+from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_service import WorkflowRunService
@@ -318,11 +348,14 @@ from tasks.annotation.disable_annotation_reply_task import disable_annotation_re
 from tasks.annotation.enable_annotation_reply_task import enable_annotation_reply_task
 from tasks.annotation.update_annotation_to_index_task import update_annotation_to_index_task
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
+from tasks.log_export_tasks import dispatch_log_export_head
 from tasks.mail_inner_task import enqueue_inner_mail
+from tasks.mail_log_export_task import dispatch_log_export_email
 
 logger = logging.getLogger(__name__)
 
 _EXTENSION_KEY = "application_services"
+_TRANSFER_TOKEN_BYTES = 32
 
 
 # TODO: Normalize EnterpriseService.WebAppAuth result/error contracts in the SDK,
@@ -385,10 +418,12 @@ class ApplicationServices:
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
+    workflow_composer_queries: WorkflowComposer
     workflow_composer: WorkflowComposerGateway
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
+    agent_log_exports: LogExportTaskService[AgentLogExportFilters]
     advanced_prompt_templates: AdvancedPromptTemplateService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
@@ -415,6 +450,10 @@ class ApplicationServices:
     conversation_names: ConversationNameService
     conversation_commands: ConversationCommandService
     conversation_queries: ConversationQueryService
+    conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
+    log_export_command: LogExportCommandService
+    log_export_email_notifications: LogExportEmailNotifications
+    log_export_email_repository: LogExportEmailRepository
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
     app_scoped_end_users: AppScopedEndUserServices
@@ -449,6 +488,7 @@ class ApplicationServices:
     saved_messages: SavedMessageService
     app_tasks: AppTaskControlService
     run_jobs: RunJobService
+    file_transfers: FileTransferService
     app_audio: AppAudio
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
@@ -456,6 +496,7 @@ class ApplicationServices:
     workspaces: WorkspaceServices
     triggers: TriggerServices
     workflow_app_logs: WorkflowAppLogQueryService
+    workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     workflow_comments: WorkflowCommentService
     inner_mail: InnerMailService
     web_passport: WebPassportService
@@ -509,6 +550,26 @@ def _build_oauth_device_service(
         ),
         external_approval_limiter=RedisExternalApprovalLimiter(redis=redis),
         settings=DifyConfigOAuthDeviceSettings(),
+    )
+
+
+def _build_file_transfer_service(*, database_client: sessionmaker[Session]) -> FileTransferService:
+    return FileTransferService(
+        transfers=SQLAlchemyFileTransferRepository(session_factory=database_client),
+        blobs=storage,
+        limits=TransferLimits(
+            ttl=timedelta(seconds=dify_config.FILE_TRANSFER_TTL_SECONDS),
+            upload_link_life=UPLOAD_LINK_LIFE,
+            download_link_life=DOWNLOAD_LINK_LIFE,
+            max_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
+            max_unpacked_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
+            max_unpacked_files=MAX_UNPACKED_FILES,
+            max_per_owner=dify_config.FILE_TRANSFER_MAX_PER_OWNER,
+            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
+            busy_retry_after=BUSY_RETRY_AFTER,
+        ),
+        now=naive_utc_now,
+        new_token=lambda: secrets.token_urlsafe(_TRANSFER_TOKEN_BYTES),
     )
 
 
@@ -810,10 +871,33 @@ def build_application_services(
         get_workspace_role=workspace_repository.get_account_role,
         webapp_auth_enabled=webapp_auth_enabled,
     )
+    workflow_app_logs = WorkflowAppLogQueryService(
+        logs=WorkflowAppLogQueryRepository(
+            session_factory=database_client,
+            include_evaluation=dify_config.ENABLE_EVALUATION,
+        ),
+    )
+    agent_observability = build_agent_observability(database_client=database_client)
+    agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
+    workflow_log_csv = WorkflowLogCsvWriter(logs=workflow_app_logs)
+    conversation_log_csv = ConversationLogCsvWriter(logs=conversations)
+    conversation_log_exports = LogExportTaskService(
+        task_type=ConversationLogExportTask,
+        tasks=RedisLogExportTasks(
+            redis=redis, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
+        ),
+        dispatch=partial(dispatch_log_export_head, redis=redis),
+        storage_prefix="conversation-log-exports",
+        store_csv=store_console_log_export_csv,
+        write_csv=conversation_log_csv.write_csv,
+        open_csv=open_log_export_csv,
+    )
 
     external_agents = build_external_agent_services(
         sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
     )
+    workflow_composer_store = WorkflowComposerRepository(session_factory=database_client)
+
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -854,6 +938,15 @@ def build_application_services(
         conversation_names=conversation_names,
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,
+        conversation_log_exports=conversation_log_exports,
+        log_export_command=LogExportCommandService(
+            apps=console_apps,
+            conversations=conversation_log_csv,
+            write_workflow_csv=workflow_log_csv.write_scoped_csv,
+            agents=agent_log_csv,
+        ),
+        log_export_email_notifications=LogExportEmailNotifications(redis=redis, dispatch=dispatch_log_export_email),
+        log_export_email_repository=LogExportEmailRepository(session_factory=database_client),
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
@@ -880,7 +973,10 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
-        workflow_composer_store=WorkflowComposerRepository(session_factory=database_client),
+        workflow_composer_store=workflow_composer_store,
+        workflow_composer_queries=WorkflowComposer(
+            store=workflow_composer_store, workspace_tools=list_workspace_dify_tools
+        ),
         workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
@@ -913,7 +1009,16 @@ def build_application_services(
         agent_invite_options=build_agent_invite_options_service(
             database_client=database_client, rbac_members=rbac.members
         ),
-        agent_observability=build_agent_observability(database_client=database_client),
+        agent_observability=agent_observability,
+        agent_log_exports=LogExportTaskService(
+            task_type=AgentLogExportTask,
+            tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
+            dispatch=partial(dispatch_log_export_head, redis=redis),
+            storage_prefix="agent-log-exports",
+            store_csv=store_console_log_export_csv,
+            write_csv=agent_log_csv.write_csv,
+            open_csv=open_log_export_csv,
+        ),
         advanced_prompt_templates=AdvancedPromptTemplateService(),
         app_definitions=app_definitions,
         app_mcp_servers=AppMCPServerService(
@@ -1099,6 +1204,7 @@ def build_application_services(
             run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
             paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
         ),
+        file_transfers=_build_file_transfer_service(database_client=database_client),
         app_audio=AppAudioRuntime(session_factory=database_client, agent_audio=agent_app_repository),
         trial_apps=build_trial_app_services(
             database_client=database_client,
@@ -1119,11 +1225,15 @@ def build_application_services(
         ),
         workspaces=workspace_services,
         triggers=triggers,
-        workflow_app_logs=WorkflowAppLogQueryService(
-            logs=WorkflowAppLogQueryRepository(
-                session_factory=database_client,
-                include_evaluation=dify_config.ENABLE_EVALUATION,
-            ),
+        workflow_app_logs=workflow_app_logs,
+        workflow_log_exports=LogExportTaskService(
+            task_type=WorkflowLogExportTask,
+            tasks=RedisLogExportTasks(redis=redis, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW),
+            dispatch=partial(dispatch_log_export_head, redis=redis),
+            storage_prefix="workflow-log-exports",
+            store_csv=store_console_log_export_csv,
+            write_csv=workflow_log_csv.write_csv,
+            open_csv=open_log_export_csv,
         ),
         workflow_comments=WorkflowCommentService(
             threads=workflow_comment_repository,

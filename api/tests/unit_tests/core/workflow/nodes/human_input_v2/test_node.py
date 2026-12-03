@@ -53,7 +53,7 @@ from graphon.engine_events import (
     NodeRunSucceededEvent,
 )
 from graphon.entities import WorkflowStartReason
-from graphon.entities.pause_reason import HitlRequired, PauseReason
+from graphon.entities.pause_reason import HitlRequired, PauseReason  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.graph import Graph
 from graphon.runtime import InitParams, RuntimeState, VariablePool
@@ -218,6 +218,7 @@ def test_waiting_does_not_infer_timeout_from_clock(form: Form) -> None:
     assert required.node_id == "node-1"
     assert required.node_version == "2"
     assert isinstance(events[2], NodeRunPauseRequestedEvent)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(events[2].reason, HitlRequired)
     assert events[2].reason.session_id == "hitlv2:form-1"
     assert events[2].reason.node_title == "Frozen title"

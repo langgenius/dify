@@ -11,6 +11,7 @@ from tests.helpers.builder_migration import (
     END_USER_AUTH_MERGE_REVISION,
     END_USER_AUTH_REVISION,
     EXTERNAL_AGENT_REVISION,
+    FILE_TRANSFER_REVISION,
     FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
 )
@@ -46,7 +47,10 @@ def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     assert scripts.get_heads() == [FINAL_MERGE_REVISION]
     head = scripts.get_revision(FINAL_MERGE_REVISION)
     assert head is not None
-    assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, EXTERNAL_AGENT_REVISION)
+    assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
+    file_transfer = scripts.get_revision(FILE_TRANSFER_REVISION)
+    assert file_transfer is not None
+    assert file_transfer.down_revision == EXTERNAL_AGENT_REVISION
     auth_merge = scripts.get_revision(END_USER_AUTH_MERGE_REVISION)
     assert auth_merge is not None
     assert auth_merge.down_revision == (BUILDER_MERGE_REVISION, END_USER_AUTH_REVISION)

@@ -5,7 +5,6 @@ import type { SessionControllerContext } from './controller-types'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { sendSessionMessage } from './client'
 import { requestErrorMessage, requestErrorStatus, UNEXPECTED_EOF_ERROR } from './errors'
 import {
   difyBuilderActiveCommandAtom,
@@ -20,41 +19,52 @@ import {
 export function useDifyBuilderMaterialControl({
   onAttachmentsAccepted,
   materialAbortRef,
-  traceRef,
+  getTraceBuffer,
+  mutations,
   applySessionView,
   waitForSession,
+  refresh,
 }: Pick<
   SessionControllerContext,
-  'onAttachmentsAccepted' | 'materialAbortRef' | 'traceRef' | 'applySessionView' | 'waitForSession'
->) {
+  | 'onAttachmentsAccepted'
+  | 'materialAbortRef'
+  | 'getTraceBuffer'
+  | 'mutations'
+  | 'applySessionView'
+  | 'waitForSession'
+> & {
+  refresh?: () => Promise<boolean>
+}) {
   const store = useStore()
 
   const setLastError = useSetAtom(difyBuilderSessionLastErrorAtom)
 
-  const sendMaterial = useCallback(
-    async (text: string, attachments: DifyBuilderAttachmentPayload[]) => {
-      const view = store.get(difyBuilderSessionViewAtom)
-      const command = store.get(difyBuilderActiveCommandAtom)
-      const sessionId = view?.session_id ?? store.get(difyBuilderActiveSessionIdAtom)
-      const version = view?.version ?? command?.version
-      if (
-        !sessionId ||
-        !version ||
-        attachments.length > 5 ||
-        (!text.trim() && !attachments.length) ||
-        view?.conversation_cleared ||
-        store.get(difyBuilderMaterialControlAtom) ||
-        store.get(difyBuilderLifecycleControlAtom) ||
-        store.get(difyBuilderTaskControlAtom)
-      )
-        return false
+  const submitMaterial = useCallback(
+    async ({
+      sessionId,
+      version,
+      clientTurnId,
+      text,
+      attachments,
+    }: {
+      sessionId: string
+      version: number
+      clientTurnId: string
+      text: string
+      attachments: DifyBuilderAttachmentPayload[]
+    }) => {
       const controller = new AbortController()
       materialAbortRef.current = controller
-      const clientTurnId = uuid4()
-      const material = { phase: 'pending' as const, clientTurnId, text, attachments }
+      const material = {
+        phase: 'pending' as const,
+        clientTurnId,
+        baseVersion: version,
+        text,
+        attachments,
+      }
       store.set(difyBuilderMaterialControlAtom, material)
       setLastError('')
-      traceRef.current.append({
+      getTraceBuffer().append({
         dir: 'out',
         kind: 'material_message',
         payload: {
@@ -66,7 +76,7 @@ export function useDifyBuilderMaterialControl({
       })
       try {
         await waitForSession(sessionId, controller.signal)
-        const receipt = await sendSessionMessage(
+        const receipt = await mutations.sendSessionMessage(
           sessionId,
           text,
           version,
@@ -76,7 +86,7 @@ export function useDifyBuilderMaterialControl({
         )
         if (controller.signal.aborted || store.get(difyBuilderActiveSessionIdAtom) !== sessionId)
           return false
-        traceRef.current.append({ dir: 'in', kind: 'command_ack', payload: receipt })
+        getTraceBuffer().append({ dir: 'in', kind: 'command_ack', payload: receipt })
         if (receipt.session) applySessionView(receipt.session)
         const admitted = store
           .get(difyBuilderSessionViewAtom)
@@ -105,9 +115,59 @@ export function useDifyBuilderMaterialControl({
       setLastError,
       store,
       materialAbortRef,
-      traceRef,
+      getTraceBuffer,
+      mutations,
     ],
   )
 
-  return { sendMaterial }
+  const sendMaterial = useCallback(
+    async (text: string, attachments: DifyBuilderAttachmentPayload[]) => {
+      const view = store.get(difyBuilderSessionViewAtom)
+      const command = store.get(difyBuilderActiveCommandAtom)
+      const sessionId = view?.session_id ?? store.get(difyBuilderActiveSessionIdAtom)
+      const version = view?.version ?? command?.version
+      if (
+        !sessionId ||
+        !version ||
+        attachments.length > 5 ||
+        (!text.trim() && !attachments.length) ||
+        view?.conversation_cleared ||
+        store.get(difyBuilderMaterialControlAtom) ||
+        store.get(difyBuilderLifecycleControlAtom) ||
+        store.get(difyBuilderTaskControlAtom)
+      )
+        return false
+      return await submitMaterial({
+        sessionId,
+        version,
+        clientTurnId: uuid4(),
+        text,
+        attachments,
+      })
+    },
+    [store, submitMaterial],
+  )
+
+  const retryMaterial = useCallback(async () => {
+    const material = store.get(difyBuilderMaterialControlAtom)
+    if (!material || material.phase !== 'unknown') return false
+    if (refresh) await refresh()
+    const remaining = store.get(difyBuilderMaterialControlAtom)
+    if (!remaining || remaining.phase !== 'unknown') return true
+    const view = store.get(difyBuilderSessionViewAtom)
+    const sessionId = view?.session_id ?? store.get(difyBuilderActiveSessionIdAtom)
+    if (!sessionId || view?.conversation_cleared) {
+      store.set(difyBuilderMaterialControlAtom, null)
+      return false
+    }
+    return await submitMaterial({
+      sessionId,
+      version: remaining.baseVersion,
+      clientTurnId: remaining.clientTurnId,
+      text: remaining.text,
+      attachments: remaining.attachments,
+    })
+  }, [refresh, store, submitMaterial])
+
+  return { sendMaterial, retryMaterial }
 }

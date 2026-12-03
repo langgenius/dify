@@ -8,7 +8,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import AppIcon from '@/app/components/base/app-icon'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 

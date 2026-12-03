@@ -171,4 +171,28 @@ describe('Builder scene presentation', () => {
       ),
     ).toBe(expected)
   })
+
+  it('returns unknown copy ids safely and ignores reserved i18next option overrides', () => {
+    const t = instance.getFixedT('en-US', ['difyBuilder'])
+    expect(resolveBuilderText({ type: 'copy', id: 'unknown.sceneId' as never }, t)).toBe(
+      'unknown.sceneId',
+    )
+    expect(resolveBuilderText({ type: 'copy', id: 'toString' as never }, t)).toBe('toString')
+    expect(
+      resolveBuilderText(
+        {
+          type: 'copy',
+          id: 'model.changed',
+          params: {
+            name: 'GPT-5',
+            ns: 'common',
+            lng: 'ja-JP',
+            returnObjects: true,
+            defaultValue: 'spoofed',
+          } as never,
+        },
+        t,
+      ),
+    ).toBe('Model changed to GPT-5')
+  })
 })

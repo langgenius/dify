@@ -14,7 +14,7 @@ vi.unmock('react-i18next')
 vi.mock('@/app/components/base/markdown', () => ({
   Markdown: ({ content }: MarkdownProps) => <p>{content}</p>,
 }))
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(selector: (state: { fileUploadConfig?: undefined }) => T) =>
     selector({ fileUploadConfig: undefined }),
 }))

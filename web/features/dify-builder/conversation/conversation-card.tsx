@@ -45,10 +45,12 @@ export const ConversationCard = memo(
     item,
     invalidated,
     sourceFormFields,
+    defaultOutputsOpen = true,
   }: {
     item: ConversationItem
     invalidated: boolean
     sourceFormFields?: FormField[]
+    defaultOutputsOpen?: boolean
   }) => {
     const [animateArrival] = useState(
       () =>
@@ -134,7 +136,13 @@ export const ConversationCard = memo(
     }
 
     if (item.kind === 'test_result')
-      return <TestResultCard payload={item.payload} invalidated={invalidated} />
+      return (
+        <TestResultCard
+          payload={item.payload}
+          invalidated={invalidated}
+          defaultOutputsOpen={defaultOutputsOpen}
+        />
+      )
 
     return null
   },

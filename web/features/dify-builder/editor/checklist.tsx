@@ -1,7 +1,7 @@
 import type { WorkflowChecklistProps } from '@/app/components/workflow/header/checklist'
 import type { CommonEdgeType } from '@/app/components/workflow/types'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useEffect, useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useEdges } from 'reactflow'
 import { ChecklistView } from '@/app/components/workflow/header/checklist'
 import { useChecklist } from '@/app/components/workflow/hooks/use-checklist'
@@ -11,7 +11,8 @@ import {
   difyBuilderAvailableAtom,
   difyBuilderCanStartFixAtom,
   difyBuilderCanvasRefreshGenerationAtom,
-  difyBuilderRegisterChecklistErrorsAtom,
+  difyBuilderMarkChecklistEvaluatedAtom,
+  difyBuilderRegisterChecklistReaderAtom,
   difyBuilderStartChecklistFixAtom,
 } from '../state'
 
@@ -22,7 +23,8 @@ export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
   const available = useAtomValue(difyBuilderAvailableAtom)
   const generation = useAtomValue(difyBuilderCanvasRefreshGenerationAtom)
   const canStartFix = useAtomValue(difyBuilderCanStartFixAtom)
-  const registerErrors = useSetAtom(difyBuilderRegisterChecklistErrorsAtom)
+  const registerReader = useSetAtom(difyBuilderRegisterChecklistReaderAtom)
+  const markEvaluated = useSetAtom(difyBuilderMarkChecklistEvaluatedAtom)
   const startFix = useSetAtom(difyBuilderStartChecklistFixAtom)
   const errors = useMemo(
     () =>
@@ -40,10 +42,20 @@ export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
         })),
     [items],
   )
+  const errorsRef = useRef(errors)
 
-  useEffect(() => {
-    registerErrors({ errors, generation })
-  }, [errors, generation, registerErrors])
+  useLayoutEffect(() => {
+    errorsRef.current = errors
+  })
+
+  useLayoutEffect(() => {
+    registerReader({ read: () => errorsRef.current })
+    return () => registerReader(null)
+  }, [registerReader])
+
+  useLayoutEffect(() => {
+    markEvaluated(generation)
+  }, [generation, markEvaluated])
 
   return (
     <ChecklistView

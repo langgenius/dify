@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useStore as useAtomStore, useAtomValue } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
 import { useHydrateAtoms } from 'jotai/utils'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
@@ -155,9 +155,10 @@ const DifyBuilderProviderContent = ({
     ],
   )
 
-  useHydrateAtoms([[difyBuilderRuntimeAtom, runtime]] as const, {
-    dangerouslyForceHydrate: true,
-  })
+  useHydrateAtoms([[difyBuilderRuntimeAtom, runtime]] as const)
+  useLayoutEffect(() => {
+    store.set(difyBuilderRuntimeAtom, runtime)
+  }, [runtime, store])
 
   return (
     <>

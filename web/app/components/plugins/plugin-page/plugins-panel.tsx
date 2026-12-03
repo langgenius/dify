@@ -86,7 +86,7 @@ const PluginsPanel = ({
 }: PluginsPanelProps) => {
   const { t } = useTranslation(['plugin'])
   const locale = useGetLanguage()
-  const filters = usePluginPageContext((v) => v.filters) as FilterState
+  const filters = usePluginPageContext((v) => v.filters)
   const setFilters = usePluginPageContext((v) => v.setFilters)
   const isToolIntegrationPage = fixedCategory === PluginCategoryEnum.tool
   const isTriggerIntegrationPage = fixedCategory === PluginCategoryEnum.trigger

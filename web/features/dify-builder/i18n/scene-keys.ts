@@ -1,6 +1,6 @@
 // Scene IDs are shared with the generated API; keys belong to this feature alone.
 import type { BuilderCopyId } from '@dify/contracts/api/console/dify-builder/types.gen'
-import type { Resources } from '@/i18n/resources'
+import type Resources from '@/i18n/resources.generated'
 
 export const builderSceneKeys = {
   'actions.cancelTest': 'copy.actions.cancelTest',

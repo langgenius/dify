@@ -45,7 +45,7 @@ export type AgentOutputVariablesProps = {
   onChange: (outputs: DeclaredOutputConfig[]) => void
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
-  compact?: boolean
+  disabled?: boolean
   reservedOutputNames?: ReadonlySet<string>
 }
 

@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 import DifyBuilderComposer from '../composer'
@@ -69,7 +69,6 @@ const AnimatedInteractionDock = ({
   visible: boolean
 }) => {
   const dockRef = useRef<HTMLDivElement>(null)
-  const [entered, setEntered] = useState(false)
 
   useLayoutEffect(() => {
     const dock = dockRef.current
@@ -84,18 +83,13 @@ const AnimatedInteractionDock = ({
     else dock.setAttribute('aria-hidden', 'true')
   }, [focusTargetRef, visible])
 
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setEntered(visible))
-    return () => cancelAnimationFrame(frame)
-  }, [visible])
-
   return (
     <div
       ref={dockRef}
       className={cn(
         'transition-[opacity,transform] ease-out motion-reduce:translate-y-0 motion-reduce:duration-0',
-        visible && entered
-          ? 'translate-y-0 opacity-100 duration-160'
+        visible
+          ? 'translate-y-0 opacity-100 duration-160 starting:translate-y-3 starting:opacity-0'
           : 'translate-y-3 opacity-0 duration-120',
         !visible && 'pointer-events-none absolute inset-x-0 bottom-0',
       )}

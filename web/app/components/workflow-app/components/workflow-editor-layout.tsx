@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode, Ref } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLayoutEffect, useRef } from 'react'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 const MIN_DOCKED_EDITOR_WIDTH = 680
 const NATIVE_PANEL_WIDTH_RESERVE = 808

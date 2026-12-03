@@ -1,3 +1,5 @@
+import type { JsonObject, ResponseMode } from './common'
+
 export type DatasetListOptions = {
   page?: number
   limit?: number
@@ -182,4 +184,3 @@ export type PipelineRunRequest = {
 
 export type KnowledgeBaseResponse = JsonObject
 export type PipelineStreamEvent = JsonObject
-import type { JsonObject, ResponseMode } from './common'

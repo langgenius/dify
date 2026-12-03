@@ -223,7 +223,7 @@ it('closes the linked Builder blank form and clears its creation parameters', as
   await goBack('/previous-page')
 })
 
-it('opens the Builder starter from the app list and switches to the original menu if the flag becomes unavailable', async () => {
+it('keeps the Builder starter open on transient feature refetch errors and switches to the original menu when the flag is disabled', async () => {
   const { screen, queryClient } = await setup('/apps?category=workflow', {
     features: { dify_builder_enabled: true },
   })
@@ -231,7 +231,9 @@ it('opens the Builder starter from the app list and switches to the original men
   await create.click()
   await screen.getByRole('menuitem', { name: 'Workflow' }).click()
   const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
-  await expect.element(starter.getByRole('textbox')).toBeVisible()
+  const textbox = starter.getByRole('textbox')
+  await expect.element(textbox).toBeVisible()
+  await textbox.fill('Keep my draft prompt')
   expect(api.create).not.toHaveBeenCalled()
 
   const message = 'Features unavailable'
@@ -241,6 +243,12 @@ it('opens the Builder starter from the app list and switches to the original men
   })
   onTestFinished(() => consoleError.mockRestore())
   api.features.mockRejectedValue(apiError({ status: 500, message }))
+  await queryClient.invalidateQueries({ queryKey: consoleQuery.features.get.queryKey() })
+
+  await expect.element(starter).toBeVisible()
+  await expect.element(textbox).toHaveValue('Keep my draft prompt')
+
+  api.features.mockResolvedValue(createFeaturesFixture({ dify_builder_enabled: false }))
   await queryClient.invalidateQueries({ queryKey: consoleQuery.features.get.queryKey() })
 
   await expect.element(starter).not.toBeInTheDocument()

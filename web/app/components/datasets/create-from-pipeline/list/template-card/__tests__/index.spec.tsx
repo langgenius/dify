@@ -16,7 +16,7 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 // Mock amplitude tracking
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -169,17 +169,30 @@ it('navigates without a dependency check when the created dataset has no pipelin
   expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
 })
 
-it.each(['fetch', 'create'])('keeps the template available after a %s failure', async (stage) => {
-  const user = userEvent.setup()
-  if (stage === 'fetch') mockGetPipelineTemplateInfo.mockRejectedValueOnce(new Error('offline'))
-  else mockCreateDataset.mockRejectedValueOnce(new Error('offline'))
-  const queryClient = setup()
-  await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
-  await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('offline'))
-  expect(mockPush).not.toHaveBeenCalled()
-  expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
-  if (stage === 'fetch') expect(mockCreateDataset).not.toHaveBeenCalled()
-})
+it.each([
+  {
+    stage: 'fetch',
+    failStage: () => mockGetPipelineTemplateInfo.mockRejectedValueOnce(new Error('offline')),
+    expectedCreateCalls: 0,
+  },
+  {
+    stage: 'create',
+    failStage: () => mockCreateDataset.mockRejectedValueOnce(new Error('offline')),
+    expectedCreateCalls: 1,
+  },
+])(
+  'keeps the template available after a $stage failure',
+  async ({ failStage, expectedCreateCalls }) => {
+    const user = userEvent.setup()
+    failStage()
+    const queryClient = setup()
+    await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('offline'))
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
+    expect(mockCreateDataset).toHaveBeenCalledTimes(expectedCreateCalls)
+  },
+)
 
 it('downloads the exported YAML once while an export is pending', async () => {
   const user = userEvent.setup()

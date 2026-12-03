@@ -72,6 +72,7 @@ export function Fixture({
     workflow.setState({
       isWorkflowDataLoaded: true,
       canvasReadOnly: !ordinaryRun,
+      viewportInteractiveWhileReadOnly: !ordinaryRun,
       builderCanvasReadOnly: !ordinaryRun,
       workflowDraftSyncPhase: ordinaryRun ? 'idle' : 'builder',
       workflowRunningData: ordinaryRun ? createRunningWorkflowState() : undefined,

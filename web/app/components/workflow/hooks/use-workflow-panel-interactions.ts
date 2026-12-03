@@ -1,7 +1,7 @@
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { editorCollaborationEnabledAtom } from '../editor-resource/state'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { ControlMode, WorkflowRunningStatus } from '../types'
 import { useEdgesInteractionsWithoutSync } from './use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
@@ -34,8 +34,10 @@ export const useWorkflowMoveMode = () => {
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const isRestoring = useStore((s) => s.isRestoring)
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
-  const canvasReadOnly = useStore((state) => state.canvasReadOnly)
-  const moveModeReadOnly = nodesReadOnly && !canvasReadOnly
+  const viewportInteractiveWhileReadOnly = useStore(
+    (state) => state.viewportInteractiveWhileReadOnly,
+  )
+  const moveModeReadOnly = nodesReadOnly && !viewportInteractiveWhileReadOnly
   const { handleSelectionCancel } = useSelectionInteractions()
   const isCommentModeAvailable = useAtomValue(editorCollaborationEnabledAtom)
   const isCommentModeOperationBlocked = !!(
@@ -47,13 +49,13 @@ export const useWorkflowMoveMode = () => {
   const canUseCommentMode = !!(!isCommentModeOperationBlocked && isCommentModeAvailable)
 
   const handleModePointer = useCallback(() => {
-    if (getNodesReadOnly() && !workflowStore.getState().canvasReadOnly) return
+    if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Pointer)
   }, [getNodesReadOnly, setControlMode, workflowStore])
 
   const handleModeHand = useCallback(() => {
-    if (getNodesReadOnly() && !workflowStore.getState().canvasReadOnly) return
+    if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Hand)
     handleSelectionCancel()

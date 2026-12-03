@@ -6,6 +6,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
+import { TextLink } from '@/app/components/base/text-link'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import InstallFromMarketplace from './install-from-marketplace'
@@ -96,13 +97,13 @@ function EmptyProviderState({
             ns="modelProvider"
             components={{
               marketplace: (
-                <a
+                <TextLink
                   href="#model-provider-marketplace"
                   aria-label={t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-                  className="system-xs-medium text-text-accent hover:underline"
+                  className="system-xs-medium"
                 >
                   {t(($) => $['mainNav.marketplace'], { ns: 'navigation' })}
-                </a>
+                </TextLink>
               ),
             }}
           />

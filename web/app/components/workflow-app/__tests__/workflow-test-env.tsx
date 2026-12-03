@@ -1,5 +1,5 @@
 import type { WorkflowAppStore } from '../store/workflow'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import {
   renderWorkflowComponent as renderComponent,
   renderWorkflowFlowComponent as renderFlowComponent,

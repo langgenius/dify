@@ -1,10 +1,13 @@
-import { act, waitFor } from '@testing-library/react'
-import { createBuildSession, createEditSession, sendSessionMessage } from '../client'
+import type { ReactNode } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { createConsoleQueryClient } from '@/test/console/query-data'
 import {
   difyBuilderActiveSessionIdAtom,
   difyBuilderMaterialControlAtom,
   difyBuilderSessionViewAtom,
 } from '../state'
+import { useDifyBuilderSessionMutations } from '../use-session-mutations'
 import {
   commandStartedEvent,
   conversationPage,
@@ -20,42 +23,58 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   conversation: vi.fn(),
 }))
-vi.mock('@/service/console', async (importOriginal) => ({
-  consoleQuery: (await importOriginal<typeof import('@/service/console')>()).consoleQuery,
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: api.create,
-        bySessionId: {
-          get: api.get,
-          conversation: { get: api.conversation },
-          messages: { post: api.message },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: api.create,
+    bySessionId: {
+      get: api.get,
+      conversation: { get: api.conversation },
+      messages: { post: api.message },
     },
-  },
-}))
+  })
+})
 
 beforeEach(() => vi.resetAllMocks())
 
 it('passes authorized upload references in create/message bodies without binding test inputs', async () => {
+  const queryClient = createConsoleQueryClient()
+  const { result } = renderHook(() => useDifyBuilderSessionMutations(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  })
   const attachments = [{ upload_file_id: 'upload-1' }]
   const signal = new AbortController().signal
-  await createBuildSession('app-1', '', undefined, signal, attachments)
+  await result.current.createBuildSession('app-1', '', undefined, signal, attachments)
   expect(api.create.mock.calls[0]![0].body).toEqual({
     app_id: 'app-1',
     scenario: 'build',
     goal_text: '',
     attachments,
   })
-  await createEditSession('app-1', 'Use the attached rules', undefined, signal, attachments)
+  await result.current.createEditSession(
+    'app-1',
+    'Use the attached rules',
+    undefined,
+    signal,
+    attachments,
+  )
   expect(api.create.mock.calls[1]![0].body).toEqual({
     app_id: 'app-1',
     scenario: 'edit',
     goal_text: 'Use the attached rules',
     attachments,
   })
-  await sendSessionMessage('session-1', 'More context', 4, 'turn-2', signal, attachments)
+  await result.current.sendSessionMessage(
+    'session-1',
+    'More context',
+    4,
+    'turn-2',
+    signal,
+    attachments,
+  )
   expect(api.message.mock.calls[0]![0].body).toEqual({
     text: 'More context',
     base_version: 4,

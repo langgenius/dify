@@ -66,7 +66,15 @@ export const difyBuilderLocalInteractionResponseAtom =
   atom<DifyBuilderLocalInteractionResponse | null>(null)
 export const difyBuilderLocalErrorAtom = atom('')
 export const difyBuilderRunRestoreErrorAtom = atom('')
-export const difyBuilderChecklistErrorsAtom = atom<ChecklistErrorPayload[]>([])
+const difyBuilderChecklistOverrideErrorsAtom = atom<ChecklistErrorPayload[]>([])
+const difyBuilderChecklistReaderAtom = atom<{ read: () => ChecklistErrorPayload[] } | null>(null)
+export const difyBuilderChecklistErrorsAtom = atom(
+  (get) =>
+    get(difyBuilderChecklistReaderAtom)?.read() ?? get(difyBuilderChecklistOverrideErrorsAtom),
+  (_get, set, errors: ChecklistErrorPayload[]) => {
+    set(difyBuilderChecklistOverrideErrorsAtom, errors)
+  },
+)
 export const difyBuilderCanvasRefreshGenerationAtom = atom(0)
 export const difyBuilderCanvasRefreshingAtom = atom(false)
 export const difyBuilderCanvasRefreshFailedAtom = atom(false)
@@ -86,7 +94,8 @@ export const difyBuilderScopedAtoms = [
   difyBuilderLocalInteractionResponseAtom,
   difyBuilderLocalErrorAtom,
   difyBuilderRunRestoreErrorAtom,
-  difyBuilderChecklistErrorsAtom,
+  difyBuilderChecklistOverrideErrorsAtom,
+  difyBuilderChecklistReaderAtom,
   difyBuilderCanvasRefreshGenerationAtom,
   difyBuilderCanvasRefreshingAtom,
   difyBuilderCanvasRefreshFailedAtom,
@@ -272,7 +281,7 @@ export const difyBuilderCheckMaterialAtom = atom(null, (get) => {
   return runtime?.enabled &&
     get(difyBuilderMaterialControlAtom)?.phase === 'unknown' &&
     !get(difyBuilderSessionBusyAtom)
-    ? runtime.session.refresh()
+    ? (runtime.session.retryMaterial ?? runtime.session.refresh)()
     : Promise.resolve(false)
 })
 export const difyBuilderModelReadonlyAtom = atom((get) => {
@@ -377,6 +386,8 @@ const startDifyBuilderPromptAtom = atom(
       set(difyBuilderLocalUserMessageAtom, (current) =>
         current?.localId === localId ? null : current,
       )
+    } else if (get(difyBuilderSessionViewAtom)?.model) {
+      set(difyBuilderSelectedModelAtom, null)
     }
     return started
   },
@@ -464,6 +475,8 @@ const startDifyBuilderFixAtom = atom(
         ? runtime.session.startFix(appId, target.failedRunId, model)
         : runtime.session.startChecklistFix(appId, target.errors, model))
       if (!started && !get(difyBuilderDraftAtom)) set(difyBuilderDraftAtom, draft)
+      else if (started && get(difyBuilderSessionViewAtom)?.model)
+        set(difyBuilderSelectedModelAtom, null)
       return started
     })
   },
@@ -502,7 +515,8 @@ export const difyBuilderSelectModelAtom = atom(null, async (get, set, model: Ses
   if (!view || view.run_status === 'failed') return true
 
   const updated = await runtime.session.updateModel(model)
-  if (!updated) set(difyBuilderSelectedModelAtom, get(difyBuilderSessionViewAtom)?.model ?? null)
+  // Once updateModel settles, sessionView.model is the single source of truth; clear the optimistic choice.
+  if (get(difyBuilderSelectedModelAtom) === model) set(difyBuilderSelectedModelAtom, null)
   return updated
 })
 
@@ -592,13 +606,17 @@ export const difyBuilderLoadOlderConversationAtom = atom(null, (get) => {
   return runtime.session.loadOlderConversation()
 })
 
-export const difyBuilderRegisterChecklistErrorsAtom = atom(
+export const difyBuilderRegisterChecklistReaderAtom = atom(
   null,
-  (_get, set, { errors, generation }: { errors: ChecklistErrorPayload[]; generation: number }) => {
-    set(difyBuilderChecklistErrorsAtom, errors)
-    set(difyBuilderChecklistEvaluatedGenerationAtom, generation)
+  (_get, set, reader: { read: () => ChecklistErrorPayload[] } | null) => {
+    set(difyBuilderChecklistReaderAtom, reader)
   },
 )
+
+export const difyBuilderMarkChecklistEvaluatedAtom = atom(null, (get, set, generation: number) => {
+  if (get(difyBuilderChecklistEvaluatedGenerationAtom) !== generation)
+    set(difyBuilderChecklistEvaluatedGenerationAtom, generation)
+})
 
 const difyBuilderResetAtom = atom(null, (get, set) => {
   get(difyBuilderRuntimeAtom)?.session.reset()
@@ -643,7 +661,7 @@ export const difyBuilderCheckLifecycleControlAtom = atom(null, (get) => {
   return runtime?.enabled &&
     get(difyBuilderLifecycleControlAtom)?.phase === 'unknown' &&
     !get(difyBuilderSessionBusyAtom)
-    ? runtime.session.refresh()
+    ? (runtime.session.retryLifecycleControl ?? runtime.session.refresh)()
     : Promise.resolve(false)
 })
 

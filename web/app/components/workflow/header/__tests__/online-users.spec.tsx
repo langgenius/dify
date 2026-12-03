@@ -16,7 +16,7 @@ vi.mock('reactflow', () => ({
   useReactFlow: () => ({ setCenter }),
 }))
 
-vi.mock('../../hooks-store', () => ({
+vi.mock('../../hooks-store/store', () => ({
   useHooksStore: (selector: (state: { accessControl: { canEdit: boolean } }) => unknown) =>
     selector({ accessControl: { canEdit: true } }),
 }))

@@ -1,6 +1,5 @@
 import type { ConversationItem } from '../../types'
 import { act, waitFor } from '@testing-library/react'
-import { queryClientAtom } from 'jotai-tanstack-query'
 import { consoleQuery } from '@/service/console'
 import {
   builderDefaultModel,
@@ -35,23 +34,20 @@ const clientMocks = vi.hoisted(() => ({
   message: vi.fn(),
 }))
 
-vi.mock('@/service/console', async (importOriginal) => ({
-  consoleQuery: (await importOriginal<typeof import('@/service/console')>()).consoleQuery,
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: clientMocks.create,
-        bySessionId: {
-          get: clientMocks.get,
-          conversation: { get: clientMocks.conversation },
-          stream: { get: clientMocks.stream },
-          actions: { post: clientMocks.action },
-          messages: { post: clientMocks.message },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: clientMocks.create,
+    bySessionId: {
+      get: clientMocks.get,
+      conversation: { get: clientMocks.conversation },
+      stream: { get: clientMocks.stream },
+      actions: { post: clientMocks.action },
+      messages: { post: clientMocks.message },
     },
-  },
-}))
+  })
+})
 
 describe('useDifyBuilderSessionController lifecycle', () => {
   it('keeps a completed conversation pointer and restores durable history', async () => {
@@ -94,9 +90,8 @@ describe('useDifyBuilderSessionController lifecycle', () => {
         body: { code: 'model_unavailable', message: 'Provider changed', recoverable: true },
       },
     })
-    const { result, store } = renderSessionHook()
     const queryClient = createBuilderQueryClient()
-    store.set(queryClientAtom, queryClient)
+    const { result, store } = renderSessionHook(undefined, undefined, { queryClient })
 
     await act(async () => {
       expect(
@@ -334,7 +329,7 @@ describe('useDifyBuilderSessionController lifecycle', () => {
         params: { session_id: 'session-1' },
         query: { before_seq: 2, limit: 20 },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(store.get(difyBuilderConversationAtom).map((item) => item.seq)).toEqual([0, 1, 2])
     expect(store.get(difyBuilderConversationHasMoreAtom)).toBe(false)
@@ -371,7 +366,7 @@ describe('useDifyBuilderSessionController lifecycle', () => {
         params: { session_id: 'session-1' },
         query: { before_seq: 3, limit: 20 },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(store.get(difyBuilderConversationAtom)).toEqual([snapshotItem])
   })

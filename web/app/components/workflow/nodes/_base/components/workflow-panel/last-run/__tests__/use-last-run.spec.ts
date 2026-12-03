@@ -1,4 +1,4 @@
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
+import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store/store'
 import type { IterationNodeType } from '@/app/components/workflow/nodes/iteration/types'
 import type { ListFilterNodeType } from '@/app/components/workflow/nodes/list-operator/types'
 import type { Node } from '@/app/components/workflow/types'

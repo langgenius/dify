@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand'
 import type { WorkflowSliceShape } from './workflow-slice'
-import type { Shape } from '@/app/components/workflow/store'
+import type { Shape } from '@/app/components/workflow/store/workflow'
 
 export type WorkflowAppDraftSliceShape = {
   workflowDraftSyncPhase: 'idle' | 'builder'
@@ -19,6 +19,7 @@ const getCanvasState = (state: WorkflowAppDraftSliceShape) => {
   const builderActive = state.builderCanvasReadOnly || state.workflowDraftSyncPhase !== 'idle'
   return {
     canvasReadOnly: builderActive,
+    viewportInteractiveWhileReadOnly: builderActive,
     autoFollowExecution: !(builderActive && state.builderViewportManuallyChanged),
   }
 }

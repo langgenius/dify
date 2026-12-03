@@ -24,6 +24,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -209,15 +210,13 @@ export default function TokenForm({
             {t(($) => $['personalAccessToken.copyNow'])}
           </p>
           <div className="mt-12 flex items-center justify-between gap-4">
-            <a
+            <TextLink
               href={docLink('/cli/personal-access-tokens')}
               target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center gap-1 system-xs-medium text-text-accent hover:underline"
+              className="shrink-0 system-xs-medium"
             >
               {t(($) => $['personalAccessToken.howToUseIt'])}
-              <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
-            </a>
+            </TextLink>
           </div>
           <div className="mt-6 flex justify-end">
             <DialogClose render={<Button />}>{t(($) => $['resourceAccessToken.done'])}</DialogClose>

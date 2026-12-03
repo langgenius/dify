@@ -229,7 +229,7 @@ vi.mock('react-i18next', async () => {
   }
 })
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: mockTrackEvent,
 }))
 

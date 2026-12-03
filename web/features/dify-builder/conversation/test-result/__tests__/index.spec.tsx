@@ -60,7 +60,7 @@ vi.mock('@/app/components/base/markdown', () => ({
   Markdown: ({ content }: MarkdownProps) => <p>{content}</p>,
 }))
 
-vi.mock('@/app/components/base/file-uploader', () => ({
+vi.mock('@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list', () => ({
   FileList: (props: {
     files: FileEntity[]
     showDeleteAction: boolean
@@ -254,18 +254,22 @@ describe('Builder test results', () => {
     expect(await screen.findByText('difyBuilder.testResult.noOutputs')).toBeVisible()
   })
 
-  it('restores each historical card from its own run even when responses arrive out of order', async () => {
+  it('loads older historical card outputs on expand and restores each card from its own run', async () => {
+    const user = userEvent.setup()
     let resolveOlder!: (detail: WorkflowRunDetailResponse) => void
-    mocks.detail.mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveOlder = resolve
-      }),
-    )
-    mocks.detail.mockResolvedValueOnce({
-      id: 'run-newer',
-      graph: {},
-      inputs: {},
-      outputs: { report: 'Newer result.' },
+    mocks.detail.mockImplementation((input) => {
+      const runId = (input as { params: { run_id: string } }).params.run_id
+      if (runId === 'run-older') {
+        return new Promise((resolve) => {
+          resolveOlder = resolve
+        })
+      }
+      return Promise.resolve({
+        id: 'run-newer',
+        graph: {},
+        inputs: {},
+        outputs: { report: 'Newer result.' },
+      })
     })
     const store = createStore()
     store.set(difyBuilderRuntimeAtom, runtime)
@@ -294,6 +298,16 @@ describe('Builder test results', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByText('Newer result.')).toBeVisible()
+    expect(mocks.detail).toHaveBeenCalledTimes(1)
+    expect(mocks.detail).toHaveBeenCalledWith({
+      params: { app_id: 'app-1', run_id: 'run-newer' },
+    })
+
+    const cards = screen.getAllByRole('article', { name: 'difyBuilder.cardCategory.test' })
+    await user.click(
+      within(cards[0]!).getByRole('button', { name: 'difyBuilder.testResult.terminalOutputs' }),
+    )
+    expect(mocks.detail).toHaveBeenCalledTimes(2)
     await act(async () =>
       resolveOlder({
         id: 'run-older',
@@ -303,7 +317,6 @@ describe('Builder test results', () => {
       }),
     )
 
-    const cards = screen.getAllByRole('article', { name: 'difyBuilder.cardCategory.test' })
     expect(await within(cards[0]!).findByText('Older result.')).toBeVisible()
     expect(within(cards[0]!).queryByText('Newer result.')).not.toBeInTheDocument()
     expect(within(cards[1]!).getByText('Newer result.')).toBeVisible()

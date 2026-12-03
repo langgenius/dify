@@ -52,27 +52,20 @@ vi.mock('../editor/use-run-events', () => ({ useDifyBuilderRunEvents: () => runE
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-
-  return {
-    ...actual,
-    consoleClient: {
-      difyBuilder: {
-        sessions: {
-          post: mocks.create,
-          bySessionId: {
-            get: mocks.get,
-            conversation: { get: mocks.conversation },
-            stream: { get: mocks.stream },
-            actions: { post: mocks.action },
-            messages: { post: mocks.message },
-            clear: { post: mocks.clear },
-            abandon: { post: mocks.abandon },
-            fixIntents: { post: mocks.fix, get: mocks.fixRead },
-          },
-        },
-      },
+  const { createMockBuilderConsole } = await import('../session/__tests__/mock-console')
+  return createMockBuilderConsole(actual, {
+    post: mocks.create,
+    bySessionId: {
+      get: mocks.get,
+      conversation: { get: mocks.conversation },
+      stream: { get: mocks.stream },
+      actions: { post: mocks.action },
+      messages: { post: mocks.message },
+      clear: { post: mocks.clear },
+      abandon: { post: mocks.abandon },
+      fixIntents: { post: mocks.fix, get: mocks.fixRead },
     },
-  }
+  })
 })
 
 vi.mock('../model/selector', () => ({
@@ -88,7 +81,7 @@ vi.mock('../panel/build-grid-texture', () => ({
   BuildGridTexture: () => null,
 }))
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useWorkflowStore: () => ({
     getState: () => ({
       builderViewportManuallyChanged: false,
@@ -888,7 +881,12 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
       await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3))
       expect(getComposer()).toBeDisabled()
-      expect(mocks.clear).toHaveBeenCalledOnce()
+      if (outcome === 'pending settlement') {
+        expect(mocks.clear).toHaveBeenCalledOnce()
+      } else {
+        await waitFor(() => expect(mocks.clear).toHaveBeenCalledTimes(2))
+        expect(mocks.clear.mock.calls[1]![0].body.client_action_id).toBe(clientActionId)
+      }
       expect(mocks.create).not.toHaveBeenCalled()
       expect(mocks.action).not.toHaveBeenCalled()
       expect(mocks.message).not.toHaveBeenCalled()

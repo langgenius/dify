@@ -7,12 +7,16 @@ import type {
   DifyBuilderReasoningEventData,
   DifyBuilderStreamEventResponse,
 } from '@dify/contracts/api/console/dify-builder/types.gen'
+import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { ConversationItem, SessionView } from '../../types'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { renderHook } from '@testing-library/react'
 import { createStore, Provider, useStore } from 'jotai'
+import { queryClientAtom } from 'jotai-tanstack-query'
 import { useLayoutEffect } from 'react'
 import { consoleClient } from '@/service/console'
+import { createConsoleQueryClient } from '@/test/console/query-data'
 import { useDifyBuilderSessionController } from '../use-session-controller'
 import { installSessionTransport } from './session-transport'
 
@@ -197,19 +201,23 @@ export function useScriptedSessionTransport(view = createSessionView) {
 export const renderSessionHook = (
   prepareCommand?: Parameters<typeof useDifyBuilderSessionController>[0],
   runEvents?: Parameters<typeof useDifyBuilderSessionController>[1],
-  options: { scripted?: boolean } = {},
+  options: { scripted?: boolean; queryClient?: QueryClient } = {},
 ) => {
+  const queryClient = options.queryClient ?? createConsoleQueryClient()
   const store = createStore()
+  store.set(queryClientAtom, queryClient)
   function ScriptedSessionTransport() {
     useScriptedSessionTransport()
     return null
   }
   function SessionProvider({ children }: { children: ReactNode }) {
     return (
-      <Provider store={store}>
-        {options.scripted !== false && <ScriptedSessionTransport />}
-        {children}
-      </Provider>
+      <QueryClientProvider client={queryClient}>
+        <Provider store={store}>
+          {options.scripted !== false && <ScriptedSessionTransport />}
+          {children}
+        </Provider>
+      </QueryClientProvider>
     )
   }
   const rendered = renderHook(
@@ -219,7 +227,7 @@ export const renderSessionHook = (
       wrapper: SessionProvider,
     },
   )
-  return { ...rendered, store }
+  return { ...rendered, store, queryClient }
 }
 
 export const installAnimationFrameMock = () => {

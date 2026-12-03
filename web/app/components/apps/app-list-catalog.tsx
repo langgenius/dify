@@ -50,6 +50,7 @@ type AppListCatalogProps = Readonly<{
   canCreateApp: boolean
   hasActiveFilters: boolean
   isBuilderEnabled: boolean
+  isBuilderFeaturePending?: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onCreateTemplate: () => void
@@ -98,6 +99,7 @@ function AppListCatalogContent({
   isPlaceholderData,
   isCollaborationEnabled,
   isBuilderEnabled,
+  isBuilderFeaturePending = false,
   onCreateBlank,
   onCreateLearnDify,
   onCreateTemplate,
@@ -164,6 +166,7 @@ function AppListCatalogContent({
       hasResolvedFirstPage,
       hasStarredApps: starredApps.length > 0,
       isBuilderEnabled,
+      isBuilderFeaturePending,
       showFirstEmptyState,
       showNoCreateEmptyState,
     })
@@ -174,15 +177,19 @@ function AppListCatalogContent({
         {resultStatusMessage}
       </span>
       {showFirstEmptyState ? (
-        <FirstEmptyState
-          isBuilderEnabled={isBuilderEnabled}
-          onCreateBlank={onCreateBlank}
-          onCreateLearnDify={onCreateLearnDify}
-          onCreateTemplate={onCreateTemplate}
-          onImportDSL={onImportDSL}
-          onTryLearnDify={onTryLearnDify}
-          showLearnDify={systemFeatures.enable_learn_app}
-        />
+        isBuilderFeaturePending ? (
+          <CatalogSkeleton />
+        ) : (
+          <FirstEmptyState
+            isBuilderEnabled={isBuilderEnabled}
+            onCreateBlank={onCreateBlank}
+            onCreateLearnDify={onCreateLearnDify}
+            onCreateTemplate={onCreateTemplate}
+            onImportDSL={onImportDSL}
+            onTryLearnDify={onTryLearnDify}
+            showLearnDify={systemFeatures.enable_learn_app}
+          />
+        )
       ) : (
         <>
           {starredApps.length > 0 && (
@@ -218,7 +225,6 @@ function AppListCatalogContent({
             {hasAnyApp ? (
               <ul
                 // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-                // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
                 role="list"
                 aria-label={
                   starredApps.length === 0
@@ -373,6 +379,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
     canCreateApp,
     hasActiveFilters,
     isBuilderEnabled,
+    isBuilderFeaturePending,
     onCreateBlank,
     onCreateLearnDify,
     onCreateTemplate,
@@ -413,6 +420,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
       isPlaceholderData={appList.isPlaceholderData}
       isCollaborationEnabled={isCollaborationEnabled}
       isBuilderEnabled={isBuilderEnabled}
+      isBuilderFeaturePending={isBuilderFeaturePending}
       onCreateBlank={onCreateBlank}
       onCreateLearnDify={onCreateLearnDify}
       onCreateTemplate={onCreateTemplate}

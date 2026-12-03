@@ -23,7 +23,7 @@ import { difyBuilderSessionViewAtom } from '../../session/state'
 import { DifyBuilderLocaleProvider } from '../locale-provider'
 
 vi.unmock('react-i18next')
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(selector: (state: { fileUploadConfig?: undefined }) => T) =>
     selector({ fileUploadConfig: undefined }),
 }))

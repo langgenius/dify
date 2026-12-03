@@ -4,7 +4,8 @@ import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import CreateFromDSLModal, { CreateFromDSLModalTab } from './create-options/create-from-dsl-modal'
+import CreateFromDSLModal from './create-options/create-from-dsl-modal'
+import { CreateFromDSLModalTab } from './create-options/create-from-dsl-modal/hooks/use-dsl-import'
 
 const Footer = () => {
   const { t } = useTranslation(['datasetPipeline'])

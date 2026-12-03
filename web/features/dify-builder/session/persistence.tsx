@@ -52,12 +52,14 @@ export const DifyBuilderSessionPersistence = ({
     let storedSessionId = jotaiStore.get(difyBuilderActiveSessionIdAtom)
     try {
       storedSessionId = window.sessionStorage.getItem(storageKey)?.trim() || storedSessionId
-      const control = parseStoredLifecycleControl(
-        window.sessionStorage.getItem(getLifecycleStorageKey(storageKey)),
-      )
+      const controlKey = getLifecycleStorageKey(storageKey)
+      const rawControl = window.sessionStorage.getItem(controlKey)
+      const control = parseStoredLifecycleControl(rawControl)
       if (control && (!storedSessionId || control.sessionId === storedSessionId)) {
         storedSessionId = control.sessionId
         jotaiStore.set(difyBuilderLifecycleControlAtom, control)
+      } else if (rawControl !== null) {
+        window.sessionStorage.removeItem(controlKey)
       }
     } catch {
       // The current editor can still recover an in-memory session.
@@ -78,9 +80,17 @@ export const DifyBuilderSessionPersistence = ({
           if (currentSessionId) {
             window.sessionStorage.setItem(storageKey, currentSessionId)
             persistedSessionIdRef.current = currentSessionId
-          } else if (window.sessionStorage.getItem(storageKey) === storedSessionId) {
-            window.sessionStorage.removeItem(storageKey)
-            persistedSessionIdRef.current = null
+          } else {
+            if (window.sessionStorage.getItem(storageKey) === storedSessionId) {
+              window.sessionStorage.removeItem(storageKey)
+              persistedSessionIdRef.current = null
+            }
+            const controlKey = getLifecycleStorageKey(storageKey)
+            const storedControl = parseStoredLifecycleControl(
+              window.sessionStorage.getItem(controlKey),
+            )
+            if (!storedControl || storedControl.sessionId === storedSessionId)
+              window.sessionStorage.removeItem(controlKey)
           }
         } catch {
           // Session persistence is optional and must not block Builder recovery.

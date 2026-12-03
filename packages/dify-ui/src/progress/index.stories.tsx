@@ -1,7 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { ProgressCircleProps } from '.'
 import * as React from 'react'
-import { ProgressCircle } from '.'
+import {
+  Progress,
+  ProgressCircle,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from '.'
 
 type ProgressCircleColor = NonNullable<ProgressCircleProps['color']>
 type ProgressCircleSize = NonNullable<ProgressCircleProps['size']>
@@ -17,7 +24,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'Task progress primitives. ProgressCircle matches the Dify Design Kit circular Progress component and uses Base UI Progress semantics.',
+          'Task progress primitives on Base UI Progress semantics. ProgressCircle matches the Dify Design Kit circular Progress component. The linear `Progress / ProgressTrack / ProgressIndicator / ProgressLabel / ProgressValue` parts draw the same bar as Meter; use Meter for a value within a known range, not for task completion.',
       },
     },
   },
@@ -75,4 +82,41 @@ export const Indeterminate: Story = {
     size: 'medium',
     'aria-label': 'Processing',
   },
+}
+
+export const Bar: Story = {
+  args: {
+    value: 42,
+    'aria-label': 'Exporting logs',
+  },
+  render: ({ value }) => (
+    <div className="w-[320px] rounded-xl bg-components-panel-bg p-4">
+      <Progress value={value}>
+        <div className="flex items-center justify-between">
+          <ProgressLabel>Exporting logs</ProgressLabel>
+          <ProgressValue />
+        </div>
+        <ProgressTrack className="mt-2">
+          <ProgressIndicator />
+        </ProgressTrack>
+      </Progress>
+    </div>
+  ),
+}
+
+export const BarIndeterminate: Story = {
+  args: {
+    value: null,
+    'aria-label': 'Preparing export',
+  },
+  render: ({ value }) => (
+    <div className="w-[320px] rounded-xl bg-components-panel-bg p-4">
+      <Progress value={value}>
+        <ProgressLabel>Preparing export</ProgressLabel>
+        <ProgressTrack className="mt-2">
+          <ProgressIndicator />
+        </ProgressTrack>
+      </Progress>
+    </div>
+  ),
 }

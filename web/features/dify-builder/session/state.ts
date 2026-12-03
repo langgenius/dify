@@ -62,6 +62,7 @@ export const difyBuilderLifecycleControlAtom = atom<DifyBuilderLifecycleControl 
 export const difyBuilderMaterialControlAtom = atom<{
   phase: 'pending' | 'unknown'
   clientTurnId: string
+  baseVersion: number
   attachments: DifyBuilderAttachmentPayload[]
   text: string
 } | null>(null)

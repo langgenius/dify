@@ -1,7 +1,7 @@
 import type { DifyBuilderActiveInteraction } from '../../types'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { DifyBuilderInteractionDock } from '../interaction-dock'
 
 it('preserves decimal input while typing and submits numeric test data', async () => {

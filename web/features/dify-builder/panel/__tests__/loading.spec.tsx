@@ -42,7 +42,7 @@ vi.mock('../../model/use-model', () => ({
   }),
 }))
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(
     selector: (state: {
       setShowDifyBuilderPanel: typeof mocks.closePanel

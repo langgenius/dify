@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand'
 import type { WorkflowAppDraftSliceShape } from './draft-slice'
-import type { Shape } from '@/app/components/workflow/store'
+import type { Shape } from '@/app/components/workflow/store/workflow'
 import { createWorkflowAppDraftSlice } from './draft-slice'
 
 export type WorkflowSliceShape = WorkflowAppDraftSliceShape & {

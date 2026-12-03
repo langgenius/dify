@@ -16,7 +16,9 @@ import { createQueryGroup, QueryStateProvider } from './index'
 import { QueryTestingAdapter } from './testing'
 
 afterEach(() => {
-  act(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  act(() => {
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
   cleanup()
   vi.useRealTimers()
 })
@@ -113,9 +115,9 @@ it('rejects buffered mount commands when unmounted before the effect-pass drain'
       <Writer />
     </QueryTestingAdapter>,
   )
-  const rejected = expect(command).rejects.toThrow('unmounts')
+  void command.catch(() => {})
   view.unmount()
-  await rejected
+  await expect(command).rejects.toThrow('unmounts')
   expect(onUrlUpdate).not.toHaveBeenCalled()
 })
 

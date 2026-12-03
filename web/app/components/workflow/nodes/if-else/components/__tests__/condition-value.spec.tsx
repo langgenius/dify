@@ -4,9 +4,12 @@ import { ComparisonOperator } from '../../types'
 import ConditionValue from '../condition-value'
 
 vi.mock('reactflow', () => ({ useNodes: () => [] }))
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/variable-label', () => ({
-  VariableLabelInText: () => <span>Selected variable</span>,
-}))
+vi.mock(
+  '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-text',
+  () => ({
+    default: () => <span>Selected variable</span>,
+  }),
+)
 
 const renderValue = (value: unknown, operator: ComparisonOperator = ComparisonOperator.equal) =>
   render(

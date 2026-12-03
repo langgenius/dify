@@ -13,9 +13,11 @@ let collaborationEnabled = true
 const renderZoomInOut = ({
   ui = <ZoomInOut />,
   initialZoom = 1,
+  viewportInteractiveWhileReadOnly = false,
 }: {
   ui?: React.ReactElement
   initialZoom?: number
+  viewportInteractiveWhileReadOnly?: boolean
 } = {}) => {
   const { queryClient } = createConsoleQueryWrapper()
   const doSyncWorkflowDraft = vi
@@ -30,6 +32,7 @@ const renderZoomInOut = ({
     ],
     initialStoreState: {
       canvasReadOnly: workflowReadOnly,
+      viewportInteractiveWhileReadOnly,
     },
     hooksStoreProps: { doSyncWorkflowDraft },
     reactFlowProps: {
@@ -199,20 +202,32 @@ describe('workflow zoom controls', () => {
     expect(onToggleUserComments).not.toHaveBeenCalled()
   })
 
-  it('keeps viewport navigation available while canvas editing is locked', async () => {
+  it('does not open the menu when the workflow is read only', async () => {
     const user = userEvent.setup()
     workflowReadOnly = true
     renderZoomInOut()
+
+    expect(getZoomControls().label).toBeDisabled()
+    await user.click(getZoomControls().label)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('keeps viewport navigation available when locked with interactive viewport', async () => {
+    const user = userEvent.setup()
+    workflowReadOnly = true
+    renderZoomInOut({ viewportInteractiveWhileReadOnly: true })
 
     expect(getZoomControls().label).toBeEnabled()
     await user.click(getZoomControls().label)
     expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
-  it('allows zooming and fitting while canvas editing is locked', async () => {
+  it('allows zooming and fitting while canvas editing is locked with interactive viewport', async () => {
     const user = userEvent.setup()
-    const { store, doSyncWorkflowDraft } = renderZoomInOut()
-    act(() => store.getState().setCanvasReadOnly(true))
+    const { store, doSyncWorkflowDraft } = renderZoomInOut({
+      viewportInteractiveWhileReadOnly: true,
+    })
+    act(() => store.setState({ canvasReadOnly: true, viewportInteractiveWhileReadOnly: true }))
 
     await user.click(getZoomControls().zoomInTrigger)
     await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('120%'))

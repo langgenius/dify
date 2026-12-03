@@ -93,7 +93,7 @@ it('keeps focus on the pending approval so a keyboard retry works after failure'
   const approve = screen.getByRole('button', { name: 'deviceFlow.authorize.approve' })
   await approve.click()
   await expect.element(approve).toHaveAttribute('aria-disabled', 'true')
-  const button = await approve.element()
+  const button = approve.element()
   expect(document.activeElement).toBe(button)
   // Reject only once the request reached the server, so the rejection always has a listener.
   await expect.poll(() => request.mock.calls.length).toBe(1)

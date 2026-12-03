@@ -26,24 +26,21 @@ const api = vi.hoisted(() => ({
   action: vi.fn(),
 }))
 
-vi.mock('@/service/console', async (importOriginal) => ({
-  consoleQuery: (await importOriginal<typeof import('@/service/console')>()).consoleQuery,
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: api.create,
-        bySessionId: {
-          get: api.get,
-          conversation: { get: api.conversation },
-          stream: { get: api.stream },
-          stop: { post: api.stop },
-          resume: { post: api.resume },
-          actions: { post: api.action },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: api.create,
+    bySessionId: {
+      get: api.get,
+      conversation: { get: api.conversation },
+      stream: { get: api.stream },
+      stop: { post: api.stop },
+      resume: { post: api.resume },
+      actions: { post: api.action },
     },
-  },
-}))
+  })
+})
 
 const pausedView = (version = 6) =>
   createSessionView({ version, run_status: 'paused', canvas_read_only: false, actions: [] })

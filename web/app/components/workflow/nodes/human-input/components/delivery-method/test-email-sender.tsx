@@ -463,7 +463,7 @@ const EmailSenderContent = ({
                     {generatedInputs.map((variable, index) => (
                       <div key={variable.variable} className="mb-4 last-of-type:mb-0">
                         <FormItem
-                          autoFocus={index === 0}
+                          focusOnMount={index === 0}
                           payload={variable}
                           value={inputs[variable.variable]}
                           onChange={(v) => handleValueChange(variable.variable, v)}

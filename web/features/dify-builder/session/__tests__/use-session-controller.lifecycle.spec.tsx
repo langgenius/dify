@@ -27,25 +27,22 @@ const api = vi.hoisted(() => ({
   action: vi.fn(),
 }))
 
-vi.mock('@/service/console', async (importOriginal) => ({
-  consoleQuery: (await importOriginal<typeof import('@/service/console')>()).consoleQuery,
-  consoleClient: {
-    difyBuilder: {
-      sessions: {
-        post: api.create,
-        bySessionId: {
-          get: api.get,
-          conversation: { get: api.conversation },
-          stream: { get: api.stream },
-          clear: { post: api.clear },
-          abandon: { post: api.abandon },
-          fixIntents: { post: api.fix, get: api.fixRead },
-          actions: { post: api.action },
-        },
-      },
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createMockBuilderConsole } = await import('./mock-console')
+  return createMockBuilderConsole(actual, {
+    post: api.create,
+    bySessionId: {
+      get: api.get,
+      conversation: { get: api.conversation },
+      stream: { get: api.stream },
+      clear: { post: api.clear },
+      abandon: { post: api.abandon },
+      fixIntents: { post: api.fix, get: api.fixRead },
+      actions: { post: api.action },
     },
-  },
-}))
+  })
+})
 
 const history = [
   {
@@ -491,7 +488,7 @@ it.each(['fix', 'dismiss_fix', 'stop_and_switch_fix'] as const)(
           ...(operation !== 'fix' ? { fix_intent_id: 'intent-1' } : {}),
         },
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     expect(api.fix).not.toHaveBeenCalled()
     expect(api.action).not.toHaveBeenCalled()
@@ -532,3 +529,51 @@ it.each([409, undefined])(
     expect(api.fix).not.toHaveBeenCalled()
   },
 )
+
+it('clears persisted unknown lifecycle control when restore receives 404', async () => {
+  const { result, store } = renderSessionHook()
+  seed(store)
+  act(() =>
+    store.set(difyBuilderLifecycleControlAtom, {
+      operation: 'clear',
+      phase: 'unknown',
+      sessionId: 'session-1',
+      clientActionId: 'clear-404',
+      baseVersion: 4,
+      expectedTaskId: 'task-1',
+    }),
+  )
+  api.get.mockRejectedValueOnce(new Response(null, { status: 404 }))
+  await act(async () => expect(await result.current.restore('session-1')).toBe(false))
+  expect(store.get(difyBuilderActiveSessionIdAtom)).toBeNull()
+  expect(store.get(difyBuilderLifecycleControlAtom)).toBeNull()
+})
+
+it('drops unknown clear control when server advanced past baseVersion with another command', async () => {
+  const { result, store } = renderSessionHook()
+  seed(store)
+  act(() =>
+    store.set(difyBuilderLifecycleControlAtom, {
+      operation: 'clear',
+      phase: 'unknown',
+      sessionId: 'session-1',
+      clientActionId: 'lost-clear',
+      baseVersion: 4,
+      expectedTaskId: 'task-1',
+    }),
+  )
+  api.get.mockResolvedValueOnce(
+    createSessionView({
+      version: 5,
+      task_id: 'task-1',
+      task_status: 'completed',
+      run_status: 'complete',
+      canvas_read_only: false,
+      conversation_last_seq: 0,
+      last_command_id: 'other-command',
+    }),
+  )
+  await act(async () => expect(await result.current.refresh()).toBe(true))
+  expect(store.get(difyBuilderLifecycleControlAtom)).toBeNull()
+  expect(api.clear).not.toHaveBeenCalled()
+})

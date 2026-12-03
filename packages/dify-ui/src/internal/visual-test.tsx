@@ -126,9 +126,9 @@ async function waitForNextFrame(): Promise<void> {
 }
 
 async function waitForVisualReady(): Promise<void> {
-  const fontsReady = document.fonts?.ready
-  if (fontsReady) {
-    await fontsReady
+  const fonts: FontFaceSet | undefined = document.fonts
+  if (fonts) {
+    await fonts.ready
   }
   await waitForNextFrame()
   await waitForNextFrame()

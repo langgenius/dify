@@ -1,10 +1,11 @@
 'use client'
 
 import type { SessionControllerContext } from './controller-types'
+import { useQueryClient } from '@tanstack/react-query'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
-import { getSessionFixControl } from './client'
 import { requestErrorMessage, requestErrorStatus } from './errors'
+import { fetchQueryWithSignal, sessionFixControlQueryOptions } from './queries'
 import {
   difyBuilderLifecycleControlAtom,
   difyBuilderSessionLastErrorAtom,
@@ -16,6 +17,7 @@ export function useDifyBuilderLifecycleRecovery({
   lifecycleAbortRef,
 }: Pick<SessionControllerContext, 't' | 'lifecycleAbortRef'>) {
   const store = useStore()
+  const queryClient = useQueryClient()
 
   const setLastError = useSetAtom(difyBuilderSessionLastErrorAtom)
 
@@ -25,15 +27,15 @@ export function useDifyBuilderLifecycleRecovery({
       if (!isUnknownFixControl(control) || control.sessionId !== sessionId) return
       if (control.operation !== 'fix' && (!control.fixIntentId || !control.expectedTaskId)) return
       try {
-        const receipt = await getSessionFixControl(
-          sessionId,
-          {
+        const receipt = await fetchQueryWithSignal(
+          queryClient,
+          sessionFixControlQueryOptions(sessionId, {
             operation: control.operation,
             client_action_id: control.clientActionId,
             base_version: control.baseVersion,
             ...(control.fixIntentId ? { fix_intent_id: control.fixIntentId } : {}),
             ...(control.expectedTaskId ? { expected_task_id: control.expectedTaskId } : {}),
-          },
+          }),
           controller.signal,
         )
         if (controller.signal.aborted || store.get(difyBuilderLifecycleControlAtom) !== control)
@@ -58,7 +60,7 @@ export function useDifyBuilderLifecycleRecovery({
       if (!controller.signal.aborted && store.get(difyBuilderLifecycleControlAtom) === control)
         setLastError(t(($) => $['taskControl.unknown']))
     },
-    [setLastError, store, t],
+    [queryClient, setLastError, store, t],
   )
 
   const lifecycleError = useCallback(

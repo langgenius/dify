@@ -72,13 +72,12 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
           )}
         </div>
       )}
-      {imagePreviewUrl && (
-        <ImagePreview
-          url={imagePreviewUrl}
-          title={imagePreviewUrl}
-          onCancel={() => setImagePreviewUrl('')}
-        />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl)}
+        url={imagePreviewUrl}
+        title={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+      />
     </div>
   )
 }

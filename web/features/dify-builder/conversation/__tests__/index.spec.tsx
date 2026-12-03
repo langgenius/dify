@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   markdown: vi.fn(),
 }))
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(
     selector: (state: { fileUploadConfig: { workflow_file_upload_limit: number } }) => T,
   ) =>
@@ -32,8 +32,8 @@ vi.mock('@/app/components/base/markdown', () => ({
   },
 }))
 
-vi.mock('@/app/components/base/file-uploader', () => ({
-  FileUploaderInAttachmentWrapper: ({
+vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () => ({
+  default: ({
     fileConfig,
     isDisabled,
     onChange,
@@ -76,8 +76,7 @@ vi.mock('@/app/components/base/file-uploader', () => ({
 const renderForm = (
   fields: FormField[],
   values: Record<string, unknown> = {},
-  onActionPayloadChange = vi.fn(),
-  onActionValidityChange = vi.fn(),
+  onSubmit = vi.fn(),
   variant: 'testdata' | 'build_requirements' | 'edit_rules' = 'testdata',
 ) => {
   const card: Extract<ConversationItem, { kind: 'form' }> = {
@@ -87,15 +86,15 @@ const renderForm = (
     payload: { variant, fields, values },
   }
   render(
-    <InteractionForm
-      item={card}
-      busy={false}
-      onActionPayloadChange={onActionPayloadChange}
-      onActionValidityChange={onActionValidityChange}
-    />,
+    <>
+      <InteractionForm item={card} busy={false} formId="test-form" onSubmit={onSubmit} />
+      <button type="submit" form="test-form">
+        Submit
+      </button>
+    </>,
   )
 
-  return { onActionPayloadChange, onActionValidityChange }
+  return { onSubmit, submit: screen.getByRole('button', { name: 'Submit' }) }
 }
 
 describe('DifyBuilderConversation test data form', () => {
@@ -104,63 +103,58 @@ describe('DifyBuilderConversation test data form', () => {
   })
 
   it.each([
-    { variant: 'build_requirements', actionId: 'submit_requirements' },
-    { variant: 'edit_rules', actionId: 'submit_edit_rules' },
-    { variant: 'testdata', actionId: 'provide_testdata' },
-  ] as const)(
-    'submits cleared fields with the $variant payload semantics',
-    async ({ variant, actionId }) => {
-      const user = userEvent.setup()
-      const { onActionPayloadChange, onActionValidityChange } = renderForm(
-        [
-          { key: 'audience', label: 'Audience', type: 'text' },
-          { key: 'locale', label: 'Locale', type: 'select', options: ['en', 'zh'] },
-          { key: 'budget', label: 'Budget', type: 'number' },
-          { key: 'settings', label: 'Settings', type: 'json_object' },
-          { key: 'retries', label: 'Retries', type: 'number' },
-          { key: 'enabled', label: 'Enabled', type: 'checkbox' },
-        ],
-        {
-          audience: 'Managers',
-          locale: 'en',
-          budget: 100,
-          settings: { format: 'report' },
-          retries: 0,
-          enabled: false,
-        },
-        vi.fn(),
-        vi.fn(),
-        variant,
+    { variant: 'build_requirements' },
+    { variant: 'edit_rules' },
+    { variant: 'testdata' },
+  ] as const)('submits cleared fields with the $variant payload semantics', async ({ variant }) => {
+    const user = userEvent.setup()
+    const { onSubmit, submit } = renderForm(
+      [
+        { key: 'audience', label: 'Audience', type: 'text' },
+        { key: 'locale', label: 'Locale', type: 'select', options: ['en', 'zh'] },
+        { key: 'budget', label: 'Budget', type: 'number' },
+        { key: 'settings', label: 'Settings', type: 'json_object' },
+        { key: 'retries', label: 'Retries', type: 'number' },
+        { key: 'enabled', label: 'Enabled', type: 'checkbox' },
+      ],
+      {
+        audience: 'Managers',
+        locale: 'en',
+        budget: 100,
+        settings: { format: 'report' },
+        retries: 0,
+        enabled: false,
+      },
+      vi.fn(),
+      variant,
+    )
+
+    await user.clear(screen.getByRole('textbox', { name: 'Audience' }))
+    await user.click(screen.getByRole('combobox', { name: 'Locale' }))
+    await user.click(screen.getByRole('option', { name: 'common.operation.clear' }))
+    await user.clear(screen.getByRole('spinbutton', { name: 'Budget' }))
+    await user.clear(screen.getByRole('textbox', { name: 'Settings' }))
+    await user.click(submit)
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        variant === 'testdata'
+          ? { mode: 'provide', inputs: { retries: 0, enabled: false } }
+          : {
+              audience: null,
+              locale: null,
+              budget: null,
+              settings: null,
+              retries: 0,
+              enabled: false,
+            },
       )
-
-      await user.clear(screen.getByRole('textbox', { name: 'Audience' }))
-      await user.click(screen.getByRole('combobox', { name: 'Locale' }))
-      await user.click(screen.getByRole('option', { name: 'common.operation.clear' }))
-      await user.clear(screen.getByRole('spinbutton', { name: 'Budget' }))
-      await user.clear(screen.getByRole('textbox', { name: 'Settings' }))
-
-      await waitFor(() => {
-        expect(onActionPayloadChange).toHaveBeenLastCalledWith(
-          actionId,
-          variant === 'testdata'
-            ? { mode: 'provide', inputs: { retries: 0, enabled: false } }
-            : {
-                audience: null,
-                locale: null,
-                budget: null,
-                settings: null,
-                retries: 0,
-                enabled: false,
-              },
-        )
-      })
-      expect(onActionValidityChange).toHaveBeenLastCalledWith(actionId, true)
-    },
-  )
+    })
+  })
 
   it('submits parsed JSON while preserving number and checkbox value types', async () => {
     const user = userEvent.setup()
-    const { onActionPayloadChange, onActionValidityChange } = renderForm([
+    const { onSubmit, submit } = renderForm([
       { key: 'profile', label: 'Profile', type: 'json_object' },
       { key: 'metadata', label: 'Metadata', type: 'json' },
       { key: 'retries', label: 'Retries', type: 'number' },
@@ -173,9 +167,10 @@ describe('DifyBuilderConversation test data form', () => {
     await user.paste('{"tags":["builder"]}')
     await user.type(screen.getByRole('spinbutton', { name: 'Retries' }), '3')
     await user.click(screen.getByRole('checkbox', { name: 'Enabled' }))
+    await user.click(submit)
 
     await waitFor(() => {
-      expect(onActionPayloadChange).toHaveBeenLastCalledWith('provide_testdata', {
+      expect(onSubmit).toHaveBeenLastCalledWith({
         mode: 'provide',
         inputs: {
           profile: { name: 'Ada' },
@@ -185,12 +180,11 @@ describe('DifyBuilderConversation test data form', () => {
         },
       })
     })
-    expect(onActionValidityChange).toHaveBeenLastCalledWith('provide_testdata', true)
   })
 
   it('uses defaults and keeps the action invalid until required fields are complete', async () => {
     const user = userEvent.setup()
-    const { onActionPayloadChange, onActionValidityChange } = renderForm([
+    const { onSubmit, submit } = renderForm([
       {
         key: 'query',
         label: 'Query',
@@ -217,22 +211,25 @@ describe('DifyBuilderConversation test data form', () => {
     expect(locale).toHaveTextContent('en')
     expect(query).toHaveValue('')
 
+    await user.click(submit)
+    expect(onSubmit).not.toHaveBeenCalled()
+
     await user.click(locale)
     await user.click(screen.getByRole('option', { name: 'zh' }))
     await user.type(query, 'hello')
+    await user.click(submit)
 
     await waitFor(() => {
-      expect(onActionPayloadChange).toHaveBeenLastCalledWith('provide_testdata', {
+      expect(onSubmit).toHaveBeenLastCalledWith({
         mode: 'provide',
         inputs: { locale: 'zh', query: 'hello' },
       })
-      expect(onActionValidityChange).toHaveBeenLastCalledWith('provide_testdata', true)
     })
   })
 
   it('reports an accessible error and invalid action state for malformed JSON', async () => {
     const user = userEvent.setup()
-    const { onActionValidityChange } = renderForm([
+    const { onSubmit, submit } = renderForm([
       { key: 'profile', label: 'Profile', type: 'json_object' },
     ])
     const input = screen.getByRole('textbox', { name: 'Profile' })
@@ -244,21 +241,26 @@ describe('DifyBuilderConversation test data form', () => {
     expect(alert).toHaveTextContent('difyBuilder.validation.invalidJson')
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveAttribute('aria-describedby', alert.id)
-    expect(onActionValidityChange).toHaveBeenLastCalledWith('provide_testdata', false)
+    await user.click(submit)
+    expect(onSubmit).not.toHaveBeenCalled()
 
     await user.clear(input)
     await user.paste('{"name":"Ada"}')
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(input).not.toHaveAttribute('aria-invalid')
+    await user.click(submit)
     await waitFor(() => {
-      expect(onActionValidityChange).toHaveBeenLastCalledWith('provide_testdata', true)
+      expect(onSubmit).toHaveBeenLastCalledWith({
+        mode: 'provide',
+        inputs: { profile: { name: 'Ada' } },
+      })
     })
   })
 
   it('renders file inputs as uploaders and emits workflow file DTOs after upload', async () => {
     const user = userEvent.setup()
-    const { onActionPayloadChange, onActionValidityChange } = renderForm([
+    const { onSubmit, submit } = renderForm([
       {
         key: 'document',
         label: 'Document',
@@ -288,9 +290,8 @@ describe('DifyBuilderConversation test data form', () => {
     expect(mocks.fileUploader.mock.calls[1]?.[0]).toMatchObject({ number_limits: 2 })
     expect(mocks.fileUploader.mock.calls[2]?.[0]).toMatchObject({ number_limits: 4 })
     await user.click(within(documentField).getByRole('button', { name: 'Start file upload' }))
-    await waitFor(() => {
-      expect(onActionValidityChange).toHaveBeenLastCalledWith('provide_testdata', false)
-    })
+    await user.click(submit)
+    expect(onSubmit).not.toHaveBeenCalled()
 
     await user.click(within(documentField).getByRole('button', { name: 'Upload completed file' }))
     await user.click(
@@ -303,6 +304,7 @@ describe('DifyBuilderConversation test data form', () => {
         name: 'Upload completed file',
       }),
     )
+    await user.click(submit)
 
     const fileDto = {
       type: 'document',
@@ -311,7 +313,7 @@ describe('DifyBuilderConversation test data form', () => {
       upload_file_id: 'upload-1',
     }
     await waitFor(() => {
-      expect(onActionPayloadChange).toHaveBeenLastCalledWith('provide_testdata', {
+      expect(onSubmit).toHaveBeenLastCalledWith({
         mode: 'provide',
         inputs: {
           document: fileDto,
@@ -320,12 +322,11 @@ describe('DifyBuilderConversation test data form', () => {
         },
       })
     })
-    expect(onActionValidityChange).toHaveBeenLastCalledWith('provide_testdata', true)
   })
 
   it('merges concurrent upload completions with the latest text input', async () => {
     const user = userEvent.setup()
-    const { onActionPayloadChange } = renderForm([
+    const { onSubmit, submit } = renderForm([
       { key: 'topic', label: 'Topic', type: 'text' },
       { key: 'first', label: 'First document', type: 'file' },
       { key: 'second', label: 'Second document', type: 'file' },
@@ -349,24 +350,27 @@ describe('DifyBuilderConversation test data form', () => {
       completeFirst([uploadedFile])
       completeSecond([{ ...uploadedFile, id: 'upload-second', uploadedId: 'upload-second' }])
     })
+    await user.click(submit)
 
-    expect(onActionPayloadChange).toHaveBeenLastCalledWith('provide_testdata', {
-      mode: 'provide',
-      inputs: {
-        topic: 'Keep this input',
-        first: {
-          type: 'document',
-          transfer_method: 'local_file',
-          url: '',
-          upload_file_id: 'upload-first',
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenLastCalledWith({
+        mode: 'provide',
+        inputs: {
+          topic: 'Keep this input',
+          first: {
+            type: 'document',
+            transfer_method: 'local_file',
+            url: '',
+            upload_file_id: 'upload-first',
+          },
+          second: {
+            type: 'document',
+            transfer_method: 'local_file',
+            url: '',
+            upload_file_id: 'upload-second',
+          },
         },
-        second: {
-          type: 'document',
-          transfer_method: 'local_file',
-          url: '',
-          upload_file_id: 'upload-second',
-        },
-      },
+      })
     })
     expect(screen.getByRole('textbox', { name: 'Topic' })).toHaveValue('Keep this input')
   })

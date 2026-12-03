@@ -127,14 +127,6 @@
     "compatible",
     "parsed-vs-wire-output"
   ],
-  "console GET /dify-builder/sessions/{session_id}/native-test-input": [
-    "compatible",
-    "parsed-vs-wire-output"
-  ],
-  "console GET /dify-builder/sessions/{session_id}/native-tests/{request_id}": [
-    "compatible",
-    "parsed-vs-wire-output"
-  ],
   "console GET /dify-builder/sessions/{session_id}/stream": [
     "compatible",
     "raw-stream-vs-event-iterator"
@@ -625,22 +617,6 @@
     "parsed-vs-wire-output"
   ],
   "console POST /dify-builder/sessions/{session_id}/messages": [
-    "compatible",
-    "parsed-vs-wire-output"
-  ],
-  "console POST /dify-builder/sessions/{session_id}/native-tests": [
-    "compatible",
-    "parsed-vs-wire-output"
-  ],
-  "console POST /dify-builder/sessions/{session_id}/native-tests/{request_id}/cancel": [
-    "compatible",
-    "parsed-vs-wire-output"
-  ],
-  "console POST /dify-builder/sessions/{session_id}/native-tests/{request_id}/decisions": [
-    "compatible",
-    "parsed-vs-wire-output"
-  ],
-  "console POST /dify-builder/sessions/{session_id}/native-tests/{request_id}/resume": [
     "compatible",
     "parsed-vs-wire-output"
   ],

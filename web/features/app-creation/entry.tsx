@@ -6,10 +6,10 @@ import type { PromptAppMode } from './prompt-dialog'
 import type { CreateAppTypeMenuProps } from './type-menu'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import dynamic from 'next/dynamic'
-import { useImperativeHandle, useRef, useState } from 'react'
+import { useImperativeHandle, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
@@ -62,34 +62,31 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const queryClient = useQueryClient()
   const setPendingCreation = useSetAtom(pendingBuilderPromptAtom)
-  const { mutateAsync: createApp } = useMutation(
+  const createMutation = useMutation(
     consoleQuery.apps.post.mutationOptions({ meta: { errorToast: false } }),
   )
   const [starter, setStarter] = useState<{ mode: PromptAppMode; open: boolean } | null>(null)
   const [showQuota, setShowQuota] = useState(false)
-  const [isCreating, setIsCreating] = useState(false)
-  const creatingRef = useRef(false)
-  useImperativeHandle(loadingRef, () => isCreating, [isCreating])
-  const [error, setError] = useState('')
+  const [isRedirecting, setIsRedirecting] = useState(false)
+  const isBusy = createMutation.isPending || isRedirecting
+  const isMutating = () =>
+    isBusy || queryClient.isMutating({ mutationKey: consoleQuery.apps.post.mutationKey() }) > 0
+  useImperativeHandle(loadingRef, () => isBusy, [isBusy])
+  const error = createMutation.error
+    ? getErrorMessage(createMutation.error) || t(($) => $['newApp.appCreateFailed'], { ns: 'app' })
+    : ''
   const isAppsFull = isCloud && !!appQuota && appQuota.limit > 0 && appQuota.size >= appQuota.limit
   const unavailable = !canCreateApp
   const isStarterOpen = !!(starter?.open && canCreateApp)
 
-  const create = async (
-    mode: CreateAppPayload['mode'],
-    prompt?: string,
-    metadata?: BlankAppMetadata,
-  ) => {
-    if (unavailable || isAppsFull || creatingRef.current) return
+  const create = (mode: CreateAppPayload['mode'], prompt?: string, metadata?: BlankAppMetadata) => {
+    if (unavailable || isAppsFull || isMutating()) return
     const goal = prompt?.trim()
     if (prompt !== undefined && !goal) return
-    creatingRef.current = true
-    setIsCreating(true)
-    setError('')
-    let created = false
-    try {
-      const app = await createApp({
+    createMutation.mutate(
+      {
         body: {
           mode,
           name: (goal && deriveAppName(goal)) || t(($) => $['newApp.untitled'], { ns: 'app' }),
@@ -99,36 +96,32 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
           icon_background: '#FFEAD5',
           ...metadata,
         },
-      })
-      created = true
-      try {
-        const tracking = trackCreateApp({ source: 'studio_blank', appMode: mode })
-        if (metadata) await tracking
-      } catch {
-        // Analytics must not prevent navigation after creation succeeds.
-      }
-      if (goal) setPendingCreation({ appId: app.id, prompt: goal })
-      setStarter((current) => current && { ...current, open: false })
-      getRedirection(app, push, {
-        currentUserId,
-        resourceMaintainer: app.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled: systemFeatures.rbac_enabled,
-      })
-    } catch (cause) {
-      const message = getErrorMessage(cause) || t(($) => $['newApp.appCreateFailed'], { ns: 'app' })
-      setError(message)
-    } finally {
-      if (!metadata || !created) {
-        creatingRef.current = false
-        setIsCreating(false)
-      }
-    }
+      },
+      {
+        onSuccess: async (app) => {
+          if (metadata) setIsRedirecting(true)
+          try {
+            const tracking = trackCreateApp({ source: 'studio_blank', appMode: mode })
+            if (metadata) await tracking
+          } catch {
+            // Analytics must not prevent navigation after creation succeeds.
+          }
+          if (goal) setPendingCreation({ appId: app.id, prompt: goal })
+          setStarter((current) => current && { ...current, open: false })
+          getRedirection(app, push, {
+            currentUserId,
+            resourceMaintainer: app.maintainer,
+            workspacePermissionKeys,
+            isRbacEnabled: systemFeatures.rbac_enabled,
+          })
+        },
+      },
+    )
   }
 
   const onSelectType = (mode: CreateAppPayload['mode']) => {
-    if (unavailable || creatingRef.current) return
-    setError('')
+    if (unavailable || isMutating()) return
+    createMutation.reset()
     if (isAppsFull) {
       setShowQuota(true)
       return
@@ -137,16 +130,16 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
       setStarter({ mode, open: true })
       return
     }
-    void create(mode)
+    create(mode)
   }
 
   return (
     <>
       {children({
         onSelectType,
-        onCreateBlank: (mode, metadata) => void create(mode, undefined, metadata),
+        onCreateBlank: (mode, metadata) => create(mode, undefined, metadata),
         disabled: unavailable,
-        loading: isCreating,
+        loading: isBusy,
         error: isStarterOpen ? '' : error,
       })}
       {starter && (
@@ -154,23 +147,23 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
           show={isStarterOpen}
           mode={starter.mode}
           onClose={() => {
-            if (!creatingRef.current) {
-              setError('')
+            if (!isMutating()) {
+              createMutation.reset()
               setStarter((current) => current && { ...current, open: false })
             }
           }}
           onCreate={(prompt) => {
-            void create(starter.mode, prompt)
+            create(starter.mode, prompt)
           }}
           onCreateTemplate={
             onCreateTemplate &&
             (() => {
-              setError('')
+              createMutation.reset()
               setStarter((current) => current && { ...current, open: false })
               onCreateTemplate()
             })
           }
-          isCreating={isCreating}
+          isCreating={isBusy}
           disabled={unavailable || isAppsFull}
           isAppsFull={isAppsFull}
           error={error}

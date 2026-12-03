@@ -183,36 +183,46 @@ const contactOptionsKey = consoleQuery.workspaces.current.humanInput.v2.contactO
 })
 
 describe('MembersPage removal', () => {
-  it.each([
-    { status: 'active', enabled: true, contactCopy: true },
-    { status: 'active', enabled: false, contactCopy: false },
-  ])(
-    'uses the supported member endpoint for status=$status and gate=$enabled',
-    async ({ status, enabled, contactCopy }) => {
-      contactsEnabled.mockReturnValue(enabled)
-      accounts[1] = { ...accounts[1]!, status }
-      const user = userEvent.setup()
-      // Contacts refresh through the invalidation fallback, as in the app.
-      const { queryClient } = await renderMembersPage({
-        queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
-      })
-      queryClient.setQueryData(contactOptionsKey, { cached: true })
-      const dialog = await openAdminRemoval(user)
-      expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
-      if (contactCopy) expect(dialog).toHaveTextContent('contacts.memberRemoval.accessImpact')
-      await user.click(
-        within(dialog).getByRole('button', {
-          name: contactCopy ? 'contacts.memberRemoval.remove' : 'common.operation.confirm',
-        }),
-      )
-      await waitFor(() =>
-        expect(removeMember).toHaveBeenCalledExactlyOnceWith({ params: { member_id: '2' } }),
-      )
-      await waitFor(() =>
-        expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true),
-      )
-    },
-  )
+  async function setupActiveAdminRemoval(contactsGateEnabled: boolean) {
+    contactsEnabled.mockReturnValue(contactsGateEnabled)
+    accounts[1] = { ...accounts[1]!, status: 'active' }
+    const user = userEvent.setup()
+    // Contacts refresh through the invalidation fallback, as in the app.
+    const { queryClient } = await renderMembersPage({
+      queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    })
+    queryClient.setQueryData(contactOptionsKey, { cached: true })
+    const dialog = await openAdminRemoval(user)
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
+    return { user, queryClient, dialog }
+  }
+
+  async function confirmAndVerifyRemoval(
+    user: ReturnType<typeof userEvent.setup>,
+    queryClient: ReturnType<typeof createConsoleQueryClient>,
+    dialog: HTMLElement,
+    buttonName: string,
+  ) {
+    await user.click(within(dialog).getByRole('button', { name: buttonName }))
+    await waitFor(() =>
+      expect(removeMember).toHaveBeenCalledExactlyOnceWith({ params: { member_id: '2' } }),
+    )
+    await waitFor(() =>
+      expect(queryClient.getQueryState(contactOptionsKey)?.isInvalidated).toBe(true),
+    )
+  }
+
+  it('uses the supported member endpoint with contact impact guidance when gate is enabled', async () => {
+    const { user, queryClient, dialog } = await setupActiveAdminRemoval(true)
+    expect(dialog).toHaveTextContent('contacts.memberRemoval.accessImpact')
+    await confirmAndVerifyRemoval(user, queryClient, dialog, 'contacts.memberRemoval.remove')
+  })
+
+  it('uses the supported member endpoint without contact impact guidance when gate is disabled', async () => {
+    const { user, queryClient, dialog } = await setupActiveAdminRemoval(false)
+    expect(dialog).not.toHaveTextContent('contacts.memberRemoval.accessImpact')
+    await confirmAndVerifyRemoval(user, queryClient, dialog, 'common.operation.confirm')
+  })
 })
 
 describe('MembersPage', () => {

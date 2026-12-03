@@ -67,18 +67,21 @@ const NotionPageRow = ({
         />
       )}
       {!searchValue && row.hasChild && (
-        <div
-          className="me-1 flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-components-button-ghost-bg-hover"
+        <button
+          type="button"
+          aria-expanded={row.expand}
+          aria-label={row.page.page_name}
+          className="me-1 flex size-5 shrink-0 items-center justify-center rounded-md border-0 bg-transparent p-0 hover:bg-components-button-ghost-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           style={{ marginLeft: row.depth * 8 }}
           onClick={() => onToggle(pageId)}
           data-testid={`notion-page-toggle-${pageId}`}
         >
           {row.expand ? (
-            <RiArrowDownSLine className="size-4 text-text-tertiary" />
+            <RiArrowDownSLine className="size-4 text-text-tertiary" aria-hidden />
           ) : (
-            <RiArrowRightSLine className="size-4 text-text-tertiary" />
+            <RiArrowRightSLine className="size-4 text-text-tertiary" aria-hidden />
           )}
-        </div>
+        </button>
       )}
       {!searchValue && !row.hasChild && row.parentExists && (
         <div className="me-1 size-5 shrink-0" style={{ marginLeft: row.depth * 8 }} />

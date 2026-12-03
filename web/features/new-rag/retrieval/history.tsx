@@ -175,10 +175,11 @@ function researchPayloadLines(payload: Record<string, unknown>, labels: Research
         ['chunkcount', 'chunks', 'count'].includes(normalizedPayloadKey(candidate)) &&
         typeof nested === 'number',
     )
+    const chunkCount = countEntry && typeof countEntry[1] === 'number' ? countEntry[1] : undefined
     if (labelEntry) {
       const [, label] = labelEntry
       lines.push(
-        `${String(label).trim()}${countEntry ? ` · ${countEntry[1]} ${labels.chunks}` : ''}`,
+        `${String(label).trim()}${chunkCount !== undefined ? ` · ${chunkCount} ${labels.chunks}` : ''}`,
       )
     }
     entries.sort(compareResearchPayloadEntries).forEach(([nestedKey, nested]) => {

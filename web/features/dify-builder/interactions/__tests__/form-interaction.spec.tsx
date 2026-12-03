@@ -1,9 +1,14 @@
 import type { DifyBuilderActiveInteraction, FormField } from '../../types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DifyBuilderInteractionDock } from '../interaction-dock'
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/next/navigation', () => ({
+  useParams: () => ({}),
+}))
+
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(selector: (state: { fileUploadConfig?: undefined }) => T) =>
     selector({ fileUploadConfig: undefined }),
 }))
@@ -27,15 +32,18 @@ const renderForm = (
     card: { kind: 'form', seq: 0, at_version: 1, payload: { variant, fields, values, frozen } },
   }
   const submitInteraction = vi.fn(async () => true)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
-    <DifyBuilderInteractionDock
-      activeInteraction={activeInteraction}
-      busy={false}
-      decision={null}
-      interactionPending
-      recheckReady={false}
-      submitInteraction={submitInteraction}
-    />,
+    <QueryClientProvider client={queryClient}>
+      <DifyBuilderInteractionDock
+        activeInteraction={activeInteraction}
+        busy={false}
+        decision={null}
+        interactionPending
+        recheckReady={false}
+        submitInteraction={submitInteraction}
+      />
+    </QueryClientProvider>,
   )
   const submit = screen.getByRole('button', {
     name:
@@ -126,3 +134,32 @@ it('validates input and retries with the latest draft after a failed submission'
   )
   expect(submitInteraction).toHaveBeenCalledTimes(2)
 })
+
+it.each([
+  { progress: 50, expectedError: 'difyBuilder.validation.fileUploadPending' },
+  { progress: -1, expectedError: 'common.fileUploader.uploadFromComputerUploadError' },
+])(
+  'shows an error instead of silently blocking submit when a file upload has progress $progress',
+  async ({ progress, expectedError }) => {
+    const user = userEvent.setup()
+    const { submit, submitInteraction } = renderForm(
+      'testdata',
+      [{ key: 'attachment', label: 'Attachment', type: 'file' }],
+      {
+        attachment: {
+          id: 'file-1',
+          name: 'invoice.pdf',
+          size: 128,
+          type: 'application/pdf',
+          progress,
+          transferMethod: 'local_file',
+          supportFileType: 'document',
+        },
+      },
+    )
+
+    await user.click(submit)
+    expect(submitInteraction).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(expectedError)
+  },
+)

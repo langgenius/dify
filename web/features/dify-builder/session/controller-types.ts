@@ -7,6 +7,7 @@ import type { TraceBuffer } from './trace-buffer'
 import type { PendingRetest, SessionRunEvents, SessionStreamOutcome } from './types'
 import type { useDifyBuilderExecutionProgress } from './use-execution-progress'
 import type { useDifyBuilderReasoningBuffer } from './use-reasoning-buffer'
+import type { DifyBuilderSessionMutations } from './use-session-mutations'
 import type { useDifyBuilderSessionStream } from './use-session-stream'
 import type { useDifyBuilderStreamingTurnBuffer } from './use-streaming-turn-buffer'
 
@@ -26,7 +27,9 @@ export type SessionControllerContext = {
   pendingTaskControlRef: RefObject<PendingTaskControl | null>
   pendingMessageRef: RefObject<{ sessionId: string; text: string; turnId: string } | null>
   pendingRetestRef: RefObject<PendingRetest | null>
-  traceRef: RefObject<TraceBuffer>
+  getTraceBuffer: () => TraceBuffer
+  mutations: DifyBuilderSessionMutations
+  fetchSessionSnapshot: (sessionId: string, signal: AbortSignal) => Promise<SessionView>
   executionProgress: ReturnType<typeof useDifyBuilderExecutionProgress>
   reasoningBuffer: ReturnType<typeof useDifyBuilderReasoningBuffer>
   streamingTurnBuffer: ReturnType<typeof useDifyBuilderStreamingTurnBuffer>

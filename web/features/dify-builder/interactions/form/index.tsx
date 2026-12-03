@@ -1,17 +1,12 @@
-import type {
-  DifyBuilderActionPayloadChange,
-  DifyBuilderActionValidityChange,
-  DifyBuilderActiveInteraction,
-} from '../../types'
+import type { DifyBuilderActiveInteraction } from '../../types'
 import type { SubmitInteraction } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDifyBuilderLocale } from '../../i18n/use-builder-locale'
 import { useBuilderText } from '../../i18n/use-builder-text'
 import { InteractionDockShell } from '../dock-shell'
 import { InteractionForm } from './form'
-import { getFormActionPayload, initialFormValues, prepareFormValues } from './values'
 
 export const FormInteraction = ({
   activeInteraction,
@@ -31,38 +26,19 @@ export const FormInteraction = ({
   const [pending, setPending] = useState(false)
   const card = activeInteraction.card
   const { renderText } = useBuilderText()
-  const submissionRef = useRef<{ payload: Record<string, unknown>; valid: boolean } | null>(null)
-  if (submissionRef.current === null) {
-    const fields = card.payload.fields ?? []
-    const prepared = prepareFormValues(fields, initialFormValues(fields, card.payload.values))
-    submissionRef.current = {
-      payload: getFormActionPayload(actionId, fields, prepared.preparedValues),
-      valid: prepared.valid,
-    }
-  }
 
-  const handlePayloadChange = useCallback<DifyBuilderActionPayloadChange>(
-    (changedActionId, nextPayload) => {
-      if (changedActionId === actionId) submissionRef.current!.payload = nextPayload
+  const handleSubmit = useCallback(
+    async (payload: Record<string, unknown>) => {
+      if (busy || pending) return
+      setPending(true)
+      try {
+        await submitInteraction(actionId, payload)
+      } finally {
+        setPending(false)
+      }
     },
-    [actionId],
+    [actionId, busy, pending, submitInteraction],
   )
-  const handleValidityChange = useCallback<DifyBuilderActionValidityChange>(
-    (changedActionId, nextValid) => {
-      if (changedActionId === actionId) submissionRef.current!.valid = nextValid
-    },
-    [actionId],
-  )
-  const handleSubmit = useCallback(async () => {
-    const { payload, valid } = submissionRef.current!
-    if (busy || pending || !valid) return
-    setPending(true)
-    try {
-      await submitInteraction(actionId, payload)
-    } finally {
-      setPending(false)
-    }
-  }, [actionId, busy, pending, submitInteraction])
 
   return (
     <InteractionDockShell
@@ -88,11 +64,10 @@ export const FormInteraction = ({
       }
     >
       <InteractionForm
+        actionId={actionId}
         item={card}
         busy={busy || pending}
         formId={formId}
-        onActionPayloadChange={handlePayloadChange}
-        onActionValidityChange={handleValidityChange}
         onSubmit={handleSubmit}
       />
     </InteractionDockShell>
