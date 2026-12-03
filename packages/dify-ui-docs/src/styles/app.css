@@ -86,10 +86,6 @@
     transition: none !important;
   }
 
-  a code {
-    color: inherit;
-  }
-
   @media print {
     [data-site-header],
     nav {

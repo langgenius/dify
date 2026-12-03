@@ -54,7 +54,7 @@ function SearchResultItem({ item, query, onNavigate }: SearchResultItemProps) {
           }}
         />
       }
-      className="group/item flex min-h-10 scroll-my-2 items-center gap-3 rounded-lg px-2 py-1.5 outline-hidden select-none data-highlighted:bg-state-base-hover data-highlighted:active:bg-state-base-active"
+      className="group/item flex min-h-10 scroll-my-2 items-center gap-3 rounded-lg px-2 py-1.5 outline-hidden select-none data-highlighted:bg-state-base-hover data-highlighted:active:bg-state-base-active forced-colors:data-highlighted:outline-2 forced-colors:data-highlighted:-outline-offset-2 forced-colors:data-highlighted:outline-[Highlight]"
     >
       <span
         aria-hidden="true"

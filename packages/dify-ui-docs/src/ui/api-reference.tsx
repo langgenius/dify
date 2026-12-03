@@ -21,6 +21,10 @@ function propAnchor(part: string, prop: string) {
   return `${part}-${prop}`.toLowerCase()
 }
 
+function inheritedDocsLabel(part: ApiPartView) {
+  return `Base UI ${part.inherited?.part ?? part.name} docs`
+}
+
 function currentHash() {
   return decodeURIComponent(window.location.hash.slice(1))
 }
@@ -191,7 +195,9 @@ function InheritedProps({ part }: { part: ApiPartView }) {
                   className={cn('i-ri-arrow-down-s-line size-4', open && 'rotate-180')}
                 />
               </Button>
-              <TextLink href={inherited.url}>{inherited.part ?? 'Base UI'} docs</TextLink>
+              <TextLink href={inherited.url} className="inline-flex min-h-6 items-center">
+                {inheritedDocsLabel(part)}
+              </TextLink>
             </div>
           </TableCell>
         </TableRow>
@@ -288,8 +294,8 @@ function ApiPart({ part }: { part: ApiPartView }) {
           <RichTextView value={part.description} />
           {part.inherited && (
             <p>
-              <TextLink href={part.inherited.url}>
-                {part.inherited.part ? `Base UI ${part.inherited.part}` : 'Base UI'}
+              <TextLink href={part.inherited.url} className="inline-flex min-h-6 items-center">
+                {inheritedDocsLabel(part)}
               </TextLink>
             </p>
           )}

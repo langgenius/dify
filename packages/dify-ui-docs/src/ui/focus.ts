@@ -1,7 +1,7 @@
 const focusRingClassName =
-  'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
+  'outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-2'
 
 const insetFocusRingClassName =
-  'focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden'
+  'outline-state-accent-solid focus-visible:outline-2 focus-visible:-outline-offset-2'
 
 export { focusRingClassName, insetFocusRingClassName }

@@ -95,7 +95,10 @@ function SiteLogo() {
         const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
         window.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' })
       }}
-      className={cn('-mx-1.5 flex h-8 items-center rounded-lg px-1.5', focusRingClassName)}
+      className={cn(
+        '-mx-1.5 flex min-h-8 items-center rounded-lg px-1.5 hover:bg-state-base-hover active:bg-state-base-active',
+        focusRingClassName,
+      )}
     >
       <DifyWordmark />
     </Link>
@@ -194,6 +197,22 @@ function MobileNav() {
                 />
               </SideNav>
             </DrawerContent>
+            <div className="shrink-0 border-t border-divider-subtle p-3">
+              <a
+                href={githubTree}
+                className={cn(
+                  'docs-small flex min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-text-secondary hover:bg-state-base-hover hover:text-text-primary active:bg-state-base-active',
+                  focusRingClassName,
+                )}
+              >
+                <span aria-hidden="true" className="i-ri-github-fill size-4 shrink-0" />
+                GitHub repository
+                <span
+                  aria-hidden="true"
+                  className="ms-auto i-ri-arrow-right-up-line size-4 shrink-0 text-text-tertiary rtl:-scale-x-100"
+                />
+              </a>
+            </div>
           </DrawerPopup>
         </DrawerViewport>
       </DrawerPortal>
@@ -232,7 +251,7 @@ function SiteHeader() {
         >
           <span aria-hidden="true" className="i-ri-github-fill size-5" />
         </TooltipTrigger>
-        <TooltipContent>GitHub</TooltipContent>
+        <TooltipContent>GitHub repository</TooltipContent>
       </Tooltip>
       <ThemeToggle />
     </header>
@@ -261,7 +280,7 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <a
           href="#main"
           className={cn(
-            'docs-small sr-only rounded-lg bg-components-button-primary-bg px-3 py-1.5 font-medium text-components-button-primary-text focus:not-sr-only focus:fixed focus:start-4 focus:top-3 focus:z-2',
+            'docs-small sr-only rounded-lg bg-components-button-primary-bg px-3 py-1.5 font-medium text-components-button-primary-text focus:not-sr-only focus:fixed focus:start-4 focus:top-3 focus:z-2 active:not-sr-only active:fixed active:start-4 active:top-3 active:z-2',
             focusRingClassName,
           )}
         >

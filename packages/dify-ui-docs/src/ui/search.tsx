@@ -21,6 +21,7 @@ import { loadSearchIndex, searchIndex } from '../search/query'
 import { findNavigationEntry } from '../site/navigation'
 import { pagePath } from '../site/paths'
 import { insetFocusRingClassName } from './focus'
+import { textLinkClassName } from './link'
 import { SearchResultItem } from './search/result'
 
 const searchHandle = createDialogHandle()
@@ -255,11 +256,7 @@ function SearchPanel({ inputRef, onNavigate }: SearchPanelProps) {
           <StateMessage icon="i-ri-error-warning-line" title="Search is unavailable">
             <p className="system-xs-regular text-text-tertiary">
               The search index didn&rsquo;t load.{' '}
-              <button
-                type="button"
-                onClick={retry}
-                className="rounded-sm text-text-accent underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-              >
+              <button type="button" onClick={retry} className={textLinkClassName}>
                 Try again
               </button>
             </p>

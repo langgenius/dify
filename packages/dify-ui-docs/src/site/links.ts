@@ -18,7 +18,7 @@ const githubTree = 'https://github.com/langgenius/dify/tree/main/packages/dify-u
 const githubContent = 'https://github.com/langgenius/dify/blob/main/packages/dify-ui-docs/content'
 
 function isExternalHref(href: string) {
-  return /^[a-z][a-z\d+.-]*:/i.test(href)
+  return /^(?:https?:)?\/\//i.test(href)
 }
 
 function resolveDocHref(href: string): DocLocation | null {
