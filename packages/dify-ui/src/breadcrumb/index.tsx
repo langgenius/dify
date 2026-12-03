@@ -1,31 +1,14 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { mergeProps } from '../merge-props'
 import { useRender } from '../use-render'
 
-type BreadcrumbName =
-  | {
-      /**
-       * Names the navigation landmark for assistive technology.
-       * Pass either this or `aria-labelledby`.
-       */
-      'aria-label': string
-      'aria-labelledby'?: never
-    }
-  | {
-      'aria-label'?: never
-      /**
-       * Identifies the element that names the navigation landmark.
-       * Pass either this or `aria-label`.
-       */
-      'aria-labelledby': string
-    }
-
 type BreadcrumbProps = Omit<React.ComponentProps<'nav'>, 'aria-label' | 'aria-labelledby'> &
-  BreadcrumbName
+  AccessibleName
 type BreadcrumbListProps = React.ComponentProps<'ol'>
 type BreadcrumbItemProps = React.ComponentProps<'li'>
 type BreadcrumbLinkProps = useRender.ComponentProps<'a'>
