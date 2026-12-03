@@ -21,7 +21,7 @@ import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useSkillPermissions } from '../permissions'
 import { SkillBuilderPanel } from './builder/panel'
-import { deriveSkillDetailFromDraftFiles } from './draft'
+import { deriveSkillDetailFromDraftFiles, haveSameDraftFiles } from './draft'
 import { SkillFileEditor } from './files/editor'
 import { isDirectory } from './files/file-format'
 import { SkillFileTree } from './files/tree'
@@ -113,7 +113,11 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   } else if (
     draftDetailOverride &&
     queriedDetail &&
-    queriedDetail.updated_at > draftDetailOverride.updated_at
+    // Writes in the same second share an `updated_at`, so a query at that timestamp replaces the
+    // pinned draft only once it holds the same files; its tags and name are then current.
+    (queriedDetail.updated_at > draftDetailOverride.updated_at ||
+      (queriedDetail.updated_at === draftDetailOverride.updated_at &&
+        haveSameDraftFiles(queriedDetail, draftDetailOverride)))
   ) {
     effectiveDraftDetailOverride = undefined
     setDraftDetailOverride(undefined)

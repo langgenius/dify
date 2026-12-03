@@ -11,6 +11,7 @@ import {
   getFileTreeButton,
   getMocks,
   getSourceEditor,
+  openFileTreeActions,
   preserveDraftFilesOnSave,
   renderSkillDetailPage,
   resetDetailPageFixture,
@@ -372,6 +373,44 @@ describe('SkillDetailPage metadata', () => {
     expect(screen.getByText('Productivity')).toBeInTheDocument()
     expect(getFileTreeButton('prompt.md')).toBeInTheDocument()
     expect(getSourceEditor().value).toContain('Saved before the tag change')
+  })
+
+  it('shows tags refreshed by tag management after a file rename', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetailQueryOptions.mockImplementation(() => ({
+      queryFn: async () => mocks.skillDetail,
+    }))
+    mocks.skillDetail = { ...createFileTabSkillDetail(), tags: ['Search', 'Productivity'] }
+    mocks.saveDraftFileMutationFn.mockImplementation(
+      async ({ body }: { body: { path: string; target_path?: string } }) => {
+        const current = mocks.skillDetail!
+        mocks.skillDetail = {
+          ...current,
+          files: current.files!.map((file) =>
+            file.path === body.path ? { ...file, path: body.target_path! } : file,
+          ),
+          updated_at: current.updated_at + 1,
+        }
+        return mocks.skillDetail
+      },
+    )
+    const { queryClient } = renderSkillDetailPage()
+
+    await waitFor(() => expect(getFileTreeButton('prompt.md')).toBeInTheDocument())
+    await openFileTreeActions(user, 'prompt.md')
+    await user.click(await screen.findByText('common.operation.rename...'))
+    const renameInput = await screen.findByDisplayValue('prompt.md')
+    await user.clear(renameInput)
+    await user.type(renameInput, 'renamed.md{Enter}')
+    await waitFor(() => expect(getFileTreeButton('renamed.md')).toBeInTheDocument())
+
+    // Renaming a tag in tag management refetches the skill without advancing its `updated_at`.
+    mocks.skillDetail = { ...mocks.skillDetail, tags: ['Lookup', 'Productivity'] }
+    await act(() => queryClient.invalidateQueries())
+
+    await waitFor(() => expect(screen.getByText('Lookup')).toBeInTheDocument())
+    expect(screen.queryByText('Search')).not.toBeInTheDocument()
+    expect(getFileTreeButton('renamed.md')).toBeInTheDocument()
   })
 
   it('renames the skill from the sidebar title without changing SKILL.md content', async () => {
