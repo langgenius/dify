@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { KnowledgeCardStatus } from '@/app/components/base/knowledge-card'
+import { seedDatasetCardPrefetch } from '@/test/console/datasets'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedTags } from '@/test/console/tags'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -13,7 +14,7 @@ import DatasetCard from '../../index'
 import OperationsMenu from '../operations-menu'
 
 // Seed the real profile, permission, feature and tag queries instead of replacing their owners.
-function createCardQueryWrapper() {
+function createCardQueryWrapper(prefetchedDataset?: DatasetDetailWithPartialMembersResponse) {
   onTestFinished(guardUnexpectedFetch())
   const { queryClient, wrapper } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
@@ -21,6 +22,7 @@ function createCardQueryWrapper() {
     workspacePermissionKeys: [],
   })
   seedTags(queryClient, [])
+  if (prefetchedDataset) seedDatasetCardPrefetch(queryClient, prefetchedDataset)
   const QueryProvider = wrapper
   const { NavigationProvider } = createTestNavigation({ url: '/datasets' })
   return function Provider({ children }: { children: ReactNode }) {
@@ -34,7 +36,6 @@ function createCardQueryWrapper() {
 
 it('keeps operations in the top corner over the unavailable label on keyboard focus', async () => {
   // Real CSS and native Tab navigation catch visibility-hidden triggers that happy-dom misses.
-  const Provider = createCardQueryWrapper()
   const dataset = createDatasetFixture({
     id: 'dataset-1',
     name: 'Test Dataset',
@@ -42,6 +43,7 @@ it('keeps operations in the top corner over the unavailable label on keyboard fo
     embedding_available: false,
     permission_keys: [DatasetACLPermission.Edit],
   })
+  const Provider = createCardQueryWrapper(dataset)
   const screen = await render(
     <Provider>
       <button type="button">Before dataset</button>

@@ -204,7 +204,7 @@ it('associates native email validation with the focused credential field', async
   await expect.element(email).toHaveAttribute('aria-invalid', 'true')
   await expect.element(email).toHaveAccessibleDescription('login.error.emailInValid')
   await expect.element(email).toHaveFocus()
-  expect(((await email.element()) as HTMLInputElement).validity.typeMismatch).toBe(true)
+  expect((email.element() as HTMLInputElement).validity.typeMismatch).toBe(true)
 })
 
 it('does not expose SSO when enforcement has no configured protocol', async () => {

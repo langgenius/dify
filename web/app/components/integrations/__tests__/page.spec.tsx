@@ -51,8 +51,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -74,8 +73,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.permission.fetch.get': api.permission,
       'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.permission.change.post': api.savePermission,
       'workspaces.current.plugin.autoUpgrade.change.post': api.saveAutoUpgrade,
     }),

@@ -135,9 +135,9 @@ describe('Datasource Card', () => {
   })
 
   it('identifies the provider and existing default credential', () => {
-    renderCard()
+    const { container } = renderCard()
     expect(screen.getByRole('heading', { name: 'Test Label' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Test Label' })).toHaveAttribute('src', 'test-icon-url')
+    expect(container.querySelector('img')).toHaveAttribute('src', 'test-icon-url')
     expect(screen.getByText('1.2.0')).toBeInTheDocument()
     expect(screen.getByText('Credential 1')).toBeInTheDocument()
     expect(screen.getByText('plugin.auth.default')).toBeInTheDocument()

@@ -87,7 +87,7 @@ export const useImageFiles = () => {
       }
       imageUpload(
         {
-          file: currentImageFile!.file!,
+          file: currentImageFile.file!,
           onProgressCallback: (progress) => {
             updateCurrentFile({ progress })
           },

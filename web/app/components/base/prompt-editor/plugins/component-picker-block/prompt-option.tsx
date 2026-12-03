@@ -7,7 +7,7 @@ type PromptMenuItemMenuItemProps = {
   isSelected: boolean
   onClick: () => void
   onMouseEnter: () => void
-  setRefElement?: (element: HTMLDivElement) => void
+  setRefElement?: (element: HTMLButtonElement | null) => void
 }
 export const PromptMenuItem = memo(
   ({
@@ -20,8 +20,12 @@ export const PromptMenuItem = memo(
     setRefElement,
   }: PromptMenuItemMenuItemProps) => {
     return (
-      <div
-        className={`flex h-6 cursor-pointer items-center rounded-md px-3 hover:bg-state-base-hover ${isSelected && !disabled && 'bg-state-base-hover!'} ${disabled ? 'cursor-not-allowed opacity-30' : ''} `}
+      <button
+        type="button"
+        role="option"
+        aria-selected={isSelected && !disabled}
+        disabled={disabled}
+        className={`flex h-6 w-full items-center rounded-md border-0 bg-transparent px-3 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden ${isSelected && !disabled ? 'bg-state-base-hover!' : ''} ${disabled ? 'cursor-not-allowed opacity-30' : ''} `}
         tabIndex={-1}
         ref={setRefElement}
         onMouseEnter={() => {
@@ -38,8 +42,8 @@ export const PromptMenuItem = memo(
         }}
       >
         {icon}
-        <div className="ms-1 text-[13px] text-text-secondary">{title}</div>
-      </div>
+        <span className="ms-1 text-[13px] text-text-secondary">{title}</span>
+      </button>
     )
   },
 )

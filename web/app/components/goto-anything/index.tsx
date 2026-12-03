@@ -35,6 +35,8 @@ export function GotoAnything() {
   const isAtLeastMd = useMediaQuery('(width >= 48rem)', {})
   if (isAtLeastMd && drawerOpen) setDrawerOpen(false)
   const [activePlugin, setActivePlugin] = useState<Plugin>()
+  const [retainedPlugin, setRetainedPlugin] = useState<Plugin>()
+  if (activePlugin && activePlugin !== retainedPlugin) setRetainedPlugin(activePlugin)
   const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
   const dialogInputRef = useRef<HTMLInputElement>(null)
   const drawerInputRef = useRef<HTMLInputElement>(null)
@@ -119,14 +121,15 @@ export function GotoAnything() {
         </DrawerVirtualKeyboardProvider>
       </Drawer>
 
-      {activePlugin && canInstallPlugin && (
+      {retainedPlugin && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
-            manifest={activePlugin}
-            uniqueIdentifier={activePlugin.latest_package_identifier}
+            open={Boolean(activePlugin)}
+            manifest={retainedPlugin}
+            uniqueIdentifier={retainedPlugin.latest_package_identifier}
             onClose={() => setActivePlugin(undefined)}
             onSuccess={() => setActivePlugin(undefined)}
           />

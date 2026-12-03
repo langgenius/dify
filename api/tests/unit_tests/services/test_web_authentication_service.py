@@ -475,9 +475,10 @@ def test_login_status_applies_public_access_policy(
     [
         pytest.param(None, "en-US", id="default"),
         pytest.param("zh-Hans", "zh-Hans", id="simplified-chinese"),
+        pytest.param("ja-JP", "ja-JP", id="japanese"),
     ],
 )
-def test_send_email_login_code_uses_supported_language(
+def test_send_email_login_code_preserves_the_request_locale(
     service_fixture: ServiceFixture,
     language: str | None,
     expected_language: str,
@@ -604,16 +605,17 @@ def test_email_code_login_rejects_account_banned_after_challenge_was_issued(
     assert service_fixture.audit.failures[0][1] == LoginFailureReason.ACCOUNT_BANNED
 
 
-def test_send_reset_password_email_issues_challenge_with_default_language(
-    service_fixture: ServiceFixture,
+@pytest.mark.parametrize(("language", "expected"), [(None, "en-US"), ("ja-JP", "ja-JP")])
+def test_send_reset_password_email_issues_challenge_in_requested_locale_or_english(
+    service_fixture: ServiceFixture, language: str | None, expected: str
 ) -> None:
     token = service_fixture.service.send_reset_password_email(
         request_context(),
         email="user@example.com",
-        language=None,
+        language=language,
     )
 
-    assert token == "reset:account-1:user@example.com:en-US"
+    assert token == f"reset:account-1:user@example.com:{expected}"
 
 
 def test_send_reset_password_email_rejects_missing_account(service_fixture: ServiceFixture) -> None:

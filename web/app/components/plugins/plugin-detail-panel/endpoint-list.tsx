@@ -121,17 +121,16 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
           <EndpointCard key={item.id} data={item} pluginDetail={detail} />
         ))}
       </div>
-      {isShowEndpointModal && (
-        <EndpointModal
-          settings={declaration.settings ?? []}
-          onCancel={hideEndpointModal}
-          onSaved={(body) =>
-            createEndpoint({ body: { ...body, plugin_unique_identifier: pluginUniqueID } })
-          }
-          isPending={isPending}
-          pluginDetail={detail}
-        />
-      )}
+      <EndpointModal
+        open={isShowEndpointModal}
+        settings={declaration.settings ?? []}
+        onCancel={hideEndpointModal}
+        onSaved={(body) =>
+          createEndpoint({ body: { ...body, plugin_unique_identifier: pluginUniqueID } })
+        }
+        isPending={isPending}
+        pluginDetail={detail}
+      />
     </div>
   )
 }

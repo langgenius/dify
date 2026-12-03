@@ -36,7 +36,7 @@ import {
   normalizeWorkflowFeatures,
   validateDSLContent,
 } from './update-dsl-modal.helpers'
-import { initialEdges, initialNodes } from './utils'
+import { initialEdges, initialNodes } from './utils/workflow-init'
 
 type UpdateDSLModalProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'> & {
   children?: ReactNode

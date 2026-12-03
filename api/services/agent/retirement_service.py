@@ -21,8 +21,7 @@ from models.agent import (
 )
 from models.model import App, AppMode, Site
 from models.workflow import Workflow
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
-from services.agent.workspace_service import AgentWorkspaceService
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
 
@@ -74,12 +73,9 @@ class WorkflowAgentRetirementService:
                     )
                 ).all()
                 backing_app_ids = sorted({agent.backing_app_id for agent in retired_agents if agent.backing_app_id})
+                workspaces = AgentWorkspaceRepository(session=session)
                 for app_id in backing_app_ids:
-                    AgentWorkspaceService.retire_all_for_app(
-                        session=session,
-                        tenant_id=tenant_id,
-                        app_id=app_id,
-                    )
+                    workspaces.retire_all_for_app(tenant_id=tenant_id, app_id=app_id)
                     retired_workspaces.extend(
                         session.scalars(
                             select(AgentWorkspace.id).where(
@@ -98,15 +94,10 @@ class WorkflowAgentRetirementService:
                     ).all()
                     for binding in bindings:
                         if binding.status == AgentWorkingResourceStatus.ACTIVE:
-                            AgentWorkspaceService.retire_binding(
-                                session=session,
-                                tenant_id=tenant_id,
-                                binding_id=binding.id,
-                            )
+                            workspaces.retire_binding(tenant_id=tenant_id, binding_id=binding.id)
                         retired_bindings.append(binding.id)
                     retired_snapshots.extend(
-                        AgentHomeSnapshotService.retire_all_for_agent(
-                            session=session,
+                        workspaces.retire_home_snapshots_for_agent(
                             tenant_id=tenant_id,
                             agent_id=agent_id,
                         )

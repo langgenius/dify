@@ -65,6 +65,7 @@ it('restores the external agent and its settings from a serialized draft after r
   await userEvent.tab()
   await changed.getByRole('textbox', { name: 'Retry interval', exact: true }).fill('45')
   await userEvent.tab()
+  await changed.getByRole('button', { name: 'Output Variables', exact: true }).click()
   await changed.getByRole('button', { name: 'New output', exact: true }).click()
   await changed.getByRole('textbox', { name: 'Field name', exact: true }).fill('review_notes')
   await changed.getByRole('button', { name: 'Confirm', exact: true }).click()
@@ -124,6 +125,7 @@ it('restores the external agent and its settings from a serialized draft after r
   await expect
     .element(restored.getByRole('textbox', { name: 'Agent task', exact: true }))
     .toHaveTextContent('Review the saved contract.')
+  await restored.getByRole('button', { name: 'Output Variables', exact: true }).click()
   await expect
     .element(restored.getByRole('button', { name: 'Delete review_notes', exact: true }))
     .toBeInTheDocument()
@@ -181,6 +183,7 @@ it('saves an edited default output, removes only the failure connection, and res
     await expect.element(canvas.getByRole('button', { name, exact: true })).toBeVisible()
   }
   await fallback.fill('The contract could not be reviewed. Please try again.')
+  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
   await panel.getByText('text', { exact: true }).first().hover()
   await panel.getByRole('button', { name: 'Edit text', exact: true }).click()
   await panel.getByRole('textbox', { name: 'Field name', exact: true }).fill('summary')

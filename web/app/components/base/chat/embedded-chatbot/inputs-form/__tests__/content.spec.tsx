@@ -149,8 +149,8 @@ function render(ui: ReactElement) {
 }
 
 const currentInputs = () =>
-  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent!)
-const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent!)
+  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent)
+const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent)
 
 describe('InputsFormContent', () => {
   let user: ReturnType<typeof userEvent.setup>
@@ -293,7 +293,7 @@ describe('InputsFormContent', () => {
   it('should handle JSON object change', async () => {
     render(<InputsFormContent />)
     // Monaco is the external editor boundary provided by vitest.setup.ts.
-    const jsonEditor = screen.getByTestId('monaco-editor')
+    const jsonEditor = await screen.findByTestId('monaco-editor')
     await user.click(jsonEditor)
     await user.paste('{ "a": 1 }')
     expect(jsonEditor).toHaveValue('{ "a": 1 }')
