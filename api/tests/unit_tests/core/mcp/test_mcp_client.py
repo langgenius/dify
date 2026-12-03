@@ -374,6 +374,83 @@ class TestMCPClient:
             assert client._initialized is True
             mock_initialize.assert_called_once()
 
+    @patch("core.mcp.mcp_client.streamablehttp_client")
+    @patch("core.mcp.mcp_client.ClientSession")
+    def test_enter_closes_partial_connection_on_initialize_failure(self, mock_client_session, mock_streamable_client):
+        """Failed handshake in __enter__ closes entered transport and session contexts."""
+        events: list[str] = []
+
+        mcp_context = MagicMock()
+        mcp_context.__enter__.return_value = (Mock(), Mock(), Mock())
+        mcp_context.__exit__.side_effect = lambda *_args: events.append("mcp_closed")
+        mock_streamable_client.return_value = mcp_context
+
+        session_context = MagicMock()
+        session = Mock()
+        session.initialize.side_effect = MCPAuthError("401 Unauthorized")
+        session_context.__enter__.return_value = session
+        session_context.__exit__.side_effect = lambda *_args: events.append("session_closed")
+        mock_client_session.return_value = session_context
+
+        client = MCPClient(server_url="http://test.example.com/mcp")
+        with pytest.raises(MCPAuthError, match="401 Unauthorized"):
+            with client:
+                pass
+
+        assert events == ["session_closed", "mcp_closed"]
+        session_context.__exit__.assert_called_once()
+        mcp_context.__exit__.assert_called_once()
+        assert client._session is None
+        assert client._initialized is False
+
+    @patch("core.mcp.mcp_client.sse_client")
+    @patch("core.mcp.mcp_client.streamablehttp_client")
+    @patch("core.mcp.mcp_client.ClientSession")
+    def test_enter_closes_both_transports_when_fallback_fails(
+        self, mock_client_session, mock_streamable_client, mock_sse_client
+    ):
+        """When both SSE and streamable HTTP handshakes fail, neither transport leaks."""
+        events: list[str] = []
+
+        sse_context = MagicMock()
+        sse_context.__enter__.return_value = (Mock(), Mock())
+        sse_context.__exit__.side_effect = lambda *_args: events.append("sse_closed")
+        mock_sse_client.return_value = sse_context
+
+        mcp_context = MagicMock()
+        mcp_context.__enter__.side_effect = lambda *_args: events.append("mcp_opened") or (Mock(), Mock(), Mock())
+        mcp_context.__exit__.side_effect = lambda *_args: events.append("mcp_closed")
+        mock_streamable_client.return_value = mcp_context
+
+        sse_session_context = MagicMock()
+        sse_session = Mock()
+        sse_session.initialize.side_effect = MCPConnectionError("SSE handshake failed")
+        sse_session_context.__enter__.return_value = sse_session
+        sse_session_context.__exit__.side_effect = lambda *_args: events.append("sse_session_closed")
+
+        mcp_session_context = MagicMock()
+        mcp_session = Mock()
+        mcp_session.initialize.side_effect = MCPConnectionError("MCP handshake failed")
+        mcp_session_context.__enter__.return_value = mcp_session
+        mcp_session_context.__exit__.side_effect = lambda *_args: events.append("mcp_session_closed")
+
+        mock_client_session.side_effect = [sse_session_context, mcp_session_context]
+
+        client = MCPClient(server_url="http://test.example.com/unknown")
+        with pytest.raises(MCPConnectionError, match="MCP handshake failed"):
+            with client:
+                pass
+
+        assert events == [
+            "sse_session_closed",
+            "sse_closed",
+            "mcp_opened",
+            "mcp_session_closed",
+            "mcp_closed",
+        ]
+        assert client._session is None
+        assert client._initialized is False
+
     def test_context_manager_exit(self):
         """Test context manager exit."""
         client = MCPClient(server_url="http://test.example.com")
@@ -823,6 +900,64 @@ class TestMCPClientWithAuthRetry:
         assert mock_execute_retry.call_args[0][0].__name__ == "invoke_tool"
         assert mock_execute_retry.call_args[0][1] == "test-tool"
         assert mock_execute_retry.call_args[0][2] == {"arg": "val"}
+
+    @patch("core.mcp.mcp_client.streamablehttp_client")
+    @patch("core.mcp.mcp_client.ClientSession")
+    @patch.object(MCPClientWithAuthRetry, "_handle_auth_error")
+    def test_enter_closes_failed_connection_before_auth_retry(
+        self, mock_handle_auth, mock_client_session, mock_streamable_client, provider
+    ):
+        """An auth failure during __enter__ closes the failed transport before retrying."""
+        events: list[str] = []
+
+        first_transport = MagicMock()
+        first_transport.__enter__.return_value = (Mock(), Mock(), Mock())
+        first_transport.__exit__.side_effect = lambda *_args: events.append("first_transport_closed")
+
+        second_transport = MagicMock()
+        second_transport.__enter__.side_effect = lambda *_args: (
+            events.append("second_transport_opened") or (Mock(), Mock(), Mock())
+        )
+        second_transport.__exit__.side_effect = lambda *_args: events.append("second_transport_closed")
+        mock_streamable_client.side_effect = [first_transport, second_transport]
+
+        first_session_context = MagicMock()
+        first_session = Mock()
+        first_session.initialize.side_effect = MCPAuthError("401 Unauthorized")
+        first_session_context.__enter__.return_value = first_session
+        first_session_context.__exit__.side_effect = lambda *_args: events.append("first_session_closed")
+
+        second_session_context = MagicMock()
+        second_session = Mock()
+        second_session_context.__enter__.return_value = second_session
+        second_session_context.__exit__.side_effect = lambda *_args: events.append("second_session_closed")
+        mock_client_session.side_effect = [first_session_context, second_session_context]
+
+        mock_handle_auth.side_effect = lambda _err: events.append("auth_refreshed")
+
+        auth_client = MCPClientWithAuthRetry(
+            server_url="http://test.example.com/mcp",
+            provider_entity=provider,
+            authorization_code="test-code",
+        )
+        with auth_client as entered:
+            assert entered is auth_client
+            assert auth_client._session is second_session
+            assert events == [
+                "first_session_closed",
+                "first_transport_closed",
+                "auth_refreshed",
+                "second_transport_opened",
+            ]
+
+        assert events == [
+            "first_session_closed",
+            "first_transport_closed",
+            "auth_refreshed",
+            "second_transport_opened",
+            "second_session_closed",
+            "second_transport_closed",
+        ]
 
 
 """Offline pagination regressions using the real client and in-memory JSON-RPC."""
