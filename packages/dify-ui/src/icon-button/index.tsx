@@ -52,6 +52,10 @@ const iconButtonVariants = cva(
         default: '',
         destructive: '',
       },
+      /**
+       * The square size of the button.
+       * @default 'md'
+       */
       size: {
         xs: 'size-4 rounded-sm p-0',
         sm: 'size-5 rounded-md',
@@ -119,11 +123,19 @@ const iconButtonVariants = cva(
 
 type AccessibleName =
   | {
+      /**
+       * Names the button for assistive technology.
+       * Pass either this or `aria-labelledby`.
+       */
       'aria-label': string
       'aria-labelledby'?: never
     }
   | {
       'aria-label'?: never
+      /**
+       * Identifies the element that names the button.
+       * Pass either this or `aria-label`.
+       */
       'aria-labelledby': string
     }
 
@@ -136,7 +148,16 @@ type DestructiveCapableIconButtonVariant = Exclude<
 
 type IconButtonAppearanceProps =
   | {
+      /**
+       * The visual emphasis of the button.
+       * The accent variants cannot be combined with `tone="destructive"`.
+       * @default 'default'
+       */
       variant?: DestructiveCapableIconButtonVariant | undefined
+      /**
+       * Whether the button represents a destructive action.
+       * @default 'default'
+       */
       tone?: NonNullable<IconButtonVariantProps['tone']> | undefined
     }
   | {
@@ -148,6 +169,9 @@ type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' |
   AccessibleName &
   Omit<IconButtonVariantProps, 'variant' | 'tone'> &
   IconButtonAppearanceProps & {
+    /**
+     * A single decorative icon element. Hide it from assistive technology with `aria-hidden`.
+     */
     children: React.ReactElement
   }
 
@@ -155,8 +179,7 @@ type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' |
  * An icon-only command button that requires a single icon element and an accessible name.
  * Renders a `<button>` element.
  *
- * Defaults to `type="button"`, `variant="default"`, and `size="md"`. Requires `aria-label` or
- * `aria-labelledby`.
+ * Requires `aria-label` or `aria-labelledby`.
  *
  * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
  */

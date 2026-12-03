@@ -28,9 +28,15 @@ type AutocompleteGroupedProps<Items extends readonly { items: readonly unknown[]
   AutocompleteProps<Items[number]['items'][number]>,
   'items'
 > & {
+  /**
+   * Groups of items to display in the list, each with its own `items` array.
+   */
   items: Items
 }
 type AutocompleteFlatProps<ItemValue> = Omit<AutocompleteProps<ItemValue>, 'items'> & {
+  /**
+   * The items to display in the list.
+   */
   items?: readonly ItemValue[]
 }
 
@@ -58,6 +64,10 @@ type AutocompleteValueProps = BaseAutocomplete.Value.Props
 type AutocompleteRowProps = BaseAutocomplete.Row.Props
 
 type AutocompleteGroupProps<Value = unknown> = Omit<BaseAutocomplete.Group.Props, 'items'> & {
+  /**
+   * The items rendered within this group.
+   * Child `AutocompleteCollection` components use these items.
+   */
   items?: readonly Value[]
 }
 
@@ -69,6 +79,9 @@ type AutocompleteCollectionProps<Value = unknown> = Omit<
   BaseAutocomplete.Collection.Props,
   'children'
 > & {
+  /**
+   * Renders each item of the surrounding group or list.
+   */
   children: (item: Value, index: number) => React.ReactNode
 }
 
@@ -101,6 +114,11 @@ const autocompleteInputGroupVariants = cva(
   [textControlGroupClassName, 'group/autocomplete items-center gap-0.5'],
   {
     variants: {
+      /**
+       * The height, padding, and corner radius of the group.
+       * Pass the same size to the input and controls inside it.
+       * @default 'medium'
+       */
       size: {
         small: 'min-h-6 rounded-md px-1',
         medium: 'min-h-8 rounded-lg px-2',
@@ -141,6 +159,11 @@ const autocompleteInputVariants = cva(
   {
     variants: {
       // Vertical padding fills the group's min height exactly, so the group never grows past it.
+      /**
+       * The vertical padding and type scale of the input.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
         small: 'py-0.75 system-xs-regular',
         medium: 'py-1.75 system-sm-regular',
@@ -184,6 +207,11 @@ const autocompleteControlVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The size of the button.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
         small: 'size-4',
         medium: 'size-5',
@@ -271,7 +299,22 @@ function AutocompleteIcon({ className, children, ...props }: AutocompleteIconPro
 const AutocompletePortal = BaseAutocomplete.Portal
 type AutocompletePortalProps = BaseAutocomplete.Portal.Props
 
-type AutocompletePositionerProps = BaseAutocomplete.Positioner.Props
+type AutocompletePositionerProps = Omit<
+  BaseAutocomplete.Positioner.Props,
+  'align' | 'sideOffset'
+> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: BaseAutocomplete.Positioner.Props['align']
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 4
+   */
+  sideOffset?: BaseAutocomplete.Positioner.Props['sideOffset']
+}
 
 function AutocompletePositioner({
   className,
@@ -307,6 +350,9 @@ function AutocompletePopup({ className, ...props }: AutocompletePopupProps) {
 }
 
 type AutocompleteListProps<Value = unknown> = Omit<BaseAutocomplete.List.Props, 'children'> & {
+  /**
+   * The list content, or a function that renders each item.
+   */
   children?: React.ReactNode | ((item: Value, index: number) => React.ReactNode)
 }
 
@@ -320,6 +366,9 @@ function AutocompleteList<Value = unknown>({ className, ...props }: Autocomplete
 }
 
 type AutocompleteItemProps<Value = unknown> = Omit<BaseAutocomplete.Item.Props, 'value'> & {
+  /**
+   * A unique value that identifies this item.
+   */
   value?: Value
 }
 

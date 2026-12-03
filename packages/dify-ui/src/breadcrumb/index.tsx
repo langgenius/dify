@@ -7,8 +7,22 @@ import { mergeProps } from '../merge-props'
 import { useRender } from '../use-render'
 
 type BreadcrumbName =
-  | { 'aria-label': string; 'aria-labelledby'?: never }
-  | { 'aria-label'?: never; 'aria-labelledby': string }
+  | {
+      /**
+       * Names the navigation landmark for assistive technology.
+       * Pass either this or `aria-labelledby`.
+       */
+      'aria-label': string
+      'aria-labelledby'?: never
+    }
+  | {
+      'aria-label'?: never
+      /**
+       * Identifies the element that names the navigation landmark.
+       * Pass either this or `aria-label`.
+       */
+      'aria-labelledby': string
+    }
 
 type BreadcrumbProps = Omit<React.ComponentProps<'nav'>, 'aria-label' | 'aria-labelledby'> &
   BreadcrumbName
@@ -16,7 +30,13 @@ type BreadcrumbListProps = React.ComponentProps<'ol'>
 type BreadcrumbItemProps = React.ComponentProps<'li'>
 type BreadcrumbLinkProps = useRender.ComponentProps<'a'>
 type BreadcrumbPageProps = React.ComponentProps<'span'>
-type BreadcrumbSeparatorProps = React.ComponentProps<'li'>
+type BreadcrumbSeparatorProps = React.ComponentProps<'li'> & {
+  /**
+   * The separator content.
+   * @default '/'
+   */
+  children?: React.ReactNode
+}
 
 /**
  * A navigation landmark displaying the current page's location within a hierarchy.
