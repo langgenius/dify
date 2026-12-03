@@ -1,4 +1,4 @@
-import { expandDataTransferItems, matchesAccept } from '../utils'
+import { expandDataTransferItems, extractDroppedFiles, matchesAccept } from '../utils'
 
 const file = (name: string, type = '') => new File(['x'], name, { type })
 
@@ -50,6 +50,55 @@ describe('matchesAccept', () => {
     ['photo.png', 'image/png', '.csv, text/csv', false],
   ])('%s (%s) against %o is %s', (name, type, accept, expected) => {
     expect(matchesAccept(file(name, type), accept)).toBe(expected)
+  })
+})
+
+describe('extractDroppedFiles', () => {
+  it('skips dropped directories while keeping loose files', () => {
+    const loose = file('readme.md', 'text/markdown')
+    const dataTransfer = {
+      files: [file('docs'), loose],
+      items: [
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => directoryEntry('docs', []),
+          getAsFile: () => file('docs'),
+        },
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => fileEntry(loose),
+          getAsFile: () => loose,
+        },
+      ],
+    } as unknown as DataTransfer
+
+    expect(extractDroppedFiles(dataTransfer)).toEqual([loose])
+  })
+
+  it('returns an empty list when only directories are dropped', () => {
+    const dataTransfer = {
+      files: [file('docs')],
+      items: [
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => directoryEntry('docs', []),
+          getAsFile: () => file('docs'),
+        },
+      ],
+    } as unknown as DataTransfer
+
+    expect(extractDroppedFiles(dataTransfer)).toEqual([])
+  })
+
+  it('falls back to dataTransfer.files when items or webkitGetAsEntry are unavailable', () => {
+    const loose = file('data.csv', 'text/csv')
+    expect(extractDroppedFiles({ files: [loose] } as unknown as DataTransfer)).toEqual([loose])
+    expect(
+      extractDroppedFiles({
+        files: [loose],
+        items: [{ kind: 'file' }],
+      } as unknown as DataTransfer),
+    ).toEqual([loose])
   })
 })
 

@@ -2,11 +2,11 @@
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 
 export type Props = Readonly<{
   file: File | undefined
@@ -44,7 +44,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
                 {t(($) => $['batchModal.csvUploadTitle'], { ns: 'appAnnotation' })}
                 <FileDropTrigger
                   aria-describedby={describedBy}
-                  className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent"
                 >
                   {t(($) => $['batchModal.browse'], { ns: 'appAnnotation' })}
                 </FileDropTrigger>

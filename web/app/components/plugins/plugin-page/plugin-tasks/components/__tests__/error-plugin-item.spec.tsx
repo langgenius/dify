@@ -115,19 +115,28 @@ describe('ErrorPluginItem', () => {
       'github',
       'plugin.task.installFromGithub',
     ],
-    [PluginSource.local, 'my-github-plugin', 'unknown', null],
-    [PluginSource.debugging, 'remote-plugin', 'unknown', null],
   ] as const)(
     'derives the error and retry action from %s, not the id %s',
     (source, plugin_id, message, action) => {
       renderError({ source, plugin_id })
       expect(screen.getByText('Test Plugin')).toBeInTheDocument()
       expect(screen.getByText(`plugin.task.errorMsg.${message}`)).toBeInTheDocument()
-      if (action) expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
-      else
-        expect(
-          screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
-        ).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
+    },
+  )
+
+  it.each([
+    [PluginSource.local, 'my-github-plugin'],
+    [PluginSource.debugging, 'remote-plugin'],
+  ] as const)(
+    'shows the unknown error without a retry action for %s, not the id %s',
+    (source, plugin_id) => {
+      renderError({ source, plugin_id })
+      expect(screen.getByText('Test Plugin')).toBeInTheDocument()
+      expect(screen.getByText('plugin.task.errorMsg.unknown')).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
+      ).not.toBeInTheDocument()
     },
   )
 

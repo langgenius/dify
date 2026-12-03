@@ -99,6 +99,19 @@ def redis_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[ext_redis
 
 
 @pytest.fixture
+def hosted_moderation_quota(
+    redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
+) -> MagicMock:
+    """Run hosted RPM admission through the real Redis wrapper; accept requests unless the test denies them."""
+    from extensions.application_services import moderation
+
+    redis, commands = redis_transport
+    monkeypatch.setattr(moderation, "redis_client", redis)
+    commands.return_value = 0
+    return commands
+
+
+@pytest.fixture
 def tenant_queue_commands(
     redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
 ) -> MagicMock:

@@ -188,6 +188,12 @@ Explain the concrete reason after `--`: which external contract, lifecycle, or r
 
 `reportUnusedDisableDirectives` runs at `error` repository-wide. Remove an exception when the finding no longer exists. Keep both checks active: a described disable may still be unused, and a used disable may still lack a reason.
 
+Additional suppression guardrails enforced in `packages/tooling/lint.config.ts` and CI:
+
+- **Inline disable allowlist (`dify/no-restricted-disable`)**: Only the explicitly allowlisted rules in `packages/tooling/lint.config.ts` (25 base rules plus 2 test-only rules in test overrides) may be suppressed inline, with rule-specific remediation hints for commonly mis-disabled rules. The meta-governance rules (`dify/no-restricted-disable`, `dify/no-file-wide-disable`, `dify/require-disable-directive-description`, and `unicorn/no-abusive-eslint-disable`) are hardcoded as permanently un-disableable regardless of allowlist configuration.
+- **Production `@ts-expect-error` ban (`typescript/ban-ts-comment`)**: `@ts-expect-error`, `@ts-ignore`, and `@ts-nocheck` are forbidden in production code. `@ts-expect-error` is permitted only with a description of at least 10 characters in test and type-contract files (`**/*.{spec,test,test-d}.*`, `**/__tests__/**`, `web/test/**`, `packages/**/test/**`, `cli/test/**`, and `sdks/nodejs-client/tests/**`).
+- **PR-diff inline suppression audit**: `packages/tooling/scripts/audit-inline-suppressions.ts` runs in the `TS Common` workflow job on pull requests to surface any newly added `oxlint-disable*`, `eslint-disable*`, `@ts-expect-error`, `@ts-ignore`, or `@ts-nocheck` directives as GitHub Actions notices and a step summary table.
+
 ### Handwritten HTTP Calls
 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:

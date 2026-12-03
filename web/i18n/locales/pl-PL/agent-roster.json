@@ -135,6 +135,7 @@
   "external.overview.connectedBy": "Osoba łącząca",
   "external.overview.connection": "Połączenie",
   "external.overview.createApp": "Utwórz aplikację",
+  "external.overview.createAppDisabled": "Ten agent jest wyłączony. Włącz go, aby utworzyć aplikację.",
   "external.overview.defaultInputFormats": "Domyślne formaty wejściowe",
   "external.overview.defaultInputFormatsHint": "Zadeklarowane przez agenta. Poszczególne umiejętności mogą obsługiwać różne formaty.",
   "external.overview.defaultOutputFormats": "Domyślne formaty wyjściowe",

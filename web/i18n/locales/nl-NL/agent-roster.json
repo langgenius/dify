@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "Verbonden door",
   "external.overview.connection": "Verbinding",
   "external.overview.createApp": "App maken",
+  "external.overview.createAppDisabled": "Deze agent is uitgeschakeld. Schakel deze in om een app te maken.",
   "external.overview.defaultInputFormats": "Standaardinvoerformaten",
   "external.overview.defaultInputFormatsHint": "Verklaard door de agent. Afzonderlijke vaardigheden kunnen verschillende formaten ondersteunen.",
   "external.overview.defaultOutputFormats": "Standaarduitvoerformaten",

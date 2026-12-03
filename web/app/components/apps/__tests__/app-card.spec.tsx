@@ -675,12 +675,11 @@ describe('AppCard', () => {
   })
 
   it.each([
-    { permissions: [AppACLPermission.Edit], workspace: [], allowed: true },
-    { permissions: [AppACLPermission.ViewLayout], workspace: ['app.tag.manage'], allowed: true },
-    { permissions: [AppACLPermission.ViewLayout], workspace: [], allowed: false },
+    { permissions: [AppACLPermission.Edit], workspace: [] },
+    { permissions: [AppACLPermission.ViewLayout], workspace: ['app.tag.manage'] },
   ])(
-    'binds tags only with app edit or workspace tag permission: %j',
-    async ({ permissions, workspace, allowed }) => {
+    'binds tags with app edit or workspace tag permission: %j',
+    async ({ permissions, workspace }) => {
       const user = userEvent.setup()
       mockConsoleState.workspacePermissionKeys = workspace
       render(
@@ -690,15 +689,7 @@ describe('AppCard', () => {
           app={createMockApp({ maintainer: 'another-user', permission_keys: permissions })}
         />,
       )
-      const trigger = screen.getByRole('combobox')
-      if (!allowed) {
-        expect(trigger).toBeDisabled()
-        await user.click(trigger)
-        expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-        expect(api.bind).not.toHaveBeenCalled()
-        return
-      }
-      await user.click(trigger)
+      await user.click(screen.getByRole('combobox'))
       await user.click(await screen.findByRole('option', { name: 'Tag 1' }))
       await user.keyboard('{Escape}')
       await waitFor(() => expect(api.bind).toHaveBeenCalledOnce())
@@ -708,6 +699,26 @@ describe('AppCard', () => {
       expect(mockPush).not.toHaveBeenCalled()
     },
   )
+
+  it('disables tag binding without app edit or workspace tag permission', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.workspacePermissionKeys = []
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          maintainer: 'another-user',
+          permission_keys: [AppACLPermission.ViewLayout],
+        })}
+      />,
+    )
+    const trigger = screen.getByRole('combobox')
+    expect(trigger).toBeDisabled()
+    await user.click(trigger)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(api.bind).not.toHaveBeenCalled()
+  })
 
   it('refreshes selected tag names from the shared tag query', async () => {
     const app = createMockApp({ tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' }] })
@@ -843,22 +854,30 @@ describe('AppCard', () => {
     },
   )
 
-  it.each(['chat', 'workflow', 'advanced-chat'] as const)(
-    'downloads the %s DSL and checks environment variables only for workflow modes',
+  async function expectExportAppDsl(mode: 'chat' | 'workflow' | 'advanced-chat') {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
+    await chooseAction(user, 'app.exportApp')
+    await waitFor(() => expect(downloads).toHaveLength(1))
+    expect(downloads[0]!.filename).toBe('Test App.yml')
+    expect(await downloads[0]!.blob.text()).toBe('kind: app')
+    expect(api.export).toHaveBeenCalledWith({
+      params: { app_id: mockApp.id },
+      query: { include_secret: false },
+    })
+  }
+
+  it('downloads the chat DSL without checking environment variables', async () => {
+    await expectExportAppDsl('chat')
+    expect(api.env).not.toHaveBeenCalled()
+  })
+
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'downloads the %s DSL and checks environment variables',
     async (mode) => {
-      const user = userEvent.setup()
-      const downloads = captureDownloads()
-      render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
-      await chooseAction(user, 'app.exportApp')
-      await waitFor(() => expect(downloads).toHaveLength(1))
-      expect(downloads[0]!.filename).toBe('Test App.yml')
-      expect(await downloads[0]!.blob.text()).toBe('kind: app')
-      expect(api.export).toHaveBeenCalledWith({
-        params: { app_id: mockApp.id },
-        query: { include_secret: false },
-      })
-      if (mode === 'chat') expect(api.env).not.toHaveBeenCalled()
-      else expect(api.env).toHaveBeenCalledWith({ params: { app_id: mockApp.id } })
+      await expectExportAppDsl(mode)
+      expect(api.env).toHaveBeenCalledWith({ params: { app_id: mockApp.id } })
     },
   )
 
@@ -967,7 +986,7 @@ describe('AppCard', () => {
     expect(api.export).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('waits for webapp access before exposing Explore: %s', async (result) => {
+  async function resolveWebappAccessInOpenMenu(result: boolean) {
     const user = userEvent.setup()
     const pending = createDeferred<{ result: boolean }>()
     mockWebappAuthEnabled = true
@@ -978,10 +997,16 @@ describe('AppCard', () => {
     expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
     await waitFor(() => expect(api.access).toHaveBeenCalledWith(mockApp.id, true))
     await act(async () => pending.resolve({ result }))
-    if (result)
-      expect(await screen.findByRole('menuitem', { name: 'app.openInExplore' })).toBeInTheDocument()
-    else
-      expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
+  }
+
+  it('exposes Explore after webapp access resolves to true', async () => {
+    await resolveWebappAccessInOpenMenu(true)
+    expect(await screen.findByRole('menuitem', { name: 'app.openInExplore' })).toBeInTheDocument()
+  })
+
+  it('keeps Explore hidden after webapp access resolves to false', async () => {
+    await resolveWebappAccessInOpenMenu(false)
+    expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
   })
 
   it('shows the publish requirement for a workflow even while webapp access is pending', async () => {

@@ -5,9 +5,10 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -25,6 +26,7 @@ const CAROUSEL_OPTIONS = {
     !(event.target instanceof Element && event.target.closest('[data-carousel-control]')),
 } satisfies NonNullable<ComponentProps<typeof Carousel>['opts']>
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+const getFalseSnapshot = () => false
 
 type CarouselApi = ReturnType<typeof useCarousel>['api']
 
@@ -214,12 +216,62 @@ export function Banner({ banners }: BannerProps) {
     select: (data) => data.profile,
   })
   const [api, setApi] = useState<CarouselApi>()
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [isRotationEnabled, setIsRotationEnabled] = useState(false)
-  const isRotationEnabledRef = useRef(false)
+  const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY, {})
+  const [prevPrefersReducedMotion, setPrevPrefersReducedMotion] = useState(prefersReducedMotion)
+  const [explicitRotationEnabled, setExplicitRotationEnabled] = useState<boolean | null>(null)
+  if (prevPrefersReducedMotion !== prefersReducedMotion) {
+    setPrevPrefersReducedMotion(prefersReducedMotion)
+    if (prefersReducedMotion && explicitRotationEnabled !== false) setExplicitRotationEnabled(null)
+  }
+  const isRotationEnabled = explicitRotationEnabled ?? !prefersReducedMotion
+  const isRotationEnabledRef = useRef(isRotationEnabled)
   const isPointerInsideRef = useRef(false)
   const isPointerActivationRef = useRef(false)
-  const hasExplicitRotationPreferenceRef = useRef(false)
+  const autoplayStore = useMemo(() => {
+    if (!api || banners.length <= 1) {
+      return {
+        subscribe: () => () => {},
+        getSnapshot: getFalseSnapshot,
+      }
+    }
+
+    let playing = Boolean(api.plugins().autoplay?.isPlaying())
+    return {
+      subscribe: (onStoreChange: () => void) => {
+        const handlePlay = () => {
+          playing = isRotationEnabledRef.current && !isPointerInsideRef.current
+          onStoreChange()
+        }
+        const handleStop = () => {
+          playing = false
+          onStoreChange()
+        }
+        const handleReInit = () => {
+          playing = Boolean(api.plugins().autoplay?.isPlaying())
+          onStoreChange()
+        }
+        api.on('autoplay:play', handlePlay)
+        api.on('autoplay:stop', handleStop)
+        api.on('reInit', handleReInit)
+        const currentPlaying = Boolean(api.plugins().autoplay?.isPlaying())
+        if (playing !== currentPlaying) {
+          playing = currentPlaying
+          onStoreChange()
+        }
+        return () => {
+          api.off('autoplay:play', handlePlay)
+          api.off('autoplay:stop', handleStop)
+          api.off('reInit', handleReInit)
+        }
+      },
+      getSnapshot: () => playing,
+    }
+  }, [api, banners.length])
+  const isPlaying = useSyncExternalStore(
+    autoplayStore.subscribe,
+    autoplayStore.getSnapshot,
+    getFalseSnapshot,
+  )
   const [carouselPlugins] = useState(() => [
     Carousel.Plugin.Fade(),
     Carousel.Plugin.Autoplay({
@@ -233,9 +285,8 @@ export function Banner({ banners }: BannerProps) {
 
   const toggleRotation = () => {
     const nextRotationEnabled = !isRotationEnabledRef.current
-    hasExplicitRotationPreferenceRef.current = true
     isRotationEnabledRef.current = nextRotationEnabled
-    setIsRotationEnabled(nextRotationEnabled)
+    setExplicitRotationEnabled(nextRotationEnabled)
     setAutoplayPlaying(api, nextRotationEnabled && !isPointerInsideRef.current)
   }
 
@@ -244,11 +295,13 @@ export function Banner({ banners }: BannerProps) {
       return
     if (isPointerActivationRef.current) return
 
-    hasExplicitRotationPreferenceRef.current = true
-    if (!isRotationEnabledRef.current) return
+    if (!isRotationEnabledRef.current) {
+      setExplicitRotationEnabled(false)
+      return
+    }
 
     isRotationEnabledRef.current = false
-    setIsRotationEnabled(false)
+    setExplicitRotationEnabled(false)
     setAutoplayPlaying(api, false)
   }
 
@@ -278,6 +331,7 @@ export function Banner({ banners }: BannerProps) {
   }
 
   useEffect(() => {
+    isRotationEnabledRef.current = isRotationEnabled
     if (!api || banners.length <= 1) return
 
     const autoplay = api.plugins().autoplay
@@ -287,45 +341,18 @@ export function Banner({ banners }: BannerProps) {
       setAutoplayPlaying(api, isRotationEnabledRef.current && !isPointerInsideRef.current)
     }
     const handleAutoplayPlay = () => {
-      if (!isRotationEnabledRef.current || isPointerInsideRef.current) {
-        autoplay.stop()
-        return
-      }
-      setIsPlaying(true)
-    }
-    const handleAutoplayStop = () => setIsPlaying(false)
-    const handleReInit = () => {
-      syncPlaybackToIntent()
-      setIsPlaying(autoplay.isPlaying())
-    }
-    const reducedMotionQuery = window.matchMedia(REDUCED_MOTION_QUERY)
-    const applyMotionPreference = () => {
-      if (reducedMotionQuery.matches) {
-        isRotationEnabledRef.current = false
-        setIsRotationEnabled(false)
-      } else if (!hasExplicitRotationPreferenceRef.current) {
-        isRotationEnabledRef.current = true
-        setIsRotationEnabled(true)
-      }
-      syncPlaybackToIntent()
+      if (!isRotationEnabledRef.current || isPointerInsideRef.current) autoplay.stop()
     }
 
     api.on('autoplay:play', handleAutoplayPlay)
-    api.on('autoplay:stop', handleAutoplayStop)
-    api.on('reInit', handleReInit)
-    reducedMotionQuery.addEventListener('change', applyMotionPreference)
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Embla owns this external playback state.
-    setIsPlaying(autoplay.isPlaying())
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- The initial playback state follows the external reduced-motion preference.
-    applyMotionPreference()
+    api.on('reInit', syncPlaybackToIntent)
+    syncPlaybackToIntent()
 
     return () => {
       api.off('autoplay:play', handleAutoplayPlay)
-      api.off('autoplay:stop', handleAutoplayStop)
-      api.off('reInit', handleReInit)
-      reducedMotionQuery.removeEventListener('change', applyMotionPreference)
+      api.off('reInit', syncPlaybackToIntent)
     }
-  }, [api, banners.length])
+  }, [api, banners.length, isRotationEnabled])
 
   if (banners.length === 0) return null
 

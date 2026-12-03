@@ -270,29 +270,39 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   const nodeMetaType = getNodeCatalogType(data)
   const isSupportSingleRun = canRunBySingle(data.type, isChildNode)
 
-  const hasClickRunning = useRef(false)
+  const [hasClickRunning, setHasClickRunning] = useState(
+    () => data._singleRunningStatus === NodeRunningStatus.Running,
+  )
   const [isPaused, setIsPaused] = useState(false)
+  const [prevId, setPrevId] = useState(id)
+  const [prevData, setPrevData] = useState(data)
 
-  useEffect(() => {
-    hasClickRunning.current = false
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reset pause UI when the selected node, execution status, or panel tab changes outside this component.
-    setIsPaused(false)
-  }, [id])
+  let nextHasClickRunning = hasClickRunning
+  let nextIsPaused = isPaused
 
-  useEffect(() => {
+  if (prevId !== id) {
+    setPrevId(id)
+    nextHasClickRunning = false
+    nextIsPaused = false
+  }
+
+  if (prevId !== id || prevData !== data) {
+    setPrevData(data)
     if (data._singleRunningStatus === NodeRunningStatus.Running) {
-      hasClickRunning.current = true
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reset pause UI when the selected node, execution status, or panel tab changes outside this component.
-      setIsPaused(false)
+      nextHasClickRunning = true
+      nextIsPaused = false
     } else if (
       data._isSingleRun &&
       data._singleRunningStatus === undefined &&
-      hasClickRunning.current
+      nextHasClickRunning
     ) {
-      setIsPaused(true)
-      hasClickRunning.current = false
+      nextIsPaused = true
+      nextHasClickRunning = false
     }
-  }, [data])
+  }
+
+  if (nextHasClickRunning !== hasClickRunning) setHasClickRunning(nextHasClickRunning)
+  if (nextIsPaused !== isPaused) setIsPaused(nextIsPaused)
 
   const updateNodeRunningStatus = useCallback(
     (status: NodeRunningStatus) => {
@@ -352,10 +362,11 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     onCompleted: completeExternalRun,
   })
 
-  useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reset pause UI when the selected node, execution status, or panel tab changes outside this component.
+  const [prevTabType, setPrevTabType] = useState(tabType)
+  if (prevTabType !== tabType) {
+    setPrevTabType(tabType)
     setIsPaused(false)
-  }, [tabType])
+  }
 
   useEffect(() => {
     if (pendingNodePanelFocusId !== id || !containerRef.current) return

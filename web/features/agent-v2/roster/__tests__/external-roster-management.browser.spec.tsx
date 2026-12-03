@@ -94,40 +94,52 @@ it('loads permitted reference links only after the reference popup opens', async
   })
 })
 
-it.each(['editor', 'normal'] as const)(
-  'restricts %s management while routing only to the permitted surface',
-  async (role) => {
-    await setup({ role })
-    await expect
-      .element(page.getByRole('button', { name: 'Connect external agent', exact: true }))
-      .not.toBeInTheDocument()
-    await expect
-      .element(page.getByRole('button', { name: /More actions for/ }))
-      .not.toBeInTheDocument()
-    await expect
-      .element(
-        card('Contract Review Agent').getByRole('link', {
-          name: 'Contract Review Agent',
-          exact: true,
-        }),
-      )
-      .toHaveAttribute(
-        'href',
-        `/external-agent/${createExternalAgentAsset().id}/${role === 'normal' ? 'monitoring' : 'overview'}`,
-      )
-    if (role === 'normal')
-      await expect
-        .element(
-          card('Contract Review Agent').getByRole('button', {
-            name: 'Apps using Contract Review Agent',
-            exact: true,
-          }),
-        )
-        .not.toBeInTheDocument()
-    expect(requests.detail).not.toHaveBeenCalled()
-    expect(requests.references).not.toHaveBeenCalled()
-  },
-)
+async function expectRestrictedRoleManagement(role: 'editor' | 'normal') {
+  await setup({ role })
+  await expect
+    .element(page.getByRole('button', { name: 'Connect external agent', exact: true }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('button', { name: /More actions for/ }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(
+      card('Contract Review Agent').getByRole('link', {
+        name: 'Contract Review Agent',
+        exact: true,
+      }),
+    )
+    .toHaveAttribute(
+      'href',
+      `/external-agent/${createExternalAgentAsset().id}/${role === 'normal' ? 'monitoring' : 'overview'}`,
+    )
+  expect(requests.detail).not.toHaveBeenCalled()
+  expect(requests.references).not.toHaveBeenCalled()
+}
+
+it('restricts editor management while routing only to overview', async () => {
+  await expectRestrictedRoleManagement('editor')
+  await expect
+    .element(
+      card('Contract Review Agent').getByRole('button', {
+        name: 'Apps using Contract Review Agent',
+        exact: true,
+      }),
+    )
+    .toBeVisible()
+})
+
+it('restricts normal management while routing only to monitoring', async () => {
+  await expectRestrictedRoleManagement('normal')
+  await expect
+    .element(
+      card('Contract Review Agent').getByRole('button', {
+        name: 'Apps using Contract Review Agent',
+        exact: true,
+      }),
+    )
+    .not.toBeInTheDocument()
+})
 
 it('keeps asset management available when execution is disabled but blocks new connections', async () => {
   requests.capabilities.mockResolvedValue(createExternalAgentCapabilities({ enabled: false }))

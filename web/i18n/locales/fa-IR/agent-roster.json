@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "متصل‌شده توسط",
   "external.overview.connection": "اتصال",
   "external.overview.createApp": "ایجاد برنامه",
+  "external.overview.createAppDisabled": "این عامل غیرفعال است. برای ایجاد برنامه آن را فعال کنید.",
   "external.overview.defaultInputFormats": "قالب‌های ورودی پیش‌فرض",
   "external.overview.defaultInputFormatsHint": "توسط عامل اعلام شده‌اند. مهارت‌های مجزا ممکن است از قالب‌های متفاوتی پشتیبانی کنند.",
   "external.overview.defaultOutputFormats": "قالب‌های خروجی پیش‌فرض",

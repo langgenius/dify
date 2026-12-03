@@ -697,6 +697,95 @@ const coreTypeAwareTypeScriptRules = {
   'typescript/switch-exhaustiveness-check': 'error',
 } satisfies NonNullable<OxlintConfig['rules']>
 
+const allowedInlineDisableRules = [
+  'antfu/no-top-level-await',
+  'better-tailwindcss/enforce-logical-properties',
+  'dify/no-always-open-overlay',
+  'dify/no-query-data-type-parameters',
+  'dify/no-raw-reactflow-graph-write',
+  'dify/require-i18n-namespace',
+  'dify/require-title-for-truncated-text',
+  'eslint-react/set-state-in-effect',
+  'eslint/no-alert',
+  'jsx-a11y/click-events-have-key-events',
+  'jsx-a11y/no-autofocus',
+  'jsx-a11y/no-noninteractive-element-interactions',
+  'jsx-a11y/no-static-element-interactions',
+  'no-barrel-files/no-barrel-files',
+  'no-console',
+  'no-restricted-globals',
+  'no-restricted-imports',
+  'no-restricted-properties',
+  'no-template-curly-in-string',
+  'react/no-array-index-key',
+  'react/no-clone-element',
+  'shadcn/no-restyle',
+  'typescript/consistent-type-definitions',
+  'typescript/no-deprecated',
+  'typescript/only-throw-error',
+]
+
+const testAllowedInlineDisableRules = [
+  ...allowedInlineDisableRules,
+  'typescript/prefer-promise-reject-errors',
+  'unicorn/error-message',
+]
+
+const restrictedDisableHints: Record<string, string> = {
+  'react/exhaustive-deps':
+    'Fix the dependency array, derive values during render, or extract a non-reactive callback with useEffectEvent.',
+  'react/rules-of-hooks':
+    'Call React hooks unconditionally at the top level of components or custom hooks.',
+  'eslint-react/no-context-provider':
+    'Use <Context value={...}> for React 19 contexts or <ContextSelectorProvider> from @/context/selector-provider for use-context-selector contexts.',
+  'eslint-react/use-state':
+    'Destructure useState as [value, setValue] or name non-tuple controller hooks without the use*State suffix.',
+  'jsx-a11y/no-redundant-roles':
+    'This rule is already disabled at config level for web/ in packages/tooling/lint.config.ts.',
+  'typescript/no-explicit-any':
+    'Use unknown, generics, or a narrow domain type instead of suppressing any inline.',
+  'typescript/no-floating-promises':
+    'Await the promise, return it, or mark an intentional fire-and-forget call with void.',
+  'typescript/no-misused-promises':
+    'Wrap async event handlers or return void explicitly instead of suppressing inline.',
+  'typescript/ban-ts-comment':
+    'Production code forbids @ts-expect-error/@ts-ignore; fix the underlying type or add a runtime type guard.',
+  'vitest/no-conditional-expect':
+    'Split conditional assertions into dedicated test cases, assert preconditions unconditionally before narrowing, or use expect(...).rejects / toThrow instead of try/catch expect blocks.',
+  'vitest/valid-expect':
+    'Attach a synchronous rejection handler (for example, void promise.catch(() => {})) before advancing timers or triggering cleanup, then directly await expect(promise).rejects.',
+}
+
+const productionBanTsCommentRule = [
+  'error',
+  {
+    'ts-expect-error': true,
+    'ts-ignore': true,
+    'ts-nocheck': true,
+    'ts-check': false,
+  },
+] satisfies NonNullable<OxlintConfig['rules']>[string]
+
+const testBanTsCommentRule = [
+  'error',
+  {
+    'ts-expect-error': 'allow-with-description',
+    'ts-ignore': true,
+    'ts-nocheck': true,
+    'ts-check': false,
+    minimumDescriptionLength: 10,
+  },
+] satisfies NonNullable<OxlintConfig['rules']>[string]
+
+const testAndTypeContractFiles = [
+  '**/*.{spec,test,test-d}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  '**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'web/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'packages/**/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'cli/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'sdks/nodejs-client/tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+]
+
 /**
  * Oxlint equivalent of the ESLint configurations that were active before the migration.
  * Keep rules explicit so changes in upstream presets do not silently alter the lint baseline.
@@ -997,6 +1086,13 @@ export const lintConfig = {
     yoda: ['error', 'never'],
     'unicorn/no-abusive-eslint-disable': 'error',
     'dify/no-file-wide-disable': 'error',
+    'dify/no-restricted-disable': [
+      'error',
+      {
+        allow: allowedInlineDisableRules,
+        hints: restrictedDisableHints,
+      },
+    ],
     'dify/require-disable-directive-description': 'error',
     'dify/require-i18n-namespace': 'error',
     'dify/require-t-function-namespace': 'error',
@@ -1177,12 +1273,7 @@ export const lintConfig = {
             variables: true,
           },
         ],
-        'typescript/ban-ts-comment': [
-          'error',
-          {
-            'ts-expect-error': 'allow-with-description',
-          },
-        ],
+        'typescript/ban-ts-comment': productionBanTsCommentRule,
         'typescript/no-duplicate-enum-values': 'error',
         'typescript/no-dynamic-delete': 'off',
         'typescript/no-empty-object-type': [
@@ -1906,7 +1997,7 @@ export const lintConfig = {
         'jsdoc-js/require-yields-check': 'off',
         'getter-return': 'error',
         'no-setter-return': 'error',
-        'typescript/ban-ts-comment': 'error',
+        'typescript/ban-ts-comment': productionBanTsCommentRule,
         'typescript/no-duplicate-enum-values': 'error',
         'typescript/no-dynamic-delete': 'off',
         'typescript/no-empty-object-type': 'error',
@@ -2118,6 +2209,20 @@ export const lintConfig = {
       ],
       rules: {
         'dify/no-raw-reactflow-graph-write': 'error',
+      },
+    },
+    {
+      // Keep test-only inline suppressions and @ts-expect-error type-contract assertions scoped to tests.
+      files: testAndTypeContractFiles,
+      rules: {
+        'dify/no-restricted-disable': [
+          'error',
+          {
+            allow: testAllowedInlineDisableRules,
+            hints: restrictedDisableHints,
+          },
+        ],
+        'typescript/ban-ts-comment': testBanTsCommentRule,
       },
     },
   ],

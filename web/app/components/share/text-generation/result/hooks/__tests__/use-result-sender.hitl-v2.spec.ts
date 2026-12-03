@@ -19,7 +19,7 @@ import { AppSourceType, sendWorkflowMessage } from '@/service/share'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { Resolution, TransferMethod } from '@/types/app'
-import { useResultRunState as useResultRunController } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 const releaseGate = vi.hoisted(() => ({ enabled: true }))
@@ -170,7 +170,7 @@ const renderSender = ({
     )
   const hook = renderHook(
     (props: { controlRetry: number; controlSend: number }) => {
-      const state = useResultRunController({
+      const state = useResultRun({
         appId: 'app-1',
         appSourceType,
         isWorkflow,

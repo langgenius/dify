@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import type { ChatConfigContextValue, ChatContextValue } from './context'
 import { useMemo } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChatContext, ChatListContext, ChatRespondingContext, EMPTY_CHAT_LIST } from './context'
 import { useStableCallback } from './use-stable-callback'
 
@@ -78,11 +79,10 @@ export const ChatContextProvider = ({
   const normalizedChatList = chatList ?? EMPTY_CHAT_LIST
 
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <ChatContext.Provider value={configContextValue}>
+    <ContextSelectorProvider context={ChatContext} value={configContextValue}>
       <ChatRespondingContext value={isResponding}>
         <ChatListContext value={normalizedChatList}>{children}</ChatListContext>
       </ChatRespondingContext>
-    </ChatContext.Provider>
+    </ContextSelectorProvider>
   )
 }

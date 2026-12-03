@@ -91,6 +91,8 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     ),
     isPlaceholderData,
   })
+  // An empty result kept from the previous filter says nothing about the next one.
+  const isWaitingForLogs = total === undefined || (isPlaceholderData && total === 0)
   const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
   const customStart =
     effectivePeriod === 'custom' && timezone
@@ -141,7 +143,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         <RetentionUpgradeNotice />
         {showArchivedLogsNotice && <ArchivedLogsNotice />}
         {/* workflow log */}
-        {total === undefined ? (
+        {isWaitingForLogs ? (
           <LoadingPlaceholder className="h-full" />
         ) : total > 0 ? (
           <List
