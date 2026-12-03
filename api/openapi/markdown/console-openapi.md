@@ -6715,6 +6715,9 @@ Delete an API key for an app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Datasource credential created successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [DataSourceCredentialValidationFailedError](#datasourcecredentialvalidationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 429 | Too Many Requests | **application/json**: [DataSourceCredentialValidationRateLimitedError](#datasourcecredentialvalidationratelimitederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Bad Gateway | **application/json**: [DataSourceCredentialValidationUnavailableError](#datasourcecredentialvalidationunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /auth/plugin/datasource/{provider_id}/custom-client
@@ -6809,6 +6812,9 @@ Delete an API key for an app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | Datasource credential updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [DataSourceCredentialValidationFailedError](#datasourcecredentialvalidationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 429 | Too Many Requests | **application/json**: [DataSourceCredentialValidationRateLimitedError](#datasourcecredentialvalidationratelimitederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Bad Gateway | **application/json**: [DataSourceCredentialValidationUnavailableError](#datasourcecredentialvalidationunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}/update-name
@@ -27629,6 +27635,30 @@ The data-source API-key authentication provider is temporarily unavailable.
 | ---- | ---- | ----------- | -------- |
 | DataSourceApiKeyAuthProviderUnavailableError |  | The data-source API-key authentication provider is temporarily unavailable. |  |
 
+#### DataSourceCredentialValidationFailedError
+
+Failed to validate credentials. Check the credentials and try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DataSourceCredentialValidationFailedError |  | Failed to validate credentials. Check the credentials and try again. |  |
+
+#### DataSourceCredentialValidationRateLimitedError
+
+The provider rate limited credential validation. Try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DataSourceCredentialValidationRateLimitedError |  | The provider rate limited credential validation. Try again later. |  |
+
+#### DataSourceCredentialValidationUnavailableError
+
+Credential validation is temporarily unavailable. Try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DataSourceCredentialValidationUnavailableError |  | Credential validation is temporarily unavailable. Try again later. |  |
+
 #### DataSourceIntegrateIconResponse
 
 | Name | Type | Description | Required |
@@ -28113,6 +28143,13 @@ Dataset query source
 | credentials | object | Plugin-defined credential parameters. The schema is declared by the datasource provider. | Yes |
 | name | string |  | No |
 
+#### DatasourceCredentialRejectionDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| provider_message | string |  | No |
+| request_id | string |  | No |
+
 #### DatasourceCredentialResponse
 
 | Name | Type | Description | Required |
@@ -28131,6 +28168,12 @@ Dataset query source
 | credential_id | string |  | Yes |
 | credentials | object | Plugin-defined credential parameters. The schema is declared by the datasource provider. | No |
 | name | string |  | No |
+
+#### DatasourceCredentialValidationDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| request_id | string |  | No |
 
 #### DatasourceCustomClientPayload
 
