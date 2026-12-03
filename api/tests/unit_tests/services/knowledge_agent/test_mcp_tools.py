@@ -468,10 +468,15 @@ def test_search_sends_the_query_and_mode_and_cites_each_passage(harness: Harness
             },
         ],
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "retrieve_evidence"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["payload"] == KnowledgeFSRetrievalTestPayload(query="refund deadline", mode="deep", include_text=True)
+    assert harness.facade.calls == [
+        (
+            "retrieve_evidence",
+            {
+                **SCOPE,
+                "payload": KnowledgeFSRetrievalTestPayload(query="refund deadline", mode="deep", include_text=True),
+            },
+        ),
+    ]
     assert harness.events[-1]["knowledge_base_id"] == KB
 
 
@@ -531,10 +536,9 @@ def test_grep_searches_the_documents_by_default_and_returns_openable_matches(har
             {"path": "/knowledge/faq.md", "snippet": "see E-1001"},
         ]
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "grep_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001")
+    assert harness.facade.calls == [
+        ("grep_knowledge_fs", {**SCOPE, "query": KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001")}),
+    ]
 
 
 def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: Harness) -> None:
@@ -584,10 +588,9 @@ def test_browse_lists_the_documents_folder_by_default(harness: Harness) -> None:
             {"kind": "resource", "name": "handbook.md", "path": "/knowledge/handbook.md", "resourceType": "document"},
         ],
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "list_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSListQuery(path="/knowledge", limit=50)
+    assert harness.facade.calls == [
+        ("list_knowledge_fs", {**SCOPE, "query": KnowledgeFSListQuery(path="/knowledge", limit=50)}),
+    ]
 
 
 def test_browse_pages_through_a_folder(harness: Harness) -> None:
@@ -625,10 +628,9 @@ def test_read_path_returns_the_file_text_with_its_type(harness: Harness) -> None
         "contentType": "text/markdown",
         "text": "# Handbook\nBe kind.",
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "cat_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSCatQuery(path="/knowledge/handbook.md")
+    assert harness.facade.calls == [
+        ("cat_knowledge_fs", {**SCOPE, "query": KnowledgeFSCatQuery(path="/knowledge/handbook.md")}),
+    ]
 
 
 @pytest.mark.parametrize(

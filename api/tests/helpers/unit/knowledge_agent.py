@@ -10,15 +10,16 @@ import base64
 import hashlib
 import json
 import secrets
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, NoReturn, NotRequired, TypedDict, Unpack, override
+from typing import Any, NoReturn, NotRequired, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from typing_extensions import TypedDict
 
 from enums.account import TenantAccountRole
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
@@ -195,24 +196,45 @@ class RefusingCapabilityIssuer:
         raise AssertionError(f"a capability for {operation_id} was not expected")
 
 
-class _ActorArgs(TypedDict):
+class _ActorFields(TypedDict):
     tenant_id: str
     account_id: str
     control_space_id: str
 
 
-class _LogicalDocumentArgs(_ActorArgs):
+class _ActorArgs(_ActorFields, closed=True):
+    """The actor keywords accepted alongside an operation's explicit parameters."""
+
+
+class _LogicalDocumentArgs(_ActorFields, closed=True):
     cursor: str | None
     limit: NotRequired[int]
     query: NotRequired[str | None]
     status: NotRequired[KnowledgeFSDocumentDisplayStatus | None]
 
 
-class _ChunkArgs(_ActorArgs):
+class _ChunkArgs(_ActorFields, closed=True):
     document_id: str
     revision: int
     cursor: NotRequired[str | None]
     query_text: NotRequired[str | None]
+
+
+class _RecordedArgs(_ActorFields, total=False, closed=True):
+    """The call log retains exactly the keywords supplied to each facade operation."""
+
+    cursor: str | None
+    limit: int
+    query: (
+        str | KnowledgeFSListQuery | KnowledgeFSCatQuery | KnowledgeFSTidyFindingQuery | KnowledgeFSTidyScanQuery | None
+    )
+    status: KnowledgeFSDocumentDisplayStatus | None
+    document_id: str
+    revision: int
+    query_text: str | None
+    node_id: str
+    finding_id: str
+    payload: KnowledgeFSRetrievalTestPayload | KnowledgeFSTidySettingsPayload | KnowledgeFSTidyActionPayload
 
 
 class _FacadeAnswers(TypedDict, total=False):
@@ -245,13 +267,13 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
 
     def __init__(self) -> None:
         super().__init__(broker=RefusingCapabilityIssuer(), remote=UnavailableKnowledgeFSProductRemote())
-        self.calls: list[tuple[str, dict[str, object]]] = []
+        self.calls: list[tuple[str, _RecordedArgs]] = []
         self.answers: _FacadeAnswers = {}
         self.failures: dict[str, Exception] = {}
 
-    def _record(self, name: str, actor: Mapping[str, object], **details: object) -> None:
+    def _record(self, name: str, **kwargs: Unpack[_RecordedArgs]) -> None:
         """Record supplied arguments, raising the prepared failure or refusing an unprepared operation."""
-        self.calls.append((name, {**actor, **details}))
+        self.calls.append((name, kwargs))
         if name in self.failures:
             raise self.failures[name]
         if name not in self.answers:
@@ -265,94 +287,94 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
     def retrieve_evidence(
         self, *, payload: KnowledgeFSRetrievalTestPayload, **actor: Unpack[_ActorArgs]
     ) -> KnowledgeFSRetrievalTestResponse:
-        self._record("retrieve_evidence", actor, payload=payload)
+        self._record("retrieve_evidence", **actor, payload=payload)
         return self.answers["retrieve_evidence"]
 
     @override
     def grep_knowledge_fs(self, *, query: KnowledgeFSGrepQuery, **actor: Unpack[_ActorArgs]) -> KnowledgeFSGrepResponse:
-        self._record("grep_knowledge_fs", actor, query=query)
+        self._record("grep_knowledge_fs", **actor, query=query)
         return self.answers["grep_knowledge_fs"]
 
     @override
     def list_knowledge_fs(self, *, query: KnowledgeFSListQuery, **actor: Unpack[_ActorArgs]) -> KnowledgeFSListResponse:
-        self._record("list_knowledge_fs", actor, query=query)
+        self._record("list_knowledge_fs", **actor, query=query)
         return self.answers["list_knowledge_fs"]
 
     @override
     def cat_knowledge_fs(self, *, query: KnowledgeFSCatQuery, **actor: Unpack[_ActorArgs]) -> KnowledgeFSCatResponse:
-        self._record("cat_knowledge_fs", actor, query=query)
+        self._record("cat_knowledge_fs", **actor, query=query)
         return self.answers["cat_knowledge_fs"]
 
     @override
     def list_logical_documents(self, **kwargs: Unpack[_LogicalDocumentArgs]) -> KnowledgeFSLogicalDocumentListResponse:
-        self._record("list_logical_documents", kwargs)
+        self._record("list_logical_documents", **kwargs)
         return self.answers["list_logical_documents"]
 
     @override
     def get_logical_document(
         self, *, document_id: str, **actor: Unpack[_ActorArgs]
     ) -> KnowledgeFSLogicalDocumentResponse:
-        self._record("get_logical_document", actor, document_id=document_id)
+        self._record("get_logical_document", **actor, document_id=document_id)
         return self.answers["get_logical_document"]
 
     @override
     def get_document_outline(
         self, *, document_id: str, **actor: Unpack[_ActorArgs]
     ) -> KnowledgeFSDocumentOutlineResponse:
-        self._record("get_document_outline", actor, document_id=document_id)
+        self._record("get_document_outline", **actor, document_id=document_id)
         return self.answers["get_document_outline"]
 
     @override
     def list_document_chunks(self, **kwargs: Unpack[_ChunkArgs]) -> KnowledgeFSDocumentChunkListResponse:
-        self._record("list_document_chunks", kwargs)
+        self._record("list_document_chunks", **kwargs)
         return self.answers["list_document_chunks"]
 
     @override
     def open_knowledge_fs_node(self, *, node_id: str, **actor: Unpack[_ActorArgs]) -> JsonValue:
-        self._record("open_knowledge_fs_node", actor, node_id=node_id)
+        self._record("open_knowledge_fs_node", **actor, node_id=node_id)
         return self.answers["open_knowledge_fs_node"]
 
     @override
     def get_tidy_settings(self, **actor: Unpack[_ActorArgs]) -> KnowledgeFSTidySettingsResponse:
-        self._record("get_tidy_settings", actor)
+        self._record("get_tidy_settings", **actor)
         return self.answers["get_tidy_settings"]
 
     @override
     def update_tidy_settings(
         self, *, payload: KnowledgeFSTidySettingsPayload, **actor: Unpack[_ActorArgs]
     ) -> KnowledgeFSTidySettingsResponse:
-        self._record("update_tidy_settings", actor, payload=payload)
+        self._record("update_tidy_settings", **actor, payload=payload)
         return self.answers["update_tidy_settings"]
 
     @override
     def get_tidy_summary(self, **actor: Unpack[_ActorArgs]) -> KnowledgeFSTidySummaryResponse:
-        self._record("get_tidy_summary", actor)
+        self._record("get_tidy_summary", **actor)
         return self.answers["get_tidy_summary"]
 
     @override
     def list_tidy_findings(
         self, *, query: KnowledgeFSTidyFindingQuery, **actor: Unpack[_ActorArgs]
     ) -> KnowledgeFSTidyFindingListResponse:
-        self._record("list_tidy_findings", actor, query=query)
+        self._record("list_tidy_findings", **actor, query=query)
         return self.answers["list_tidy_findings"]
 
     @override
     def list_tidy_scans(
         self, *, query: KnowledgeFSTidyScanQuery, **actor: Unpack[_ActorArgs]
     ) -> KnowledgeFSTidyScanListResponse:
-        self._record("list_tidy_scans", actor, query=query)
+        self._record("list_tidy_scans", **actor, query=query)
         return self.answers["list_tidy_scans"]
 
     @override
     def act_on_tidy_finding(
         self, *, finding_id: str, payload: KnowledgeFSTidyActionPayload, **actor: Unpack[_ActorArgs]
     ) -> KnowledgeFSTidyFindingResponse:
-        self._record("act_on_tidy_finding", actor, finding_id=finding_id, payload=payload)
+        self._record("act_on_tidy_finding", **actor, finding_id=finding_id, payload=payload)
         return self.answers["act_on_tidy_finding"]
 
     @override
     def retry_tidy_scans(self, **actor: Unpack[_ActorArgs]) -> KnowledgeFSTidyRetryResponse:
-        self._record("retry_tidy_scans", actor)
+        self._record("retry_tidy_scans", **actor)
         return self.answers["retry_tidy_scans"]
 
 
