@@ -186,3 +186,26 @@ it('enforces native Vitest correctness rules while allowing helper assertions, t
     test.close()
   }
 })
+
+it('allows node:test imports in openapi-content-mapper mjs suites while enforcing vitest/no-import-node-test elsewhere', () => {
+  const test = fixture()
+  try {
+    const source = "import { test } from 'node:test'\ntest('ok', () => {})\n"
+    expect(test.lint(source, 'web/app/node-test.spec.ts').diagnostics.map((d) => d.code)).toEqual([
+      'vitest(no-import-node-test)',
+    ])
+    expect(
+      test
+        .lint(source, 'packages/openapi-content-mapper/src/node-test.test.mjs')
+        .diagnostics.map((d) => d.code),
+    ).toEqual(['vitest(no-import-node-test)'])
+    for (const file of [
+      'packages/openapi-content-mapper/test/example.test.mjs',
+      'packages/openapi-content-mapper/integration/example.test.mjs',
+    ]) {
+      expect(test.lint(source, file).diagnostics).toEqual([])
+    }
+  } finally {
+    test.close()
+  }
+})

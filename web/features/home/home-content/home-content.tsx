@@ -484,7 +484,6 @@ export function HomeContent() {
             {searchFilteredList.length > 0 ? (
               <ul
                 // Safari drops list semantics from grid lists after preflight removes markers.
-                // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Restore Safari list semantics.
                 role="list"
                 className={cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
               >
