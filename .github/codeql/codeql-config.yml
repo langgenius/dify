@@ -1,0 +1,7 @@
+name: Dify CodeQL config
+
+# Test suites and Alembic migrations are not shipped attack surface, but they
+# account for most of the Python extraction time.
+paths-ignore:
+  - '**/tests/**'
+  - 'api/migrations/**'
