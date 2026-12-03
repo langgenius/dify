@@ -2,7 +2,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
-import { apiError, route, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, route, setupFakeApi } from '@/test/fake-api'
 import { act } from '@/test/react-act'
 import {
   anchorId,
@@ -360,6 +360,30 @@ it('keeps a closed test running, restores its input through the result toast, an
       request: expect.objectContaining({ keepalive: true }),
     }),
   )
+})
+
+it('finishes a confirmed cancellation without a failure notice when the drawer is closed', async () => {
+  await renderTestPanel()
+  const cancellationResult = hold(api.read)
+  await openAndRun()
+  await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+  await cancellationResult.arrived
+  await panel().getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(panel()).not.toBeInTheDocument()
+  cancellationResult.resolve(
+    testResult('ended', {
+      metadata: { ...testResult().metadata, cancellation_state: 'confirmed' },
+      error_code: 'external_task_canceled',
+    }),
+  )
+
+  const testAgent = page.getByRole('button', { name: 'Test agent', exact: true })
+  await expect.element(testAgent).toBeVisible()
+  await expect
+    .element(page.getByRole('dialog', { name: 'Agent test failed.', exact: true }))
+    .not.toBeInTheDocument()
+  await testAgent.click()
+  await expect.element(status().getByText('Stopped', { exact: true })).toBeVisible()
 })
 
 it('preserves input across a generation change and rejects a late result from the previous configuration', async () => {

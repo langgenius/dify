@@ -11,15 +11,9 @@ import { TestAgentOutputValue } from './result-output'
 const isTokenCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0
 
-function getDisplayStatus(run: TestAgentRun): TestAgentRun['status'] {
-  if (run.status === 'ended' && run.result?.metadata.cancellation_state === 'confirmed')
-    return 'stopped'
-  return run.status
-}
-
 export function TestAgentCompletionAnnouncement({ run }: { run: TestAgentRun | null }) {
   const { t } = useTranslation(['agentRoster'])
-  const status = run && getDisplayStatus(run)
+  const status = run?.status
   const message =
     status === 'succeeded'
       ? t(($) => $['external.overview.testRun.finishedToast'])
@@ -48,7 +42,7 @@ export function TestAgentResults({
   onTabChange: (tab: TestAgentResultTab) => void
 }) {
   const { t, i18n } = useTranslation(['agentRoster', 'common'])
-  const status = getDisplayStatus(run)
+  const { status } = run
   const succeeded = status === 'succeeded'
   const failed = status === 'failed' || status === 'error'
   const stopping = status === 'stopping'
