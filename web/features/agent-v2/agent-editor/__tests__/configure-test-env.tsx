@@ -52,7 +52,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
   usePathname: () => '/agents/agent-1/configure',
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error: api.error, success: api.success } }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: api.track }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })

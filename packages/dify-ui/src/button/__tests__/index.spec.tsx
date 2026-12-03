@@ -49,7 +49,7 @@ describe('Button', () => {
 
   describe('events', () => {
     it('does not implicitly submit a form through a loading submit button', async () => {
-      const onSubmit = vi.fn((event: React.FormEvent<HTMLFormElement>) => event.preventDefault())
+      const onSubmit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) => event.preventDefault())
       const screen = await render(
         <form onSubmit={onSubmit}>
           <label htmlFor="name">Name</label>

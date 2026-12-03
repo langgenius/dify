@@ -1,6 +1,11 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { ORPCError } from '@orpc/client'
-import { QueryClientProvider, queryOptions, skipToken } from '@tanstack/react-query'
+import {
+  infiniteQueryOptions,
+  QueryClientProvider,
+  queryOptions,
+  skipToken,
+} from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
@@ -21,17 +26,20 @@ function PrefetchTarget({
   enabled = true,
   hoverDelayMs,
   focusDelayMs,
+  prefetchOnPointerDown,
   onPrefetch,
 }: {
   enabled?: boolean
   hoverDelayMs?: number
   focusDelayMs?: number
+  prefetchOnPointerDown?: boolean
   onPrefetch: Parameters<typeof usePrefetchOnIntent>[0]['onPrefetch']
 }) {
   const handlers = usePrefetchOnIntent({
     enabled,
     hoverDelayMs,
     focusDelayMs,
+    prefetchOnPointerDown,
     onPrefetch,
   })
 
@@ -314,5 +322,100 @@ describe('usePrefetchOnIntent', () => {
 
     expect(toastErrorSpy).not.toHaveBeenCalled()
     expect(queryClient.getQueryData(skippedOptions.queryKey)).toBeUndefined()
+  })
+
+  it('supports prefetchInfinite with silent rejection handling and skipToken guard', async () => {
+    const toastErrorSpy = vi.spyOn(toast, 'error')
+    const queryClient = createFreshQueryClient(true)
+    const infiniteFn = vi.fn(async ({ pageParam }: { pageParam: number }) => ({
+      items: [`page-${pageParam}`],
+      nextPage: undefined as number | undefined,
+    }))
+    const listOptions = infiniteQueryOptions({
+      queryKey: ['items', 'infinite'],
+      queryFn: infiniteFn,
+      initialPageParam: 1,
+      getNextPageParam: (lastPage) => lastPage.nextPage,
+    })
+    const failingInfiniteOptions = infiniteQueryOptions({
+      queryKey: ['items', 'infinite-failing'],
+      queryFn: async () => {
+        throw new ORPCError('FORBIDDEN', { status: 403, message: 'Forbidden' })
+      },
+      initialPageParam: 1,
+      getNextPageParam: () => undefined,
+    })
+    const skippedCondition = false
+    const skippedInfiniteOptions = infiniteQueryOptions({
+      queryKey: ['items', 'infinite-skipped'],
+      queryFn: skippedCondition ? async () => ({ items: [] as string[] }) : skipToken,
+      initialPageParam: 1,
+      getNextPageParam: () => undefined,
+    })
+
+    renderTarget(queryClient, {
+      focusDelayMs: 0,
+      onPrefetch: (_prefetch, { prefetchInfinite }) => {
+        prefetchInfinite(listOptions)
+        prefetchInfinite(failingInfiniteOptions)
+        prefetchInfinite(skippedInfiniteOptions)
+      },
+    })
+
+    const link = screen.getByRole('link', { name: 'Target link' })
+    await act(async () => {
+      fireEvent.focus(link)
+    })
+
+    expect(infiniteFn).toHaveBeenCalledTimes(1)
+    expect(queryClient.getQueryData(listOptions.queryKey)).toEqual({
+      pageParams: [1],
+      pages: [{ items: ['page-1'], nextPage: undefined }],
+    })
+    expect(toastErrorSpy).not.toHaveBeenCalled()
+    expect(queryClient.getQueryData(skippedInfiniteOptions.queryKey)).toBeUndefined()
+  })
+
+  it('prefetches immediately on primary pointerDown only when enabled and ignores modified clicks', async () => {
+    const queryClient = createFreshQueryClient()
+    const queryFn = vi.fn(async () => ({ id: 'item-1' }))
+    const options = queryOptions({
+      queryKey: ['item', 'pointer-down'],
+      queryFn,
+      staleTime: 60_000,
+    })
+
+    // Disabled by default so card/row callers with inner buttons are unaffected.
+    const defaultView = renderTarget(queryClient, {
+      onPrefetch: (prefetch) => prefetch(options),
+    })
+    fireEvent.pointerDown(screen.getByRole('link', { name: 'Target link' }), { button: 0 })
+    expect(queryFn).not.toHaveBeenCalled()
+    defaultView.unmount()
+
+    renderTarget(queryClient, {
+      prefetchOnPointerDown: true,
+      onPrefetch: (prefetch) => prefetch(options),
+    })
+
+    const link = screen.getByRole('link', { name: 'Target link' })
+    fireEvent.pointerDown(link, { button: 2 })
+    fireEvent.pointerDown(link, { button: 0, metaKey: true })
+    fireEvent.pointerDown(link, { button: 0, ctrlKey: true })
+    fireEvent.pointerDown(link, { button: 0, shiftKey: true })
+    fireEvent.pointerDown(link, { button: 0, altKey: true })
+    expect(queryFn).not.toHaveBeenCalled()
+
+    // Pending hover timer is cancelled when primary pointerDown fires immediately.
+    fireEvent.pointerEnter(link)
+    await act(async () => {
+      fireEvent.pointerDown(link, { button: 0 })
+    })
+    expect(queryFn).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS * 2)
+    })
+    expect(queryFn).toHaveBeenCalledTimes(1)
   })
 })

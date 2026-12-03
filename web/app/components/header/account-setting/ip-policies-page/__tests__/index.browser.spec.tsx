@@ -149,7 +149,7 @@ it('keeps policy data readable and keyboard scrollable inside Settings at 320 px
       await expect.element(cells.nth(0)).toHaveTextContent(group.name)
       await expect.element(cells.nth(1)).toHaveTextContent(String(group.allowed_cidrs.length))
       await expect.element(cells.nth(2)).toHaveTextContent(`${group.used_by_count} apps`)
-      await expect.element(cells.nth(3)).toHaveTextContent(updatedLabels[index]!)
+      await expect.element(cells.nth(3)).toHaveTextContent(updatedLabels[index])
       for (let column = 0; column < 4; column++)
         await expectReadableText(cells.nth(column).element(), viewport)
     }

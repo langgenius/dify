@@ -59,11 +59,13 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
         {url && kind === 'audio' && (
           <audio controls title={file.name} autoPlay={false} preload="metadata">
             <source type="audio/mpeg" src={url} className="max-h-full max-w-full" />
+            <track kind="captions" />
           </audio>
         )}
         {url && kind === 'video' && (
           <video controls title={file.name} autoPlay={false} preload="metadata">
             <source type="video/mp4" src={url} className="max-h-full max-w-full" />
+            <track kind="captions" />
           </video>
         )}
         {url && kind === 'pdf' && <PdfPreview url={url} popupRef={popupRef} />}
@@ -73,9 +75,9 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
               ref={closeRef}
               size="lg"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              className="absolute inset-e-6 top-6 rounded-lg bg-white/8 backdrop-blur-[2px]"
+              className="absolute inset-e-6 top-6 border border-white/15 bg-black/75 text-text-primary-on-surface backdrop-blur-sm hover:border-white/30 hover:bg-black/90 hover:text-text-primary-on-surface"
             >
-              <span className="i-ri-close-line size-4 text-gray-500" aria-hidden />
+              <span className="i-ri-close-line size-4" aria-hidden />
             </IconButton>
           }
         />

@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { useClickAway } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import Card from './card'
@@ -14,14 +14,17 @@ type PromptLogModalProps = {
 const PromptLogModal: FC<PromptLogModalProps> = ({ currentLogItem, width, onCancel }) => {
   const { t } = useTranslation(['common'])
   const ref = useRef(null)
-  const [mounted, setMounted] = useState(false)
+  const mountedRef = useRef(false)
 
   useClickAway(() => {
-    if (mounted) onCancel()
+    if (mountedRef.current) onCancel()
   }, ref)
 
   useEffect(() => {
-    setMounted(true)
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
 
   if (!currentLogItem || !currentLogItem.log) return null

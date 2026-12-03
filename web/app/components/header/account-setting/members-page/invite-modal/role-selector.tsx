@@ -138,9 +138,9 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
         return t(($) => $['members.normalTip'], { ns: 'workspaceMembers' })
       case 'dataset_operator':
         return t(($) => $['members.datasetOperatorTip'], { ns: 'workspaceMembers' })
+      default:
+        return t(($) => $['role.noDescription'], { ns: 'permission' })
     }
-
-    return t(($) => $['role.noDescription'], { ns: 'permission' })
   }
 
   return (

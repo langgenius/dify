@@ -44,7 +44,7 @@ from models.workflow import (
 )
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
-from services.external_agents.contracts import ExternalOrigin
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg
 from services.external_agents.invocation_service import ExternalInvocationService
 from services.external_agents.io_contracts import FileScope, JsonObject, OutputField, OutputFieldKind
@@ -1581,6 +1581,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     from core.app.entities.app_invoke_entities import InvokeFrom
     from graphon.engine import Engine
     from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
+    from graphon.entities.pause_reason import ExternalWait
     from graphon.runtime import RuntimeState, VariablePool
     from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -1624,13 +1625,15 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
 
     events = list(Engine(graph=graph(state), runtime_state=state, workers=1).run())
     assert isinstance(events[-1], GraphRunPausedEvent)
-    from graphon.entities.pause_reason import ExternalWaitReason
-
-    assert isinstance(events[-1].reasons[0], ExternalWaitReason)
-    assert events[-1].reasons[0].execution_id == identity.execution_id
+    (reason,) = events[-1].reasons
+    assert isinstance(reason, ExternalWait)
+    assert reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE
+    assert reason.node_execution_id == identity.execution_id
+    assert reason.node_id == identity.node_id
+    assert reason.frame_id == identity.frame_id
     snapshot = state.dumps()
     value = present(repo.for_execution(scope, identity))
-    assert value is not None
+    assert reason.wait_id == value.id
     resumed_ids = []
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
@@ -1745,6 +1748,7 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from graphon.enums import WorkflowNodeExecutionMetadataKey
     from graphon.runtime import VariablePool
     from services.workflow_service import WorkflowService
     from tests.workflow_test_utils import build_test_graph_init_params
@@ -1804,6 +1808,13 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
     assert result.status == "paused"
     assert result.finished_at is None
     value = present(repo.for_execution(scope, replace(identity, workflow_run_id=None)))
+    assert result.process_data == {"external_invocation_id": value.id}
+    assert result.metadata is not None
+    assert result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG] == {
+        "invocation_id": value.id,
+        "external_wait": True,
+        "frame_id": value.identity.frame_id,
+    }
     assert value.scope.origin == "node_debug"
     assert value.identity.workflow_run_id is None
     assert value.caller_execution_id == caller_pk

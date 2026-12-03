@@ -123,7 +123,6 @@ ignore_imports =
     core.app.apps.advanced_chat.app_generator -> services.errors.conversation
     core.app.apps.advanced_chat.app_generator -> services.workflow_draft_variable_service
     core.app.apps.agent_app.app_generator -> services.agent.composer_service
-    core.app.apps.agent_app.app_generator -> services.agent.workspace_service
     core.app.apps.agent_app.app_generator -> services.conversation_service
     # KnowledgeFS agent glue lives in services; agent runners only project its config and citations.
     core.app.apps.agent_app.app_runner -> services.agent.knowledge_citations
@@ -178,7 +177,6 @@ ignore_imports =
     core.workflow.nodes.agent.message_transformer -> services
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
     core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
-    core.workflow.nodes.agent_v2.agent_node -> services.agent.workspace_service
     core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
@@ -2162,6 +2160,25 @@ forbidden_modules =
     services.agent.roster_service
 allow_indirect_imports = True
 
+[importlinter:contract:agent-workspace-allocation-service-boundary]
+name = Agent Workspace allocation uses its store and allocator contracts
+type = forbidden
+source_modules =
+    services.agent.workspace_service
+    services.agent.workspace_binding_store
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    extensions
+    flask
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:agent-resource-collection-service-boundary]
 name = Agent resource collection uses detached contracts and injected infrastructure
 type = forbidden
@@ -2255,4 +2272,18 @@ forbidden_modules =
     services.agent.composer_service
     services.agent.roster_service
     services.agent.workflow_composer_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:run-job-boundary]
+name = Run jobs do not import controllers, repositories, extensions, configs, Flask or Werkzeug
+type = forbidden
+source_modules =
+    services.run_job
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    repositories
+    werkzeug
 allow_indirect_imports = True

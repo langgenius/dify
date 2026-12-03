@@ -3,11 +3,9 @@ import type { ChatItem } from '../../types'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { memo, Profiler, useState } from 'react'
-import {
-  MarkdownButton,
-  Link as MarkdownLink,
-  ThinkBlock,
-} from '@/app/components/base/markdown-blocks'
+import MarkdownButton from '@/app/components/base/markdown-blocks/button'
+import MarkdownLink from '@/app/components/base/markdown-blocks/link'
+import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import Answer from '../answer'

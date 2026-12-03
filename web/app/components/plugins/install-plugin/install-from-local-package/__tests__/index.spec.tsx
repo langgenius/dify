@@ -3,6 +3,7 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { API_PREFIX } from '@/config'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -57,7 +58,7 @@ const uploadedPackage = { unique_identifier: 'test/local:1.0.0', manifest }
 const file = new File(['package'], 'local.difypkg', { type: 'application/octet-stream' })
 const renderInstaller = (selectedFile = file, options: ConsoleQueryTestOptions = {}) => {
   const onClose = vi.fn()
-  renderWithConsoleQuery(
+  const { queryClient } = renderWithConsoleQuery(
     <InstallFromLocalPackage file={selectedFile} onClose={onClose} onSuccess={vi.fn()} />,
     {
       accountProfileMeta: { currentVersion: '1.0.0' },
@@ -74,7 +75,7 @@ const renderInstaller = (selectedFile = file, options: ConsoleQueryTestOptions =
       ...options,
     },
   )
-  return { onClose }
+  return { onClose, queryClient }
 }
 const installButton = () => screen.getByRole('button', { name: 'plugin.installModal.install' })
 const startInstall = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -228,11 +229,16 @@ it.each([TaskStatus.success, TaskStatus.failed])(
     }>()
     install.mockResolvedValue({ all_installed: false, task_id: 'install-task' })
     pollTask.mockReturnValue(task.promise)
-    renderInstaller()
+    const { queryClient } = renderInstaller()
     await startInstall(user)
     await waitFor(() =>
       expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'install-task' } }),
     )
+    expect(
+      queryClient.getQueryData(
+        startedTaskIconOptions('install-task', uploadedPackage.unique_identifier).queryKey,
+      ),
+    ).toMatchObject({ category: manifest.category, icon: expect.stringContaining('test-icon.png') })
     expect(screen.getByRole('button', { name: 'plugin.installModal.installing' })).toBeDisabled()
     task.resolve({
       task: {

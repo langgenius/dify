@@ -723,7 +723,7 @@ describe('AudioPlayer', () => {
           status: 200,
           headers: { get: () => 'audio/mpeg' },
           body: { getReader: () => failedReader },
-        } as AudioResponse)
+        })
         .mockResolvedValueOnce(
           makeAudioResponse(200, [{ value: new Uint8Array([3, 4]), done: true }]),
         )
@@ -768,7 +768,7 @@ describe('AudioPlayer', () => {
         status: 200,
         headers: { get: () => 'audio/wav' },
         body: { getReader },
-      } as unknown as AudioResponse)
+      })
       await Promise.resolve()
       await Promise.resolve()
 

@@ -29,7 +29,7 @@ function SelectTypeExamples() {
       <SelectValue<string, true>>
         {(selectedValue) => {
           // @ts-expect-error multiple value render state is read-only
-          selectedValue?.push('seattle')
+          if (selectedValue) selectedValue[0] = 'seattle'
           return selectedValue?.join(', ') ?? ''
         }}
       </SelectValue>

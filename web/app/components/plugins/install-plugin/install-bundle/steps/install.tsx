@@ -47,7 +47,7 @@ const Install: FC<Props> = ({
     getVersionInfo,
     installableIndexes,
     installedInfo,
-  } = useInstallMultiState({ allPlugins })
+  } = useInstallMultiState({ allPlugins, isFromMarketPlace })
   const canInstall = installedInfo !== undefined
   const installableKeys = installableIndexes.map(String)
   const [selection, setSelection] = useState<string[]>()

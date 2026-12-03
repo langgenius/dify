@@ -10,7 +10,9 @@ export async function generateMetadata({ params }: Props) {
   const { provider } = await params
   const providerId = decodeConnectionProviderRouteParam(provider)
   const metadata = await getRouteMetadata('app', ($) => $['endUser.connections'])
-  return { ...metadata, title: `${providerId} · ${metadata.title}` }
+  const title =
+    typeof metadata.title === 'string' ? `${providerId} · ${metadata.title}` : providerId
+  return { ...metadata, title }
 }
 
 export default async function Page({ params }: Props) {

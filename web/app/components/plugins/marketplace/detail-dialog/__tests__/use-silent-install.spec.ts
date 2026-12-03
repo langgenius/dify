@@ -2,6 +2,7 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { useSilentMarketplaceInstall } from '../use-silent-install'
@@ -80,13 +81,21 @@ describe('useSilentMarketplaceInstall', () => {
       task: { plugins: { plugin_unique_identifier: string; status: TaskStatus }[] }
     }>()
     mockCheckTaskStatus.mockReturnValueOnce(pending.promise)
-    const { result } = renderHook(() => useSilentMarketplaceInstall())
+    const { result, queryClient } = renderHook(() => useSilentMarketplaceInstall())
     const installed = result.current.install(plugin)
     await waitFor(() =>
       expect(mockCheckTaskStatus).toHaveBeenCalledExactlyOnceWith({
         params: { task_id: 'task-2' },
       }),
     )
+    expect(
+      queryClient.getQueryData(
+        startedTaskIconOptions('task-2', plugin.latest_package_identifier).queryKey,
+      ),
+    ).toMatchObject({
+      category: PluginCategoryEnum.tool,
+      icon: expect.stringContaining('/plugins/dify/plugin-a/icon'),
+    })
     expect(mockRefreshPluginList).not.toHaveBeenCalled()
 
     await act(async () => {

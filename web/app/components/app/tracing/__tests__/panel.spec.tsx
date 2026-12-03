@@ -281,11 +281,15 @@ describe('Tracing overview panel', () => {
     expect(content).toBeChecked()
     expect(agent).not.toBeChecked()
     expect(saves).toHaveLength(1)
-    await act(() => saves[0]!.complete())
+    await act(async () => {
+      saves[0]!.complete()
+    })
     await waitFor(() => expect(saves).toHaveLength(2))
     expect(content).toBeChecked()
     expect(agent).not.toBeChecked()
-    await act(() => saves[1]!.complete(true))
+    await act(async () => {
+      saves[1]!.complete(true)
+    })
     await waitFor(() => expect(client.isMutating()).toBe(0))
     expect(content).toBeChecked()
     expect(agent).toBeChecked()
@@ -293,7 +297,9 @@ describe('Tracing overview panel', () => {
     expect(writes).toHaveLength(1)
     await user.click(agent)
     await waitFor(() => expect(saves).toHaveLength(3))
-    await act(() => saves[2]!.complete())
+    await act(async () => {
+      saves[2]!.complete()
+    })
     await waitFor(() => expect(client.isMutating()).toBe(0))
     expect(agent).not.toBeChecked()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()

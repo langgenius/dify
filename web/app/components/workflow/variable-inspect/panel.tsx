@@ -12,7 +12,7 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { VarInInspectType } from '@/types/workflow'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import Empty from './empty'
 import Left from './left'
 import Listening from './listening'
@@ -151,7 +151,7 @@ const Panel: FC = () => {
   const { eventEmitter } = useEventEmitterContextContext()
 
   const handleStopListening = useCallback(() => {
-    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP } as any)
+    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP })
   }, [eventEmitter])
 
   useEffect(() => {
@@ -229,7 +229,13 @@ const Panel: FC = () => {
           handleOpenMenu={() => setShowLeftPanel(true)}
         />
       </div>
-      {showLeftPanel && <div className={styles.backdrop} onClick={() => setShowLeftPanel(false)} />}
+      {showLeftPanel && (
+        <div
+          aria-hidden="true"
+          className={styles.backdrop}
+          onClick={() => setShowLeftPanel(false)}
+        />
+      )}
     </div>
   )
 }
