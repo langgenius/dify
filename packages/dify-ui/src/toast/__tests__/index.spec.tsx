@@ -1,6 +1,9 @@
 import * as React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { Button } from '../../button'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import { createToast, createToastManager, Toaster } from '../index'
 
 const manager = createToastManager()
@@ -528,5 +531,197 @@ describe('@langgenius/dify-ui/toast', () => {
 
     await expect.element(screen.getByRole('dialog', { name: 'Denied' })).toBeInTheDocument()
     expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+  })
+})
+
+describe('toast interactions, layout, and accessibility', () => {
+  it('should expand all mounted toasts when hovering a stacked viewport', async () => {
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+    const screen = await render(<Toaster toastManager={localManager} timeout={0} limit={3} />)
+
+    localToast.info('Background task 1 completed')
+    localToast.info('Background task 2 completed')
+    localToast.info('Background task 3 completed')
+
+    const front = screen.getByRole('dialog', { name: 'Background task 3 completed' })
+    await expect.element(front).toBeVisible()
+    await front.hover()
+
+    const dialogs = Array.from(document.body.querySelectorAll<HTMLElement>('[role="dialog"]'))
+    expect(dialogs).toHaveLength(3)
+    for (const notification of dialogs) {
+      await expect.element(notification).toHaveAttribute('data-expanded')
+    }
+    localToast.dismiss()
+  })
+
+  it('should match the front toast height when collapsed and reveal taller behind toasts on hover', async () => {
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+    const screen = await render(<Toaster toastManager={localManager} timeout={0} />)
+
+    localToast.error('Workflow could not be published', {
+      id: 'publication',
+      description:
+        'Several dependent resources are unavailable. Check the model provider credentials, reconnect the knowledge base, and try publishing again after every dependency is ready.',
+    })
+    localToast.success('Export complete', { id: 'export' })
+
+    const front = screen.getByRole('dialog', { name: 'Export complete' })
+    const behind = screen.getByRole('dialog', { name: 'Workflow could not be published' })
+    await expect.element(front).toBeVisible()
+
+    await expect
+      .poll(() => Math.abs(behind.element().clientHeight - front.element().clientHeight))
+      .toBeLessThanOrEqual(1)
+
+    await front.hover()
+    await expect.poll(() => behind.element().clientHeight > front.element().clientHeight).toBe(true)
+    await expect.element(behind.getByText(/Several dependent resources/)).toBeVisible()
+    localToast.dismiss()
+  })
+
+  it('should allow navigating into the toast viewport with F6 and triggering an action with Enter', async () => {
+    function ActionExample() {
+      const [localManager] = React.useState(createToastManager)
+      const localToast = createToast(localManager)
+
+      const archive = () => {
+        const id = localToast.success('Project archived', {
+          description: 'You can restore the project with Undo.',
+          actionProps: {
+            children: 'Undo',
+            variant: 'primary',
+            onClick: () => {
+              localToast.dismiss(id)
+              localToast.success('Project restored')
+            },
+          },
+        })
+      }
+
+      return (
+        <React.Fragment>
+          <Toaster toastManager={localManager} timeout={0} />
+          <Button onClick={archive}>Archive project</Button>
+        </React.Fragment>
+      )
+    }
+
+    const screen = await render(<ActionExample />)
+    await screen.getByRole('button', { name: 'Archive project' }).click()
+
+    const archived = screen.getByRole('dialog', { name: 'Project archived' })
+    await expect.element(archived).toBeVisible()
+
+    await userEvent.keyboard('{F6}')
+    await userEvent.tab()
+    await expect.element(archived).toHaveFocus()
+    await userEvent.tab()
+    await expect.element(archived.getByRole('button', { name: 'Undo' })).toHaveFocus()
+
+    await userEvent.keyboard('{Enter}')
+    await expect.element(screen.getByRole('dialog', { name: 'Project restored' })).toBeVisible()
+    await expect.element(archived).not.toBeInTheDocument()
+  })
+
+  it('should update the same dialog node and data-type across promise loading, success, and error states', async () => {
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+    const screen = await render(<Toaster toastManager={localManager} timeout={0} />)
+
+    let rejectPromise: ((error: Error) => void) | undefined
+    const failedPromise = new Promise<string>((_resolve, reject) => {
+      rejectPromise = reject
+    })
+
+    const promiseCall = localToast
+      .promise(failedPromise, {
+        loading: 'Preparing export',
+        success: 'Export complete',
+        error: 'Export failed',
+      })
+      .catch(() => undefined)
+
+    const loadingDialog = screen.getByRole('dialog', { name: 'Preparing export' })
+    await expect.element(loadingDialog).toHaveAttribute('data-type', 'loading')
+    const node = loadingDialog.element()
+
+    rejectPromise?.(new Error('Storage unavailable'))
+    await promiseCall
+
+    const errorDialog = screen.getByRole('dialog', { name: 'Export failed' })
+    await expect.element(errorDialog).toBeVisible()
+    expect(errorDialog.element()).toBe(node)
+    await expect.element(errorDialog).toHaveAttribute('data-type', 'error')
+    localToast.dismiss()
+  })
+
+  it('should wrap long diagnostic titles and descriptions without horizontal overflow', async () => {
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+    const longTitle =
+      'operation error S3: PutObject, exceeded maximum number of attempts, 3, StatusCode: 0, RequestID: , HostID: , request send failed'
+    const longDescription =
+      'Put "https://plugin/assets/1bd032bb73218a5d141b80cab7111?x-id=PutObject": dial tcp 192.168.0.200:19000: connect: connection refused, icon small en_US failed to remap assets failed to store plugin asset'
+
+    const screen = await render(<Toaster toastManager={localManager} timeout={0} />)
+    localToast.error(longTitle, { description: longDescription })
+
+    const notification = screen.getByRole('dialog', { name: longTitle })
+    await expect.element(notification).toBeVisible()
+
+    const title = notification.getByText(longTitle).element()
+    const description = notification.getByText(longDescription).element()
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth)
+    expect(description.scrollWidth).toBeLessThanOrEqual(description.clientWidth)
+    localToast.dismiss()
+  })
+
+  describe('accessibility', () => {
+    it('should have no violations across notification tones in light and dark themes', async () => {
+      function ToastA11yDemo() {
+        const [localManager] = React.useState(createToastManager)
+        const localToast = createToast(localManager)
+
+        return (
+          <React.Fragment>
+            <Toaster toastManager={localManager} timeout={0} limit={4} />
+            <Button
+              onClick={() => {
+                localToast.success('Export complete', {
+                  description: 'Your workflow is ready to download.',
+                  actionProps: { children: 'Undo', variant: 'primary' },
+                })
+                localToast.info('Workflow restored', {
+                  description: 'A collaborator restored an earlier version.',
+                })
+                localToast.warning('Import completed with warnings', {
+                  description: 'Two unsupported files were skipped.',
+                })
+                localToast.error('Export failed', {
+                  description: 'The storage service is unavailable.',
+                })
+              }}
+            >
+              Show notifications
+            </Button>
+          </React.Fragment>
+        )
+      }
+
+      await expectA11yThemes({
+        render: () => <ToastA11yDemo />,
+        play: async ({ screen }) => {
+          await screen.getByRole('button', { name: 'Show notifications' }).click()
+          const front = screen.getByRole('dialog', { name: 'Export failed' })
+          await expect.element(front).toBeVisible()
+          await front.hover()
+          await expect.element(front).toHaveAttribute('data-expanded')
+          await Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+        },
+      })
+    })
   })
 })

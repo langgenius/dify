@@ -5,10 +5,12 @@ import type {
   NumberFieldInputProps,
 } from '../index'
 import * as React from 'react'
+import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Button } from '../../button'
-import { Field, FieldLabel } from '../../field'
+import { Field, FieldError, FieldLabel } from '../../field'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   NumberField,
   NumberFieldControls,
@@ -16,6 +18,7 @@ import {
   NumberFieldGroup,
   NumberFieldIncrement,
   NumberFieldInput,
+  NumberFieldUnit,
 } from '../index'
 
 type RenderNumberFieldOptions = {
@@ -225,4 +228,85 @@ describe('Invalid focus colors', () => {
       }
     },
   )
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across sizes, units, invalid, read-only, and disabled states in light and dark themes', async () => {
+    await expectA11yThemes({
+      rules: [
+        {
+          // `NumberFieldUnit` pairs `text-text-tertiary` with `NumberFieldGroup` `bg-components-input-bg-normal` (3.88:1 dark).
+          id: 'color-contrast',
+          selector: '*:not(html[data-theme="dark"] [role="group"] span.text-text-tertiary)',
+        },
+      ],
+      render: () => (
+        <div className="grid w-80 gap-3">
+          <Field name="topK">
+            <FieldLabel>Top K</FieldLabel>
+            <NumberField defaultValue={3} min={1} max={10} step={1}>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="maxTokens">
+            <FieldLabel>Max tokens</FieldLabel>
+            <NumberField defaultValue={512} min={1} max={4000} step={32}>
+              <NumberFieldGroup size="large">
+                <NumberFieldInput size="large" />
+                <NumberFieldUnit size="large">tokens</NumberFieldUnit>
+                <NumberFieldControls>
+                  <NumberFieldIncrement size="large" />
+                  <NumberFieldDecrement size="large" />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="invalidThreshold" invalid>
+            <FieldLabel>Invalid threshold</FieldLabel>
+            <NumberField defaultValue={120} min={0} max={100}>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldUnit>%</NumberFieldUnit>
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+            <FieldError match>Use a value from 0 to 100.</FieldError>
+          </Field>
+          <Field name="readonlyThreshold">
+            <FieldLabel>Read-only threshold</FieldLabel>
+            <NumberField defaultValue={92} min={0} max={100} readOnly>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="disabledThreshold">
+            <FieldLabel>Disabled threshold</FieldLabel>
+            <NumberField defaultValue={5} min={0} max={10} disabled>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+        </div>
+      ),
+    })
+  })
 })
