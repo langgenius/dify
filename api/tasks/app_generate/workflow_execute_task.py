@@ -13,7 +13,6 @@ from pydantic import BaseModel, Discriminator, Field, Tag
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from context.app_run_start import collecting_run_starts
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
@@ -30,7 +29,6 @@ from core.app.entities.task_entities import WorkflowFinishStreamResponse, Workfl
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
 from enums.creator import CreatorUserRole
-from extensions.app_run_start import observe_production_starts
 from extensions.ext_database import db
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
@@ -118,7 +116,6 @@ class AppExecutionParams(BaseModel):
     connection_context: ConnectionExecutionContext | None = None
 
     invoke_from: InvokeFrom
-    record_run_start: bool = False
     streaming: bool = True
     call_depth: int = 0
     root_node_id: str | None = None
@@ -152,7 +149,6 @@ class AppExecutionParams(BaseModel):
             tenant_id=app_model.tenant_id,
             app_mode=AppMode.value_of(app_model.mode),
             user=user_params,
-            record_run_start=collecting_run_starts(),
             args=args,
             connection_context=connection_context,
             invoke_from=invoke_from,
@@ -210,7 +206,6 @@ class _AppRunner:
 
         with (
             self._setup_flask_context(user),
-            observe_production_starts(exec_params.record_run_start),
             self._session_factory(expire_on_commit=False) as session,
         ):
             try:
@@ -809,35 +804,18 @@ def _resume_app_execution(
         state_owner_user_id=workflow.created_by,
     )
 
-    with observe_production_starts(generate_entity.record_run_start):
-        match generate_entity:
-            case AdvancedChatAppGenerateEntity():
-                assert conversation is not None
-                assert message is not None
-                with session_factory() as session:
-                    _resume_advanced_chat(
-                        knowledge_retrieval=knowledge_retrieval,
-                        app_model=app_model,
-                        workflow=workflow,
-                        user=user,
-                        conversation=conversation,
-                        message=message,
-                        generate_entity=generate_entity,
-                        graph_runtime_state=graph_runtime_state,
-                        response_stream_filter=response_stream_filter,
-                        session_factory=session_factory,
-                        pause_state_config=pause_config,
-                        workflow_run_id=workflow_run_id,
-                        workflow_run=workflow_run,
-                        session=session,
-                    )
-            case WorkflowAppGenerateEntity():
-                graph_engine_layers = _get_trigger_resume_layers(session_factory, workflow_run_id)
-                _resume_workflow(
+    match generate_entity:
+        case AdvancedChatAppGenerateEntity():
+            assert conversation is not None
+            assert message is not None
+            with session_factory() as session:
+                _resume_advanced_chat(
                     knowledge_retrieval=knowledge_retrieval,
                     app_model=app_model,
                     workflow=workflow,
                     user=user,
+                    conversation=conversation,
+                    message=message,
                     generate_entity=generate_entity,
                     graph_runtime_state=graph_runtime_state,
                     response_stream_filter=response_stream_filter,
@@ -845,10 +823,26 @@ def _resume_app_execution(
                     pause_state_config=pause_config,
                     workflow_run_id=workflow_run_id,
                     workflow_run=workflow_run,
-                    workflow_run_repo=workflow_run_repo,
-                    pause_entity=pause_entity,
-                    graph_engine_layers=graph_engine_layers,
+                    session=session,
                 )
+        case WorkflowAppGenerateEntity():
+            graph_engine_layers = _get_trigger_resume_layers(session_factory, workflow_run_id)
+            _resume_workflow(
+                knowledge_retrieval=knowledge_retrieval,
+                app_model=app_model,
+                workflow=workflow,
+                user=user,
+                generate_entity=generate_entity,
+                graph_runtime_state=graph_runtime_state,
+                response_stream_filter=response_stream_filter,
+                session_factory=session_factory,
+                pause_state_config=pause_config,
+                workflow_run_id=workflow_run_id,
+                workflow_run=workflow_run,
+                workflow_run_repo=workflow_run_repo,
+                pause_entity=pause_entity,
+                graph_engine_layers=graph_engine_layers,
+            )
 
 
 def _get_trigger_resume_layers(session_factory: sessionmaker[Session], workflow_run_id: str) -> tuple[Layer, ...]:

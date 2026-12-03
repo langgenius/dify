@@ -465,15 +465,6 @@ def init_app(app: DifyApp) -> Celery:
             "schedule": timedelta(minutes=dify_config.TRIGGER_PROVIDER_REFRESH_INTERVAL),
         }
 
-    if dify_config.ENABLE_APP_RUN_RECENCY:
-        imports.append("schedule.flush_app_run_recency_task")
-        interval = timedelta(minutes=dify_config.APP_RUN_RECENCY_FLUSH_INTERVAL)
-        beat_schedule["flush_app_run_recency"] = {
-            "task": "schedule.flush_app_run_recency_task.flush_app_run_recency",
-            "schedule": interval,
-            "options": {"queue": "api_token", "expires": interval.total_seconds()},
-        }
-
     if dify_config.ENABLE_API_TOKEN_LAST_USED_UPDATE_TASK:
         imports.append("schedule.update_api_token_last_used_task")
         beat_schedule["batch_update_api_token_last_used"] = {

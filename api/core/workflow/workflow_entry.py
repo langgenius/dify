@@ -76,6 +76,15 @@ logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
 
 
+def _record_workflow_tool_app_run(tenant_id: str, app_id: str) -> None:
+    from extensions.ext_application_services import application_services
+
+    try:
+        application_services().apps.run_recency.record_app(tenant_id, app_id)
+    except (RuntimeError, KeyError):
+        return
+
+
 def iter_dify_graph_engine_events(
     engine: Engine,
     response_stream_filter: ResponseStreamFilter | None = None,
@@ -188,6 +197,7 @@ class WorkflowEntry:
                     event_listener_factory=self._create_workflow_tool_event_listener,
                     event_listeners=workflow_tool_event_listeners,
                     execution_context_factory=execution_context_layer.enter_context,
+                    record_app_run=_record_workflow_tool_app_run,
                 ),
             ),
         )

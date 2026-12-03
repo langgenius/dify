@@ -11,9 +11,8 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import suppress
-from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -896,7 +895,6 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         session_scope_snapshot_id: str | None | _DefaultSessionScopeSnapshotId = _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID,
         build_draft_id: str | None = None,
-        on_run_started: Callable[[datetime], None] | None = None,
     ) -> None:
         scope = self._build_session_scope(
             dify_context=dify_context,
@@ -929,7 +927,6 @@ class AgentAppRunner:
         create_response = self._agent_backend_client.create_run(runtime.request)
         terminal, process_recorder = self._consume_stream(
             create_response.run_id,
-            on_run_started=on_run_started,
             dify_context=dify_context,
             message_id=message_id,
             queue_manager=queue_manager,
@@ -1092,7 +1089,6 @@ class AgentAppRunner:
         session_scope: AgentAppSessionScope,
         binding_id: str,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
-        on_run_started: Callable[[datetime], None] | None = None,
     ):
         """Consume backend events while preserving raw recorder granularity."""
         terminal = None
@@ -1154,9 +1150,6 @@ class AgentAppRunner:
             for public_event in public_events:
                 if public_event.id is not None:
                     last_event_id = public_event.id
-                if on_run_started is not None and public_event.type == "run_started":
-                    on_run_started(public_event.created_at)
-                    on_run_started = None
                 internal_events = self._event_adapter.adapt(public_event)
                 for internal_event in internal_events:
                     if isinstance(

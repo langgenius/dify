@@ -234,13 +234,6 @@ class RedisClientWrapper:
             lt=lt,
         )
 
-    def zrange_withscores(self, name: str, start: int, end: int) -> list[tuple[bytes, float]]:
-        """Read a bounded rank range from a logical sorted set on the owning shard."""
-        entries = self._require_client().zrange(
-            _serialize_redis_name(name, self._get_prefix()), start, end, withscores=True
-        )
-        return _sorted_set_entries.validate_python(entries)
-
     def zrangebyscore_withscores(self, name: str, minimum: str, maximum: str) -> list[tuple[bytes, float]]:
         """Read the scored entries in the given range from a logical Redis key."""
         entries = self._require_client().zrangebyscore(

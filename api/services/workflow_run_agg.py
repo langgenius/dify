@@ -8,7 +8,6 @@ from dataclasses import replace
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
-from context.app_run_start import app_run_started, collecting_run_starts
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import (
@@ -53,7 +52,7 @@ from graphon.engine_events import (
     NodeRunHumanInputFormTimeoutEvent,
     NodeRunStartedEvent,
 )
-from graphon.entities import WorkflowNodeExecution, WorkflowStartReason
+from graphon.entities import WorkflowNodeExecution
 from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.runtime import use_workflow_file_runtime
@@ -95,7 +94,6 @@ class WorkflowRunAgg:
             raise ValueError("Workflow run ID is required")
         self._run_id = run_id
         self._run_context = resolve_dify_run_context(self._entry.graph_engine.graph.root_node.run_context)
-        prepared.generate_entity.record_run_start = collecting_run_starts()
         extras = prepared.generate_entity.extras
         tool_snapshot = (
             WorkflowToolSnapshot.model_validate(extras[_WORKFLOW_TOOL_SNAPSHOT_KEY])
@@ -256,18 +254,12 @@ class WorkflowRunAgg:
                     ):
                         self._refresh_form_completions()
                     if isinstance(event, GraphRunStartedEvent):
-                        first_binding = self._api_run_repository().bind_workflow_task(
+                        self._api_run_repository().bind_workflow_task(
                             tenant_id=self._run_context.tenant_id,
                             app_id=self._prepared.generate_entity.app_config.app_id,
                             workflow_run_id=self._run_id,
                             task_id=self._prepared.generate_entity.task_id,
                         )
-                        if first_binding and event.reason == WorkflowStartReason.INITIAL and collecting_run_starts():
-                            app_run_started(
-                                self._run_context.tenant_id,
-                                self._prepared.generate_entity.app_config.app_id,
-                                self._persistence_layer.workflow_execution.started_at,
-                            )
                     yield event
                     if isinstance(event, GraphRunStartedEvent):
                         self._refresh_form_completions()

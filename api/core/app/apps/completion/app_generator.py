@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from context.app_run_start import app_run_started
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
@@ -273,9 +272,6 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
                 # chatbot app
                 runner = CompletionAppRunner(knowledge_retrieval=self._knowledge_retrieval)
                 with session_factory.create_session() as session:
-                    app_run_started(
-                        application_generate_entity.app_config.tenant_id, application_generate_entity.app_config.app_id
-                    )
                     runner.run(
                         application_generate_entity=application_generate_entity,
                         queue_manager=queue_manager,

@@ -65,6 +65,16 @@ class InvokeFrom(StrEnum):
         by app runners without caller metadata and MCP identity forwarding."""
         return self in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE)
 
+    def is_production_app_invoke(self) -> bool:
+        """Whether this invocation source represents a production App/Agent run."""
+        return self in {
+            InvokeFrom.SERVICE_API,
+            InvokeFrom.OPENAPI,
+            InvokeFrom.WEB_APP,
+            InvokeFrom.EXPLORE,
+            InvokeFrom.TRIGGER,
+        }
+
 
 def get_credit_usage_app_type(app_mode: AppMode | str | None) -> CreditUsageAppType:
     """Return the top-level application type for an app mode."""
@@ -205,9 +215,6 @@ class AppGenerateEntity(BaseModel):
 
     # extra parameters, like: auto_generate_conversation_name
     extras: dict[str, Any] = Field(default_factory=dict)
-
-    # Only the admitted execution tree can set this durable provenance bit for resume.
-    record_run_start: bool = False
 
     # Process-local: a resumed execution creates its scope again.
     trace_scope: TraceScope | None = Field(default=None, exclude=True, repr=False)

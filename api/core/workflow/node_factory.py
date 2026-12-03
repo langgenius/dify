@@ -144,6 +144,15 @@ def register_nodes() -> None:
     _import_node_package("services.knowledge_fs.knowledge_retrieval_v2")
 
 
+def _record_roster_agent_run(tenant_id: str, agent_id: str) -> None:
+    from extensions.ext_application_services import application_services
+
+    try:
+        application_services().apps.run_recency.record_roster_agent(tenant_id, agent_id)
+    except (RuntimeError, KeyError):
+        return
+
+
 def get_node_type_classes_mapping() -> Mapping[NodeType, Mapping[str, type[Node]]]:
     """Return a read-only snapshot of the current production node registry.
 
@@ -828,6 +837,7 @@ class DifyNodeFactory(NodeFactory):
                 "type_checker": PerOutputTypeChecker(file_validator=AgentOutputFileTenantValidator()),
                 "failure_orchestrator": OutputFailureOrchestrator(),
                 "session_store": WorkflowAgentWorkspaceStore(),
+                "record_roster_agent_run": _record_roster_agent_run,
             }
         return {
             "strategy_resolver": self._agent_strategy_resolver,

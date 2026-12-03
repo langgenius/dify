@@ -21,11 +21,11 @@ from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
 from enums import DeploymentEdition, QuotaType
-from extensions.app_run_start import observe_production_starts
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
+from services.app.run_recency import AppRunRecencyRecorder
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
@@ -84,8 +84,14 @@ def _release_session_connection(session: Session) -> None:
 
 
 class AppGenerateService:
-    def __init__(self, *, knowledge_retrieval: KnowledgeRetriever) -> None:
+    def __init__(
+        self,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
+        run_recency: AppRunRecencyRecorder | None = None,
+    ) -> None:
         self._knowledge_retrieval = knowledge_retrieval
+        self._run_recency = run_recency
 
     @staticmethod
     def _build_streaming_task_on_subscribe(
@@ -156,29 +162,29 @@ class AppGenerateService:
         :return:
         """
         used_at = naive_utc_now()
-        production = record_run_start and invoke_from in {
-            InvokeFrom.SERVICE_API,
-            InvokeFrom.OPENAPI,
-            InvokeFrom.WEB_APP,
-            InvokeFrom.EXPLORE,
-            InvokeFrom.TRIGGER,
-        }
-        with observe_production_starts(production):
-            result = self._run_with_guardrails(
+        tenant_id = app_model.tenant_id
+        app_id = app_model.id
+        is_universal = app_model.is_universal
+        is_agent_mode = app_model.mode == AppMode.AGENT
+        production = record_run_start and invoke_from.is_production_app_invoke()
+        result = self._run_with_guardrails(
+            app_model=app_model,
+            streaming=streaming,
+            action=lambda rate_limit, request_id: self._dispatch_generate(
                 app_model=app_model,
+                user=user,
+                args=args,
+                invoke_from=invoke_from,
                 streaming=streaming,
-                action=lambda rate_limit, request_id: self._dispatch_generate(
-                    app_model=app_model,
-                    user=user,
-                    args=args,
-                    invoke_from=invoke_from,
-                    streaming=streaming,
-                    root_node_id=root_node_id,
-                    session=session,
-                    rate_limit=rate_limit,
-                    request_id=request_id,
-                ),
-            )
+                root_node_id=root_node_id,
+                session=session,
+                rate_limit=rate_limit,
+                request_id=request_id,
+                record_run_start=production,
+            ),
+        )
+        if production and self._run_recency is not None and not is_universal and not is_agent_mode:
+            self._run_recency.record_app(tenant_id, app_id)
         if (
             invoke_from == InvokeFrom.WEB_APP
             and isinstance(user, EndUser)
@@ -247,6 +253,7 @@ class AppGenerateService:
         session: Session,
         rate_limit: RateLimit,
         request_id: str,
+        record_run_start: bool = False,
     ):
         effective_mode = (
             AppMode.AGENT_CHAT
@@ -295,6 +302,11 @@ class AppGenerateService:
                             invoke_from=invoke_from,
                             session=session,
                             streaming=streaming,
+                            on_roster_agent_run=(
+                                self._run_recency.record_roster_agent
+                                if record_run_start and self._run_recency is not None
+                                else None
+                            ),
                         ),
                     ),
                     request_id,

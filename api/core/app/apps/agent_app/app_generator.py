@@ -14,7 +14,7 @@ import contextvars
 import logging
 import threading
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import Any, Literal
 
 from flask import Flask, current_app
@@ -25,7 +25,6 @@ from clients.agent_backend import AgentBackendRunEventAdapter
 from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
-from context.app_run_start import collecting_run_starts, roster_start_observer
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import WorkspaceOwnerScope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
@@ -86,6 +85,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         invoke_from: InvokeFrom,
         session: Session,
         streaming: bool = True,
+        on_roster_agent_run: Callable[[str, str], None] | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping | str]:
         if not streaming:
             raise AgentAppGeneratorError("Agent App only supports streaming mode")
@@ -211,6 +211,14 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             },
         )
         worker_thread.start()
+        if (
+            on_roster_agent_run is not None
+            and agent.scope == AgentScope.ROSTER
+            and agent.agent_kind == AgentKind.DIFY_AGENT
+            and agent.status != AgentStatus.ARCHIVED
+            and agent_config_version_kind == AgentConfigVersionKind.SNAPSHOT
+        ):
+            on_roster_agent_run(app_model.tenant_id, agent.id)
 
         response = self._handle_response(
             application_generate_entity=application_generate_entity,
@@ -297,13 +305,6 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     else None
                 )
                 runner.run(
-                    on_run_started=roster_start_observer(app_config.tenant_id, agent.id)
-                    if collecting_run_starts()
-                    and agent.scope == AgentScope.ROSTER
-                    and agent.agent_kind == AgentKind.DIFY_AGENT
-                    and agent.status != AgentStatus.ARCHIVED
-                    and application_generate_entity.agent_config_version_kind == AgentConfigVersionKind.SNAPSHOT
-                    else None,
                     dify_context=dify_context,
                     agent_id=application_generate_entity.agent_id,
                     agent_config_snapshot_id=application_generate_entity.agent_config_snapshot_id,

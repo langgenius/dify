@@ -137,10 +137,11 @@ def test_postgresql_renders_isolated_autocommit_ddl_without_defaults_or_backfill
 
 
 @pytest.mark.parametrize("dialect", ["mysql"])
-def test_mysql_renders_microsecond_datetime_without_defaults_or_backfill(dialect: str) -> None:
+def test_mysql_renders_nullable_datetime_without_defaults_or_backfill(dialect: str) -> None:
     up, down = _render(dialect)
-    assert "ALTER TABLE apps ADD COLUMN last_run_at DATETIME(6)" in up
-    assert "ALTER TABLE agents ADD COLUMN last_run_at DATETIME(6)" in up
+    assert "ALTER TABLE apps ADD COLUMN last_run_at DATETIME" in up
+    assert "ALTER TABLE agents ADD COLUMN last_run_at DATETIME" in up
+    assert "DATETIME(6)" not in up
     assert "NOT NULL" not in up
     assert "ALTER TABLE agents DROP COLUMN last_run_at" in down
     assert "ALTER TABLE apps DROP COLUMN last_run_at" in down

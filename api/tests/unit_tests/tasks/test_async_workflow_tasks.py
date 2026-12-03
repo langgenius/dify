@@ -24,6 +24,7 @@ from models.enums import AppTriggerType, WorkflowRunTriggeredFrom, WorkflowTrigg
 from models.model import App, AppMode, EndUser, Tenant
 from models.trigger import WorkflowTriggerLog
 from models.workflow import Workflow, WorkflowPause, WorkflowRun, WorkflowType
+from services.app.run_recency import AppRunRecencyRecorder
 from services.knowledge.entities.retrieval import (
     KnowledgeRetrievalRequest,
     KnowledgeRetrievalResult,
@@ -57,8 +58,14 @@ class _KnowledgeServices:
 
 
 @dataclass(frozen=True)
+class _AppServices:
+    run_recency: AppRunRecencyRecorder | None = None
+
+
+@dataclass(frozen=True)
 class _ApplicationServices:
     knowledge: _KnowledgeServices
+    apps: _AppServices = _AppServices()
 
 
 @runtime_checkable
@@ -656,23 +663,37 @@ def test_queue_entrypoints_resolve_retrieval_service_and_validate_payload(
 ) -> None:
     retrieval: KnowledgeRetriever = _UnusedKnowledgeRetriever()
 
+    class _NoopRecency:
+        def record_app(self, tenant_id: str, app_id: str) -> None:
+            del tenant_id, app_id
+
+        def record_roster_agent(self, tenant_id: str, agent_id: str) -> None:
+            del tenant_id, agent_id
+
+    run_recency: AppRunRecencyRecorder = _NoopRecency()
+
     def application_services() -> _ApplicationServices:
-        return _ApplicationServices(knowledge=_KnowledgeServices(retrieval=retrieval))
+        return _ApplicationServices(
+            knowledge=_KnowledgeServices(retrieval=retrieval),
+            apps=_AppServices(run_recency=run_recency),
+        )
 
     application_services_module = ModuleType("extensions.ext_application_services")
     application_services_module.application_services = application_services  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "extensions.ext_application_services", application_services_module)
-    calls: list[tuple[WorkflowTaskData, KnowledgeRetriever]] = []
+    calls: list[tuple[WorkflowTaskData, KnowledgeRetriever, AppRunRecencyRecorder | None]] = []
     monkeypatch.setattr(
         async_workflow_tasks,
         "_execute_workflow_common",
-        lambda task_data, *, knowledge_retrieval: calls.append((task_data, knowledge_retrieval)),
+        lambda task_data, *, knowledge_retrieval, run_recency=None: calls.append(
+            (task_data, knowledge_retrieval, run_recency)
+        ),
     )
 
     assert isinstance(task, _RunnableTask)
     task.run({"workflow_trigger_log_id": "trigger-1"})
 
-    assert calls == [(WorkflowTaskData(workflow_trigger_log_id="trigger-1"), retrieval)]
+    assert calls == [(WorkflowTaskData(workflow_trigger_log_id="trigger-1"), retrieval, run_recency)]
     assert task.acks_late is True
     assert task.reject_on_worker_lost is True
 

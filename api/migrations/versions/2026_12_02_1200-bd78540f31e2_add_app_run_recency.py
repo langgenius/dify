@@ -6,7 +6,6 @@ Revises: c3025byoa1124
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects import mysql
 
 from migrations.postgresql_online_v1 import nullable_column_exists
 
@@ -18,9 +17,7 @@ depends_on = None
 
 def _change(table: str, *, add: bool) -> None:
     """Change one table at a time so PostgreSQL never holds both DDL locks."""
-    column = sa.Column(
-        "last_run_at", sa.DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql", "mariadb"), nullable=True
-    )
+    column = sa.Column("last_run_at", sa.DateTime(), nullable=True)
     context = op.get_context()
     if context.dialect.name == "postgresql":
         with context.autocommit_block():

@@ -603,8 +603,8 @@ class APIWorkflowRunRepository(Protocol):
         # while creating pause.
         ...
 
-    def bind_workflow_task(self, *, tenant_id: str, app_id: str, workflow_run_id: str, task_id: str) -> bool:
-        """Atomically bind the first public task; return False for a redelivery or a missing owner."""
+    def bind_workflow_task(self, *, tenant_id: str, app_id: str, workflow_run_id: str, task_id: str) -> None:
+        """Bind the public task before its workflow-started event is exposed."""
         ...
 
     def stop_paused_workflow_task(
