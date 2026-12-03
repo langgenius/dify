@@ -354,8 +354,9 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
         """Run an admitted saved binding or resume its fixed invocation result.
 
         Valid run context and binding ownership are rechecked before dispatch.
-        Success emits a result or an identity-only pause; configuration errors
-        emit a failed node event and never create an implicit business retry.
+        The saved binding can label failures only after its job matches the
+        execution graph. Success emits a result or an identity-only pause;
+        configuration errors emit a failed node event without a business retry.
         """
         binding_epoch: str | None = None
         try:
@@ -369,13 +370,13 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
             binding = self._bindings.load_workflow_binding(
                 scope, workflow_id=self.init_params.workflow_id, node_id=self.id
             )
-            binding_epoch = binding.binding_epoch
             graph_job = ExternalNodeJob.parse_graph(self.node_data.model_dump(exclude_unset=True))
+            if binding.job != graph_job:
+                raise RuntimeError("workflow_revision_changed", "The saved external node job has changed.")
+            binding_epoch = binding.binding_epoch
             binding.job.validate_for_publish(
                 ExternalGraphBinding(agent_id=binding.agent_id, binding_epoch=binding.binding_epoch)
             )
-            if binding.job != graph_job:
-                raise RuntimeError("workflow_revision_changed", "The saved external node job has changed.")
             identity = self._identity(epoch=binding.binding_epoch or "", job=binding.job)
             existing = self._store.for_execution(scope, identity)
             if not self._enabled and existing is None:

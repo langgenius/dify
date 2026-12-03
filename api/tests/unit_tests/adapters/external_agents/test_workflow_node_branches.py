@@ -18,13 +18,14 @@ from adapters.external_agents.workflow_node import (
 )
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
-from graphon.enums import ErrorStrategy, WorkflowNodeExecutionStatus
+from graphon.enums import ErrorStrategy, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File
 from graphon.file.enums import FileTransferMethod
 from graphon.node_events import StreamCompletedEvent
 from graphon.node_events.node import PauseRequestedEvent
 from graphon.runtime import RuntimeState, VariablePool
 from models.account import Account
+from models.agent import WorkflowAgentNodeBinding
 from models.base import TypeBase
 from models.external_agent import ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentDataTombstone
@@ -112,16 +113,16 @@ def node_case(
 @pytest.mark.parametrize("failure", ["disabled", "changed_job", "missing_frame"])
 def test_admission_failure_has_no_invocation_or_business_send(owned: WorkflowDomain, failure: str) -> None:
     db_domain, _, _, job = owned
-    repo, sessions, scope, *_ = db_domain
+    _, sessions, *_ = db_domain
     remote = RemoteAgent(direct=True)
-    data = (
-        ExternalAgentNodeData.model_validate({**job.model_dump(exclude_unset=True), "agent_task": "Changed graph"})
-        if failure == "changed_job"
-        else None
-    )
-    node, _, _ = node_case(
-        owned, remote=remote, enabled=failure != "disabled", valid_frame=failure != "missing_frame", data=data
-    )
+    node, _, _ = node_case(owned, remote=remote, enabled=failure != "disabled", valid_frame=failure != "missing_frame")
+    if failure == "changed_job":
+        with sessions.begin() as session:
+            binding = session.scalars(select(WorkflowAgentNodeBinding)).one()
+            binding.binding_epoch = "rebound-epoch"
+            binding.external_job_config = job.model_copy(update={"agent_task": "Changed saved task"}).model_dump(
+                mode="json", exclude_unset=True
+            )
     events = list(node._run())
     assert len(events) == 1
     event = events[0]
@@ -136,6 +137,8 @@ def test_admission_failure_has_no_invocation_or_business_send(owned: WorkflowDom
         }[failure]
     )
     assert event.node_run_result.outputs == {}
+    agent_log = event.node_run_result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+    assert agent_log == (None if failure == "changed_job" else {"binding_epoch": "epoch"})
     assert not remote.sent
     with sessions() as session:
         assert session.scalar(select(func.count()).select_from(ExternalAgentInvocation)) == 0
