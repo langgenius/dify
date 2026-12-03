@@ -4,6 +4,7 @@ import type { Ref } from 'react'
 import type { Area, CropperProps } from 'react-easy-crop'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import {
   Slider,
   SliderControl,
@@ -15,7 +16,6 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import Cropper from 'react-easy-crop'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
 import { checkIsAnimatedImage } from './image-crop'
 
@@ -174,10 +174,7 @@ export function ImageIconInput({
             <span className="i-ri-image-add-line size-5 text-text-tertiary" aria-hidden="true" />
             <div className="system-sm-medium">
               {t(($) => $['imageInput.dropImageHere'], { ns: 'common' })}{' '}
-              <FileDropTrigger
-                ref={initialFocusRef}
-                className="rounded-sm text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-              >
+              <FileDropTrigger ref={initialFocusRef} className="rounded-sm text-text-accent">
                 {t(($) => $['imageInput.browse'], { ns: 'common' })}
               </FileDropTrigger>
             </div>
