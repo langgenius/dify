@@ -12,10 +12,16 @@ Creating an app SHALL provision a site with a unique 16-character access code, t
 
 #### Scenario: Rotating access code invalidates the prior share link and rejects non-admin rotation
 
-- **GIVEN** an RBAC-disabled workspace containing a published app with an active site access code
+- **GIVEN** a workspace containing a published app with an active site access code
 - **WHEN** an `editor` attempts to rotate the site access code, versus when an `admin` rotates it
 - **THEN** the `editor` request is rejected as forbidden while the `admin` rotation generates a new 16-character code
 - **AND** the previous access code no longer resolves the published Web App
+
+#### Scenario: EE - Site updates and access-code rotation enforce RBAC permissions
+
+- **GIVEN** an Enterprise workspace with RBAC enabled containing a published app
+- **WHEN** a member without the release/access-point RBAC permission updates site settings or rotates the site access code
+- **THEN** both requests are rejected as forbidden without changing site settings or rotating the code
 
 ### Requirement: Control Web App service availability
 
@@ -48,7 +54,7 @@ Feature: Manage Web App service
 
 When Web App auth is disabled, omitting an app reference SHALL return `public`, while supplying an app identifier or code SHALL verify an active, published, site-enabled app before returning `public`, and all users SHALL be allowed. When enabled, public lookups SHALL require a live site-enabled app (`public`, `private`, `private_all`, or `sso_verified`), while management contexts MAY read unpublished/disabled apps. Restricted modes (`private`, `private_all`) SHALL check per-app user permission.
 
-#### Scenario: Public access-mode lookup validates app availability even when Web App auth is disabled
+#### Scenario: EE - Public access-mode lookup validates app availability even when Web App auth is disabled
 
 - **GIVEN** Web App authentication is disabled globally and a target app has its site disabled or has never been published
 - **WHEN** a public caller queries the access mode with that app's identifier or code
@@ -67,7 +73,7 @@ Standard Passport issuance SHALL require an active, published, site-enabled app 
 
 #### Scenario: Anonymous guest session restoration remains isolated from Account-linked identities
 
-- **GIVEN** a `public` Web App with both an anonymous guest end user and an Account-linked browser end user
+- **GIVEN** a published Web App with both an anonymous guest end user and an Account-linked browser end user
 - **WHEN** a caller requests a standard Passport without Account mode or with a guest session identifier
 - **THEN** only the non-account guest end user is resolved or created without exposing Account-linked identities
 
@@ -83,8 +89,8 @@ Account (`end_user`) Passport issuance (forbidden if disabled) SHALL require an 
 
 #### Scenario: Account-linked Passport requires its companion Account login cookie
 
-- **GIVEN** an Account-enabled deployment with a `public` app
-- **WHEN** an Account uses a valid `public` Account Passport without the Web-only Account login cookie
+- **GIVEN** an Account-enabled deployment with a published Web App
+- **WHEN** an Account uses a valid Account Passport without the Web-only Account login cookie
 - **THEN** the request is rejected as unauthorized
 
 #### Scenario: EE - Account-linked Passport rejects SSO-only apps
@@ -99,9 +105,9 @@ Enterprise deployments SHALL support Web password login, email-code login (defau
 
 #### Scenario: Login status distinguishes standard public access from Account mode
 
-- **GIVEN** a `public` Web App and an unauthenticated visitor without an Account cookie
+- **GIVEN** a published Web App and an unauthenticated visitor without an Account cookie
 - **WHEN** the visitor queries login status in standard mode versus `end_user` mode
-- **THEN** standard mode reports `logged_in: true` for the public app while `end_user` mode reports `logged_in: false`
+- **THEN** standard mode reports `logged_in: true` for standard public access while `end_user` mode reports `logged_in: false`
 
 #### Scenario: EE - Web password and email-code login reject banned accounts and enforce reset limits
 
