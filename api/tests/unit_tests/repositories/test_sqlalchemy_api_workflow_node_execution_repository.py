@@ -353,19 +353,22 @@ def test_last_run_keeps_durable_external_preview_identity_while_paused(
 
 @pytest.mark.parametrize("logstore", [False, True])
 def test_external_last_run_selects_the_current_binding_without_removing_history(
-    sqlite_session_factory: sessionmaker[Session], logstore: bool
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, logstore: bool
 ) -> None:
     repository: DifyAPIWorkflowNodeExecutionRepository
     if logstore:
+        apply_config_overrides(
+            monkeypatch,
+            API_WORKFLOW_NODE_EXECUTION_REPOSITORY=(
+                "extensions.logstore.repositories.logstore_api_workflow_node_execution_repository."
+                "LogstoreAPIWorkflowNodeExecutionRepository"
+            ),
+        )
         with patch(
             "extensions.logstore.repositories.logstore_api_workflow_node_execution_repository.AliyunLogStore"
         ) as logstore_client:
-            from extensions.logstore.repositories.logstore_api_workflow_node_execution_repository import (
-                LogstoreAPIWorkflowNodeExecutionRepository,
-            )
-
-            repository = LogstoreAPIWorkflowNodeExecutionRepository(sqlite_session_factory)
-        logstore_client.return_value.execute_sql.side_effect = AssertionError("A scoped read uses durable SQL")
+            repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory)
+            logstore_client.return_value.execute_sql.side_effect = AssertionError("A scoped read uses durable SQL")
     else:
         repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
 
