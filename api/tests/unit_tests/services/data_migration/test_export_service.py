@@ -2,11 +2,14 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from core.tools.entities.tool_entities import EmojiIconDict
+from core.tools.tool_manager import ApiProviderUserPayload, ApiToolBundleDict
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
     ConflictStrategy,
     DependencyKind,
+    ExportedApiTool,
     IdStrategy,
     MigrationDataError,
     ResourceType,
@@ -98,12 +101,38 @@ def test_export_config_parser_rejects_unsupported_app_modes() -> None:
         )
 
 
-def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     calls = []
 
-    def fake_get_api_provider(provider: str, tenant_id: str, mask: bool = True) -> dict[str, object]:
-        calls.append((provider, tenant_id, mask))
-        return {"credentials": {"api_key": "masked"}, "schema": {"openapi": "3.0.0"}, "tools": ["unused"]}
+    def fake_get_api_provider(
+        provider: str, tenant_id: str, mask: bool = True, *, session: Session
+    ) -> ApiProviderUserPayload:
+        calls.append((provider, tenant_id, mask, session))
+        return ApiProviderUserPayload(
+            schema_type="openapi",
+            schema='{"openapi":"3.0.0"}',
+            tools=[
+                ApiToolBundleDict(
+                    server_url="https://api.example.com",
+                    method="get",
+                    summary="Forecast",
+                    operation_id="forecast",
+                    parameters=[],
+                    author="langgenius",
+                    icon=None,
+                    openapi={"operationId": "forecast"},
+                    output_schema={},
+                )
+            ],
+            icon=EmojiIconDict(background="#000000", content="A"),
+            description="desc",
+            credentials={"api_key": "masked"},
+            privacy_policy=None,
+            custom_disclaimer="",
+            labels=["search"],
+        )
 
     monkeypatch.setattr(
         "services.data_migration.export_service.ToolManager.user_get_api_provider",
@@ -119,10 +148,23 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(monkeypa
         include_secrets=False,
         exported_tools=tools,
         report_items=report_items,
+        session=sqlite_session,
     )
 
-    assert calls == [("weather", "tenant-1", True)]
-    assert tools == [{"schema": {"openapi": "3.0.0"}, "provider_name": "weather", "source_tenant_id": "tenant-1"}]
+    assert calls == [("weather", "tenant-1", True, sqlite_session)]
+    assert tools == [
+        ExportedApiTool(
+            provider_name="weather",
+            source_tenant_id="tenant-1",
+            schema_type="openapi",
+            schema='{"openapi":"3.0.0"}',
+            icon=EmojiIconDict(background="#000000", content="A"),
+            description="desc",
+            privacy_policy=None,
+            custom_disclaimer="",
+            labels=["search"],
+        )
+    ]
     assert report_items[0].resource_type == ResourceType.API_TOOL
 
 

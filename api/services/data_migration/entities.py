@@ -7,9 +7,12 @@ belong in adapter and service modules built on top of these entities.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
+
+from core.tools.entities.tool_entities import EmojiIconDict
 
 
 class MigrationDataError(ValueError):
@@ -46,6 +49,26 @@ class DependencyKind(StrEnum):
 class TargetTenantSelector(TypedDict, total=False):
     id: str
     name: str
+
+
+class ExportedApiTool(TypedDict):
+    """One API tool provider entry in an export package's ``tools`` section.
+
+    Invariant: ``credentials`` is present only when the export includes
+    secrets; the provider's tool bundles are never exported because the schema
+    re-defines them on import.
+    """
+
+    provider_name: str
+    source_tenant_id: str
+    schema_type: str
+    schema: str
+    icon: EmojiIconDict
+    description: str
+    privacy_policy: str | None
+    custom_disclaimer: str
+    labels: list[str]
+    credentials: NotRequired[Mapping[str, Any]]
 
 
 def _parse_target_tenant(value: Any) -> TargetTenantSelector | None:

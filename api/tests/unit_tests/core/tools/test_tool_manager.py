@@ -36,7 +36,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
-from core.tools.tool_manager import ToolManager
+from core.tools.tool_manager import ApiProviderUserPayload, ToolManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
 from graphon.runtime import VariablePool
@@ -1163,15 +1163,14 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
 
 
-def test_get_api_provider_controller_returns_controller_and_credentials(
-    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+def test_get_api_provider_controller_returns_controller_and_credentials(sqlite_session: Session):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
-    tool_database.session.add(provider)
-    tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
-    built_controller, credentials = ToolManager.get_api_provider_controller(tenant_id, provider.id)
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    built_controller, credentials = ToolManager.get_api_provider_controller(
+        tenant_id, provider.id, session=sqlite_session
+    )
 
     assert built_controller.provider_id == provider.id
     assert built_controller.tenant_id == tenant_id
@@ -1179,43 +1178,114 @@ def test_get_api_provider_controller_returns_controller_and_credentials(
     assert credentials == provider.credentials
 
 
-def test_user_get_api_provider_masks_credentials_and_adds_labels(
-    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
+def test_user_get_api_provider_masks_credentials_and_adds_labels(sqlite_session: Session):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
-    tool_database.session.add(provider)
-    tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
+    sqlite_session.add(provider)
+    sqlite_session.commit()
     cache = NoOpProviderCredentialCache()
     encrypter = ProviderConfigEncrypter(
         tenant_id=tenant_id,
         config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
         provider_config_cache=cache,
     )
-    with (
-        patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
-        patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=["search"]),
-    ):
-        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id)
+    user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
+        provider.name,
+        tenant_id,
+        session=sqlite_session,
+        encrypter_factory=lambda **_kwargs: (encrypter, cache),
+        label_resolver=lambda _controller: ["search"],
+    )
 
     assert user_payload["credentials"]["api_key_value"] == "******"
     assert user_payload["labels"] == ["search"]
 
 
-def test_get_api_provider_controller_not_found_raises(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+def test_get_api_provider_controller_not_found_raises(sqlite_session: Session):
     provider_id = "00000000-0000-0000-0000-000000000002"
-    tool_database.session.add(
+    sqlite_session.add(
         _api_provider(
             provider_id=provider_id,
             tenant_id="00000000-0000-0000-0000-000000000099",
         )
     )
-    tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
+    sqlite_session.commit()
 
     with pytest.raises(ToolProviderNotFoundError, match=f"api provider {provider_id} not found"):
-        ToolManager.get_api_provider_controller("00000000-0000-0000-0000-000000000001", provider_id)
+        ToolManager.get_api_provider_controller(
+            "00000000-0000-0000-0000-000000000001", provider_id, session=sqlite_session
+        )
+
+
+def test_get_api_provider_controller_maps_api_key_header_auth(sqlite_session: Session):
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
+    provider.credentials_str = '{"auth_type":"api_key_header","api_key_value":"secret"}'
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+
+    built_controller, _ = ToolManager.get_api_provider_controller(tenant_id, provider.id, session=sqlite_session)
+
+    schema_names = {config.name for config in built_controller.entity.credentials_schema}
+    assert "api_key_header" in schema_names
+
+
+def test_user_get_api_provider_not_found_raises(sqlite_session: Session):
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    sqlite_session.add(_api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id))
+    sqlite_session.commit()
+
+    with pytest.raises(ValueError, match="you have not added provider missing"):
+        ToolManager.user_get_api_provider("missing", tenant_id, session=sqlite_session)
+
+
+def test_user_get_api_provider_tolerates_invalid_credentials_json_unmasked(sqlite_session: Session):
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
+    provider.credentials_str = "not-json"
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    cache = NoOpProviderCredentialCache()
+    encrypter = ProviderConfigEncrypter(
+        tenant_id=tenant_id,
+        config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
+        provider_config_cache=cache,
+    )
+    user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
+        provider.name,
+        tenant_id,
+        mask=False,
+        session=sqlite_session,
+        encrypter_factory=lambda **_kwargs: (encrypter, cache),
+        label_resolver=lambda _controller: [],
+    )
+
+    assert user_payload["credentials"] == {}
+
+
+def test_user_get_api_provider_tolerates_invalid_icon_json_and_header_auth(sqlite_session: Session):
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
+    provider.icon = "not-json"
+    provider.credentials_str = '{"auth_type":"api_key_header","api_key_value":"secret"}'
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    cache = NoOpProviderCredentialCache()
+    encrypter = ProviderConfigEncrypter(
+        tenant_id=tenant_id,
+        config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
+        provider_config_cache=cache,
+    )
+    user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
+        provider.name,
+        tenant_id,
+        session=sqlite_session,
+        encrypter_factory=lambda **_kwargs: (encrypter, cache),
+        label_resolver=lambda _controller: [],
+    )
+
+    assert user_payload["icon"] == {"background": "#252525", "content": "\ud83d\ude01"}
+    assert user_payload["credentials"]["api_key_value"] == "******"
 
 
 def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):

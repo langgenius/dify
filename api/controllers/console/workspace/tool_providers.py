@@ -15,7 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Forbidden
 
 from configs import dify_config
@@ -30,6 +30,7 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.wraps import (
     RBACPermission,
@@ -841,7 +842,8 @@ class ToolApiProviderGetApi(Resource):
     @account_initialization_required
     @with_current_user
     @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
+    @with_session(write=False)
+    def get(self, session: Session, tenant_id: str, user: Account):
         query = query_params_from_request(ProviderQuery)
 
         return dump_response(
@@ -850,6 +852,7 @@ class ToolApiProviderGetApi(Resource):
                 user.id,
                 tenant_id,
                 query.provider,
+                session=session,
             ),
         )
 

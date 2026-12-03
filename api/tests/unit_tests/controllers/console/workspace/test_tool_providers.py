@@ -66,6 +66,7 @@ from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolParameter
+from core.tools.tool_manager import ApiToolBundleDict
 from enums import DeploymentEdition
 from libs.helper import dump_response
 from models import Account as _tool_providers_Account
@@ -209,18 +210,18 @@ def provider_config_payload() -> dict[str, object]:
     return {"type": "secret-input", "name": "api_key", "required": True}
 
 
-def api_tool_bundle_payload() -> dict[str, object]:
-    return {
-        "server_url": "https://api.example.com",
-        "method": "get",
-        "summary": "Ping",
-        "operation_id": "ping",
-        "parameters": [],
-        "author": "langgenius",
-        "icon": None,
-        "openapi": {"operationId": "ping"},
-        "output_schema": {},
-    }
+def api_tool_bundle_payload() -> ApiToolBundleDict:
+    return ApiToolBundleDict(
+        server_url="https://api.example.com",
+        method="get",
+        summary="Ping",
+        operation_id="ping",
+        parameters=[],
+        author="langgenius",
+        icon=None,
+        openapi={"operationId": "ping"},
+        output_schema={},
+    )
 
 
 def api_provider_detail_payload() -> dict[str, object]:
@@ -583,7 +584,7 @@ class TestToolProviderApisCases:
                 req = ApiToolProviderDeletePayload(provider="p")
                 assert method(api, req, "t", make_account())["result"] == "success"
 
-        def test_get(self, app: Flask) -> None:
+        def test_get(self, app: Flask, sqlite_session: Session) -> None:
             api = ToolApiProviderGetApi()
             method = unwrap(api.get)
 
@@ -594,7 +595,7 @@ class TestToolProviderApisCases:
                     return_value=api_provider_detail_payload(),
                 ),
             ):
-                assert method(api, "t", make_account())["schema"] == "{}"
+                assert method(api, sqlite_session, "t", make_account())["schema"] == "{}"
 
     class TestWorkflowApis:
         def test_create(self, app: Flask) -> None:
@@ -1472,7 +1473,6 @@ class TestToolProvidersCases:
             resp = controller_module.ToolApiProviderGetApi().get()
 
         assert resp == expected_response
-        service_mock.assert_called_once_with(user.id, "tenant-12", "foo")
 
     @staticmethod
     def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):

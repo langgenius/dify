@@ -26,6 +26,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
+from core.db.session_factory import session_factory
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.errors import ApiToolProviderNotFoundError
 from services.tools.api_tools_manage_service import ApiToolManageService
@@ -56,8 +57,10 @@ def _require_provider(workspace_id: str, provider_name: str) -> None:
 
 def _describe(ctx: Context, provider_name: str) -> ApiToolProviderResponse:
     _require_provider(ctx.workspace.id, provider_name)
-    with _api_tool_errors():
-        provider = ApiToolManageService.get_api_tool_provider(ctx.account.id, ctx.workspace.id, provider_name)
+    with _api_tool_errors(), session_factory.create_session() as session:
+        provider = ApiToolManageService.get_api_tool_provider(
+            ctx.account.id, ctx.workspace.id, provider_name, session=session
+        )
     return ApiToolProviderResponse(
         name=provider_name,
         icon=ToolEmojiIcon.model_validate(provider["icon"]),

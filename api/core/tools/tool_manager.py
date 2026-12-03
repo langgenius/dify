@@ -1,6 +1,6 @@
 import logging
 import mimetypes
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from os import listdir, path
 from threading import Lock
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast
@@ -16,8 +16,10 @@ import contexts
 from configs import dify_config
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.db.session_factory import session_factory
 from core.helper.module_import_helper import load_single_subclass_from_source
 from core.helper.position_helper import is_filtered
+from core.helper.provider_encryption import ProviderConfigCache, ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.plugin.impl.tool import PluginToolManager
@@ -71,7 +73,60 @@ class ApiProviderControllerItem(TypedDict):
     controller: ApiToolProviderController
 
 
+class ApiToolBundleDict(TypedDict):
+    """JSON shape of ``ApiToolBundle.model_dump(mode="json")``.
+
+    Invariant: every key is always present, mirroring the model dump;
+    ``operation_id`` is ``None`` for schema operations without one.
+    """
+
+    server_url: str
+    method: str
+    summary: str | None
+    operation_id: str | None
+    parameters: list[dict[str, Any]] | None
+    author: str
+    icon: str | None
+    openapi: dict[str, Any]
+    output_schema: dict[str, object]
+
+
+class ApiProviderUserPayload(TypedDict):
+    """User-facing view of one API tool provider.
+
+    Invariant: ``credentials`` is always decrypted; secret values are masked
+    unless the caller asked for the unmasked export form.
+    """
+
+    schema_type: str
+    schema: str
+    tools: list[ApiToolBundleDict]
+    icon: EmojiIconDict
+    description: str
+    credentials: Mapping[str, Any]
+    privacy_policy: str | None
+    custom_disclaimer: str
+    labels: list[str]
+
+
+class ToolProviderEncrypterFactory(Protocol):
+    """Builds the credential encrypter bound to a tool provider controller.
+
+    The second tuple element is the backing cache; callers that only encrypt
+    or decrypt may ignore it.
+    """
+
+    def __call__(
+        self, tenant_id: str, controller: ToolProviderController
+    ) -> tuple[ProviderConfigEncrypter, ProviderConfigCache]: ...
+
+
+ToolLabelResolver = Callable[[ToolProviderController], list[str]]
+"""Resolves the label names of a tool provider controller."""
+
+
 _credentials_adapter: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+_api_tool_bundles_adapter: TypeAdapter[list[ApiToolBundleDict]] = TypeAdapter(list[ApiToolBundleDict])
 
 
 class WorkflowToolRuntimeSpec(Protocol):
@@ -273,7 +328,11 @@ class ToolManager:
                 )
 
             case ToolProviderType.API:
-                api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id)
+                # The API provider read owns a short-lived session from the
+                # configured factory, matching the workflow branch below;
+                # get_api_provider_controller itself receives the session.
+                with session_factory.create_session() as session:
+                    api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id, session=session)
                 encrypter, _ = create_tool_provider_encrypter(
                     tenant_id=tenant_id,
                     controller=api_provider,
@@ -764,7 +823,7 @@ class ToolManager:
                             db_provider=db_provider,
                             decrypt_credentials=False,
                             labels=provider_labels,
-                            session=db.session(),
+                            session=session,
                         )
                         result_providers[f"api_provider.{user_provider.name}"] = user_provider
 
@@ -810,17 +869,19 @@ class ToolManager:
 
     @classmethod
     def get_api_provider_controller(
-        cls, tenant_id: str, provider_id: str
+        cls, tenant_id: str, provider_id: str, *, session: Session
     ) -> tuple[ApiToolProviderController, dict[str, Any]]:
         """
         get the api provider
 
         :param tenant_id: the id of the tenant
         :param provider_id: the id of the provider
+        :param session: caller-owned session for the tenant-scoped read; it is
+            neither committed nor closed here
 
         :return: the provider controller, the credentials
         """
-        provider: ApiToolProvider | None = db.session.scalar(
+        provider: ApiToolProvider | None = session.scalar(
             select(ApiToolProvider)
             .where(
                 ApiToolProvider.id == provider_id,
@@ -842,11 +903,12 @@ class ToolManager:
         controller = ApiToolProviderController.from_db(
             provider,
             auth_type,
-            session=db.session(),
+            session=session,
         )
         controller.load_bundled_tools(provider.tools)
+        credentials = provider.credentials
 
-        return controller, provider.credentials
+        return controller, credentials
 
     @classmethod
     def get_mcp_provider_controller(cls, tenant_id: str, provider_id: str) -> MCPToolProviderController:
@@ -874,12 +936,33 @@ class ToolManager:
         return controller
 
     @classmethod
-    def user_get_api_provider(cls, provider: str, tenant_id: str, mask: bool = True):
+    def user_get_api_provider(
+        cls,
+        provider: str,
+        tenant_id: str,
+        mask: bool = True,
+        *,
+        session: Session,
+        encrypter_factory: ToolProviderEncrypterFactory = create_tool_provider_encrypter,
+        label_resolver: ToolLabelResolver = ToolLabelManager.get_tool_labels,
+    ) -> ApiProviderUserPayload:
         """
         get api provider
+
+        :param provider: the name of the provider
+        :param tenant_id: the id of the tenant
+        :param mask: whether to mask secret credential values
+        :param session: caller-owned session for the tenant-scoped read; it is
+            neither committed nor closed here
+        :param encrypter_factory: builds the credential encrypter bound to the
+            loaded provider controller; defaults to the production factory
+        :param label_resolver: resolves the provider's label names; defaults to
+            the label manager's persisted lookup
+
+        :return: the user-facing provider payload
         """
         provider_name = provider
-        provider_obj: ApiToolProvider | None = db.session.scalar(
+        provider_obj: ApiToolProvider | None = session.scalar(
             select(ApiToolProvider)
             .where(
                 ApiToolProvider.tenant_id == tenant_id,
@@ -907,10 +990,10 @@ class ToolManager:
         controller = ApiToolProviderController.from_db(
             provider_obj,
             auth_type,
-            session=db.session(),
+            session=session,
         )
         # init tool configuration
-        encrypter, _ = create_tool_provider_encrypter(
+        encrypter, _ = encrypter_factory(
             tenant_id=tenant_id,
             controller=controller,
         )
@@ -922,24 +1005,26 @@ class ToolManager:
         try:
             icon = emoji_icon_adapter.validate_json(provider_obj.icon)
         except Exception:
-            icon = {"background": "#252525", "content": "\ud83d\ude01"}
+            icon = EmojiIconDict(background="#252525", content="\ud83d\ude01")
 
         # add tool labels
-        labels = ToolLabelManager.get_tool_labels(controller)
+        labels = label_resolver(controller)
         schema_type = provider_obj.schema_type
         schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
 
-        return {
-            "schema_type": schema_type_value,
-            "schema": provider_obj.schema,
-            "tools": [tool.model_dump(mode="json") for tool in provider_obj.tools],
-            "icon": icon,
-            "description": provider_obj.description,
-            "credentials": masked_credentials,
-            "privacy_policy": provider_obj.privacy_policy,
-            "custom_disclaimer": provider_obj.custom_disclaimer,
-            "labels": labels,
-        }
+        return ApiProviderUserPayload(
+            schema_type=schema_type_value,
+            schema=provider_obj.schema,
+            tools=_api_tool_bundles_adapter.validate_python(
+                [tool.model_dump(mode="json") for tool in provider_obj.tools]
+            ),
+            icon=icon,
+            description=provider_obj.description,
+            credentials=masked_credentials,
+            privacy_policy=provider_obj.privacy_policy,
+            custom_disclaimer=provider_obj.custom_disclaimer,
+            labels=labels,
+        )
 
     @classmethod
     def generate_builtin_tool_icon_url(cls, provider_id: str) -> str:
