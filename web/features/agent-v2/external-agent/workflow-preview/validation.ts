@@ -4,6 +4,7 @@ import type { ExternalAgentWorkflowPreviewNodeData } from './types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { matchNotSystemVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { VarType } from '@/app/components/workflow/types'
+import { isNotFoundError } from '@/service/http-error'
 import { asRecord } from '../model'
 import { getExternalAgentDeclaredOutputs } from './defaults'
 import {
@@ -54,11 +55,11 @@ export function hasUnsupportedExternalOutputs(outputs: DeclaredOutputConfig[] = 
 
 export function getExternalAgentNodeIssues(
   data: ExternalAgentWorkflowPreviewNodeData,
-  overview: ExternalAgentOverview | undefined,
+  agentOverview: ExternalAgentOverview | undefined,
   enabled: boolean | undefined,
   availableVars: NodeOutPutVar[],
   fileModes: readonly string[] | undefined,
-  detailFailed = false,
+  detailError?: unknown,
 ) {
   const issues: (
     | 'unconnected'
@@ -70,10 +71,14 @@ export function getExternalAgentNodeIssues(
     | 'outputUnsupported'
     | 'invalidVariable'
   )[] = []
-  if (!data.agent_binding?.agent_id || !data.agent_binding.binding_epoch) issues.push('unconnected')
+  const isMissing = isNotFoundError(detailError)
+  const overview = isMissing ? undefined : agentOverview
+  if (!data.agent_binding?.agent_id || !data.agent_binding.binding_epoch || isMissing)
+    issues.push('unconnected')
   if (!data.agent_task?.trim()) issues.push('taskRequired')
   if (enabled === false) issues.push('unavailable')
-  if (data.agent_binding?.agent_id && detailFailed) issues.push('detailUnavailable')
+  if (data.agent_binding?.agent_id && detailError && !isMissing && !overview)
+    issues.push('detailUnavailable')
   if (overview && !overview.asset.enabled) issues.push('disabled')
   if (
     overview &&

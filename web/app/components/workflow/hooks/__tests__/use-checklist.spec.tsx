@@ -13,6 +13,7 @@ import type { ToolNodeType } from '../../nodes/tool/types'
 import type { CommonEdgeType, CommonNodeType, Edge, Node } from '../../types'
 import type { ChecklistItem } from '../use-checklist'
 import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
+import { ORPCError } from '@orpc/client'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { createRef, useImperativeHandle, useState } from 'react'
 import ReactFlow, {
@@ -61,6 +62,7 @@ import { useChecklist, useChecklistBeforePublish, useWorkflowRunValidation } fro
 
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
 const resolveContacts = vi.hoisted(() => vi.fn<() => Promise<BatchGetContactOptionsResponse>>())
+const getExternalAgentDetail = vi.hoisted(() => vi.fn<() => never>())
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -68,6 +70,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'externalAgents.byAgentId.get': getExternalAgentDetail,
       'workspaces.current.humanInput.v2.contactOptions.batch.get': resolveContacts,
     }),
   }
@@ -204,6 +207,7 @@ function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions
 
 beforeEach(() => {
   mockHitlIm.enabled = true
+  getExternalAgentDetail.mockReset()
   resolveContacts.mockReset().mockResolvedValue({ data: [] })
   resetFixtureCounters()
   marketplace.mockReset().mockImplementation((input) => {
@@ -1352,6 +1356,39 @@ describe('useWorkflowRunValidation', () => {
       await screen.findByText(`[${preview.data.title}] agentRoster.external.workflow.unconnected`),
     ).toBeVisible()
   })
+
+  it.each([
+    { status: 404, message: 'unconnected' },
+    { status: 403, message: 'detailUnavailable' },
+  ])(
+    'shows $message in the Checklist and blocks publication after an Agent detail $status',
+    async ({ status, message }) => {
+      getExternalAgentDetail.mockImplementation(() => {
+        throw new ORPCError('HTTP_ERROR', { status })
+      })
+      const graph = buildExternalAgentTaskGraph({
+        agent: createExternalAgentAsset({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }),
+        outputType: VarType.string,
+      })
+      const { wrapper } = createChecklistWrapper(graph)
+      const { result } = renderHook(
+        () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+        { wrapper },
+      )
+
+      const warning = `agentRoster.external.workflow.${message}`
+      await waitFor(() =>
+        expect(result.current.run.warningNodes).toContainEqual(
+          expect.objectContaining({ id: 'external-agent', errorMessages: [warning] }),
+        ),
+      )
+      await act(async () => {
+        expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
+      })
+      const node = graph.nodes.find((node) => node.id === 'external-agent')!
+      expect(await screen.findByText(`[${node.data.title}] ${warning}`)).toBeVisible()
+    },
+  )
 
   it('blocks a run with disconnected nodes and explains why', async () => {
     const { nodes } = buildConnectedGraph()
