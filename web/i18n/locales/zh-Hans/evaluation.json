@@ -170,6 +170,6 @@
   "results.title": "测试详情",
   "title": "评测",
   "unavailableUntilPublished": "请先发布，再配置评测。",
-  "upgradePreview.description": "使用自定义指标运行批量测试，评估并提升性能。",
-  "upgradePreview.title": "升级后即可评测你自己的数据"
+  "upgradePreview.description": "使用多个指标运行批量测试，评估并提升性能。",
+  "upgradePreview.title": "升级后即可评测你的应用、知识库和 Agent"
 }
