@@ -243,51 +243,80 @@ _JSON_INPUT_DECODER = json.JSONDecoder(
 )
 
 
-def _json_input_text(text: str) -> str | None:
-    """Extract one JSON object or array, preserving any surrounding prompt text.
+def _json_value_text(root: object) -> str | None:
+    """Return readable values in decoded order, or None for an unpaired surrogate.
 
-    A complete bare container with no readable strings returns an empty string.
-    None requests raw-text fallback when no container is found, parsing fails,
-    the container boundary is ambiguous, or extracted text is not UTF-8 encodable.
-    Duplicate-key values retain their original order. Only the inspection text changes.
+    JSON arrays and object values both arrive as lists. An empty string means
+    the container has no readable text.
     """
-    container = _JSON_CONTAINER_START.search(text)
-    if container is None:
-        return None
-    try:
-        root, end = _JSON_INPUT_DECODER.raw_decode(text, container.start())
-    except (ValueError, RecursionError):
-        return None
-    if end < len(text) and not text[end].isspace():
-        return None
-
-    prefix, suffix = text[: container.start()], text[end:]
-    if opening_fence := _JSON_FENCE_OPEN.search(prefix):
-        closing_fence = _JSON_FENCE_CLOSE.match(suffix)
-        if closing_fence is None:
-            return None
-        prefix, suffix = prefix[: opening_fence.start()], suffix[closing_fence.end() :]
-    elif not prefix.strip() and (prefix.strip(" \t\r\n") or suffix.strip(" \t\r\n")):
-        # Bare JSON must consume the full message, apart from JSON whitespace.
-        return None
-
     parts: list[str] = []
-    pending: list[object] = [root]
+    pending = [root]
     while pending:
         value = pending.pop()
         if isinstance(value, list):
             pending.extend(reversed(value))
         elif isinstance(value, str):
             value = value.strip()
+            if re.search(r"[\ud800-\udfff]", value):
+                return None
             if value and not _is_json_payload_metadata(value):
                 parts.append(value)
+    return "\n".join(parts)
 
-    prefix, suffix = prefix.strip(), suffix.strip()
-    if not parts and (prefix or suffix):
-        # Keep ambiguous inline containers such as numeric footnotes in the prompt.
+
+def _json_input_text(text: str) -> str | None:
+    """Extract readable JSON values while preserving surrounding prompt text.
+
+    The scan advances past each decoded container, keeping unrelated text and
+    inline containers with no readable values (such as footnotes) in place.
+    Bare JSON must consume the whole message and may return an empty string.
+    None requests raw-text fallback for unmatched, malformed, ambiguous, or
+    unencodable input. Extraction never changes the model payload.
+    """
+    search_from = copied_until = 0
+    parts: list[str] = []
+    first_character = len(text) - len(text.lstrip())
+    bare_json = text.startswith(("{", "["), first_character)
+    while container := _JSON_CONTAINER_START.search(text, search_from):
+        start = container.start()
+        if bare_json and start != first_character:
+            return None
+        try:
+            root, end = _JSON_INPUT_DECODER.raw_decode(text, start)
+        except (ValueError, RecursionError):
+            return None
+        prose = _json_value_text(root)
+        if prose is None:
+            return None
+        if bare_json:
+            if text[:start].strip(" \t\r\n"):
+                return None
+            if not text[end:].strip(" \t\r\n"):
+                return prose
+            if not re.fullmatch(r"\[[0-9]+\]", text[start:end]):
+                return None
+            # A leading numeric footnote remains in the surrounding text.
+            bare_json = False
+
+        search_from = end
+        if prose:
+            prefix = text[copied_until:start]
+            if opening_fence := _JSON_FENCE_OPEN.search(prefix):
+                closing_fence = _JSON_FENCE_CLOSE.match(text, end)
+                if closing_fence is None:
+                    return None
+                prefix = prefix[: opening_fence.start()]
+                end = closing_fence.end()
+            elif end < len(text) and not (text[end].isspace() or text[end] in ".,;:!?。！？、，；："):
+                return None
+            parts.extend((prefix.strip(), prose))
+            search_from = copied_until = end
+
+    if not parts:
         return None
-    prose = "\n".join(part for part in (prefix, *parts, suffix) if part)
-    return None if re.search(r"[\ud800-\udfff]", prose) else prose
+    parts.append(text[copied_until:].strip())
+    combined = "\n".join(part for part in parts if part)
+    return None if re.search(r"[\ud800-\udfff]", combined) else combined
 
 
 def result_text(result: LLMResult) -> str:
