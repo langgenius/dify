@@ -377,6 +377,35 @@ describe('Logs Container', () => {
       expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
     })
 
+    it('shows loading instead of the empty state while a filter that follows an empty one loads', async () => {
+      const user = userEvent.setup()
+      let resolveSucceeded!: (value: ReturnType<typeof createMockLogsResponse>) => void
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(createMockLogsResponse([], 0))
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveSucceeded = resolve
+          }),
+        )
+
+      renderWithQueryClient(<Logs {...defaultProps} />)
+      expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
+
+      await user.click(screen.getByText('appLog.status.all'))
+      await user.click(await screen.findByText('appLog.status.succeeded'))
+      await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
+
+      expect(screen.getByRole('progressbar')).toBeInTheDocument()
+      expect(screen.queryByText('appLog.table.empty.element.title')).not.toBeInTheDocument()
+
+      resolveSucceeded(
+        createMockLogsResponse([
+          createMockWorkflowLog({ workflow_run: createMockWorkflowRun({ total_tokens: 333 }) }),
+        ]),
+      )
+      expect(await screen.findByText('333')).toBeInTheDocument()
+    })
+
     it('does not retain previous app workflow logs when switching appDetail.id', async () => {
       mockedUseWorkflowLogs
         .mockResolvedValueOnce(

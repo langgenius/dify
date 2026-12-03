@@ -67,6 +67,8 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     }),
   )
   const total = workflowLogs?.total
+  // An empty result kept from the previous filter says nothing about the next one.
+  const isWaitingForLogs = total === undefined || (isPlaceholderData && total === 0)
   const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
   const showArchivedLogsNotice = shouldShowArchivedLogsNotice(
     effectiveQueryParams.period,
@@ -84,7 +86,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         <RetentionUpgradeNotice />
         {showArchivedLogsNotice && <ArchivedLogsNotice />}
         {/* workflow log */}
-        {total === undefined ? (
+        {isWaitingForLogs ? (
           <LoadingPlaceholder className="h-full" />
         ) : total > 0 ? (
           <List
