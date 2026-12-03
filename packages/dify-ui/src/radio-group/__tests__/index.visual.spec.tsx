@@ -13,7 +13,7 @@ describeVisual('radio-group', {
             <Fieldset
               render={<RadioGroup defaultValue="selected" className="flex-col items-start gap-2" />}
             >
-              <FieldsetLegend className="system-xs-medium text-text-tertiary">
+              <FieldsetLegend className="mb-1 py-1 system-xs-medium text-text-tertiary">
                 Default
               </FieldsetLegend>
               <FieldItem>
@@ -47,7 +47,7 @@ describeVisual('radio-group', {
                 />
               }
             >
-              <FieldsetLegend className="system-xs-medium text-text-tertiary">
+              <FieldsetLegend className="mb-1 py-1 system-xs-medium text-text-tertiary">
                 Read-only
               </FieldsetLegend>
               <FieldItem>
@@ -75,7 +75,7 @@ describeVisual('radio-group', {
                 />
               }
             >
-              <FieldsetLegend className="system-xs-medium text-text-tertiary">
+              <FieldsetLegend className="mb-1 py-1 system-xs-medium text-text-tertiary">
                 Disabled group
               </FieldsetLegend>
               <FieldItem>
@@ -107,7 +107,7 @@ describeVisual('radio-group', {
               />
             }
           >
-            <FieldsetLegend className="col-span-full system-xs-medium text-text-tertiary">
+            <FieldsetLegend className="col-span-full mb-1 py-1 system-xs-medium text-text-tertiary">
               RadioItem option cards
             </FieldsetLegend>
             {[

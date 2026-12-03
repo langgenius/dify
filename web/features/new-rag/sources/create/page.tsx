@@ -366,7 +366,7 @@ function ConnectionForm({
     <Form className="rounded-xl bg-background-section p-4" onFormSubmit={() => void handleSubmit()}>
       {supportedAuthKinds.length > 1 && (
         <Fieldset className="mb-4">
-          <FieldsetLegend className="mb-1.5 py-0 system-xs-medium">
+          <FieldsetLegend className="mb-1.5 system-xs-medium">
             {t(($) => $.authenticationMethod, { ns: 'knowledgeSources' })}
           </FieldsetLegend>
           <RadioGroup<ConnectionAuthKind>
