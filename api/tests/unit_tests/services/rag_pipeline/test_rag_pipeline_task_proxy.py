@@ -340,8 +340,9 @@ class TestRagPipelineTaskProxyCases:
     @staticmethod
     def proxy(tenant_queue: TenantIsolatedTaskQueue, file_service: MagicMock) -> RagPipelineTaskProxy:
         """Create a RagPipelineTaskProxy over the in-memory tenant queue."""
-        entity = Mock()
-        entity.model_dump.return_value = {"doc": "data"}
+        entity = RagPipelineTaskProxyTestDataFactory.create_rag_pipeline_invoke_entity(
+            user_id="user-1", tenant_id="tenant-1"
+        )
         return RagPipelineTaskProxy(
             dataset_tenant_id="tenant-1",
             user_id="user-1",
