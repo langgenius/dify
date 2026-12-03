@@ -3,15 +3,29 @@ import { AfterAll, Given, Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import { createTestApp } from '../../../support/api/apps.ts'
 import { getAppSiteURL } from '../../../support/api/web-apps.ts'
-import { ensureFakeModel, stopFakeModelServer } from '../../../support/fake-model.ts'
+import { stopFakeModelServer, useFakeModel } from '../../../support/fake-model.ts'
 import { createE2EResourceName } from '../../../support/naming.ts'
 
 const ANSWER_TIMEOUT = 30_000
 
+const scenarioFakeModels = new WeakMap<DifyWorld, ReturnType<typeof useFakeModel>>()
+
+/** Points the workspace at the fake model for this scenario and restores it afterwards. */
+const getScenarioFakeModel = async (world: DifyWorld) => {
+  let fakeModel = scenarioFakeModels.get(world)
+  if (!fakeModel) {
+    fakeModel = useFakeModel(world.getConsoleClient())
+    scenarioFakeModels.set(world, fakeModel)
+    const { restore } = await fakeModel
+    world.registerCleanup(restore)
+  }
+  return (await fakeModel).server
+}
+
 Given(
   'the fake model answers {string} with {string}',
   async function (this: DifyWorld, marker: string, answer: string) {
-    const server = await ensureFakeModel(this.getConsoleClient())
+    const server = await getScenarioFakeModel(this)
     server.prependFixture({ match: { userMessage: marker }, response: { content: answer } })
   },
 )
@@ -19,7 +33,7 @@ Given(
 Given(
   'the fake model fails {string} with {string}',
   async function (this: DifyWorld, marker: string, reason: string) {
-    const server = await ensureFakeModel(this.getConsoleClient())
+    const server = await getScenarioFakeModel(this)
     server.prependFixture({
       match: { userMessage: marker },
       response: { error: { message: reason, type: 'server_error' }, status: 500 },
