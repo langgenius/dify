@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the observable contract for native workflow webhook triggers: draft and publication binding management, webhook URL discovery, production and debug request admission, payload size and typed input validation, quota enforcement, and configured response formatting. Shared trigger enablement, workflow eligibility rules, and async execution are owned by [Trigger Workflow Execution](../trigger-workflow-execution/spec.md).
+Define the observable contract for native workflow webhook triggers: draft and publication binding management, webhook URL discovery, production and debug request admission, payload size and typed input validation, quota enforcement, and configured response formatting. Shared trigger enablement, workflow eligibility rules, and async execution are owned by [Trigger Workflow Execution](../trigger-workflow-execution/spec.md). Note: webhook size enforcement currently checks only declared content lengths, so chunked requests without a declared content length are not yet bounded (code-alignment TODO tracked separately).
 
 ## Requirements
 
@@ -60,7 +60,7 @@ Production and debug webhook endpoints SHALL reject payloads exceeding the confi
 - **GIVEN** a webhook node configured for `multipart/form-data` with query parameter `dry_run` (`boolean`), body parameter `retries` (`number`), and file parameter `attachment` (`file`)
 - **WHEN** a caller sends `dry_run=yes`, form field `retries=3`, and file part `attachment`
 - **THEN** `dry_run` converts to boolean `true` (`true`/`false`/`1`/`0`/`yes`/`no` accepted case-insensitively), `retries` converts to integer `3`, and `attachment` is stored as a workflow file reference
-- **AND** configuring non-primitive form-data parameter types (such as `object` or array types) fails validation
+- **AND** configuring non-primitive form-data parameter types (such as `object` or array types) fails validation when such a value is supplied
 
 #### Scenario: Text and binary payloads expose raw content
 

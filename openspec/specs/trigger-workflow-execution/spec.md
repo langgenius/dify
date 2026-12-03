@@ -2,17 +2,17 @@
 
 ## Purpose
 
-Define the cross-trigger workflow contract in Dify: workflow mode and publication constraints for trigger nodes, published trigger enablement management, public plugin trigger callback dispatch and async event fan-out, asynchronous triggered execution and lease-guarded log lifecycle, and draft trigger debugging. Provider/subscription management is owned by [Trigger Subscriptions](../trigger-subscriptions/spec.md); native webhook parsing/validation is owned by [Trigger Webhooks](../trigger-webhooks/spec.md); schedule configuration and polling are owned by [Trigger Schedules](../trigger-schedules/spec.md).
+Define the cross-trigger workflow contract in Dify: workflow mode and publication constraints for trigger nodes, published trigger enablement management, public plugin trigger callback dispatch and async event fan-out, asynchronous triggered execution and lease-guarded log lifecycle, and draft trigger debugging. Provider/subscription management is owned by [Trigger Subscriptions](../trigger-subscriptions/spec.md); native webhook parsing/validation is owned by [Trigger Webhooks](../trigger-webhooks/spec.md); schedule configuration and polling are owned by [Trigger Schedules](../trigger-schedules/spec.md). Note: Chatflow trigger-node refusal is currently enforced on DSL import, DSL overwrite, and OpenAPI release checks, while Console draft save and publish omit the app-mode check (code-alignment TODO tracked separately).
 
 ## Requirements
 
 ### Requirement: Enforce workflow mode, count, and compatibility constraints on trigger nodes
 
-Trigger nodes (webhook, schedule, and plugin) SHALL only be permitted in standard workflow apps and SHALL be rejected in Chatflow and evaluation workflows. Publishing SHALL reject combining any trigger node with end-user tool authentication, enforce at most 5 webhook and 5 plugin trigger nodes per workflow, and enforce at most 2 total trigger nodes on Cloud Sandbox standard workflows.
+Trigger nodes (webhook, schedule, and plugin) SHALL only be permitted in standard workflow apps, SHALL NOT coexist with a Start node, and SHALL be rejected in Chatflow and evaluation workflows. Publishing SHALL reject combining any trigger node with end-user tool authentication, enforce at most 5 webhook and 5 subscribed plugin trigger nodes per workflow, and enforce at most 2 total trigger nodes on Cloud Sandbox standard workflows.
 
-#### Scenario: Chatflow and evaluation workflows reject trigger nodes
+#### Scenario: Chatflow, evaluation, and Start-node workflows reject trigger nodes
 
-- **GIVEN** a Chatflow app or an evaluation workflow containing any webhook, schedule, or plugin trigger node
+- **GIVEN** a Chatflow app, an evaluation workflow, or a workflow containing a Start node alongside any webhook, schedule, or plugin trigger node
 - **WHEN** graph validation or publication runs
 - **THEN** the graph or publication is rejected
 
@@ -46,7 +46,7 @@ Publishing a workflow app SHALL synchronize its trigger records in the publicati
 
 ### Requirement: Dispatch plugin trigger endpoints and fan out events to enabled subscribers
 
-Public plugin trigger callbacks SHALL accept incoming HTTP requests for valid endpoint identifiers and reject malformed or unknown endpoints as not found without caching. When provider dispatch emits events, every emitted event name SHALL be declared by that provider (rejected as invalid without queueing otherwise), the request and payload SHALL be preserved for workers, async fan-out SHALL run, and the provider response SHALL be returned.
+Public plugin trigger callbacks SHALL accept incoming HTTP requests for valid endpoint identifiers and reject malformed endpoints or unknown endpoints with no active subscription or temporary draft as not found without caching. When provider dispatch emits events, every emitted event name SHALL be declared by that provider (rejected as invalid without queueing otherwise), the request and payload SHALL be preserved for workers, async fan-out SHALL run, and the provider response SHALL be returned.
 
 #### Scenario: Undeclared plugin event is rejected before queuing
 

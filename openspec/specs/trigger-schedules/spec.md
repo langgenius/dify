@@ -8,17 +8,17 @@ Define the observable contract for native workflow schedule triggers: visual and
 
 ### Requirement: Convert visual and cron configurations into validated schedules
 
-A schedule trigger node SHALL default to visual mode, daily frequency at `12:00 AM` (`on_minute: 0`, `weekdays: ["sun"]`, `monthly_days: [1]`), and `UTC` timezone. Visual mode SHALL translate `hourly`, `daily`, `weekly`, and `monthly` settings into 5-field cron expressions; cron mode SHALL accept 5-field expressions or `@` macros. Next run timestamps SHALL be computed in the IANA timezone and normalized to UTC; invalid inputs SHALL fail configuration validation.
+A schedule trigger node SHALL default to visual mode, daily frequency at `12:00 AM` (`on_minute: 0`, `weekdays: ["sun"]`, `monthly_days: [1]`), and `UTC` timezone. Visual mode SHALL translate `hourly`, `daily`, `weekly`, and `monthly` settings into 5-field cron expressions; cron mode SHALL accept 5-field expressions or `@` macros. Next run times SHALL be computed in the IANA timezone and normalized to UTC; invalid inputs SHALL fail before persisting or executing.
 
 #### Scenario: Visual frequencies map to standard cron expressions
 
 - **WHEN** a visual schedule node is configured with `hourly` (`on_minute: 15`), `daily` (`time: "2:30 PM"`), `weekly` (`time: "12:00 AM"`, `weekdays: ["fri", "mon"]`), or `monthly` (`time: "9:05 AM"`, `monthly_days: [15, 1, "last"]`)
 - **THEN** they produce `15 * * * *`, `30 14 * * *`, `0 0 * * 1,5`, and `5 9 1,15,L * *` respectively
 
-#### Scenario: Invalid schedule configuration is rejected
+#### Scenario: Invalid schedule configuration fails before persisting or executing
 
 - **WHEN** a schedule node uses an unsupported mode or frequency, specifies cron mode without a cron expression, supplies a 6-field cron string without `@`, uses an invalid 12-hour time such as `"13:00 PM"`, or specifies an invalid timezone such as `"Mars/Phobos"`
-- **THEN** schedule parsing fails with a configuration error before persisting or executing
+- **THEN** schedule evaluation fails before persisting a schedule plan or executing a schedule run
 
 ### Requirement: Synchronize one schedule plan per published workflow app
 
@@ -38,7 +38,7 @@ Publishing a workflow app SHALL extract the first schedule trigger node in the p
 
 ### Requirement: Poll due schedules with non-blocking claims and circuit-breaking
 
-The schedule poller SHALL claim only due schedule plans whose matching published trigger is `enabled`, using non-blocking concurrent claims so duplicate runs are not queued. Each claimed plan SHALL advance its next run time and enqueue one execution, rolling back the advancement if queueing fails. When a positive per-tick dispatch cap is configured, polling SHALL stop once that cap is reached.
+The schedule poller SHALL claim only due schedule plans whose matching published trigger is `enabled`, using non-blocking concurrent claims so duplicate runs are not queued. Each claimed plan SHALL advance its next run time and enqueue one execution, rolling back the advancement if queueing fails. When a positive per-tick dispatch cap is configured, polling SHALL stop at the first batch boundary at or after that cap.
 
 #### Scenario: Disabled or rate-limited schedules are not claimed
 
@@ -54,9 +54,9 @@ The schedule poller SHALL claim only due schedule plans whose matching published
 
 #### Scenario: Per-tick dispatch limit bounds polling
 
-- **GIVEN** 150 due schedules and a per-tick dispatch limit of 100
+- **GIVEN** 150 due schedules, a polling batch size of 100, and a per-tick dispatch cap of 50
 - **WHEN** the schedule poller runs one tick
-- **THEN** it claims and dispatches 100 schedules and defers the remaining 50 to the next tick
+- **THEN** it stops after dispatching the 100-schedule batch (the first batch boundary at or after the cap) and defers the remaining 50 to the next tick
 
 ### Requirement: Execute scheduled workflow runs as workspace owner or admin
 

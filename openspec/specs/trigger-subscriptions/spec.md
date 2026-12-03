@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how workspace members discover plugin trigger providers, configure custom or system OAuth clients, work with temporary subscription drafts and live validation endpoints, manage persisted trigger subscriptions, and renew expiring OAuth tokens and provider subscriptions. Workspace credential visibility, RBAC permission boundaries, and cross-category credential limits are owned by workspace credential management; plugin trigger event delivery and workflow execution are owned by [Trigger Workflow Execution](../trigger-workflow-execution/spec.md).
+Define how workspace members discover plugin trigger providers, configure custom or system OAuth clients, work with temporary subscription drafts and live validation endpoints, manage persisted trigger subscriptions, and renew expiring OAuth tokens and provider subscriptions. Workspace credential visibility, RBAC permission boundaries, and cross-category credential limits are owned by workspace credential management; plugin trigger event delivery and workflow execution are owned by [Trigger Workflow Execution](../trigger-workflow-execution/spec.md). Note: OAuth authorization initiation currently allows any authenticated workspace member without enforcing the owner/admin/editor or RBAC gate (code-alignment TODO tracked separately).
 
 ## Requirements
 
@@ -129,7 +129,7 @@ Renaming only or editing a manual subscription SHALL update locally without call
 
 ### Requirement: Proactively renew expiring OAuth tokens and subscriptions
 
-The periodic refresh process SHALL scan subscriptions whose OAuth credentials or subscriptions expire within their configured proactive refresh windows, skipping non-expiring entries. Under exclusive subscription coordination, it SHALL refresh due OAuth credentials first, reload the subscription, and refresh the remote provider subscription only once the subscription itself has reached expiry.
+The periodic refresh process SHALL scan subscriptions whose OAuth credentials or subscriptions expire within their configured proactive refresh windows, skipping non-expiring entries. Under exclusive subscription coordination, it SHALL refresh due OAuth credentials first, reload the subscription, and refresh the remote provider subscription only once expiry is reached. Refresh writes SHALL NOT overwrite concurrent user edits such as renames.
 
 #### Scenario: Due OAuth token refreshes before subscription renewal
 
@@ -142,3 +142,9 @@ The periodic refresh process SHALL scan subscriptions whose OAuth credentials or
 - **GIVEN** a subscription whose expiry falls within the proactive scan window but has not yet been reached
 - **WHEN** the renewal job processes that subscription
 - **THEN** remote subscription renewal is skipped until the subscription's expiration time is reached
+
+#### Scenario: Concurrent rename survives in-flight renewal
+
+- **GIVEN** a member renames a subscription while a background token or subscription renewal is in flight
+- **WHEN** the renewal writes its rotated credentials or refreshed properties
+- **THEN** the member's updated subscription name is preserved rather than overwritten by the renewal's stale snapshot
