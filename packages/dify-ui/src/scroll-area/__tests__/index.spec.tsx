@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../internal/a11y-test'
 import {
@@ -175,9 +176,6 @@ describe('scroll area', () => {
         .element(screen.getByTestId('scroll-area-vertical-scrollbar'))
         .toHaveAttribute('data-orientation', 'vertical')
       await expect
-        .element(screen.getByTestId('scroll-area-vertical-scrollbar'))
-        .toHaveAttribute('data-dify-scroll-area-scrollbar')
-      await expect
         .element(screen.getByTestId('scroll-area-vertical-thumb'))
         .toHaveAttribute('data-orientation', 'vertical')
     })
@@ -189,11 +187,71 @@ describe('scroll area', () => {
         .element(screen.getByTestId('scroll-area-horizontal-scrollbar'))
         .toHaveAttribute('data-orientation', 'horizontal')
       await expect
-        .element(screen.getByTestId('scroll-area-horizontal-scrollbar'))
-        .toHaveAttribute('data-dify-scroll-area-scrollbar')
-      await expect
         .element(screen.getByTestId('scroll-area-horizontal-thumb'))
         .toHaveAttribute('data-orientation', 'horizontal')
+    })
+
+    it('should hide scrollbars when idle and reveal them on hover or scroll', async () => {
+      const screen = await renderScrollArea()
+      const viewport = screen.getByTestId('scroll-area-viewport')
+      const scrollbar = screen.getByTestId('scroll-area-vertical-scrollbar')
+      const thumb = screen.getByTestId('scroll-area-vertical-thumb')
+
+      await vi.waitFor(() => {
+        expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('none')
+      })
+
+      await userEvent.hover(viewport)
+      await expect.element(scrollbar).toHaveAttribute('data-hovering')
+      await vi.waitFor(() => {
+        expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
+        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
+      })
+
+      const restingThumbBg = getComputedStyle(thumb.element()).backgroundColor
+
+      await userEvent.hover(scrollbar)
+      await vi.waitFor(() => {
+        expect(getComputedStyle(thumb.element()).backgroundColor).not.toBe(restingThumbBg)
+      })
+
+      await userEvent.pointer({ coords: { x: -1, y: -1 } })
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
+      await vi.waitFor(() => {
+        expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('none')
+      })
+
+      viewport.element().scrollTop = 40
+      await expect.element(scrollbar).toHaveAttribute('data-scrolling')
+      await vi.waitFor(() => {
+        expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
+        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
+      })
+    })
+
+    it('should let callers keep a scrollbar visible via className', async () => {
+      const screen = await render(
+        <ScrollArea className="h-40 w-40">
+          <ScrollAreaViewport>
+            <ScrollAreaContent>
+              <div className="h-48 w-40">Scrollable content</div>
+            </ScrollAreaContent>
+          </ScrollAreaViewport>
+          <ScrollAreaScrollbar
+            keepMounted
+            className="pointer-events-auto opacity-100"
+            data-testid="persistent-scrollbar"
+          >
+            <ScrollAreaThumb />
+          </ScrollAreaScrollbar>
+        </ScrollArea>,
+      )
+
+      const scrollbar = screen.getByTestId('persistent-scrollbar').element()
+      expect(getComputedStyle(scrollbar).opacity).toBe('1')
+      expect(getComputedStyle(scrollbar).pointerEvents).toBe('auto')
     })
   })
 

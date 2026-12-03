@@ -73,7 +73,7 @@ function AccessPointContent({
     environment === selectedEnvironment ? highlightedAccessPoint : null
 
   const accessPoints = (
-    <ScrollArea className="relative min-h-0 flex-1 overflow-hidden">
+    <ScrollArea className="min-h-0 flex-1 overflow-hidden">
       <ScrollAreaViewport
         {...(!showEnvironmentTabs && { 'aria-labelledby': 'access-point-title', role: 'region' })}
         className="overscroll-contain"
