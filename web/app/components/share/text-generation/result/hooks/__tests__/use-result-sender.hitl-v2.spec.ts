@@ -13,12 +13,13 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, useLayoutEffect } from 'react'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { TEXT_GENERATION_TIMEOUT_MS } from '@/config'
-import WebAppStoreProvider, { useWebAppStore } from '@/context/web-app-context'
+import { useWebAppStore } from '@/context/web-app-context'
+import WebAppStoreProvider from '@/context/web-app-provider'
 import { AppSourceType, sendWorkflowMessage } from '@/service/share'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { Resolution, TransferMethod } from '@/types/app'
-import { useResultRunState as useResultRunController } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 const releaseGate = vi.hoisted(() => ({ enabled: true }))
@@ -169,7 +170,7 @@ const renderSender = ({
     )
   const hook = renderHook(
     (props: { controlRetry: number; controlSend: number }) => {
-      const state = useResultRunController({
+      const state = useResultRun({
         appId: 'app-1',
         appSourceType,
         isWorkflow,

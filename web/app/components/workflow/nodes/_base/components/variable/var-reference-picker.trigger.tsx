@@ -29,7 +29,7 @@ import Badge from '@/app/components/base/badge'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import RemoveButton from '../remove-button'
 import ConstantField from './constant-field'
 
@@ -147,6 +147,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
       {hasValue ? (
         <>
           {isShowNodeName && (
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Optional Cmd/Ctrl+click node jump shortcut inside the picker trigger; PopoverTrigger owns keyboard activation.
             <div
               className="flex items-center"
               onClick={(e) => {
@@ -274,6 +275,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
   )
 
   const triggerContent = (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Composite trigger surface houses inputs/buttons or receives PopoverTrigger semantics when not in constant mode.
     <div
       className={cn(
         className,
@@ -311,6 +313,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
             )}
           >
             {isSupportConstantValue ? (
+              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates TypeSelector clicks inside the composite variable/constant row while closing the variable popup.
               <div
                 onClick={(e) => {
                   e.stopPropagation()

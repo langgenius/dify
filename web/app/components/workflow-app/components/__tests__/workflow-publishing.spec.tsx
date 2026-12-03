@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Features } from '@/app/components/base/features/types'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { ORPCError } from '@orpc/client'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'

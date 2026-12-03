@@ -67,18 +67,19 @@ const createDefaultUserAccessSetting = (): ResourceUserAccessSetting => ({
   access_policies: [],
 })
 
-const createMember = (overrides: Partial<AccountWithRoleResponse> = {}): AccountWithRoleResponse =>
-  ({
-    id: 'account-2',
-    name: 'Mia',
-    email: 'mia@example.com',
-    avatar: '',
-    avatar_url: '',
-    status: 'active',
-    role: 'normal',
-    roles: [],
-    ...overrides,
-  }) as AccountWithRoleResponse
+const createMember = (
+  overrides: Partial<AccountWithRoleResponse> = {},
+): AccountWithRoleResponse => ({
+  id: 'account-2',
+  name: 'Mia',
+  email: 'mia@example.com',
+  avatar: '',
+  avatar_url: '',
+  status: 'active',
+  role: 'normal',
+  roles: [],
+  ...overrides,
+})
 
 describe('AccessRulesEditor', () => {
   beforeEach(() => {

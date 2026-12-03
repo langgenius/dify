@@ -38,7 +38,7 @@ type ValidateConfigModalPayloadResult = {
 export const isStringInputType = (type: InputVarType) =>
   type === InputVarType.textInput || type === InputVarType.paragraph
 
-export const getCheckboxDefaultSelectValue = (value: InputVar['default'] | boolean) => {
+export const getCheckboxDefaultSelectValue = (value: InputVar['default']) => {
   if (typeof value === 'boolean')
     return value ? CHECKBOX_DEFAULT_TRUE_VALUE : CHECKBOX_DEFAULT_FALSE_VALUE
   if (typeof value === 'string')

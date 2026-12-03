@@ -16,7 +16,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { produce } from 'immer'
 import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import ConfirmAddVar from '@/app/components/app/configuration/config-prompt/confirm-add-var'
@@ -112,6 +112,11 @@ const OpeningSettingModal = ({
   const [focusID, setFocusID] = useState<number | null>(null)
   const [deletingID, setDeletingID] = useState<number | null>(null)
   const [autoFocusQuestionID, setAutoFocusQuestionID] = useState<number | null>(null)
+  const questionInputRefs = useRef<Array<HTMLInputElement | null>>([])
+
+  useEffect(() => {
+    if (autoFocusQuestionID !== null) questionInputRefs.current[autoFocusQuestionID]?.focus()
+  }, [autoFocusQuestionID])
   const openerPlaceholder = (
     <span className="block wrap-break-word whitespace-pre-wrap">
       {t(($) => $['openingStatement.placeholderLine1'], { ns: 'appDebug' })}
@@ -194,6 +199,9 @@ const OpeningSettingModal = ({
                   <span aria-hidden="true" className="i-ri-draggable size-4 text-text-quaternary" />
                 </IconButton>
                 <input
+                  ref={(el) => {
+                    questionInputRefs.current[index] = el
+                  }}
                   type="input"
                   value={question || ''}
                   placeholder={
@@ -211,7 +219,6 @@ const OpeningSettingModal = ({
                       }),
                     )
                   }}
-                  autoFocus={autoFocusQuestionID === index}
                   className="h-9 w-full grow cursor-pointer overflow-x-auto rounded-lg border-0 bg-transparent ps-1.5 pe-8 text-sm/9 text-text-secondary focus:outline-hidden"
                   onFocus={() => {
                     setFocusID(index)

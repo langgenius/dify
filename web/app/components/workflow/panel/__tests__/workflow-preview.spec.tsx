@@ -156,7 +156,7 @@ function ConnectionGraph() {
   return <output aria-label="Connection graph">{JSON.stringify(nodes)}</output>
 }
 const readConnectionGraph = () =>
-  JSON.parse(screen.getByLabelText('Connection graph').textContent!) as ReturnType<
+  JSON.parse(screen.getByLabelText('Connection graph').textContent) as ReturnType<
     typeof createNode
   >[]
 

@@ -127,7 +127,7 @@ describe('useCollaboration', () => {
 
     act(() => {
       onStateChangeCallback?.({ isConnected: true })
-      onUsersCallback?.([{ user_id: 'u1', username: 'U1', avatar: '', sid: 'sid-1' } as OnlineUser])
+      onUsersCallback?.([{ user_id: 'u1', username: 'U1', avatar: '', sid: 'sid-1' }])
       onCursorCallback?.({ u1: { x: 10, y: 20, userId: 'u1', timestamp: 1 } })
       onPresenceCallback?.({
         nodeA: { sid1: { userId: 'u1', username: 'U1', clientId: 'sid1', timestamp: 1 } },

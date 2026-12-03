@@ -98,7 +98,7 @@ const ActiveHumanInputMigrationProvider = ({
       executeHumanInputV2Migration({
         getGraph: () => {
           const state = store.getState()
-          return { nodes: state.getNodes() as Node[], edges: state.edges as Edge[] }
+          return { nodes: state.getNodes(), edges: state.edges }
         },
         canApply: () => canApplyRef.current,
         migrationApi,

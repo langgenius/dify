@@ -50,6 +50,7 @@ const NAME_FIELD = {
 } satisfies EndpointProviderConfigResponse
 
 type Props = Readonly<{
+  open?: boolean
   settings: EndpointProviderConfigResponse[]
   defaultValues?: Record<string, unknown>
   onCancel: () => void
@@ -93,14 +94,42 @@ const toFormSchema = (field: EndpointProviderConfigResponse): CredentialFormSche
   })),
 })
 
-const EndpointModal = ({
+const EndpointModal = ({ open = true, onCancel, ...rest }: Props) => {
+  return (
+    <Drawer
+      open={open}
+      modal
+      swipeDirection="right"
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
+      }}
+    >
+      <DrawerPortal>
+        <DrawerBackdrop className="bg-black/30" />
+        <DrawerViewport>
+          <DrawerPopup
+            className={cn(
+              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
+            )}
+          >
+            <DrawerContent>
+              <EndpointModalContent {...rest} onCancel={onCancel} />
+            </DrawerContent>
+          </DrawerPopup>
+        </DrawerViewport>
+      </DrawerPortal>
+    </Drawer>
+  )
+}
+
+function EndpointModalContent({
   settings,
   defaultValues,
   onCancel,
   onSaved,
   isPending,
   pluginDetail,
-}: Props) => {
+}: Omit<Props, 'open'>) {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['common', 'plugin', 'tools'])
   const fields = [NAME_FIELD, ...settings]
@@ -150,101 +179,79 @@ const EndpointModal = ({
   }
 
   return (
-    <Drawer
-      open
-      modal
-      swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onCancel()
-      }}
-    >
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-black/30" />
-        <DrawerViewport>
-          <DrawerPopup
-            className={cn(
-              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
-            )}
+    <>
+      <div className="p-4 pb-2">
+        <div className="flex items-center justify-between">
+          <DrawerTitle className="system-xl-semibold text-text-primary">
+            {t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}
+          </DrawerTitle>
+          <IconButton
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            onClick={onCancel}
           >
-            <DrawerContent>
-              <div className="p-4 pb-2">
-                <div className="flex items-center justify-between">
-                  <DrawerTitle className="system-xl-semibold text-text-primary">
-                    {t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}
-                  </DrawerTitle>
-                  <IconButton
-                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                    onClick={onCancel}
-                  >
-                    <span aria-hidden className="i-ri-close-line size-4" />
-                  </IconButton>
-                </div>
-                <div className="mt-0.5 system-xs-regular text-text-tertiary">
-                  {t(($) => $['detailPanel.endpointModalDesc'], { ns: 'plugin' })}
-                </div>
-                <ReadmeEntrance pluginDetail={pluginDetail} className="px-0 pt-3" />
-              </div>
-              <form
-                className="grow overflow-y-auto"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  handleSave()
-                }}
-              >
-                <div className="px-4 py-2">
-                  {validationError && (
-                    <p
-                      ref={validationErrorRef}
-                      role="alert"
-                      tabIndex={-1}
-                      className="mb-2 system-sm-regular text-text-destructive"
-                    >
-                      {validationError.message}
-                    </p>
-                  )}
-                  <Form
-                    value={tempCredential}
-                    onChange={(v) => {
-                      setTempCredential(v)
-                      setValidationError(null)
-                    }}
-                    formSchemas={formSchemas}
-                    isEditMode={true}
-                    readonly={isPending}
-                    showOnVariableMap={{}}
-                    validating={false}
-                    inputClassName="bg-components-input-bg-normal hover:bg-components-input-bg-hover"
-                    fieldMoreInfo={(item) =>
-                      item.url ? (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center body-xs-regular text-text-accent-secondary"
-                        >
-                          {t(($) => $.howToGet, { ns: 'tools' })}
-                          <span aria-hidden className="ms-1 i-ri-arrow-right-up-line size-3" />
-                        </a>
-                      ) : null
-                    }
-                  />
-                </div>
-                <div className={cn('flex justify-end p-4 pt-0')}>
-                  <div className="flex gap-2">
-                    <Button onClick={onCancel}>
-                      {t(($) => $['operation.cancel'], { ns: 'common' })}
-                    </Button>
-                    <Button variant="primary" type="submit" loading={isPending}>
-                      {t(($) => $['operation.save'], { ns: 'common' })}
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+            <span aria-hidden className="i-ri-close-line size-4" />
+          </IconButton>
+        </div>
+        <div className="mt-0.5 system-xs-regular text-text-tertiary">
+          {t(($) => $['detailPanel.endpointModalDesc'], { ns: 'plugin' })}
+        </div>
+        <ReadmeEntrance pluginDetail={pluginDetail} className="px-0 pt-3" />
+      </div>
+      <form
+        className="grow overflow-y-auto"
+        onSubmit={(event) => {
+          event.preventDefault()
+          handleSave()
+        }}
+      >
+        <div className="px-4 py-2">
+          {validationError && (
+            <p
+              ref={validationErrorRef}
+              role="alert"
+              tabIndex={-1}
+              className="mb-2 system-sm-regular text-text-destructive"
+            >
+              {validationError.message}
+            </p>
+          )}
+          <Form
+            value={tempCredential}
+            onChange={(v) => {
+              setTempCredential(v)
+              setValidationError(null)
+            }}
+            formSchemas={formSchemas}
+            isEditMode={true}
+            readonly={isPending}
+            showOnVariableMap={{}}
+            validating={false}
+            inputClassName="bg-components-input-bg-normal hover:bg-components-input-bg-hover"
+            fieldMoreInfo={(item) =>
+              item.url ? (
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center body-xs-regular text-text-accent-secondary"
+                >
+                  {t(($) => $.howToGet, { ns: 'tools' })}
+                  <span aria-hidden className="ms-1 i-ri-arrow-right-up-line size-3" />
+                </a>
+              ) : null
+            }
+          />
+        </div>
+        <div className={cn('flex justify-end p-4 pt-0')}>
+          <div className="flex gap-2">
+            <Button onClick={onCancel}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
+            <Button variant="primary" type="submit" loading={isPending}>
+              {t(($) => $['operation.save'], { ns: 'common' })}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </>
   )
 }
 export default React.memo(EndpointModal)

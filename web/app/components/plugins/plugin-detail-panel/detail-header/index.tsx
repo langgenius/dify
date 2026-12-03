@@ -20,12 +20,13 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import Badge from '@/app/components/base/badge'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import { AuthCategory, PluginAuth } from '@/app/components/plugins/plugin-auth'
+import PluginAuth from '@/app/components/plugins/plugin-auth/plugin-auth'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
 import { BUILTIN_TOOLS_ARRAY } from '@/app/components/plugins/readme-panel/constants'
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { selectToolCollections } from '@/app/components/tools/utils/query-select'
-import { API_PREFIX } from '@/config'
 import { useGetLanguage } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
@@ -45,8 +46,10 @@ import {
   timeOfDayToDayjs,
 } from '../../reference-setting-modal/auto-update-setting/utils'
 import { PluginCategoryEnum } from '../../types'
-import { HeaderModals, PluginSourceBadge } from './components'
-import { useDetailHeaderState, usePluginOperations } from './hooks'
+import HeaderModals from './components/header-modals'
+import PluginSourceBadge from './components/plugin-source-badge'
+import { useDetailHeaderState } from './hooks/use-detail-header-state'
+import { usePluginOperations } from './hooks/use-plugin-operations'
 
 type Props = Readonly<{
   canDeletePlugin?: boolean
@@ -56,19 +59,6 @@ type Props = Readonly<{
   onHide?: () => void
   onUpdate?: (isDelete?: boolean) => void
 }>
-
-const getIconSrc = (
-  icon: string | undefined,
-  iconDark: string | undefined,
-  theme: string,
-  tenantId: string,
-): string => {
-  const iconFileName = theme === 'dark' && iconDark ? iconDark : icon
-  if (!iconFileName) return ''
-  return iconFileName.startsWith('http')
-    ? iconFileName
-    : `${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenantId}&filename=${iconFileName}`
-}
 
 const DetailHeader = ({
   canDeletePlugin = true,
@@ -149,7 +139,6 @@ const DetailHeader = ({
     return collectionList.find((collection) => collection.name === providerKey)
   }, [collectionList, providerKey])
 
-  const iconSrc = getIconSrc(icon, icon_dark, theme, tenant_id)
   const canViewReadme =
     !!detail.plugin_unique_identifier && !BUILTIN_TOOLS_ARRAY.includes(detail.id)
   const { auto_upgrade: autoUpgradeInfo } = referenceSetting || {}
@@ -192,14 +181,11 @@ const DetailHeader = ({
       <GitHubInstallDialog handle={githubDialog} onUpdated={handleUpdatedFromMarketplace} />
       <div className="flex">
         {/* Plugin Icon */}
-        <div
-          className={cn(
-            'overflow-hidden rounded-xl border border-components-panel-border-subtle',
-            isReadmeView && 'bg-components-panel-bg',
-          )}
-        >
-          <Icon src={iconSrc} />
-        </div>
+        <Icon
+          src={getWorkspacePluginIconUrl(icon, tenant_id)}
+          darkSrc={getWorkspacePluginIconUrl(icon_dark, tenant_id)}
+          category={category}
+        />
 
         {/* Plugin Info */}
         <div className="ms-3 w-0 grow">

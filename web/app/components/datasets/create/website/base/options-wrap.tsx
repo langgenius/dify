@@ -22,7 +22,7 @@ const OptionsWrap: FC<Props> = ({ className = '', children, controlFoldOptions }
 
   useEffect(() => {
     if (controlFoldOptions) foldHide()
-  }, [controlFoldOptions])
+  }, [controlFoldOptions, foldHide])
   return (
     <div className={cn(className, !fold ? 'mb-0' : 'mb-3')}>
       <button

@@ -38,7 +38,7 @@ const renderWithConsoleQuery: typeof renderWithQuery = (ui, options) =>
     ...options,
   })
 
-const provider = modelProviderDetailsQueryOptions().select!({
+const provider = modelProviderDetailsQueryOptions().select({
   data: [createProviderResponseFixture({ provider: 'test-provider' })],
 }).data[0]!
 const model: ModelItem = {

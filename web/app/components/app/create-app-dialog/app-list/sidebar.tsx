@@ -3,17 +3,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { RiStickyNoteAddLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
-
-export const AppCategories = {
-  RECOMMENDED: 'Recommended',
-} as const
-
-export type AppCategories = (typeof AppCategories)[keyof typeof AppCategories]
+import { AppCategories } from './constants'
 
 type SidebarProps = {
-  current: AppCategories | string
+  current: string
   categories: string[]
-  onClick?: (category: AppCategories | string) => void
+  onClick?: (category: string) => void
   onCreateFromBlank?: () => void
 }
 
@@ -62,8 +57,8 @@ export default function Sidebar({ current, categories, onClick, onCreateFromBlan
 
 type CategoryItemProps = {
   active: boolean
-  category: AppCategories | string
-  onClick?: (category: AppCategories | string) => void
+  category: string
+  onClick?: (category: string) => void
 }
 function CategoryItem({ category, active, onClick }: CategoryItemProps) {
   return (
@@ -92,7 +87,7 @@ function CategoryItem({ category, active, onClick }: CategoryItemProps) {
 }
 
 type AppCategoryLabelProps = {
-  category: AppCategories | string
+  category: string
   className?: string
 }
 export function AppCategoryLabel({ category, className }: AppCategoryLabelProps) {

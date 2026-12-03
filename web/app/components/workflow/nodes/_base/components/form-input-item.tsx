@@ -295,13 +295,15 @@ const FormInputItem: FC<Props> = ({
     [toolDynamicTreeLazy, currentTool, currentProvider, fetchDynamicTreeOptions],
   )
 
+  const hasCurrentTool = Boolean(currentTool)
+  const hasCurrentProvider = Boolean(currentProvider)
+
+  // Fetch dynamic options for tools only (triggers use hook directly)
   useEffect(() => {
     const fetchPanelDynamicOptions = async () => {
-      if (!currentTool || !currentProvider) return
+      if (!hasCurrentTool || !hasCurrentProvider || providerType !== PluginCategoryEnum.tool) return
 
       if (isDynamicTreeSelect) {
-        if (providerType !== PluginCategoryEnum.tool) return
-
         setIsLoadingToolsOptions(true)
         try {
           const data = await fetchDynamicTreeOptions()
@@ -315,13 +317,7 @@ const FormInputItem: FC<Props> = ({
         return
       }
 
-      if (
-        !staticSchema &&
-        isDynamicSelect &&
-        currentTool &&
-        currentProvider &&
-        providerType === PluginCategoryEnum.tool
-      ) {
+      if (!staticSchema && isDynamicSelect) {
         setIsLoadingToolsOptions(true)
         try {
           const data = await fetchDynamicOptions()
@@ -335,15 +331,17 @@ const FormInputItem: FC<Props> = ({
       }
     }
 
-    fetchPanelDynamicOptions()
+    void fetchPanelDynamicOptions()
   }, [
     staticSchema,
     isDynamicSelect,
     isDynamicTreeSelect,
-    currentTool,
-    currentProvider,
+    hasCurrentTool,
+    hasCurrentProvider,
     currentTool?.name,
     currentProvider?.name,
+    currentProvider?.plugin_id,
+    providerCredentialId,
     variable,
     providerType,
     fetchDynamicOptions,
@@ -352,12 +350,16 @@ const FormInputItem: FC<Props> = ({
 
   const toolDynamicSelectOnOpenChange =
     toolDynamicSelectLazy && providerType === PluginCategoryEnum.tool && isDynamicSelect
-      ? handleToolDynamicSelectOpen
+      ? (open: boolean) => {
+          void handleToolDynamicSelectOpen(open)
+        }
       : undefined
 
   const toolDynamicTreeOnOpenChange =
     toolDynamicTreeLazy && providerType === PluginCategoryEnum.tool && isDynamicTreeSelect
-      ? handleToolDynamicTreeOpen
+      ? (open: boolean) => {
+          void handleToolDynamicTreeOpen(open)
+        }
       : undefined
 
   /** Keep non-lazy dynamic fields disabled while their initial options are loading. */

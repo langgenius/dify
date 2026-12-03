@@ -354,6 +354,7 @@ function CreateSourceSetupSession({
           disabled={disabled}
           icon={
             <SourceProviderIcon
+              framed={false}
               fallbackIcon={installedProviderOption.fallbackIcon}
               icon={
                 installedProviderOption.datasource.identity.icon ||

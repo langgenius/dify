@@ -104,7 +104,7 @@ const KeyValueItem: FC<Props> = ({
             value={payload.key}
             onChange={handleChange('key')}
             hasRemove={false}
-            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             insertVarTipToLeft={insertVarTipToLeft}
           />
@@ -167,7 +167,7 @@ const KeyValueItem: FC<Props> = ({
             onChange={handleChange('value')}
             hasRemove={!readonly && canRemove}
             onRemove={onRemove}
-            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             isSupportFile={isSupportFile}
             insertVarTipToLeft={insertVarTipToLeft}

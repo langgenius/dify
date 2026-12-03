@@ -143,7 +143,7 @@ export function AgentOutputVariables({
   onChange,
   collapsed,
   onCollapse,
-  compact = false,
+  disabled,
   reservedOutputNames = AGENT_V2_RESERVED_OUTPUT_NAMES,
 }: AgentOutputVariablesProps) {
   const { t } = useTranslation(['workflowAgent'])
@@ -278,25 +278,8 @@ export function AgentOutputVariables({
     )
   }
   return (
-    <OutputVars
-      collapsed={isCollapsed}
-      onCollapse={handleCollapseChange}
-      operations={
-        compact ? (
-          <IconButton
-            aria-label={t(($) => $['nodes.agent.outputVars.newOutput'], { ns: 'workflowAgent' })}
-            className="me-4"
-            onClick={() => {
-              handleCollapseChange(false)
-              handleNewOutput()
-            }}
-          >
-            <span aria-hidden className="i-ri-add-line size-4" />
-          </IconButton>
-        ) : undefined
-      }
-    >
-      <div className="pb-2">
+    <OutputVars collapsed={isCollapsed} onCollapse={handleCollapseChange}>
+      <fieldset disabled={disabled} className="min-w-0 pb-2">
         <div className="flex flex-col">
           {outputs.map((output, index) => {
             const editable = !reservedOutputNames.has(output.name)
@@ -350,11 +333,9 @@ export function AgentOutputVariables({
               </div>
             )
           })}
-          {!compact && (
-            <div className="py-1">
-              <Separator decorative orientation="horizontal" className="my-2 bg-divider-subtle" />
-            </div>
-          )}
+          <div className="py-1">
+            <Separator decorative orientation="horizontal" className="my-2 bg-divider-subtle" />
+          </div>
           {editingState && editingState.outputIndex == null ? (
             <OutputEditCard
               existingOutputs={outputs}
@@ -363,7 +344,7 @@ export function AgentOutputVariables({
               onCancel={() => setEditingState(null)}
               onConfirm={handleConfirm}
             />
-          ) : !compact ? (
+          ) : (
             <div className="pt-1">
               <Button
                 size="small"
@@ -375,9 +356,9 @@ export function AgentOutputVariables({
                 {t(($) => $['nodes.agent.outputVars.newOutput'], { ns: 'workflowAgent' })}
               </Button>
             </div>
-          ) : null}
+          )}
         </div>
-      </div>
+      </fieldset>
     </OutputVars>
   )
 }

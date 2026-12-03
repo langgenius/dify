@@ -53,7 +53,7 @@ const Options: FC<Props> = ({ className = '', payload, onChange }) => {
           value={payload.max_depth}
           onChange={handleChange('max_depth')}
           isNumber
-          tooltip={t(($) => $[`${I18N_PREFIX}.maxDepthTooltip`], { ns: 'datasetCreation' })!}
+          tooltip={t(($) => $[`${I18N_PREFIX}.maxDepthTooltip`], { ns: 'datasetCreation' })}
         />
       </div>
 

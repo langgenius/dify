@@ -56,23 +56,33 @@ describe('DatePicker keyboard and form contract', () => {
       .toBeInTheDocument()
   })
 
-  it.each(['disabled', 'readOnly'] as const)(
-    'respects %s when activating the label',
-    async (state) => {
-      const screen = await render(
-        <DatePicker {...{ [state]: true }}>
-          <DatePickerLabel>Date</DatePickerLabel>
-          <Parts />
-        </DatePicker>,
-      )
-      await screen.getByText('Date', { exact: true }).click()
-      const trigger = screen.getByRole('button', { name: 'Date Select date', exact: true })
-      if (state === 'disabled') await expect.element(trigger).not.toHaveFocus()
-      else await expect.element(trigger).toHaveFocus()
-      await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
-      await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-    },
-  )
+  it('keeps the trigger unfocused and closed when activating a disabled label', async () => {
+    const screen = await render(
+      <DatePicker disabled>
+        <DatePickerLabel>Date</DatePickerLabel>
+        <Parts />
+      </DatePicker>,
+    )
+    await screen.getByText('Date', { exact: true }).click()
+    const trigger = screen.getByRole('button', { name: 'Date Select date', exact: true })
+    await expect.element(trigger).not.toHaveFocus()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('focuses the trigger without opening the dialog when activating a readOnly label', async () => {
+    const screen = await render(
+      <DatePicker readOnly>
+        <DatePickerLabel>Date</DatePickerLabel>
+        <Parts />
+      </DatePicker>,
+    )
+    await screen.getByText('Date', { exact: true }).click()
+    const trigger = screen.getByRole('button', { name: 'Date Select date', exact: true })
+    await expect.element(trigger).toHaveFocus()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  })
 
   it('explains an unavailable month draft and lets the user repair it without committing a date', async () => {
     const changed = vi.fn()

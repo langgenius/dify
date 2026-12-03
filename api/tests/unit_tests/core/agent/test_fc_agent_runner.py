@@ -1,14 +1,14 @@
 import json
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Generator, Iterator
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from pydantic import JsonValue
 from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -26,6 +26,7 @@ from core.app.entities.queue_entities import QueueMessageFileEvent
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
+from core.plugin.impl.model import PluginModelClient
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool as AgentDatasetRetrieverTool
 from enums.creator import CreatorUserRole
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
@@ -33,9 +34,11 @@ from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     DocumentPromptMessageContent,
     ImagePromptMessageContent,
+    PromptMessage,
     PromptMessageContentType,
     SystemPromptMessage,
     TextPromptMessageContent,
+    ToolPromptMessage,
     UserPromptMessage,
 )
 from libs.datetime_utils import naive_utc_now
@@ -140,34 +143,12 @@ def _trace_scope() -> TraceScope:
     )
 
 
-class DummyMessage:
-    def __init__(self, content: str | None = None, tool_calls: list[Any] | None = None):
-        self.content: str | None = content
-        self.tool_calls: list[Any] = tool_calls or []
+def _chunk(message: AssistantPromptMessage, usage: LLMUsage | None = None) -> LLMResultChunk:
+    return LLMResultChunk(model="m", delta=LLMResultChunkDelta(index=0, message=message, usage=usage))
 
 
-@dataclass(eq=False, repr=False)
-class DummyDelta:
-    message: DummyMessage | None = None
-    usage: LLMUsage | None = None
-
-
-class DummyChunk:
-    def __init__(self, message: DummyMessage | None = None, usage: LLMUsage | None = None):
-        self.delta: DummyDelta = DummyDelta(message=message, usage=usage)
-
-
-class DummyResult:
-    def __init__(
-        self,
-        message: DummyMessage | None = None,
-        usage: LLMUsage | None = None,
-        prompt_messages: list[DummyMessage] | None = None,
-    ):
-        self.message: DummyMessage | None = message
-        self.usage: LLMUsage | None = usage
-        self.prompt_messages: list[DummyMessage] = prompt_messages or []
-        self.system_fingerprint: str = ""
+def _result(message: AssistantPromptMessage, usage: LLMUsage | None = None) -> LLMResult:
+    return LLMResult(model="m", message=message, prompt_messages=[], usage=usage or LLMUsage.empty_usage())
 
 
 # ==============================
@@ -223,10 +204,6 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
         "core.agent.base_agent_runner.BaseAgentRunner.__init__",
         return_value=None,
     )
-
-    # Patch streaming chunk models to avoid validation on dummy message objects
-    mocker.patch("core.agent.fc_agent_runner.LLMResultChunk", MagicMock)
-    mocker.patch("core.agent.fc_agent_runner.LLMResultChunkDelta", MagicMock)
 
     app_config = MagicMock()
     app_config.app_id = "app"
@@ -296,61 +273,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[FunctionCal
         runner.session.close()
 
 
-# ==============================
-# Tool Call Checks
-# ==============================
-
-
-class TestToolCallChecks:
-    @pytest.mark.parametrize("has_tools", [False, True])
-    def test_check_tool_calls(self, real_runner: FunctionCallAgentRunner, has_tools: bool) -> None:
-        chunk = LLMResultChunk(
-            model="m",
-            delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", "{}")] if has_tools else [])
-            ),
-        )
-        assert real_runner.check_tool_calls(chunk) is has_tools
-
-    @pytest.mark.parametrize("has_tools", [False, True])
-    def test_check_blocking_tool_calls(self, real_runner: FunctionCallAgentRunner, has_tools: bool) -> None:
-        result = LLMResult(
-            model="m",
-            prompt_messages=[],
-            usage=LLMUsage.empty_usage(),
-            message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", "{}")] if has_tools else []),
-        )
-        assert real_runner.check_blocking_tool_calls(result) is has_tools
-
-
-# ==============================
-# Extract Tool Calls
-# ==============================
-
-
 class TestExtractToolCalls:
-    def test_extract_tool_calls_with_valid_json(self, real_runner: FunctionCallAgentRunner) -> None:
-        chunk = LLMResultChunk(
-            model="m",
-            delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", json.dumps({"a": 1}))])
-            ),
-        )
-        calls = real_runner.extract_tool_calls(chunk)
-
-        assert calls == [("1", "tool", {"a": 1})]
-
-    def test_extract_tool_calls_empty_arguments(self, real_runner: FunctionCallAgentRunner) -> None:
-        chunk = LLMResultChunk(
-            model="m",
-            delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(tool_calls=[_tool_call("1", "tool", "")])
-            ),
-        )
-        calls = real_runner.extract_tool_calls(chunk)
-
-        assert calls == [("1", "tool", {})]
-
     def test_extract_blocking_tool_calls(self, real_runner: FunctionCallAgentRunner) -> None:
         result = LLMResult(
             model="m",
@@ -640,15 +563,64 @@ class TestBuildDatasetToolImageContents:
 
 
 class TestRunMethod:
-    def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner):
+    @pytest.mark.usefixtures("agent_runtime_app")
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("state", [None, False, 0, "", [], {}, {"signature": "signed", "id": 9007199254740993}])
+    @pytest.mark.parametrize(
+        "content",
+        [[], [TextPromptMessageContent(data="", opaque_body={"signature": "block"})]],
+        ids=["empty-array", "signed-empty-text"],
+    )
+    def test_run_replays_tool_calls_without_visible_text(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        sqlite_session: Session,
+        agent_records: tuple[Conversation, Message],
+        monkeypatch: pytest.MonkeyPatch,
+        stream: bool,
+        state: JsonValue,
+        content: list[TextPromptMessageContent],
+    ) -> None:
+        """Replay a tool round with provider-compatible content and intact model state."""
+        real_runner.stream_tool_call = stream
+        reply = AssistantPromptMessage(
+            content=content,
+            opaque_body=state,
+            tool_calls=[_tool_call("call-1", "lookup", '{"id":9007199254740993}')],
+        )
+        requests: list[list[PromptMessage]] = []
+
+        def invoke(
+            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
+        ) -> Generator[LLMResultChunk]:
+            requests.append(deepcopy(prompt_messages))
+            response = reply.model_copy(deep=True) if len(requests) == 1 else AssistantPromptMessage(content="done")
+            yield _chunk(response)
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke)
+        list(real_runner.run(sqlite_session, agent_records[1], "query"))
+
+        assert len(requests) == 2
+        assistant = next(item for item in requests[1] if isinstance(item, AssistantPromptMessage))
+        assert assistant.content == (content or "")
+        assert assistant.tool_calls == reply.tool_calls
+        assert assistant.opaque_body == state
+        assert type(assistant.opaque_body) is type(state)
+        assert [item.tool_call_id for item in requests[1] if isinstance(item, ToolPromptMessage)] == ["call-1"]
+
+    @pytest.mark.parametrize("content", ["hello", None])
+    def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner, content: str | None) -> None:
         message = _make_message()
-        dummy_message = DummyMessage(content="hello")
-        result = DummyResult(message=dummy_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content=content)
+        result = _result(message=dummy_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.return_value = result
 
         outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) == 1
+        assert outputs[0].delta.message.content == (content or "")
+        assert outputs[0].delta.usage == result.usage
+        assert result.message.content == content
         assert "session" not in runner.create_agent_thought.call_args.kwargs
         assert "session" not in runner.save_agent_thought.call_args.kwargs
         assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {
@@ -681,7 +653,7 @@ class TestRunMethod:
         event.listen(session, "persistent_to_detached", record_detach)
 
         content = [TextPromptMessageContent(data="hi")]
-        chunk = DummyChunk(message=DummyMessage(content=content), usage=build_usage())
+        chunk = _chunk(message=AssistantPromptMessage(content=content), usage=build_usage())
 
         def generator():
             events.append("first-chunk")
@@ -697,19 +669,16 @@ class TestRunMethod:
         message = _make_message()
         runner.stream_tool_call = True
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = json.dumps({"a": 1})
+        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
 
         content = [TextPromptMessageContent(data="hi")]
-        chunk = DummyChunk(message=DummyMessage(content=content, tool_calls=[tool_call]), usage=build_usage())
+        chunk = _chunk(message=AssistantPromptMessage(content=content, tool_calls=[tool_call]), usage=build_usage())
 
         def generator():
             yield chunk
 
-        final_message = DummyMessage(content="done", tool_calls=[])
-        final_result = DummyResult(message=final_message, usage=build_usage())
+        final_message = AssistantPromptMessage(content="done", tool_calls=[])
+        final_result = _result(message=final_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.side_effect = [generator(), final_result]
 
@@ -719,8 +688,8 @@ class TestRunMethod:
     def test_run_non_streaming_list_content(self, runner: FunctionCallAgentRunner):
         message = _make_message()
         content = [TextPromptMessageContent(data="hi")]
-        dummy_message = DummyMessage(content=content)
-        result = DummyResult(message=dummy_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content=content)
+        result = _result(message=dummy_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.return_value = result
 
@@ -732,12 +701,9 @@ class TestRunMethod:
         message = _make_message()
         runner.stream_tool_call = True
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = json.dumps({"a": 1})
+        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
 
-        chunk = DummyChunk(message=DummyMessage(content="hi", tool_calls=[tool_call]), usage=build_usage())
+        chunk = _chunk(message=AssistantPromptMessage(content="hi", tool_calls=[tool_call]), usage=build_usage())
 
         def generator():
             yield chunk
@@ -759,15 +725,12 @@ class TestRunMethod:
     def test_run_with_missing_tool_instance(self, runner: FunctionCallAgentRunner):
         message = _make_message()
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "missing"
-        tool_call.function.arguments = json.dumps({})
+        tool_call = _tool_call("1", "missing", json.dumps({}))
 
-        dummy_message = DummyMessage(content="", tool_calls=[tool_call])
-        result = DummyResult(message=dummy_message, usage=build_usage())
-        final_message = DummyMessage(content="done", tool_calls=[])
-        final_result = DummyResult(message=final_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
+        result = _result(message=dummy_message, usage=build_usage())
+        final_message = AssistantPromptMessage(content="done", tool_calls=[])
+        final_result = _result(message=final_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.side_effect = [result, final_result]
 
@@ -779,14 +742,11 @@ class TestRunMethod:
         trace_scope = _trace_scope()
         runner.application_generate_entity.trace_scope = trace_scope
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = json.dumps({"a": 1})
+        tool_call = _tool_call("1", "tool", json.dumps({"a": 1}))
 
-        dummy_message = DummyMessage(content="", tool_calls=[tool_call])
-        result = DummyResult(message=dummy_message, usage=build_usage())
-        final_result = DummyResult(message=DummyMessage(content="done", tool_calls=[]), usage=build_usage())
+        dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
+        result = _result(message=dummy_message, usage=build_usage())
+        final_result = _result(message=AssistantPromptMessage(content="done", tool_calls=[]), usage=build_usage())
 
         runner.model_instance.invoke_llm.side_effect = [result, final_result]
 
@@ -817,13 +777,10 @@ class TestRunMethod:
 
         message = _make_message()
 
-        tool_call = MagicMock()
-        tool_call.id = "1"
-        tool_call.function.name = "tool"
-        tool_call.function.arguments = "{}"
+        tool_call = _tool_call("1", "tool", "{}")
 
-        dummy_message = DummyMessage(content="", tool_calls=[tool_call])
-        result = DummyResult(message=dummy_message, usage=build_usage())
+        dummy_message = AssistantPromptMessage(content="", tool_calls=[tool_call])
+        result = _result(message=dummy_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.return_value = result
 

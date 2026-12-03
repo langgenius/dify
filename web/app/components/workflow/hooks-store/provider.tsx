@@ -1,5 +1,5 @@
 import type { Shape } from './store'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from 'reactflow'
 import { createHooksStore, HooksStoreContext } from './store'
 
@@ -22,9 +22,13 @@ export const HooksStoreContextProvider = ({
     isExporting = false,
   } = restProps
 
+  const syncStoreProps = useEffectEvent(() => {
+    store.getState().refreshAll(restProps)
+  })
+
   useEffect(() => {
-    if (d3Selection && d3Zoom) store.getState().refreshAll(restProps)
-  }, [d3Selection, d3Zoom, store])
+    if (d3Selection && d3Zoom) syncStoreProps()
+  }, [d3Selection, d3Zoom])
 
   useEffect(() => {
     store.getState().refreshAll({

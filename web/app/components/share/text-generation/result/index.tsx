@@ -14,7 +14,7 @@ import TextGenerationRes from '@/app/components/app/text-generate/item'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import NoData from '@/app/components/share/text-generation/no-data'
 import { toast } from '@/app/notifications'
-import { useResultRunState } from './hooks/use-result-run-state'
+import { useResultRun } from './hooks/use-result-run-state'
 import { useResultSender } from './hooks/use-result-sender'
 
 type IResultProps = {
@@ -80,7 +80,7 @@ const Result: FC<IResultProps> = ({
   const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })
   }, [])
-  const runState = useResultRunState({
+  const runState = useResultRun({
     appId,
     appSourceType,
     controlStopResponding,

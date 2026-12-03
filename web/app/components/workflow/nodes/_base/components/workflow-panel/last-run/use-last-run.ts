@@ -28,9 +28,9 @@ import useToolGetDataForCheckMore from '@/app/components/workflow/nodes/tool/hoo
 import useToolSingleRunFormParams from '@/app/components/workflow/nodes/tool/hooks/use-single-run-form-params'
 import useTriggerPluginGetDataForCheckMore from '@/app/components/workflow/nodes/trigger-plugin/use-check-params'
 import useVariableAggregatorSingleRunFormParams from '@/app/components/workflow/nodes/variable-assigner/use-single-run-form-params'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
-import { isSupportCustomRunForm } from '@/app/components/workflow/utils'
+import { isSupportCustomRunForm } from '@/app/components/workflow/utils/workflow'
 import { toast } from '@/app/notifications'
 import { VALUE_SELECTOR_DELIMITER as DELIMITER } from '@/config'
 import { getExternalAgentSingleRunFormParams } from '@/features/agent-v2/external-agent/workflow-preview/single-run-form-params'
@@ -297,10 +297,14 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const [tabType, setTabType] = useState<TabType>(
     initShowLastRunTab ? TabType.lastRun : TabType.settings,
   )
-  useEffect(() => {
+  const [prevInitShowLastRunTab, setPrevInitShowLastRunTab] = useState(initShowLastRunTab)
+  if (prevInitShowLastRunTab !== initShowLastRunTab) {
+    setPrevInitShowLastRunTab(initShowLastRunTab)
     if (initShowLastRunTab) setTabType(TabType.lastRun)
+  }
 
-    setInitShowLastRunTab(false)
+  useEffect(() => {
+    if (initShowLastRunTab) setInitShowLastRunTab(false)
   }, [initShowLastRunTab, setInitShowLastRunTab])
   const queryClient = useQueryClient()
   const invalidLastRun = useCallback(

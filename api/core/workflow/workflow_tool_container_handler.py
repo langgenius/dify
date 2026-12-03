@@ -32,7 +32,7 @@ from graphon.engine.frame import ExecutionFrame, FrameRegistry
 from graphon.engine.ready_queue import ResumeTask
 from graphon.engine_events.base import NodeEvent
 from graphon.engine_events.node import NodeRunFailedEvent, NodeRunPauseRequestedEvent
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File
 from graphon.graph import Graph
@@ -233,6 +233,7 @@ class WorkflowToolContainerHandler:
         if is_direct_workflow_tool_child and isinstance(event, NodeRunFailedEvent):
             # Graphon increments immediately after container preparation; only the outer Tool failure belongs here.
             frame.state.graph_execution.exceptions_count -= 1
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         if isinstance(event, NodeRunPauseRequestedEvent) and isinstance(event.reason, HitlRequired):
             # Keep source identity in Graphon; persist form ownership for Dify's response boundary.
             _, form_id = default_session_binding.resolve_form_id_from_session_id(session_id=event.reason.session_id)

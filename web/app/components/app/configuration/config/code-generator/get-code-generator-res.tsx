@@ -255,11 +255,11 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
           {!isLoading && current && (
             <div className="h-full w-0 grow bg-background-default-subtle p-6 pb-0">
               <Result
-                current={current!}
+                current={current}
                 currentVersionIndex={currentVersionIndex || 0}
                 setCurrentVersionIndex={setCurrentVersionIndex}
                 versions={versions || []}
-                onApply={() => onFinished(current!)}
+                onApply={() => onFinished(current)}
                 generatorType={GeneratorType.code}
               />
             </div>
