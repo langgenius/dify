@@ -132,12 +132,8 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
                 <FieldHelpLink
                   href={docLink('/use-dify/workspace/api-extension/api-extension')}
                   target="_blank"
-                  className="inline-flex w-fit items-center"
+                  className="w-fit"
                 >
-                  <span
-                    className="me-1 i-custom-vender-line-education-book-open-01 size-3"
-                    aria-hidden="true"
-                  />
                   {t(($) => $['apiBasedExtension.link'], { ns: 'common' })}
                 </FieldHelpLink>
               </FieldDescription>

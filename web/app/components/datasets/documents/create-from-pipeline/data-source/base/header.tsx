@@ -40,12 +40,7 @@ const Header = ({ docTitle, docLink, onClickConfiguration, pluginName, ...rest }
           <TooltipContent>{configurationTip}</TooltipContent>
         </Tooltip>
       </div>
-      <TextLink
-        className="flex shrink-0 items-center gap-x-1 system-xs-medium"
-        href={docLink}
-        target="_blank"
-      >
-        <span aria-hidden className="i-ri-book-open-line size-3.5 shrink-0" />
+      <TextLink className="shrink-0 system-xs-medium" href={docLink} target="_blank">
         <span title={docTitle}>{docTitle}</span>
       </TextLink>
     </div>

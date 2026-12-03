@@ -33,7 +33,7 @@ function useLinkElement(
         children: external ? (
           <>
             {children}
-            <span aria-hidden className="whitespace-nowrap">
+            <span aria-hidden className="shrink-0 whitespace-nowrap">
               {'⁠'}
               <span className="ms-[0.2em] i-ri-arrow-right-up-line inline-block size-[0.9em] align-[-0.1em] rtl:-scale-x-100" />
             </span>

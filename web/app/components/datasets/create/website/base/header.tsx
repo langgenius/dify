@@ -1,7 +1,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiBookOpenLine, RiEqualizer2Line } from '@remixicon/react'
+import { RiEqualizer2Line } from '@remixicon/react'
 import * as React from 'react'
 import { TextLink } from '@/app/components/base/text-link'
 
@@ -45,12 +45,11 @@ const Header = ({
         </Button>
       </div>
       <TextLink
-        className="flex items-center gap-x-1 overflow-hidden system-xs-medium"
+        className="flex items-center overflow-hidden system-xs-medium"
         href={docLink}
         target="_blank"
       >
-        <RiBookOpenLine className="size-3.5 shrink-0" />
-        <span className="grow truncate" title={docTitle}>
+        <span className="min-w-0 truncate" title={docTitle}>
           {docTitle}
         </span>
       </TextLink>

@@ -4,7 +4,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiBookOpenLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -74,9 +73,8 @@ const ExternalAPIForm: FC<ExternalAPIFormProps> = React.memo(
               <TextLink
                 href={docLink('/use-dify/knowledge/external-knowledge-api') || '/'}
                 target="_blank"
-                className="flex items-center body-xs-regular"
+                className="body-xs-regular"
               >
-                <RiBookOpenLine className="me-1 size-3 text-text-accent" />
                 {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
               </TextLink>
             )}
