@@ -11,10 +11,7 @@ type TextLinkState = {
 
 export type TextLinkProps = useRender.ComponentProps<'a', TextLinkState>
 
-function useLinkElement(
-  linkClassName: string,
-  { className, render, children, ...props }: TextLinkProps,
-) {
+export function TextLink({ className, render, children, ...props }: TextLinkProps) {
   const { t } = useTranslation(['common'])
   const external = props.target === '_blank'
 
@@ -25,8 +22,7 @@ function useLinkElement(
     props: mergeProps<'a'>(
       {
         className: cn(
-          'rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
-          linkClassName,
+          'rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
           className,
         ),
         rel: external ? 'noopener noreferrer' : undefined,
@@ -46,12 +42,4 @@ function useLinkElement(
       props,
     ),
   })
-}
-
-export function TextLink(props: TextLinkProps) {
-  return useLinkElement('text-text-accent', props)
-}
-
-export function FieldHelpLink(props: TextLinkProps) {
-  return useLinkElement('body-xs-regular text-text-accent-secondary', props)
 }

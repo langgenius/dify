@@ -54,23 +54,6 @@ function hasTextLinkColor(className: TSESTree.JSXAttribute) {
   )
 }
 
-function isInFieldHelp(node: TSESTree.Node) {
-  for (let current = node.parent; current; current = current.parent) {
-    if (
-      current.type === 'JSXElement' &&
-      getJsxName(current.openingElement.name) === 'FieldDescription'
-    )
-      return true
-    if (
-      current.type === 'JSXAttribute' &&
-      current.name.type === 'JSXIdentifier' &&
-      current.name.name === 'fieldMoreInfo'
-    )
-      return true
-  }
-  return false
-}
-
 const rule: Rule.RuleModule = {
   meta: {
     type: 'problem',
@@ -86,8 +69,6 @@ const rule: Rule.RuleModule = {
         'TextLink always renders a link. Pass only a router link component to render; use a button for actions.',
       renderProps:
         'Put target, className, and children on TextLink, not on its render element, so TextLink keeps its styling and new-tab arrow.',
-      fieldHelpLink:
-        'A link that annotates a form field is help text. Render it with FieldHelpLink from @/app/components/base/text-link.',
     },
   },
   create(context) {
@@ -112,9 +93,7 @@ const rule: Rule.RuleModule = {
           return
         }
 
-        if (element !== 'TextLink' && element !== 'FieldHelpLink') return
-        if (element === 'TextLink' && isInFieldHelp(node))
-          context.report({ node: estreeNode, messageId: 'fieldHelpLink' })
+        if (element !== 'TextLink') return
         const render = getAttribute(node, 'render')
         if (!render) return
         const reportNode = render as unknown as Rule.Node

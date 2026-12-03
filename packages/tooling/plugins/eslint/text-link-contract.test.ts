@@ -55,15 +55,3 @@ it('lets callers place TextLink and set its type but not restyle it', () => {
     'rounded-md',
   ])
 })
-
-it('lets callers only place FieldHelpLink', () => {
-  expect(
-    restyledClasses(`
-      import { FieldHelpLink } from '@/app/components/base/text-link'
-      const examples = <>
-        <FieldHelpLink href="/a" className="mt-4 block break-all" />
-        <FieldHelpLink href="/b" className="system-xs-medium text-text-accent" />
-      </>
-    `),
-  ).toEqual(['system-xs-medium', 'text-text-accent'])
-})

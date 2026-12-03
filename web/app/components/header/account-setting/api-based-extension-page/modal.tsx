@@ -17,7 +17,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FieldHelpLink } from '@/app/components/base/text-link'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 
@@ -129,13 +129,13 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
                 })}
               />
               <FieldDescription>
-                <FieldHelpLink
+                <TextLink
                   href={docLink('/use-dify/workspace/api-extension/api-extension')}
                   target="_blank"
                   className="w-fit"
                 >
                   {t(($) => $['apiBasedExtension.link'], { ns: 'common' })}
-                </FieldHelpLink>
+                </TextLink>
               </FieldDescription>
               <FieldError match="valueMissing">
                 {t(($) => $['errorMsg.fieldRequired'], { ns: 'common', field: apiEndpointLabel })}

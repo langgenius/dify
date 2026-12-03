@@ -16,7 +16,7 @@ import {
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FieldHelpLink } from '@/app/components/base/text-link'
+import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
@@ -333,9 +333,9 @@ export function ReasoningConfigForm({
           </div>
         )}
         {url && (
-          <FieldHelpLink href={url} target="_blank">
+          <TextLink href={url} target="_blank" className="body-xs-regular">
             {t(($) => $.howToGet, { ns: 'tools' })}
-          </FieldHelpLink>
+          </TextLink>
         )}
       </div>
     )

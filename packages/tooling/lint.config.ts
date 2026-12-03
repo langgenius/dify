@@ -306,12 +306,6 @@ export const stylingContractRules = {
             '"{{className}}" changes the shared text link. TextLink owns its color, underline, focus ring, and new-tab arrow; callers may place it and set its type.',
         },
         {
-          pattern: '^FieldHelpLink$',
-          allow: ['layout', 'spacing', 'break-all'],
-          message:
-            '"{{className}}" changes the field help link. FieldHelpLink owns its color, type, underline, focus ring, and new-tab arrow; callers may place it.',
-        },
-        {
           pattern: '^SegmentedControl$',
           allow: [
             'layout',

@@ -52,7 +52,7 @@ import {
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
 import { PremiumBadgeButton } from '@/app/components/base/premium-badge'
-import { FieldHelpLink } from '@/app/components/base/text-link'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -566,7 +566,7 @@ function SettingsForm({
               i18nKey={($) => $[`${prefixSettings}.more.privacyPolicyTip`]}
               ns="appOverview"
               components={{
-                privacyPolicyLink: <FieldHelpLink href="https://dify.ai/privacy" target="_blank" />,
+                privacyPolicyLink: <TextLink href="https://dify.ai/privacy" target="_blank" />,
               }}
             />
           </FieldDescription>
