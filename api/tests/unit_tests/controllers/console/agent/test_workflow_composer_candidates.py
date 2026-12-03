@@ -1,10 +1,13 @@
 """Workflow candidate retries exercise the admitted Composer API and real persistence."""
 
+from collections.abc import Iterator
 from http import HTTPStatus
 from typing import TypedDict, cast
 from uuid import uuid4
 
 import pytest
+from celery import Celery
+from celery import current_app as current_celery_app
 from pydantic import JsonValue
 from sqlalchemy import func, select
 
@@ -32,6 +35,19 @@ from tests.unit_tests.controllers.console.agent.test_api_access import Harness, 
 from tests.unit_tests.controllers.console.agent.test_composer import _native_candidate
 
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
+
+
+@pytest.fixture
+def composer_memory_broker() -> Iterator[None]:
+    """Use upstream's real in-memory task broker for post-commit cleanup notifications."""
+    restore = current_celery_app.set_current
+    broker = Celery("composer-incarnation-test", broker="memory://")
+    broker.conf.update(task_always_eager=False, task_ignore_result=True, task_publish_retry=False)
+    try:
+        yield
+    finally:
+        restore()
+        broker.close()
 
 
 def _external_candidate(harness: Harness) -> str:
@@ -206,7 +222,7 @@ def test_inline_validation_uses_new_and_preserved_merged_candidates(
         revision = saved["config_revision"]
 
 
-@pytest.mark.usefixtures("composer_backends")
+@pytest.mark.usefixtures("composer_backends", "composer_memory_broker")
 def test_start_scratch_reused_binding_id_fences_old_add_but_recovers_its_receipt(
     harness: Harness, node_composer_target: NodeComposerTarget
 ) -> None:
