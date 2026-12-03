@@ -20,10 +20,7 @@ import {
 } from '@/app/components/base/chat/chat/answer/human-input-content/form-state'
 import { getProcessedInputs, processOpeningStatement } from '@/app/components/base/chat/chat/utils'
 import { getThreadMessages } from '@/app/components/base/chat/utils'
-import {
-  isWorkflowAgentToolLog,
-  upsertWorkflowToolActivity,
-} from '@/app/components/base/chat/workflow-agent-tool-activity'
+import { upsertWorkflowToolActivity } from '@/app/components/base/chat/workflow-agent-tool-activity'
 import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
@@ -32,6 +29,11 @@ import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/ext
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
+import {
+  finishNodeTrace,
+  pauseHumanInputTrace,
+  startNodeTrace,
+} from '@/app/components/workflow/run/utils/update-tracing'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { streamEvents } from '@/service/event-stream'
@@ -44,9 +46,9 @@ import { DEFAULT_ITER_TIMES, DEFAULT_LOOP_TIMES } from '../../constants'
 import { useHooksStore } from '../../hooks-store/store'
 import { useSetWorkflowVarsWithValue } from '../../hooks/use-set-workflow-vars-with-value'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { agentLogItemFromStream } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
+import { recordAgentTraceLog } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
 import { useWorkflowStore } from '../../store/workflow'
-import { NodeRunningStatus, WorkflowRunningStatus } from '../../types'
+import { WorkflowRunningStatus } from '../../types'
 
 type SendCallback = {
   onGetSuggestedQuestions?: (
@@ -359,6 +361,27 @@ export const useChat = (
 
       let hasSetResponseId = false
 
+      const onNodeStarted: NonNullable<StreamCallbacks['onNodeStarted']> = ({ data }) => {
+        startNodeTrace(responseItem.workflowProcess!.tracing, data)
+        updateCurrentQAOnTree({
+          placeholderQuestionId,
+          questionItem,
+          responseItem,
+          parentId: params.parent_message_id,
+        })
+      }
+
+      const onNodeFinished: NonNullable<StreamCallbacks['onNodeFinished']> = ({ data }) => {
+        if (finishNodeTrace(responseItem.workflowProcess!.tracing, data)) {
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: params.parent_message_id,
+          })
+        }
+      }
+
       handleRun(bodyParams, {
         getAbortController: (abortController) => {
           workflowEventsAbortControllerRef.current = abortController
@@ -541,86 +564,11 @@ export const useChat = (
             parentId: params.parent_message_id,
           })
         },
-        onIterationStart: ({ data }) => {
-          responseItem.workflowProcess!.tracing.push({
-            ...data,
-            status: NodeRunningStatus.Running,
-          })
-          updateCurrentQAOnTree({
-            placeholderQuestionId,
-            questionItem,
-            responseItem,
-            parentId: params.parent_message_id,
-          })
-        },
-        onIterationFinish: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
-            (item) => item.id === data.id,
-          )
-          if (currentTracingIndex > -1) {
-            responseItem.workflowProcess!.tracing[currentTracingIndex] = {
-              ...responseItem.workflowProcess!.tracing[currentTracingIndex],
-              ...data,
-            }
-            updateCurrentQAOnTree({
-              placeholderQuestionId,
-              questionItem,
-              responseItem,
-              parentId: params.parent_message_id,
-            })
-          }
-        },
-        onLoopStart: ({ data }) => {
-          responseItem.workflowProcess!.tracing.push({
-            ...data,
-            status: NodeRunningStatus.Running,
-          })
-          updateCurrentQAOnTree({
-            placeholderQuestionId,
-            questionItem,
-            responseItem,
-            parentId: params.parent_message_id,
-          })
-        },
-        onLoopFinish: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
-            (item) => item.id === data.id,
-          )
-          if (currentTracingIndex > -1) {
-            responseItem.workflowProcess!.tracing[currentTracingIndex] = {
-              ...responseItem.workflowProcess!.tracing[currentTracingIndex],
-              ...data,
-            }
-            updateCurrentQAOnTree({
-              placeholderQuestionId,
-              questionItem,
-              responseItem,
-              parentId: params.parent_message_id,
-            })
-          }
-        },
-        onNodeStarted: ({ data }) => {
-          const currentIndex = responseItem.workflowProcess!.tracing.findIndex(
-            (item) => item.node_id === data.node_id,
-          )
-          if (currentIndex > -1) {
-            responseItem.workflowProcess!.tracing[currentIndex] = {
-              ...data,
-              status: NodeRunningStatus.Running,
-            }
-          } else {
-            responseItem.workflowProcess!.tracing.push({
-              ...data,
-              status: NodeRunningStatus.Running,
-            })
-          }
-          updateCurrentQAOnTree({
-            placeholderQuestionId,
-            questionItem,
-            responseItem,
-            parentId: params.parent_message_id,
-          })
-        },
+        onIterationStart: onNodeStarted,
+        onIterationFinish: onNodeFinished,
+        onLoopStart: onNodeStarted,
+        onLoopFinish: onNodeFinished,
+        onNodeStarted,
         onNodeRetry: ({ data }) => {
           responseItem.workflowProcess!.tracing.push(data)
 
@@ -631,60 +579,10 @@ export const useChat = (
             parentId: params.parent_message_id,
           })
         },
-        onNodeFinished: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
-            (item) => item.id === data.id,
-          )
-          if (currentTracingIndex > -1) {
-            responseItem.workflowProcess!.tracing[currentTracingIndex] = {
-              ...responseItem.workflowProcess!.tracing[currentTracingIndex],
-              ...data,
-            }
-            updateCurrentQAOnTree({
-              placeholderQuestionId,
-              questionItem,
-              responseItem,
-              parentId: params.parent_message_id,
-            })
-          }
-        },
+        onNodeFinished,
         onAgentLog: ({ data }) => {
           upsertWorkflowToolActivity(responseItem, data)
-          if (!isWorkflowAgentToolLog(data)) {
-            const item = agentLogItemFromStream(data)
-            const currentNodeIndex = responseItem.workflowProcess!.tracing.findIndex(
-              (tracing) => tracing.node_id === item.node_id,
-            )
-            if (currentNodeIndex > -1) {
-              const current = responseItem.workflowProcess!.tracing[currentNodeIndex]!
-
-              if (current.execution_metadata) {
-                if (current.execution_metadata.agent_log) {
-                  const currentLogIndex = current.execution_metadata.agent_log.findIndex(
-                    (log) => log.message_id === item.message_id,
-                  )
-                  if (currentLogIndex > -1) {
-                    current.execution_metadata.agent_log[currentLogIndex] = {
-                      ...current.execution_metadata.agent_log[currentLogIndex],
-                      ...item,
-                    }
-                  } else {
-                    current.execution_metadata.agent_log.push(item)
-                  }
-                } else {
-                  current.execution_metadata.agent_log = [item]
-                }
-              } else {
-                current.execution_metadata = {
-                  agent_log: [item],
-                } as any
-              }
-
-              responseItem.workflowProcess!.tracing[currentNodeIndex] = {
-                ...current,
-              }
-            }
-          }
+          recordAgentTraceLog(responseItem.workflowProcess!.tracing, data)
 
           updateCurrentQAOnTree({
             placeholderQuestionId,
@@ -695,12 +593,7 @@ export const useChat = (
         },
         onHumanInputRequired: ({ data }) => {
           updatePendingHumanInputForm(responseItem, data)
-          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
-            (item) => item.node_id === data.node_id,
-          )
-          if (currentTracingIndex > -1)
-            responseItem.workflowProcess!.tracing[currentTracingIndex]!.status =
-              NodeRunningStatus.Paused
+          pauseHumanInputTrace(responseItem.workflowProcess!.tracing, data)
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -781,6 +674,20 @@ export const useChat = (
 
   const handleResume = useCallback(
     (messageId: string, workflowRunId: string, { onGetSuggestedQuestions }: SendCallback) => {
+      const onNodeStarted: NonNullable<StreamCallbacks['onNodeStarted']> = ({ data }) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          if (responseItem.workflowProcess)
+            startNodeTrace(responseItem.workflowProcess.tracing, data)
+        })
+      }
+
+      const onNodeFinished: NonNullable<StreamCallbacks['onNodeFinished']> = ({ data }) => {
+        updateChatTreeNode(messageId, (responseItem) => {
+          if (responseItem.workflowProcess)
+            finishNodeTrace(responseItem.workflowProcess.tracing, data)
+        })
+      }
+
       // Re-subscribe to workflow events for the specific message
       const otherOptions: StreamCallbacks = {
         getAbortController: (abortController) => {
@@ -887,123 +794,17 @@ export const useChat = (
             }
           })
         },
-        onIterationStart: ({ data: iterationStartedData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            if (!responseItem.workflowProcess) return
-            if (!responseItem.workflowProcess.tracing) responseItem.workflowProcess.tracing = []
-            responseItem.workflowProcess.tracing.push({
-              ...iterationStartedData,
-              status: WorkflowRunningStatus.Running,
-            })
-          })
-        },
-        onIterationFinish: ({ data: iterationFinishedData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            if (!responseItem.workflowProcess?.tracing) return
-            const tracing = responseItem.workflowProcess.tracing
-            const iterationIndex = tracing.findIndex(
-              (item) =>
-                item.node_id === iterationFinishedData.node_id &&
-                (item.execution_metadata?.parallel_id ===
-                  iterationFinishedData.execution_metadata?.parallel_id ||
-                  item.parallel_id === iterationFinishedData.execution_metadata?.parallel_id),
-            )
-            if (iterationIndex > -1) {
-              tracing[iterationIndex] = {
-                ...tracing[iterationIndex],
-                ...iterationFinishedData,
-                status: WorkflowRunningStatus.Succeeded,
-              }
-            }
-          })
-        },
-        onNodeStarted: ({ data: nodeStartedData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            if (!responseItem.workflowProcess) return
-            if (!responseItem.workflowProcess.tracing) responseItem.workflowProcess.tracing = []
-
-            const currentIndex = responseItem.workflowProcess.tracing.findIndex(
-              (item) => item.node_id === nodeStartedData.node_id,
-            )
-            if (currentIndex > -1) {
-              responseItem.workflowProcess.tracing[currentIndex] = {
-                ...nodeStartedData,
-                status: NodeRunningStatus.Running,
-              }
-            } else {
-              if (nodeStartedData.iteration_id) return
-
-              responseItem.workflowProcess.tracing.push({
-                ...nodeStartedData,
-                status: WorkflowRunningStatus.Running,
-              })
-            }
-          })
-        },
-        onNodeFinished: ({ data: nodeFinishedData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            if (!responseItem.workflowProcess?.tracing) return
-
-            if (nodeFinishedData.iteration_id) return
-
-            const currentIndex = responseItem.workflowProcess.tracing.findIndex((item) => {
-              if (!item.execution_metadata?.parallel_id) return item.id === nodeFinishedData.id
-
-              return (
-                item.id === nodeFinishedData.id &&
-                item.execution_metadata?.parallel_id ===
-                  nodeFinishedData.execution_metadata?.parallel_id
-              )
-            })
-            if (currentIndex > -1) {
-              responseItem.workflowProcess.tracing[currentIndex] = {
-                ...responseItem.workflowProcess.tracing[currentIndex],
-                ...nodeFinishedData,
-              }
-            }
-          })
-        },
-        onLoopStart: ({ data: loopStartedData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            if (!responseItem.workflowProcess) return
-            if (!responseItem.workflowProcess.tracing) responseItem.workflowProcess.tracing = []
-            responseItem.workflowProcess.tracing.push({
-              ...loopStartedData,
-              status: WorkflowRunningStatus.Running,
-            })
-          })
-        },
-        onLoopFinish: ({ data: loopFinishedData }) => {
-          updateChatTreeNode(messageId, (responseItem) => {
-            if (!responseItem.workflowProcess?.tracing) return
-            const tracing = responseItem.workflowProcess.tracing
-            const loopIndex = tracing.findIndex(
-              (item) =>
-                item.node_id === loopFinishedData.node_id &&
-                (item.execution_metadata?.parallel_id ===
-                  loopFinishedData.execution_metadata?.parallel_id ||
-                  item.parallel_id === loopFinishedData.execution_metadata?.parallel_id),
-            )
-            if (loopIndex > -1) {
-              tracing[loopIndex] = {
-                ...tracing[loopIndex],
-                ...loopFinishedData,
-                status: WorkflowRunningStatus.Succeeded,
-              }
-            }
-          })
-        },
+        onIterationStart: onNodeStarted,
+        onIterationFinish: onNodeFinished,
+        onNodeStarted,
+        onNodeFinished,
+        onLoopStart: onNodeStarted,
+        onLoopFinish: onNodeFinished,
         onHumanInputRequired: ({ data: humanInputRequiredData }) => {
           updateChatTreeNode(messageId, (responseItem) => {
             updatePendingHumanInputForm(responseItem, humanInputRequiredData)
-            if (responseItem.workflowProcess?.tracing) {
-              const currentTracingIndex = responseItem.workflowProcess.tracing.findIndex(
-                (item) => item.node_id === humanInputRequiredData.node_id,
-              )
-              if (currentTracingIndex > -1)
-                responseItem.workflowProcess.tracing[currentTracingIndex]!.status =
-                  NodeRunningStatus.Paused
-            }
+            if (responseItem.workflowProcess)
+              pauseHumanInputTrace(responseItem.workflowProcess.tracing, humanInputRequiredData)
           })
         },
         onHumanInputFormFilled: ({ data: humanInputFilledFormData }) => {
@@ -1028,6 +829,8 @@ export const useChat = (
         onAgentLog: ({ data }) => {
           updateChatTreeNode(messageId, (responseItem) => {
             upsertWorkflowToolActivity(responseItem, data)
+            if (responseItem.workflowProcess)
+              recordAgentTraceLog(responseItem.workflowProcess.tracing, data)
           })
         },
       }

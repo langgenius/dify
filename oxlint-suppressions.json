@@ -2214,11 +2214,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/use-workflow-run-event/use-workflow-agent-log.ts": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-workflow-run-event/use-workflow-finished.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -2827,7 +2822,7 @@
   },
   "web/app/components/workflow/panel/debug-and-preview/hooks.ts": {
     "typescript/no-explicit-any": {
-      "count": 6
+      "count": 5
     },
     "typescript/no-floating-promises": {
       "count": 4
