@@ -195,14 +195,8 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     return appPinnedConversationData?.data || []
   }, [appPinnedConversationData])
   const { t } = useTranslation(['appDebug', 'common', 'share'])
-  const newConversationInputsRef = useRef<Record<string, any>>({})
-  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>({})
   const [initInputs, setInitInputs] = useState<Record<string, any>>({})
   const [initUserVariables, setInitUserVariables] = useState<Record<string, any>>({})
-  const handleNewConversationInputsChange = useCallback((newInputs: Record<string, any>) => {
-    newConversationInputsRef.current = newInputs
-    setNewConversationInputs(newInputs)
-  }, [])
   const inputsForms = useMemo(() => {
     return (appParams?.user_input_form || [])
       .filter((item: any) => !item.external_data_tool)
@@ -277,6 +271,31 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
         }
       })
   }, [initInputs, appParams])
+  const defaultNewConversationInputs = useMemo(() => {
+    const conversationInputs: Record<string, InputValueTypes> = {}
+    inputsForms.forEach((item) => {
+      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
+    })
+    return conversationInputs
+  }, [inputsForms])
+  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>(
+    defaultNewConversationInputs,
+  )
+  const [prevDefaultNewConversationInputs, setPrevDefaultNewConversationInputs] = useState(
+    defaultNewConversationInputs,
+  )
+  if (prevDefaultNewConversationInputs !== defaultNewConversationInputs) {
+    setPrevDefaultNewConversationInputs(defaultNewConversationInputs)
+    setNewConversationInputs(defaultNewConversationInputs)
+  }
+  const newConversationInputsRef = useRef<Record<string, any>>(newConversationInputs)
+  useEffect(() => {
+    newConversationInputsRef.current = newConversationInputs
+  }, [newConversationInputs])
+  const handleNewConversationInputsChange = useCallback((newInputs: Record<string, any>) => {
+    newConversationInputsRef.current = newInputs
+    setNewConversationInputs(newInputs)
+  }, [])
   const allInputsHidden = useMemo(() => {
     return inputsForms.length > 0 && inputsForms.every((item) => item.hide === true)
   }, [inputsForms])
@@ -290,14 +309,6 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       setInitUserVariables(userVariables)
     })()
   }, [isTryApp])
-  useEffect(() => {
-    const conversationInputs: Record<string, InputValueTypes> = {}
-    inputsForms.forEach((item) => {
-      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
-    })
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- New input definitions reset the editable conversation defaults.
-    handleNewConversationInputsChange(conversationInputs)
-  }, [handleNewConversationInputsChange, inputsForms])
   const conversationList = useMemo(() => {
     const data = (appConversationData?.data ?? []).slice()
     if (showNewConversationItemInList && data[0]?.id !== '') {
@@ -324,11 +335,24 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(
     currentConversationLatestInputs || {},
   )
-  useEffect(() => {
+  const [prevCurrentConversationSync, setPrevCurrentConversationSync] = useState({
+    item: currentConversationItem,
+    latestInputs: currentConversationLatestInputs,
+    isTryApp,
+  })
+  if (
+    prevCurrentConversationSync.item !== currentConversationItem ||
+    prevCurrentConversationSync.latestInputs !== currentConversationLatestInputs ||
+    prevCurrentConversationSync.isTryApp !== isTryApp
+  ) {
+    setPrevCurrentConversationSync({
+      item: currentConversationItem,
+      latestInputs: currentConversationLatestInputs,
+      isTryApp,
+    })
     if (currentConversationItem && !isTryApp)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Switching conversations syncs local form state with the selected conversation's latest inputs.
       setCurrentConversationInputs(currentConversationLatestInputs || {})
-  }, [currentConversationItem, currentConversationLatestInputs, isTryApp])
+  }
   const checkInputsRequired = useCallback(
     (silent?: boolean) => {
       if (allInputsHidden) return true

@@ -31,6 +31,27 @@ type View =
   | { kind: 'error_lookup_failed' }
   | { kind: 'error_sso'; code: string; userCode: string }
 
+function resolveUrlView({
+  account,
+  ssoError,
+  ssoVerified,
+  urlUserCode,
+}: {
+  account: unknown
+  ssoError: string
+  ssoVerified: boolean
+  urlUserCode: string
+}): View | undefined {
+  if (ssoError) return { kind: 'error_sso', code: ssoError, userCode: urlUserCode }
+  if (ssoVerified) return { kind: 'authorize_sso' }
+  if (urlUserCode && isValidUserCode(urlUserCode)) {
+    return account
+      ? { kind: 'authorize_account', userCode: urlUserCode }
+      : { kind: 'chooser', userCode: urlUserCode }
+  }
+  return undefined
+}
+
 export default function DevicePage() {
   const { t } = useTranslation(['deviceFlow'])
   const searchParams = useSearchParams()
@@ -39,22 +60,10 @@ export default function DevicePage() {
   const urlUserCode = (searchParams.get('user_code') || '').trim().toUpperCase()
   const ssoVerified = searchParams.get('sso_verified') === '1'
   const ssoError = searchParams.get('sso_error') || ''
-
-  const [typed, setTyped] = useState('')
-  const [view, setView] = useState<View>({ kind: 'code_entry' })
-  const [errMsg, setErrMsg] = useState<string | null>(null)
-  const documentTitle = {
-    authorize_account: t(($) => $['authorize.title']),
-    authorize_sso: t(($) => $['authorize.title']),
-    chooser: t(($) => $['chooser.title']),
-    code_entry: t(($) => $['codeEntry.title']),
-    error_expired: t(($) => $['errorExpired.title']),
-    error_lookup_failed: t(($) => $['errorLookupFailed.title']),
-    error_rate_limited: t(($) => $['errorRateLimited.title']),
-    error_sso: t(($) => $['errorSso.title']),
-    success: t(($) => $['success.title']),
-  }[view.kind]
-  useDocumentTitle(documentTitle)
+  const urlParamsKey = `${ssoError}\0${ssoVerified}\0${urlUserCode}`
+  const hasConsumableUrlParams = Boolean(
+    ssoError || ssoVerified || (urlUserCode && isValidUserCode(urlUserCode)),
+  )
 
   // Account subject + workspace identity (for the authorize-account screen).
   // Logged-out is a valid landing state on /device — disable refetch storms
@@ -85,36 +94,46 @@ export default function DevicePage() {
     sys.webapp_auth.allow_sso &&
     sys.webapp_auth.sso_config.protocol !== null
 
+  const [typed, setTyped] = useState('')
+  const [prevUrlParamsKey, setPrevUrlParamsKey] = useState(urlParamsKey)
+  const [view, setView] = useState<View>(
+    () => resolveUrlView({ account, ssoError, ssoVerified, urlUserCode }) ?? { kind: 'code_entry' },
+  )
+  const [errMsg, setErrMsg] = useState<string | null>(null)
+
   // URL-driven view transitions. Only advances while the user is still on
   // the entry/chooser screens — never clobbers terminal views (success /
   // error_expired / authorize_*) when userProfile refetches.
-  // After consuming the params, scrub them from the URL so they don't
-  // leak via history / Referer / server logs (RFC 8628 §5.4).
+  if (prevUrlParamsKey !== urlParamsKey) {
+    setPrevUrlParamsKey(urlParamsKey)
+    if (view.kind === 'code_entry' || view.kind === 'chooser') {
+      const nextView = resolveUrlView({ account, ssoError, ssoVerified, urlUserCode })
+      if (nextView) setView(nextView)
+      else if (view.kind === 'chooser' && account)
+        setView({ kind: 'authorize_account', userCode: view.userCode })
+    }
+  } else if (view.kind === 'chooser' && account) {
+    setView({ kind: 'authorize_account', userCode: view.userCode })
+  }
+
+  const documentTitle = {
+    authorize_account: t(($) => $['authorize.title']),
+    authorize_sso: t(($) => $['authorize.title']),
+    chooser: t(($) => $['chooser.title']),
+    code_entry: t(($) => $['codeEntry.title']),
+    error_expired: t(($) => $['errorExpired.title']),
+    error_lookup_failed: t(($) => $['errorLookupFailed.title']),
+    error_rate_limited: t(($) => $['errorRateLimited.title']),
+    error_sso: t(($) => $['errorSso.title']),
+    success: t(($) => $['success.title']),
+  }[view.kind]
+  useDocumentTitle(documentTitle)
+
+  // Scrub consumed query params from the URL so they don't leak via
+  // history / Referer / server logs (RFC 8628 §5.4).
   useEffect(() => {
-    if (view.kind !== 'code_entry' && view.kind !== 'chooser') return
-    if (ssoError) {
-      setView({ kind: 'error_sso', code: ssoError, userCode: urlUserCode }) // oxlint-disable-line eslint-react/set-state-in-effect -- Consume sso_error query param into error view before scrubbing the URL.
-      router.replace(pathname)
-      return
-    }
-    // Post-login bounce: chooser holds the typed code, account just loaded.
-    // The URL was already scrubbed on the first effect run, so urlUserCode
-    // is empty here — advance using the userCode stashed in view state.
-    if (view.kind === 'chooser' && account) {
-      setView({ kind: 'authorize_account', userCode: view.userCode }) // oxlint-disable-line eslint-react/set-state-in-effect -- Advance from chooser to account approval once the user profile query resolves.
-      return
-    }
-    let consumed = false
-    if (ssoVerified) {
-      setView({ kind: 'authorize_sso' }) // oxlint-disable-line eslint-react/set-state-in-effect -- Consume sso_verified callback param into SSO approval before scrubbing the URL.
-      consumed = true
-    } else if (urlUserCode && isValidUserCode(urlUserCode)) {
-      if (account) setView({ kind: 'authorize_account', userCode: urlUserCode }) // oxlint-disable-line eslint-react/set-state-in-effect -- Consume valid user_code query param into account approval before scrubbing the URL.
-      else setView({ kind: 'chooser', userCode: urlUserCode }) // oxlint-disable-line eslint-react/set-state-in-effect -- Consume valid user_code query param into login chooser before scrubbing the URL.
-      consumed = true
-    }
-    if (consumed && (urlUserCode || ssoVerified)) router.replace(pathname)
-  }, [urlUserCode, ssoVerified, ssoError, account, view, router, pathname])
+    if (hasConsumableUrlParams) router.replace(pathname)
+  }, [hasConsumableUrlParams, pathname, router])
 
   const advanceFromCode = async (code: string) => {
     try {
