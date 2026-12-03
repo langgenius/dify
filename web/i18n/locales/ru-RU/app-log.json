@@ -157,7 +157,7 @@
   "table.header.output": "Вывод",
   "table.header.runtime": "ВРЕМЯ ВЫПОЛНЕНИЯ",
   "table.header.startTime": "ВРЕМЯ НАЧАЛА",
-  "table.header.status": "СТАТУС",
+  "table.header.status": "Статус",
   "table.header.summary": "Заголовок",
   "table.header.time": "Время создания",
   "table.header.tokens": "ТОКЕНЫ",
