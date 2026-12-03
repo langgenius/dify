@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "连接人",
   "external.overview.connection": "连接",
   "external.overview.createApp": "创建应用",
+  "external.overview.createAppDisabled": "此 Agent 已停用。请启用后再创建应用。",
   "external.overview.defaultInputFormats": "默认输入格式",
   "external.overview.defaultInputFormatsHint": "由 Agent 声明。各技能可能支持不同的格式。",
   "external.overview.defaultOutputFormats": "默认输出格式",

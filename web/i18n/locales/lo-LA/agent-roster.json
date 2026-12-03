@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "ເຊື່ອມຕໍ່ໂດຍ",
   "external.overview.connection": "ການເຊື່ອມຕໍ່",
   "external.overview.createApp": "ສ້າງແອັບ",
+  "external.overview.createAppDisabled": "ຕົວແທນນີ້ຖືກປິດໃຊ້ງານ. ເປີດໃຊ້ງານເພື່ອສ້າງແອັບ.",
   "external.overview.defaultInputFormats": "ຮູບແບບຂໍ້ມູນຂາເຂົ້າເລີ່ມຕົ້ນ",
   "external.overview.defaultInputFormatsHint": "ປະກາດໂດຍເອເຈັນ. ທັກສະແຕ່ລະຢ່າງອາດຮອງຮັບຮູບແບບທີ່ແຕກຕ່າງກັນ.",
   "external.overview.defaultOutputFormats": "ຮູບແບບຂໍ້ມູນຂາອອກເລີ່ມຕົ້ນ",

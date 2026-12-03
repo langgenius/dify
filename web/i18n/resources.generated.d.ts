@@ -309,6 +309,7 @@ export default interface Resources {
     'external.overview.connectedBy': 'Connected by'
     'external.overview.connection': 'Connection'
     'external.overview.createApp': 'Create app'
+    'external.overview.createAppDisabled': 'This agent is disabled. Enable it to create an app.'
     'external.overview.defaultInputFormats': 'Default input formats'
     'external.overview.defaultInputFormatsHint': 'Declared by the agent. Individual skills may support different formats.'
     'external.overview.defaultOutputFormats': 'Default output formats'

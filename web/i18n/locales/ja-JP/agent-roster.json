@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "接続したユーザー",
   "external.overview.connection": "接続",
   "external.overview.createApp": "アプリを作成",
+  "external.overview.createAppDisabled": "このエージェントは無効です。アプリを作成するには有効にしてください。",
   "external.overview.defaultInputFormats": "デフォルトの入力形式",
   "external.overview.defaultInputFormatsHint": "エージェントによって宣言されています。個々のスキルでは異なる形式がサポートされる場合があります。",
   "external.overview.defaultOutputFormats": "デフォルトの出力形式",
