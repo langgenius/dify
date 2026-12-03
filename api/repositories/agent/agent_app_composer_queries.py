@@ -9,6 +9,7 @@ from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigDraftType, 
 from models.dataset import Dataset
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.agent.composer_candidate_repository import agent_composer_scope, read_composer_revision
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
     AgentComposerDatasetLabel,
@@ -114,6 +115,9 @@ def read_composer_state(session: Session, *, agent: Agent, published_only: bool 
         backing_app_id=identity.backing_app_id,
         hidden_app_backed=identity.hidden_app_backed,
         chat_endpoint=f"/console/api/agent/{agent.id}/chat-messages",
+        config_revision=read_composer_revision(
+            session, tenant_id=agent.tenant_id, scope=agent_composer_scope(agent.id)
+        ),
     )
 
 

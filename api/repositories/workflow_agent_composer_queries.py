@@ -35,6 +35,11 @@ from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_workflow_only_agent, get_or_create_agent_build_conversation
 from repositories.agent.agent_skill_bindings import copy_agent_bindings
+from repositories.agent.composer_candidate_repository import (
+    agent_composer_scope,
+    read_composer_revision,
+    workflow_composer_scope,
+)
 from repositories.app.console_repository import find_console_app
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
 from services.agent.workflow_composer_store import (
@@ -101,9 +106,9 @@ class WorkflowComposerRepository:
         """
         with self._sessions.begin() as session:
             app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
-            workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id)
+            workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id, for_update=True)
             binding = find_workflow_composer_binding(
-                session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id
+                session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id, for_update=True
             )
             if binding is None:
                 raise ValueError("Workflow agent binding not found")
@@ -420,9 +425,13 @@ def read_workflow_composer_state(
     """Materialize the owned draft node in the caller's transaction, staging any needed Build conversation.
 
     The caller admits the App or Snippet and owns commit and rollback. Explicit
-    snapshots must belong to the bound Agent and its expected scope.
+    snapshots must belong to the bound Agent and its expected scope. A current
+    read holds the same draft lock as Composer writes so its Soul, node job and
+    revision describe one state even under READ COMMITTED isolation.
     """
-    workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id)
+    workflow = require_workflow_composer_draft(
+        session, tenant_id=tenant_id, app_id=app_id, for_update=snapshot_id is None
+    )
     binding = find_workflow_composer_binding(session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id)
     if binding is None:
         if snapshot_id:
@@ -437,7 +446,9 @@ def read_workflow_composer_state(
             effective_declared_outputs=_composer_outputs(node_job),
         )
 
-    agent = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    agent = find_workflow_composer_agent(
+        session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=snapshot_id is None
+    )
     version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, snapshot_id)
     return project_workflow_composer_state(
         session,
@@ -530,6 +541,13 @@ def project_workflow_composer_state(
         backing_app_id=agent.backing_app_id if agent is not None else None,
         debug_conversation_id=conversation_id,
         debug_conversation_message_count=message_count,
+        config_revision=read_composer_revision(
+            session, tenant_id=binding.tenant_id, scope=workflow_composer_scope(binding.id)
+        )
+        if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        else read_composer_revision(session, tenant_id=binding.tenant_id, scope=agent_composer_scope(agent.id))
+        if agent is not None and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        else "0",
     )
 
 

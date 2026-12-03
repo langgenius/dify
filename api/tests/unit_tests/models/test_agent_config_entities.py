@@ -28,6 +28,15 @@ def _dify_tool_config(**overrides: object) -> dict[str, object]:
     }
 
 
+def test_legacy_soul_defaults_to_no_delegation_and_round_trips_temporary_creation() -> None:
+    legacy = AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Existing prompt"}})
+    assert legacy.call_agents == []
+    assert legacy.allow_temporary_agents is False
+
+    configured = legacy.model_copy(update={"allow_temporary_agents": True})
+    assert AgentSoulConfig.model_validate_json(configured.model_dump_json()) == configured
+
+
 @pytest.mark.parametrize("quota", [{}, {"max_calls_per_run": None}])
 def test_dify_tool_call_limit_defaults_to_unlimited(quota: dict[str, object]) -> None:
     tool = AgentSoulDifyToolConfig.model_validate(_dify_tool_config(**quota))

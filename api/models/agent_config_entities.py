@@ -875,6 +875,25 @@ class AppVariableConfig(BaseModel):
     default: Any = Field(default=None)
 
 
+class AgentCallCandidateKind(StrEnum):
+    DIFY = "dify"
+    EXTERNAL = "external"
+
+
+class AgentCallCandidateRef(BaseModel):
+    """A stable candidate reference inside one Agent configuration."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    agent_id: str
+    kind: AgentCallCandidateKind
+
+    @field_validator("agent_id")
+    @classmethod
+    def normalize_agent_id(cls, value: str) -> str:
+        return str(UUID(value))
+
+
 class AgentSoulConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -893,6 +912,15 @@ class AgentSoulConfig(BaseModel):
     app_features: AgentSoulAppFeaturesConfig = Field(default_factory=AgentSoulAppFeaturesConfig)
     app_variables: list[AppVariableConfig] = Field(default_factory=list)
     misc_legacy: AgentSoulAppFeaturesConfig = Field(default_factory=AgentSoulAppFeaturesConfig)
+    call_agents: list[AgentCallCandidateRef] = Field(default_factory=list)
+    allow_temporary_agents: bool = False
+
+    @field_validator("call_agents")
+    @classmethod
+    def validate_call_agent_ids(cls, value: list[AgentCallCandidateRef]) -> list[AgentCallCandidateRef]:
+        if len({ref.agent_id for ref in value}) != len(value):
+            raise ValueError("Call agent references must have distinct Agent IDs.")
+        return value
 
 
 class DeclaredOutputFileConfig(BaseModel):

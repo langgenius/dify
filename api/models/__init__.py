@@ -40,6 +40,7 @@ from .comment import (
     WorkflowCommentMention,
     WorkflowCommentReply,
 )
+from .composer_candidate import ComposerCandidateOperation, ComposerDraftRevision
 from .credential_permission import CredentialPermission
 from .credential_permission import CredentialType as CredentialPermissionType
 from .dataset import (
@@ -333,6 +334,8 @@ __all__ = [
     "BuiltinToolProvider",
     "CeleryTask",
     "CeleryTaskSet",
+    "ComposerCandidateOperation",
+    "ComposerDraftRevision",
     "ContactSubjectType",
     "Conversation",
     "ConversationVariable",

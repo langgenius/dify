@@ -30,6 +30,10 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.composer_candidate_contracts import (
+    ComposerCandidateUnavailableError,
+    ComposerRevisionConflictError,
+)
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
@@ -96,6 +100,10 @@ def _workflow_composer_errors() -> Generator[None]:
         raise InvalidComposerConfigError(*exc.args) from exc
     except WorkflowComposerSourceSnapshotChangedError as exc:
         raise AgentVersionConflictError from exc
+    except ComposerRevisionConflictError as exc:
+        raise AgentVersionConflictError from exc
+    except ComposerCandidateUnavailableError as exc:
+        raise InvalidComposerConfigError(*exc.args) from exc
 
 
 def _workflow_composer_response(
@@ -159,6 +167,7 @@ class WorkflowAgentComposerApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -336,6 +345,7 @@ class SnippetAgentComposerApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -488,6 +498,10 @@ def _composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
+    except ComposerRevisionConflictError as exc:
+        raise AgentVersionConflictError from exc
+    except ComposerCandidateUnavailableError as exc:
+        raise InvalidComposerConfigError(*exc.args) from exc
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
@@ -506,6 +520,7 @@ class AgentComposerApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,

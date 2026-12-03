@@ -76,6 +76,7 @@ class WorkflowComposerState:
     backing_app_id: str | None = None
     debug_conversation_id: str | None = None
     debug_conversation_message_count: int = 0
+    config_revision: str = "0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +178,7 @@ def render_workflow_composer_state(state: WorkflowComposerState) -> dict[str, ob
         "app_id": state.app_id,
         "workflow_id": state.workflow_id,
         "node_id": state.node_id,
+        "config_revision": state.config_revision,
     }
     if state.binding is not None:
         agent = state.agent

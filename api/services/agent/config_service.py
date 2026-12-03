@@ -33,6 +33,7 @@ from core.app.file_access.controller import DatabaseFileAccessController
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
 from core.tools.signature import bind_file_uri, sign_tool_file_uri
 from extensions.ext_storage import storage
+from libs.agent_prompt_tokens import agent_mention_tokens
 from models.agent_config_entities import (
     AgentConfigFileRefConfig,
     AgentConfigSkillRefConfig,
@@ -863,10 +864,16 @@ class AgentConfigService:
 
         Already-built run requests retain their prompt. Subsequent requests
         built from this draft use the saved text and resolve its mentions.
+        Agent reference tokens must remain byte-identical and in the same order;
+        a rejected edit commits no prompt or other configuration changes.
         """
         selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB)
+            if agent_mention_tokens(prompt) != agent_mention_tokens(target.agent_soul.prompt.system_prompt):
+                raise AgentConfigServiceError(
+                    "builder_delegation_read_only", "Builder cannot edit Call agent references."
+                )
             target.agent_soul.prompt.system_prompt = prompt
         return {"prompt": target.agent_soul.prompt.system_prompt}
 

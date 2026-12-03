@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, computed_field, field_validator
 
 from fields.app_fields import Tag
 from fields.base import ResponseModel
@@ -27,8 +27,10 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
     WorkflowPreviousNodeOutputRef,
 )
+from services.agent.prompt_mentions import invalid_agent_mention_ids
 from services.entities.agent_entities import (
     ComposerCandidateCapabilities,
+    ComposerCandidateReceipt,
     ComposerSaveStrategy,
     ComposerVariant,
 )
@@ -369,13 +371,26 @@ class AgentComposerImpactResponse(ResponseModel):
     bindings: list[AgentComposerImpactBindingResponse] = Field(default_factory=list)
 
 
-class WorkflowAgentComposerResponse(ResponseModel):
+class ComposerDraftResponse(ResponseModel):
+    """Return current draft state separately from the original candidate operation receipt."""
+
+    agent_soul: AgentSoulConfig
+    config_revision: str = "0"
+    candidate_operation: ComposerCandidateReceipt | None = None
+
+    @computed_field
+    @property
+    def invalid_call_agent_ids(self) -> list[str]:
+        """Mark retained prompt references whose candidate was removed."""
+        return invalid_agent_mention_ids(self.agent_soul)
+
+
+class WorkflowAgentComposerResponse(ComposerDraftResponse):
     variant: Literal[ComposerVariant.WORKFLOW]
     agent: AgentComposerAgentResponse | None = None
     active_config_snapshot: AgentConfigSnapshotSummaryResponse | None = None
     binding: AgentComposerBindingResponse | None = None
     soul_lock: AgentComposerSoulLockResponse
-    agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
     effective_declared_outputs: list[DeclaredOutputConfig] = Field(default_factory=list)
     save_options: list[ComposerSaveStrategy]
@@ -392,13 +407,12 @@ class WorkflowAgentComposerResponse(ResponseModel):
     node_id: str | None = None
 
 
-class AgentAppComposerResponse(ResponseModel):
+class AgentAppComposerResponse(ComposerDraftResponse):
     variant: Literal[ComposerVariant.AGENT_APP]
     agent: AgentComposerAgentResponse
     active_config_snapshot: AgentConfigSnapshotSummaryResponse | None = None
     active_config_is_published: bool
     draft: AgentConfigDraftSummaryResponse | None = None
-    agent_soul: AgentSoulConfig
     save_options: list[ComposerSaveStrategy]
     validation: "ComposerValidationFindingsResponse | None" = None
     app_id: str | None = None

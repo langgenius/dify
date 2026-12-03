@@ -27,6 +27,11 @@ from models.agent_config_entities import (
     WorkflowPreviousNodeOutputRef,
 )
 from models.workflow import Workflow
+from repositories.agent.composer_candidate_repository import (
+    advance_composer_revision,
+    is_managed_composer,
+    workflow_composer_scope,
+)
 from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.composer_validator import ComposerConfigValidator
@@ -307,6 +312,16 @@ class WorkflowAgentPublishService:
         retirement_candidates: set[str] = set()
 
         for binding in existing_bindings:
+            if (
+                binding.node_id in external_node_ids
+                and binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+                and is_managed_composer(
+                    session, tenant_id=draft_workflow.tenant_id, scope=workflow_composer_scope(binding.id)
+                )
+            ):
+                raise WorkflowAgentNodeValidationError(
+                    "Change a managed inline Agent through its Composer before replacing its binding."
+                )
             if binding.node_id not in agent_nodes and binding.node_id not in external_node_ids:
                 if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and binding.agent_id:
                     retirement_candidates.add(binding.agent_id)
@@ -394,7 +409,9 @@ class WorkflowAgentPublishService:
         Preconditions: the caller owns the locked draft and has admitted the
         graph binding payload. Postconditions: the saved binding has a validated
         node job with a server-owned session generation; unavailable Agent
-        references raise ValueError before the caller commits.
+        references raise ValueError before the caller commits. Managed inline
+        config and node-job changes require revision-aware Composer writes;
+        graph autosave may echo their current state but cannot roll it back.
         """
         binding_type = node_binding.get("binding_type")
         agent_id = node_binding.get("agent_id")
@@ -406,6 +423,31 @@ class WorkflowAgentPublishService:
             node_data=node_data,
         )
         previous_node_job = existing_binding.node_job_config_dict if existing_binding is not None else None
+        previous_inline_state = (
+            (
+                existing_binding.agent_id,
+                existing_binding.current_snapshot_id,
+                WorkflowNodeJobConfig.model_validate(existing_binding.node_job_config_dict),
+            )
+            if existing_binding is not None and existing_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+            else None
+        )
+        if (
+            existing_binding is not None
+            and existing_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+            and is_managed_composer(
+                session, tenant_id=draft_workflow.tenant_id, scope=workflow_composer_scope(existing_binding.id)
+            )
+            and (
+                binding_type != WorkflowAgentBindingType.INLINE_AGENT.value
+                or agent_id != existing_binding.agent_id
+                or node_binding.get("current_snapshot_id") != existing_binding.current_snapshot_id
+                or node_job_config != WorkflowNodeJobConfig.model_validate(existing_binding.node_job_config_dict)
+            )
+        ):
+            raise WorkflowAgentNodeValidationError(
+                "The managed inline Agent changed. Reload and save through its revision-aware Composer."
+            )
 
         if binding_type == WorkflowAgentBindingType.ROSTER_AGENT.value:
             agent, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
@@ -475,6 +517,16 @@ class WorkflowAgentPublishService:
         binding.original_reference = None
         binding.updated_by = account_id
         session.flush()
+        inline_state_changed = previous_inline_state is not None and (
+            resolved_binding_type != WorkflowAgentBindingType.INLINE_AGENT
+            or previous_inline_state != (agent.id, current_snapshot_id, node_job_config)
+        )
+        if inline_state_changed or (
+            previous_inline_state is None and resolved_binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        ):
+            advance_composer_revision(
+                session, tenant_id=draft_workflow.tenant_id, scope=workflow_composer_scope(binding.id)
+            )
         added_file_ids = added_trusted_upload_file_ids(
             previous=previous_node_job,
             current=binding.node_job_config_dict,

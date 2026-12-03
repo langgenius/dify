@@ -1,10 +1,11 @@
 from enum import StrEnum
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
 from models.agent import AgentIconType
-from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from models.agent_config_entities import AgentCallCandidateKind, AgentSoulConfig, WorkflowNodeJobConfig
 
 
 class ComposerVariant(StrEnum):
@@ -18,6 +19,17 @@ class ComposerSaveStrategy(StrEnum):
     SAVE_AS_NEW_VERSION = "save_as_new_version"
     SAVE_AS_NEW_AGENT = "save_as_new_agent"
     SAVE_TO_ROSTER = "save_to_roster"
+    ADD_CALL_AGENT = "add_call_agent"
+
+
+class ComposerCandidateReceipt(BaseModel):
+    """Original outcome of one candidate addition, separate from current draft state."""
+
+    idempotency_key: str
+    candidate_agent_id: str
+    candidate_kind: AgentCallCandidateKind = AgentCallCandidateKind.EXTERNAL
+    applied: bool
+    config_revision: str
 
 
 class ComposerBindingPayload(BaseModel):
@@ -51,6 +63,9 @@ class ComposerSavePayload(BaseModel):
     version_note: str | None = None
     idempotency_key: str | None = None
     client_revision_id: str | None = None
+    expected_config_revision: str | None = Field(default=None, min_length=1, max_length=36)
+    candidate_agent_id: UUID | None = None
+    candidate_kind: AgentCallCandidateKind = AgentCallCandidateKind.EXTERNAL
     new_agent_name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
     role: str | None = Field(default=None, max_length=255)
@@ -60,6 +75,16 @@ class ComposerSavePayload(BaseModel):
 
     @model_validator(mode="after")
     def validate_variant_sections(self) -> "ComposerSavePayload":
+        if self.save_strategy == ComposerSaveStrategy.ADD_CALL_AGENT:
+            key = self.idempotency_key
+            if self.candidate_agent_id is None or self.expected_config_revision is None:
+                raise ValueError("Adding a Call agent requires a candidate ID and expected config revision.")
+            if key is None or not key.strip() or len(key) > 128:
+                raise ValueError("Adding a Call agent requires an idempotency key of at most 128 characters.")
+            if self.agent_soul is not None or self.node_job is not None or self.binding is not None:
+                raise ValueError("Adding a Call agent cannot include a full Composer save.")
+        elif self.candidate_agent_id is not None or self.candidate_kind != AgentCallCandidateKind.EXTERNAL:
+            raise ValueError("A candidate target can only be supplied when adding a Call agent.")
         if self.variant == ComposerVariant.AGENT_APP and self.node_job is not None:
             raise ValueError("Agent App Variant must not include workflow node job config")
         if self.variant == ComposerVariant.AGENT_APP and self.agent_soul is not None:

@@ -39,7 +39,8 @@ class AgentBuildConfigGateway:
             raise AgentBuildSoulLockedError(exc.description) from exc
         except InvalidComposerConfigError as exc:
             raise AgentBuildInvalidConfigError(exc.description) from exc
-        exclude = set() if "config_files" in soul.model_fields_set else {"config_files"}
+        preserved_if_omitted = {"config_files", "call_agents", "allow_temporary_agents", "prompt"}
+        exclude = preserved_if_omitted - soul.model_fields_set
         return soul.model_dump(mode="json", exclude=exclude)
 
     def validate_apply(self, context: RequestContext, agent_soul: dict[str, object]) -> None:
