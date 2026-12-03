@@ -280,6 +280,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           draftMutationCoordinator={draftMutationCoordinator}
           files={activeFiles}
           onCollapsedChange={setSidebarCollapsed}
+          onDraftDetailChange={handleDraftDetailChange}
           onSelect={handleOpenFile}
           readonly={!!activeVersionId || !canEdit}
           selectedPath={activeSelectedPath}

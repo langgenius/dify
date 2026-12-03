@@ -158,6 +158,7 @@ export function SkillFileTree({
   draftMutationCoordinator,
   files,
   onCollapsedChange,
+  onDraftDetailChange,
   onSelect,
   readonly,
   selectedPath,
@@ -170,6 +171,8 @@ export function SkillFileTree({
   draftMutationCoordinator: SkillDraftMutationCoordinator
   files: SkillFileResponse[]
   onCollapsedChange: (collapsed: boolean) => void
+  /** Receives each file operation's result, which is the newest draft at that point. */
+  onDraftDetailChange: (detail: SkillDetailResponse) => void
   onSelect: (path: string, files?: SkillFileResponse[], mode?: 'pinned' | 'preview') => void
   readonly: boolean
   selectedPath: string | undefined
@@ -182,6 +185,13 @@ export function SkillFileTree({
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const sidebarRef = useRef<HTMLElement>(null)
+  // A file operation queued right after a save can return the same second-precision `updated_at`,
+  // so its result is handed to the page as the newest draft instead of relying on a later refetch.
+  const applyFileOperationResult = (nextDetail: SkillDetailResponse) => {
+    setSkillDetailCache(queryClient, skillId, nextDetail)
+    onDraftDetailChange(nextDetail)
+    invalidateSkillDetail(queryClient, skillId)
+  }
   const filesTitleId = useId()
   const sidebarPanelId = useId()
   const uploadInputRef = useRef<HTMLInputElement>(null)
@@ -357,8 +367,7 @@ export function SkillFileTree({
     )
       .then((nextDetail) => {
         toast.success(options.successMessage)
-        setSkillDetailCache(queryClient, skillId, nextDetail)
-        invalidateSkillDetail(queryClient, skillId)
+        applyFileOperationResult(nextDetail)
         options.onSuccess?.(nextDetail)
       })
       .catch((error) => {
@@ -612,8 +621,7 @@ export function SkillFileTree({
     }
 
     if (successCount > 0) {
-      setSkillDetailCache(queryClient, skillId, latestDetail)
-      invalidateSkillDetail(queryClient, skillId)
+      applyFileOperationResult(latestDetail)
       if (lastUploadedPath) onSelect(lastUploadedPath, latestDetail.files)
     }
 
@@ -826,8 +834,7 @@ export function SkillFileTree({
           ? t(($) => $['skillManagement.detail.moveFilesSuccess'])
           : t(($) => $['skillManagement.detail.moveFileSuccess']),
       )
-      setSkillDetailCache(queryClient, skillId, latestDetail)
-      invalidateSkillDetail(queryClient, skillId)
+      applyFileOperationResult(latestDetail)
       setSelectedPaths(movedTargetPaths)
       if (lastTargetPath) onSelect(lastTargetPath, latestDetail.files)
     } catch (error) {
@@ -930,8 +937,7 @@ export function SkillFileTree({
       if (copiedTargetPaths.length === 0) return
 
       toast.success(t(($) => $['skillManagement.detail.pasteFileSuccess']))
-      setSkillDetailCache(queryClient, skillId, latestDetail)
-      invalidateSkillDetail(queryClient, skillId)
+      applyFileOperationResult(latestDetail)
       setSelectedPaths(copiedTargetPaths)
       if (lastTargetPath) onSelect(lastTargetPath, latestDetail.files)
     } catch (error) {

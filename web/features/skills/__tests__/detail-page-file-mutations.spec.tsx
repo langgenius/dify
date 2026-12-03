@@ -10,7 +10,6 @@ import {
   getSourceEditor,
   openFileTreeActions,
   openRootCreateMenu,
-  preserveDraftFilesOnSave,
   renderSkillDetailPage,
   resetDetailPageFixture,
 } from './detail-page.fixture'
@@ -377,10 +376,30 @@ describe('SkillDetailPage file mutations', () => {
     })
   })
 
-  it('saves edits made just before renaming the open file ahead of the rename', async () => {
+  it('saves edits made just before renaming the open file and shows it under the new name', async () => {
     const user = userEvent.setup()
     mocks.skillDetail = createFileTabSkillDetail()
-    preserveDraftFilesOnSave()
+    // The API reports `updated_at` in seconds, so a save and the rename right after it share one.
+    mocks.saveDraftFileMutationFn.mockImplementation(
+      async ({
+        body,
+      }: {
+        body: { content?: string; operation: string; path: string; target_path?: string }
+      }) => {
+        const current = mocks.skillDetail!
+        mocks.skillDetail = {
+          ...current,
+          files: current.files!.map((file) => {
+            if (file.path !== body.path) return file
+            if (body.operation === 'rename') return { ...file, path: body.target_path! }
+            return { ...file, content: body.content ?? file.content }
+          }),
+          updated_at: current.updated_at + 1,
+        }
+        if (body.operation === 'rename') mocks.skillDetail.updated_at -= 1
+        return mocks.skillDetail
+      },
+    )
     renderSkillDetailPage()
 
     await user.click(await waitFor(() => getFileTreeButton('prompt.md')))
@@ -411,6 +430,9 @@ describe('SkillDetailPage file mutations', () => {
         }),
       ])
     })
+    await waitFor(() => expect(getFileTreeButton('renamed.md')).toBeInTheDocument())
+    expect(document.querySelector('[title="prompt.md"]')).toBeNull()
+    await waitFor(() => expect(getSourceEditor().value).toContain('Edited before rename'))
   })
 
   it('cancels inline rename without saving when the name is unchanged', async () => {
