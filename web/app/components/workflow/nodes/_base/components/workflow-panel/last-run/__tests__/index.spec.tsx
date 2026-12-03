@@ -92,6 +92,7 @@ it('keeps the accepted single-run result when Last Run returns a different agent
     runningStatus: NodeRunningStatus.Succeeded,
     singleRunResult: createNodeTracing({
       id: 'accepted-current-execution',
+      status: NodeRunningStatus.Succeeded,
       created_at: 2,
       outputs: { answer: 'Current answer' },
     }),

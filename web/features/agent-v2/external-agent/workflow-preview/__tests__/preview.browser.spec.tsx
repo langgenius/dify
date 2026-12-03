@@ -1,7 +1,7 @@
 import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { consoleClient } from '@/service/console'
-import { apiError } from '@/test/fake-api'
+import { apiError, hold } from '@/test/fake-api'
 import { isExternalAgentWorkflowPreviewData } from '../types'
 import {
   createExternalAgentWorkflowGraph,
@@ -564,7 +564,6 @@ it('keeps the last run after a task edit and hides the old result after rebindin
     exact: true,
   })
   await expect.element(changedPanel).toBeVisible()
-  const { hold } = await import('@/test/fake-api')
   const nextLastRun = hold(lastRun)
   await changedPanel.getByRole('tab', { name: 'LAST RUN', exact: true }).click()
   const result = changedPanel.getByRole('tabpanel', { name: 'LAST RUN', exact: true })
