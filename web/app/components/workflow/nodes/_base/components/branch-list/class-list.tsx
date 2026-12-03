@@ -62,7 +62,7 @@ const ClassList: FC<Props> = ({
   labels,
   handleSortTopic = noop,
 }) => {
-  const labelIdPrefix = useId()
+  const labelPrefixId = useId()
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()
   const [collapsed, setCollapsed] = useState(false)
@@ -183,7 +183,7 @@ const ClassList: FC<Props> = ({
                     <div
                       key={item.id}
                       role="group"
-                      aria-labelledby={`${labelIdPrefix}-${item.id}`}
+                      aria-labelledby={`${labelPrefixId}-${item.id}`}
                       className={cn(
                         'group relative -ms-3 min-h-10 rounded-[10px] bg-components-panel-bg px-0 py-0',
                       )}
@@ -202,7 +202,7 @@ const ClassList: FC<Props> = ({
                           </IconButton>
                         )}
                         <Item
-                          labelId={`${labelIdPrefix}-${item.id}`}
+                          labelId={`${labelPrefixId}-${item.id}`}
                           className={cn(canDrag && 'handle')}
                           headerClassName={cn(
                             canDrag && 'cursor-grab group-focus-within:ps-5 group-hover:ps-5',
