@@ -70,7 +70,8 @@ export function ExternalAgentWorkflowPreviewPanel({
   const originalAgentId = originalReference?.agent_id
   const originalWorkspaceId = originalReference?.workspace_id
   // A deleted Agent may still have an ID in the graph until the draft is saved.
-  const missingAgentId = isNotFoundError(agent.error) ? agentId : undefined
+  const isAgentMissing = isNotFoundError(agent.error)
+  const missingAgentId = isAgentMissing ? agentId : undefined
   const matchingNodeCount = useReactFlowStore(({ nodeInternals }) => {
     if (
       (agentId && !missingAgentId) ||
@@ -210,6 +211,7 @@ export function ExternalAgentWorkflowPreviewPanel({
       <ExternalAgentField
         binding={data.agent_binding}
         overview={agent.data}
+        isAgentMissing={isAgentMissing}
         matchingNodeCount={matchingNodeCount}
         isChanging={isChanging || isStartingFromScratch}
         hasError={hasError || hasStartFromScratchError}
@@ -224,7 +226,7 @@ export function ExternalAgentWorkflowPreviewPanel({
         onSelectDify={selectDifyAgent}
         onStartFromScratch={() => void startFromScratch()}
       />
-      {agent.isError && (
+      {agent.isError && !isAgentMissing && (
         <p role="status" className="px-4 py-2 system-xs-regular text-text-tertiary">
           {t(($) => $['external.workflow.detailUnavailable'])}
         </p>
