@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from './paths.ts'
 
 const rootDir = repositoryRoot
-const webPackageJson = path.resolve(rootDir, 'web/package.json')
 const difyUiPackageJson = path.resolve(rootDir, 'packages/dify-ui/package.json')
 const enableTailwindCanonicalClasses = process.env.TAILWIND_CANONICAL_CLASSES === 'true'
 
@@ -50,8 +49,6 @@ const handwrittenApiScope = {
     'web/scripts/**',
     'web/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'web/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-    'web/**/*.stories.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-    'web/**/*.story.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'web/vitest.setup.ts',
     'web/vitest.browser.setup.ts',
   ],
@@ -1497,29 +1494,6 @@ export const lintConfig = {
       rules: storyStylingContractRules,
     },
     {
-      files: ['web/**/*.stories.{js,cjs,mjs,jsx,ts,tsx}', 'web/**/*.story.{js,cjs,mjs,jsx,ts,tsx}'],
-      rules: {
-        'storybook/await-interactions': 'error',
-        'storybook/context-in-play-function': 'error',
-        'storybook/default-exports': 'error',
-        'storybook/hierarchy-separator': 'warn',
-        'storybook/no-redundant-story-name': 'warn',
-        'storybook/no-renderer-packages': 'error',
-        'storybook/prefer-pascal-case': 'warn',
-        'storybook/story-exports': 'error',
-        'storybook/use-storybook-expect': 'error',
-        'storybook/use-storybook-testing-library': 'error',
-        'import/no-anonymous-default-export': 'off',
-        'react/rules-of-hooks': 'off',
-      },
-    },
-    {
-      files: ['web/.storybook/main.{js,cjs,mjs,ts}'],
-      rules: {
-        'storybook/no-uninstalled-addons': ['error', { packageJsonLocation: webPackageJson }],
-      },
-    },
-    {
       files: ['web/**/*.tsx'],
       rules: {
         'dify/prefer-tailwind-icons': [
@@ -1650,13 +1624,7 @@ export const lintConfig = {
     },
     {
       files: ['web/**/*.{jsx,tsx}'],
-      excludeFiles: [
-        'web/**/__tests__/**',
-        'web/**/*.spec.{jsx,tsx}',
-        'web/**/*.test.{jsx,tsx}',
-        'web/**/*.stories.{jsx,tsx}',
-        'web/**/*.story.{jsx,tsx}',
-      ],
+      excludeFiles: ['web/**/__tests__/**', 'web/**/*.spec.{jsx,tsx}', 'web/**/*.test.{jsx,tsx}'],
       rules: {
         'dify/no-always-open-overlay': 'error',
         'dify/no-redundant-cursor-pointer': 'error',
