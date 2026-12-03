@@ -34,6 +34,7 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
+from repositories.app_quota_repository import admit_app_quota_growth
 from services.agent.agent_app_contracts import AgentAppDetail
 from services.agent.errors import AgentNameConflictError
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -52,6 +53,7 @@ from services.app.response_gateway import AppResponseGateway
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
 from services.app_import_source import download_app_import_source, try_read_yaml
 from services.app_package_service import AppPackageService
+from services.app_quota_service import AppQuotaService
 from services.app_service import AppService
 from services.enterprise import rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -350,6 +352,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 session.rollback()
             else:
                 session.commit()
+        if result.status not in discarded and result.app_created:
+            AppQuotaService.invalidate_billing_cache(context.active_workspace_id)
         initialize_imported_app_creator_access(
             result, tenant_id=context.active_workspace_id, account_id=context.account_id
         )
@@ -369,6 +373,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 session.rollback()
             else:
                 session.commit()
+        if result.status != ImportStatus.FAILED and result.app_created:
+            AppQuotaService.invalidate_billing_cache(context.active_workspace_id)
         initialize_imported_app_creator_access(
             result, tenant_id=context.active_workspace_id, account_id=context.account_id
         )
@@ -376,6 +382,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
 
     @override
     def import_agent_package(self, context: RequestContext, source: BinaryIO) -> ImportedAppPackage:
+        AppQuotaService.check_preflight_quota(
+            tenant_id=context.active_workspace_id,
+            added_slots=1,
+            session_factory=self._session_factory,
+        )
         account = self._import_actor(context)
         result = self._agent_importer.import_package(
             source=source,
@@ -388,6 +399,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     def import_agent_template(self, context: RequestContext, params: AppImportParams) -> ImportedAppPackage:
         assert params.template_id is not None
         assert params.version_id is not None
+        AppQuotaService.check_preflight_quota(
+            tenant_id=context.active_workspace_id,
+            added_slots=1,
+            session_factory=self._session_factory,
+        )
         source = self._recommended_packages.get_source(app_id=str(params.template_id), version_id=params.version_id)
         result = self._agent_importer.import_template(
             source=source,
@@ -404,6 +420,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     @override
     def import_agent_package_url(self, context: RequestContext, params: AppImportParams) -> ImportedAppPackage:
         assert params.package_url is not None
+        AppQuotaService.check_preflight_quota(
+            tenant_id=context.active_workspace_id,
+            added_slots=1,
+            session_factory=self._session_factory,
+        )
         result = self._agent_importer.import_package_url(
             url=params.package_url,
             tenant_id=context.active_workspace_id,
@@ -448,7 +469,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             )
         if missing and not can_manage_tools:
             raise NoPermissionError("You do not have permission to create the workflow tools this App calls")
-        AppDslService.check_app_quota(tenant_id=workspace_id, new_apps=len(missing) + int(creates_root_app))
+        AppQuotaService.check_preflight_quota(
+            tenant_id=workspace_id,
+            added_slots=len(missing) + int(creates_root_app),
+            session_factory=self._session_factory,
+        )
         targets = {
             provider_id: WorkflowToolTarget(provider_id=provider_id, name=name, create=False)
             for provider_id, name in existing.items()
@@ -582,7 +607,15 @@ class AppLifecycleGateway(AppLifecycle):
 
     @override
     def create(self, context: RequestContext, params: CreateAppParams, settings: AppCreationSettings) -> AppRecord:
+        added_slots = 0 if settings.app.get("is_universal", False) else 1
+        quota_limit = AppQuotaService.get_quota_limit(context.active_workspace_id) if added_slots > 0 else None
         with self._session_factory.begin() as session:
+            admit_app_quota_growth(
+                session,
+                tenant_id=context.active_workspace_id,
+                quota_limit=quota_limit,
+                added_slots=added_slots,
+            )
             account = console_app_actor(session, context)
             app = ConsoleAppRepository.insert_app_record(
                 context.active_workspace_id, params, account, settings, session=session

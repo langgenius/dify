@@ -28,8 +28,10 @@ from models import Account
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from models.model import App, AppMode, AppModelConfig, IconType, load_annotation_reply_config
 from models.workflow import Workflow, WorkflowType
+from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.app_quota_service import AppQuotaService
 from services.file_reference_parser import trusted_upload_file_ids
 
 
@@ -64,6 +66,9 @@ class WorkflowConverter:
         icon: str,
         icon_background: str,
         session: Session,
+        *,
+        quota_limit: int | None = None,
+        quota_limit_resolved: bool = False,
     ):
         """
         Convert app to workflow
@@ -82,12 +87,22 @@ class WorkflowConverter:
         :param icon_background: new app icon background
         :return: new App instance
         """
+        resolved_quota_limit = (
+            quota_limit if quota_limit_resolved else AppQuotaService.get_quota_limit(app_model.tenant_id)
+        )
         # convert app model config
         app_model_config = (
             session.get(AppModelConfig, app_model.app_model_config_id) if app_model.app_model_config_id else None
         )
         if not app_model_config:
             raise ValueError("App model config is required")
+
+        admit_app_quota_growth(
+            session,
+            tenant_id=app_model.tenant_id,
+            quota_limit=resolved_quota_limit,
+            added_slots=1,
+        )
 
         workflow = self.convert_app_model_config_to_workflow(
             app_model=app_model, app_model_config=app_model_config, account_id=account.id, session=session

@@ -97,6 +97,7 @@ from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
+from services.errors.base import NoPermissionError
 from services.errors.evaluation import (
     EvaluationDisabledError,
     EvaluationEntitlementUnavailableError,
@@ -1600,9 +1601,12 @@ class ConvertToWorkflowApi(Resource):
 
         # convert to workflow mode
         workflow_service = WorkflowService()
-        new_app_model = workflow_service.convert_to_workflow(
-            app_model=app_model, account=current_user, args=args, session=db.session()
-        )
+        try:
+            new_app_model = workflow_service.convert_to_workflow(
+                app_model=app_model, account=current_user, args=args, session=db.session()
+            )
+        except NoPermissionError as exc:
+            raise Forbidden(str(exc)) from exc
 
         # return app id
         return {

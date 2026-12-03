@@ -195,6 +195,7 @@ class AgentAppCollectionStore(Protocol):
         settings: AppCreationSettings,
         *,
         default_model: tuple[str, str] | None,
+        quota_limit: int | None = None,
     ) -> AppRecord:
         """Commit the App, Agent and initial configuration together.
 
@@ -204,7 +205,13 @@ class AgentAppCollectionStore(Protocol):
         ...
 
     def copy_agent_app(
-        self, context: RequestContext, agent_id: str, overrides: AgentAppCopy, settings: AppCreationSettings
+        self,
+        context: RequestContext,
+        agent_id: str,
+        overrides: AgentAppCopy,
+        settings: AppCreationSettings,
+        *,
+        quota_limit: int | None = None,
     ) -> AgentAppCopied:
         """Commit a private copy and detach the source/target identities."""
         ...
@@ -231,6 +238,7 @@ class AgentAppCollectionService:
         notify_created: Callable[[RequestContext, AppRecord], None],
         detail: AgentAppDetailService,
         inherit_webapp_access: Callable[[str, str], None],
+        resolve_quota_limit: Callable[[str], int | None] | None = None,
     ) -> None:
         self._store = store
         self._access = access
@@ -239,6 +247,7 @@ class AgentAppCollectionService:
         self._notify_created = notify_created
         self._detail = detail
         self._inherit_webapp_access = inherit_webapp_access
+        self._resolve_quota_limit = resolve_quota_limit
 
     def list_apps(self, context: RequestContext, params: AppListParams) -> AgentAppListPage:
         """Return only visible Agents with permission keys, with no open session on return."""
@@ -256,9 +265,15 @@ class AgentAppCollectionService:
     def create(self, context: RequestContext, params: CreateAppParams) -> AgentAppDetail:
         """Create an Agent App, then return the admitted creator's complete Agent detail."""
         tenant_id = context.active_workspace_id
+        quota_limit = self._resolve_quota_limit(tenant_id) if self._resolve_quota_limit is not None else None
         settings = self._prepare_creation(tenant_id, params)
         default_model = self._resolve_default_model(tenant_id)
-        app = self._store.create_agent_app(context, params, settings, default_model=default_model)
+        if self._resolve_quota_limit is not None:
+            app = self._store.create_agent_app(
+                context, params, settings, default_model=default_model, quota_limit=quota_limit
+            )
+        else:
+            app = self._store.create_agent_app(context, params, settings, default_model=default_model)
         self._notify_created(context, app)
         if app.bound_agent_id is None:
             raise AgentAppNotFoundError
@@ -266,11 +281,14 @@ class AgentAppCollectionService:
 
     def copy(self, context: RequestContext, agent_id: str, overrides: AgentAppCopy) -> AgentAppDetail:
         """Create a private copy, initialize its access, and return the committed Agent detail."""
+        tenant_id = context.active_workspace_id
+        quota_limit = self._resolve_quota_limit(tenant_id) if self._resolve_quota_limit is not None else None
         # Agent App template settings depend only on the mode.
-        settings = self._prepare_creation(
-            context.active_workspace_id, CreateAppParams(name=overrides.name or "Agent", mode="agent")
-        )
-        copied = self._store.copy_agent_app(context, agent_id, overrides, settings)
+        settings = self._prepare_creation(tenant_id, CreateAppParams(name=overrides.name or "Agent", mode="agent"))
+        if self._resolve_quota_limit is not None:
+            copied = self._store.copy_agent_app(context, agent_id, overrides, settings, quota_limit=quota_limit)
+        else:
+            copied = self._store.copy_agent_app(context, agent_id, overrides, settings)
         self._notify_created(context, copied.app)
         self._inherit_webapp_access(copied.source_app_id, copied.app.id)
         if copied.app.bound_agent_id is None:
