@@ -33,6 +33,9 @@ type Props = Readonly<{
 }> &
   Partial<ResultPanelProps>
 
+const isFinishedStatus = (status?: NodeRunningStatus): status is NodeRunningStatus =>
+  status === NodeRunningStatus.Succeeded || status === NodeRunningStatus.Failed
+
 const LastRun: FC<Props> = ({
   nodeId,
   pendingExternalExecutionId,
@@ -47,10 +50,6 @@ const LastRun: FC<Props> = ({
   isPaused,
   ...otherResultPanelProps
 }) => {
-  const finishedStatuses: readonly NodeRunningStatus[] = [
-    NodeRunningStatus.Succeeded,
-    NodeRunningStatus.Failed,
-  ]
   const activeStatuses: readonly NodeRunningStatus[] = [
     NodeRunningStatus.Running,
     NodeRunningStatus.NotStart,
@@ -61,11 +60,42 @@ const LastRun: FC<Props> = ({
   const isOneStepRunFailed = oneStepRunRunningStatus === NodeRunningStatus.Failed
   // hide page and return to page would lost the oneStepRunRunningStatus
   const [hidePageOneStepFinishedStatus, setHidePageOneStepFinishedStatus] =
-    React.useState<NodeRunningStatus | null>(null)
+    React.useState<NodeRunningStatus | null>(() =>
+      isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
+    )
   const [pageHasHide, setPageHasHide] = useState(false)
   const [pageShowed, setPageShowed] = useState(false)
+  const [prevNodeId, setPrevNodeId] = useState(nodeId)
+  const [prevRunningStatus, setPrevRunningStatus] = useState(oneStepRunRunningStatus)
 
-  const hidePageOneStepRunFinished = finishedStatuses.includes(hidePageOneStepFinishedStatus!)
+  if (prevNodeId !== nodeId) {
+    setPrevNodeId(nodeId)
+    setPrevRunningStatus(oneStepRunRunningStatus)
+    setPageHasHide(false)
+    setPageShowed(false)
+    setHidePageOneStepFinishedStatus(
+      isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
+    )
+  } else if (prevRunningStatus !== oneStepRunRunningStatus) {
+    setPrevRunningStatus(oneStepRunRunningStatus)
+    const hasStartedNewStatus =
+      pageShowed &&
+      hidePageOneStepFinishedStatus &&
+      oneStepRunRunningStatus &&
+      oneStepRunRunningStatus !== NodeRunningStatus.NotStart
+
+    if (hasStartedNewStatus) {
+      setPageHasHide(false)
+      setPageShowed(false)
+      setHidePageOneStepFinishedStatus(
+        isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
+      )
+    } else if (isFinishedStatus(oneStepRunRunningStatus)) {
+      setHidePageOneStepFinishedStatus(oneStepRunRunningStatus)
+    }
+  }
+
+  const hidePageOneStepRunFinished = isFinishedStatus(hidePageOneStepFinishedStatus ?? undefined)
   const canRunLastRun =
     !isRunAfterSingleRun ||
     isOneStepRunSucceed ||
@@ -119,46 +149,25 @@ const LastRun: FC<Props> = ({
   else if (oneStepRunRunningStatus === NodeRunningStatus.Listening)
     resolvedStatus = NodeRunningStatus.Listening
 
-  const resetHidePageStatus = useCallback(() => {
-    setPageHasHide(false)
-    setPageShowed(false)
-    setHidePageOneStepFinishedStatus(null)
-  }, [])
   useEffect(() => {
     if (!pageShowed || !hidePageOneStepFinishedStatus) return
 
     if (!oneStepRunRunningStatus || oneStepRunRunningStatus === NodeRunningStatus.NotStart) {
       updateNodeRunningStatus(hidePageOneStepFinishedStatus)
-      return
     }
-
-    resetHidePageStatus()
-  }, [
-    hidePageOneStepFinishedStatus,
-    oneStepRunRunningStatus,
-    pageShowed,
-    resetHidePageStatus,
-    updateNodeRunningStatus,
-  ])
-
-  useEffect(() => {
-    const finishedStatuses: readonly NodeRunningStatus[] = [
-      NodeRunningStatus.Succeeded,
-      NodeRunningStatus.Failed,
-    ]
-
-    if (finishedStatuses.includes(oneStepRunRunningStatus!))
-      setHidePageOneStepFinishedStatus(oneStepRunRunningStatus!)
-  }, [oneStepRunRunningStatus])
-
-  useEffect(() => {
-    resetHidePageStatus()
-  }, [nodeId, resetHidePageStatus])
+  }, [hidePageOneStepFinishedStatus, oneStepRunRunningStatus, pageShowed, updateNodeRunningStatus])
 
   const handlePageVisibilityChange = useCallback(() => {
-    if (document.visibilityState === 'hidden') setPageHasHide(true)
-    else setPageShowed(true)
-  }, [])
+    if (document.visibilityState === 'hidden') {
+      setPageHasHide(true)
+    } else if (!oneStepRunRunningStatus || oneStepRunRunningStatus === NodeRunningStatus.NotStart) {
+      setPageShowed(true)
+    } else {
+      setPageHasHide(false)
+      setPageShowed(false)
+      if (!isFinishedStatus(oneStepRunRunningStatus)) setHidePageOneStepFinishedStatus(null)
+    }
+  }, [oneStepRunRunningStatus])
   useEffect(() => {
     document.addEventListener('visibilitychange', handlePageVisibilityChange)
 

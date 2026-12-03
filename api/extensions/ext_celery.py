@@ -1,7 +1,7 @@
 import logging
 import ssl
 from datetime import timedelta
-from typing import Any, NotRequired
+from typing import Any, Final, NotRequired
 from zoneinfo import ZoneInfo
 
 from celery import Celery, Task
@@ -35,6 +35,10 @@ DATASET_TASK_MODULES = (
     "tasks.retry_document_indexing_task",
     "tasks.sync_website_document_indexing_task",
 )
+
+FILE_TRANSFER_CLEAN_INTERVAL: Final = timedelta(minutes=10)
+# Lists every stored transfer file, so it runs rarely; it only catches bytes a failed write left behind.
+FILE_TRANSFER_SWEEP_INTERVAL: Final = timedelta(days=1)
 
 _celery_application_factory: type[Celery] = Celery
 _celery_application_created = False
@@ -451,6 +455,16 @@ def init_app(app: DifyApp) -> Celery:
         beat_schedule["clean_oauth_access_tokens_task"] = {
             "task": "schedule.clean_oauth_access_tokens_task.clean_oauth_access_tokens_task",
             "schedule": crontab(minute="0", hour="5", day_of_month=f"*/{day}"),
+        }
+    if dify_config.OPENAPI_MCP_ENABLED:
+        imports.append("schedule.clean_file_transfers_task")
+        beat_schedule["clean_file_transfers_task"] = {
+            "task": "schedule.clean_file_transfers_task.clean_file_transfers_task",
+            "schedule": FILE_TRANSFER_CLEAN_INTERVAL,
+        }
+        beat_schedule["sweep_file_transfers_task"] = {
+            "task": "schedule.clean_file_transfers_task.sweep_file_transfers_task",
+            "schedule": FILE_TRANSFER_SWEEP_INTERVAL,
         }
     if dify_config.ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK:
         imports.append("schedule.workflow_schedule_task")

@@ -2,11 +2,11 @@ import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore
 import type { ReactElement } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import AppCard from '../index'
 
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 
 const render = (ui: ReactElement) =>
   renderWithConsoleQuery(ui, { systemFeatures: { deployment_edition: 'CLOUD' } })

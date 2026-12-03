@@ -35,6 +35,10 @@ const SAVE_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
 
+function focusOutputVariableNameInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 type InputFieldProps = {
   nodeId: string
   isEdit: boolean
@@ -296,6 +300,7 @@ const InputField: React.FC<InputFieldProps> = ({
             <span className="relative system-xs-regular text-text-destructive-secondary">*</span>
           </label>
           <Input
+            ref={focusOutputVariableNameInput}
             id={outputVariableNameInputId}
             className="mt-1.5"
             placeholder={t(($) => $[`${i18nPrefix}.saveResponseAsPlaceholder`], {
@@ -305,8 +310,6 @@ const InputField: React.FC<InputFieldProps> = ({
             onChange={(e) => {
               setTempPayload((prev) => ({ ...prev, output_variable_name: e.target.value }))
             }}
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- The field appears in a dialog opened by an explicit edit action and is the primary editing target.
-            autoFocus
           />
           {tempPayload.output_variable_name && variableNameError && (
             <div className="mt-1 px-1 system-xs-regular text-text-destructive-secondary">

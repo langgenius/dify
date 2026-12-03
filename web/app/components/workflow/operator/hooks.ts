@@ -5,8 +5,8 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { NoteTheme } from '../note-node/types'
 import { useWorkflowNoteShowAuthorValue } from '../persistence/local-storage-options'
-import { useWorkflowStore } from '../store'
-import { generateNewNode } from '../utils'
+import { useWorkflowStore } from '../store/workflow'
+import { generateNewNode } from '../utils/node'
 
 export const useOperator = () => {
   const workflowStore = useWorkflowStore()

@@ -30,12 +30,13 @@ import TriggerByDisplay from './trigger-by-display'
 type ILogs = {
   logs?: WorkflowAppLogPaginationResponse
   appDetail?: AppDetailWithSite
+  isPlaceholderData?: boolean
   onRefresh: () => void
 }
 
 const defaultValue = 'N/A'
 
-const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
+const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, isPlaceholderData, onRefresh }) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
 
@@ -196,7 +197,13 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
               )}
             </tr>
           </thead>
-          <tbody className="system-sm-regular text-text-secondary">
+          <tbody
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              'system-sm-regular text-text-secondary',
+              isPlaceholderData && 'opacity-60 transition-opacity',
+            )}
+          >
             {sortedLogs.map((log: WorkflowAppLogPartialResponse) => {
               const endUser = log.created_by_end_user
                 ? log.created_by_end_user.session_id

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { memo, useMemo } from 'react'
@@ -41,6 +41,7 @@ type OptionCardProps<T> = {
   effectColor?: string
   onClick?: (id: T) => void
   readonly?: boolean
+  headerRender?: ReactElement
 }
 const OptionCard = memo(
   ({
@@ -59,6 +60,7 @@ const OptionCard = memo(
     effectColor,
     onClick,
     readonly,
+    headerRender,
   }) => {
     const { t } = useTranslation(['datasetCreation'])
     const isActive = useMemo(() => {
@@ -104,6 +106,7 @@ const OptionCard = memo(
         <Header
           {...(enableSelect
             ? {
+                render: headerRender,
                 pressed: isActive,
                 disabled: readonly,
                 onPressedChange: () => {

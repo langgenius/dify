@@ -183,7 +183,7 @@ const FireCrawl: FC<Props> = ({
     async (url: string) => {
       const { isValid, errorMsg } = checkValid(url)
       if (!isValid) {
-        toast.error(errorMsg!)
+        toast.error(errorMsg)
         return
       }
       setStep(Step.running)
@@ -211,7 +211,6 @@ const FireCrawl: FC<Props> = ({
       } catch (e) {
         if (!isMountedRef.current) return
         setCrawlFailure({ error: e })
-        console.log(e)
       } finally {
         if (isMountedRef.current) setStep(Step.finished)
       }

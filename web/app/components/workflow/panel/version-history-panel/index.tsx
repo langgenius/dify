@@ -30,11 +30,11 @@ import {
   workflowVersionHistoryKey,
 } from '@/service/workflow-queries'
 import { getErrorMessage } from '@/utils/error-message'
-import { useHooksStore } from '../../hooks-store'
+import { useHooksStore } from '../../hooks-store/store'
 import { useDSL } from '../../hooks/use-DSL'
 import { useWorkflowRefreshDraft } from '../../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import {
   VersionHistoryContextMenuOptions,
   WorkflowVersion,
@@ -210,6 +210,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         break
       case VersionHistoryContextMenuOptions.delete:
         setDeleteConfirmOpen(false)
+        break
+      default:
         break
     }
   }, [])
@@ -454,8 +456,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <PlanUpgradeModal
           show
           onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
       )}
       {deleteConfirmOpen && (

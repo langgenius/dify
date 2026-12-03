@@ -62,7 +62,7 @@ const ConditionList = ({
   const { conditions, logical_operator } = caseItem
 
   const doToggleConditionLogicalOperator = useCallback(() => {
-    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId!, conditionId!)
+    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId, conditionId!)
     else onToggleConditionLogicalOperator?.(caseId)
   }, [
     caseId,

@@ -65,7 +65,7 @@ export async function expandDataTransferItems(items: DataTransferItemList): Prom
       return file ? { kind: 'file' as const, file } : null
     })
   const files = await Promise.all(
-    sources.map((source) => {
+    sources.map(async (source) => {
       if (!source) return []
       if (source.kind === 'file') return [source.file]
       return readEntry(source.entry)

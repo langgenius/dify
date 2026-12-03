@@ -195,11 +195,14 @@ describe('SkillDetailPage file mutations', () => {
     })
 
     const expectedOrder = ['SKILL.md', 'scripts', 'README.md', 'notes.md'].map(getFileTreeItem)
-    for (const [index, item] of expectedOrder.entries()) {
-      const nextItem = expectedOrder[index + 1]
-      if (nextItem)
-        expect(item.compareDocumentPosition(nextItem)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    }
+    const positions = expectedOrder
+      .slice(0, -1)
+      .map((item, index) => item.compareDocumentPosition(expectedOrder[index + 1]!))
+    expect(positions).toEqual([
+      Node.DOCUMENT_POSITION_FOLLOWING,
+      Node.DOCUMENT_POSITION_FOLLOWING,
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    ])
   })
 
   it('creates a file inline inside a folder', async () => {

@@ -1,4 +1,5 @@
-import type { HybridSearchModeEnum, RetrievalSearchMethodEnum } from '../../types'
+import type { RerankingModeEnum as HybridSearchModeEnum } from '@/models/datasets'
+import type { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 
 export type Option = {
   id: RetrievalSearchMethodEnum

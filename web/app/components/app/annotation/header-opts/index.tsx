@@ -177,14 +177,12 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
           />
         </MenuContent>
       </Menu>
-      {showBulkImportModal && (
-        <BatchAddModal
-          appId={appId}
-          isShow={showBulkImportModal}
-          onCancel={() => setShowBulkImportModal(false)}
-          onAdded={onAdded}
-        />
-      )}
+      <BatchAddModal
+        appId={appId}
+        isShow={showBulkImportModal}
+        onCancel={() => setShowBulkImportModal(false)}
+        onAdded={onAdded}
+      />
       <AlertDialog
         open={showClearConfirm}
         onOpenChange={(open, details) => {

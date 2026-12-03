@@ -10,11 +10,10 @@ import { useTranslation } from 'react-i18next'
 import ImageUploaderInChunk from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
-import { IndexingType } from '../../create/step-two'
 import { ActionButtons } from './completed/common/action-buttons'
 import AddAnother from './completed/common/add-another'
 import ChunkContent from './completed/common/chunk-content'
@@ -154,7 +153,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
             {t(($) => $['segment.addChunk'], { ns: 'datasetDocuments' })}
           </div>
           <div className="flex items-center gap-x-2">
-            <SegmentIndexTag label={t(($) => $['segment.newChunk'], { ns: 'datasetDocuments' })!} />
+            <SegmentIndexTag label={t(($) => $['segment.newChunk'], { ns: 'datasetDocuments' })} />
             <Dot />
             <span className="system-xs-medium text-text-tertiary">{wordCountText}</span>
           </div>

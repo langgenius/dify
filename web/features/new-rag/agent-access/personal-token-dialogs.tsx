@@ -258,10 +258,7 @@ function CreateTokenForm({
                 : ' '
               : t(($) => $['agents.expiresInDays'], { count: days })}
           </span>
-          <Select
-            value={choice}
-            onValueChange={(value) => value && setChoice(value as ExpiryChoice)}
-          >
+          <Select value={choice} onValueChange={(value) => value && setChoice(value)}>
             <SelectTrigger aria-labelledby={expiryLabelId}>{choiceLabel(choice)}</SelectTrigger>
             <SelectContent>
               {PERSONAL_TOKEN_EXPIRY_OPTIONS.map((option) => {

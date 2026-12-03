@@ -131,6 +131,7 @@
   "external.overview.connectedBy": "Dihubungkan oleh",
   "external.overview.connection": "Koneksi",
   "external.overview.createApp": "Buat aplikasi",
+  "external.overview.createAppDisabled": "Agen ini dinonaktifkan. Aktifkan untuk membuat aplikasi.",
   "external.overview.defaultInputFormats": "Format input default",
   "external.overview.defaultInputFormatsHint": "Dideklarasikan oleh agen. Setiap keterampilan mungkin mendukung format yang berbeda.",
   "external.overview.defaultOutputFormats": "Format output default",

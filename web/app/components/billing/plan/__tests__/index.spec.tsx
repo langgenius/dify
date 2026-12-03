@@ -26,10 +26,16 @@ vi.mock('@/app/components/billing/usage-info/vector-space-info', () => ({
   default: () => null,
 }))
 
-vi.mock('../assets', () => ({
-  Professional: () => null,
-  Sandbox: () => null,
-  Team: () => null,
+vi.mock('../assets/professional', () => ({
+  default: () => null,
+}))
+
+vi.mock('../assets/sandbox', () => ({
+  default: () => null,
+}))
+
+vi.mock('../assets/team', () => ({
+  default: () => null,
 }))
 
 const renderPlan = (

@@ -113,12 +113,12 @@ function ParameterItem({
   const handleNumberInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let num = +e.target.value
 
-    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max!) {
+    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max) {
       num = parameterRule.max
       numberInputRef.current!.value = `${num}`
     }
 
-    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min!) num = parameterRule.min
+    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min) num = parameterRule.min
 
     handleInputChange(num)
   }
@@ -128,13 +128,13 @@ function ParameterItem({
   }
 
   const handleSlideChange = (num: number) => {
-    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max!) {
+    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max) {
       handleInputChange(parameterRule.max)
       numberInputRef.current!.value = `${parameterRule.max}`
       return
     }
 
-    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min!) {
+    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min) {
       handleInputChange(parameterRule.min)
       numberInputRef.current!.value = `${parameterRule.min}`
       return
@@ -168,7 +168,10 @@ function ParameterItem({
 
   useEffect(() => {
     if ((parameterRule.type === 'int' || parameterRule.type === 'float') && numberInputRef.current)
-      numberInputRef.current.value = `${renderValue}`
+      numberInputRef.current.value =
+        typeof renderValue === 'number' || typeof renderValue === 'string'
+          ? String(renderValue)
+          : ''
   }, [value, parameterRule.type, renderValue])
 
   const renderInput = () => {
@@ -397,7 +400,7 @@ function ParameterItem({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {parameterRule.options!.map((option) => (
+            {parameterRule.options.map((option) => (
               <SelectItem key={option} value={option}>
                 <SelectItemText>{option}</SelectItemText>
                 <SelectItemIndicator />

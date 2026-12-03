@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { memo } from 'react'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 
 export const CommentCursor: FC = memo(() => {

@@ -1,5 +1,5 @@
 import type { CSSProperties, FC, KeyboardEvent, ReactNode } from 'react'
-import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
+import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
 import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -20,11 +20,9 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import {
-  AuthCategory,
-  AuthorizedInDataSourceNode,
-  PluginAuthInDataSourceNode,
-} from '@/app/components/plugins/plugin-auth'
+import AuthorizedInDataSourceNode from '@/app/components/plugins/plugin-auth/authorized-in-data-source-node'
+import PluginAuthInDataSourceNode from '@/app/components/plugins/plugin-auth/plugin-auth-in-datasource-node'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -40,25 +38,25 @@ import {
   editorAppIdAtom,
   editorResourceAtom,
 } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { getNodeCatalogType, hasRetryNode } from '@/app/components/workflow/utils/node'
 import {
   canRunBySingle,
-  getNodeCatalogType,
   hasErrorHandleNode,
-  hasRetryNode,
   isSupportCustomRunForm,
-} from '@/app/components/workflow/utils'
+} from '@/app/components/workflow/utils/workflow'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
@@ -66,7 +64,7 @@ import useInspectVarsCrud from '../../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../../hooks/use-node-data-update'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
 import { useNodesMetaData } from '../../../../hooks/use-nodes-meta-data'
-import { useToolIcon } from '../../../../hooks/use-tool-icon'
+import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../../../hooks/use-workflow-history'
 import { useResizePanel } from '../../hooks/use-resize-panel'
@@ -245,7 +243,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     getNodeCatalogType(data),
     data.isInIteration || data.isInLoop,
   )
-  const toolIcon = useToolIcon(data)
+  const toolIcons = useToolIconSources(data)
+  const theme = useResolvedTheme()
+  const toolIcon = (theme === 'dark' && toolIcons.toolIconDark) || toolIcons.toolIcon || ''
 
   const { saveStateToHistory } = useWorkflowHistory()
 
@@ -270,29 +270,39 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   const nodeMetaType = getNodeCatalogType(data)
   const isSupportSingleRun = canRunBySingle(data.type, isChildNode)
 
-  const hasClickRunning = useRef(false)
+  const [hasClickRunning, setHasClickRunning] = useState(
+    () => data._singleRunningStatus === NodeRunningStatus.Running,
+  )
   const [isPaused, setIsPaused] = useState(false)
+  const [prevId, setPrevId] = useState(id)
+  const [prevData, setPrevData] = useState(data)
 
-  useEffect(() => {
-    hasClickRunning.current = false
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reset pause UI when the selected node, execution status, or panel tab changes outside this component.
-    setIsPaused(false)
-  }, [id])
+  let nextHasClickRunning = hasClickRunning
+  let nextIsPaused = isPaused
 
-  useEffect(() => {
+  if (prevId !== id) {
+    setPrevId(id)
+    nextHasClickRunning = false
+    nextIsPaused = false
+  }
+
+  if (prevId !== id || prevData !== data) {
+    setPrevData(data)
     if (data._singleRunningStatus === NodeRunningStatus.Running) {
-      hasClickRunning.current = true
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reset pause UI when the selected node, execution status, or panel tab changes outside this component.
-      setIsPaused(false)
+      nextHasClickRunning = true
+      nextIsPaused = false
     } else if (
       data._isSingleRun &&
       data._singleRunningStatus === undefined &&
-      hasClickRunning.current
+      nextHasClickRunning
     ) {
-      setIsPaused(true)
-      hasClickRunning.current = false
+      nextIsPaused = true
+      nextHasClickRunning = false
     }
-  }, [data])
+  }
+
+  if (nextHasClickRunning !== hasClickRunning) setHasClickRunning(nextHasClickRunning)
+  if (nextIsPaused !== isPaused) setIsPaused(nextIsPaused)
 
   const updateNodeRunningStatus = useCallback(
     (status: NodeRunningStatus) => {
@@ -352,10 +362,11 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     onCompleted: completeExternalRun,
   })
 
-  useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reset pause UI when the selected node, execution status, or panel tab changes outside this component.
+  const [prevTabType, setPrevTabType] = useState(tabType)
+  if (prevTabType !== tabType) {
+    setPrevTabType(tabType)
     setIsPaused(false)
-  }, [tabType])
+  }
 
   useEffect(() => {
     if (pendingNodePanelFocusId !== id || !containerRef.current) return
@@ -660,7 +671,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         <div className="shrink-0 border-b-[0.5px] border-divider-regular bg-components-panel-bg">
           <div className="flex items-center px-4 pt-4 pb-1">
             {!isStartPlaceholderPanel && (
-              <BlockIcon className="me-1 shrink-0" type={data.type} toolIcon={toolIcon} size="md" />
+              <BlockIcon className="me-1 shrink-0" type={data.type} {...toolIcons} size="md" />
             )}
             {isStartPlaceholderPanel ? (
               <StartPlaceholderPanelTitle />
