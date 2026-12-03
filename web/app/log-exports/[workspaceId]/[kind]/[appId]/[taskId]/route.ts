@@ -87,12 +87,15 @@ export async function GET(
     })
   }
 
-  if (upstream.status === 302) {
+  if (upstream.status >= 300 && upstream.status < 400) {
     // The browser follows the signed storage URL directly.
     void upstream.body?.cancel().catch(() => {})
     const location = upstream.headers.get('Location')
     if (!location) return new Response(null, { status: 502, headers: noStore })
-    return new Response(null, { status: 302, headers: { ...noStore, Location: location } })
+    return new Response(null, {
+      status: upstream.status,
+      headers: { ...noStore, Location: location },
+    })
   }
 
   if (!upstream.ok) {

@@ -121,4 +121,12 @@ describe('useTimestamp', () => {
       /^\d{4}-\d{2}-\d{2}$/,
     )
   })
+
+  it('should fall back to the browser timezone when the account timezone is not supported', () => {
+    const { result } = renderHook(() => useTimestamp(), {
+      wrapper: createAccountProfileQueryWrapper({ timezone: 'Not/A_Zone' }),
+    })
+
+    expect(() => result.current.formatDate('2024-01-01T12:00:00Z', 'YYYY-MM-DD')).not.toThrow()
+  })
 })

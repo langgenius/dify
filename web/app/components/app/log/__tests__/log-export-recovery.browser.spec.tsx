@@ -328,6 +328,32 @@ it('lets the user retry when checking the latest export status fails', async () 
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
 })
 
+it('offers a status retry when polling an active export fails', async () => {
+  latestTask = createLatestTask({ status: 'processing' })
+  const { trigger, dialog, lastExport } = await renderLogs()
+  const { conversationLogExports } = fake.console.apps.byAppId
+
+  await trigger.click()
+  await expect
+    .element(lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }))
+    .toBeVisible()
+  conversationLogExports.latest.get
+    .mockImplementationOnce(() => {
+      throw apiError({ status: 500, message: 'Internal error' })
+    })
+    .mockImplementationOnce(() => {
+      throw apiError({ status: 500, message: 'Internal error' })
+    })
+
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
+  latestTask = createLatestTask({ status: 'ready' })
+  await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect
+    .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
+    .toBeVisible()
+  await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
+})
+
 it('waits for status refresh instead of showing stale active progress on reopen', async () => {
   latestTask = createLatestTask({ status: 'processing' })
   const { trigger, dialog, lastExport } = await renderLogs()

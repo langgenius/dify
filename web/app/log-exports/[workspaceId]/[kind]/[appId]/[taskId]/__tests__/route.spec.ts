@@ -183,6 +183,21 @@ describe('log export download route', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
+  it('passes through a temporary storage redirect', async () => {
+    const location = 'https://storage.example/logs.csv?signature=signed'
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(new Response(null, { status: 307, headers: { Location: location } })),
+    )
+
+    const response = await GET(createRequest(), { params: Promise.resolve(params) })
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(location)
+  })
+
   it('returns 502 when upstream 302 omits Location', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 302 })))
 

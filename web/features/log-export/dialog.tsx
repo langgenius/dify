@@ -1,14 +1,10 @@
 import type { ReactNode } from 'react'
 import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
-import type { LogExportDialogState } from './use-log-export'
-import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -283,57 +279,33 @@ export function LogExportFiltersForm({
   )
 }
 
-export function LogExportDialogRoot({
-  state,
-  planState,
-  onOpen,
-  filters,
-  progress,
-}: {
-  state: LogExportDialogState
-  planState: CloudSandboxPlanState
-  onOpen?: () => void
-  filters: ReactNode
-  progress: ReactNode
-}) {
-  const { t } = useTranslation(['appLog', 'common'])
-  const title = t(($) => $['export.title'], { ns: 'appLog' })
-  const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
-  const cancelLabel = t(($) => $['operation.cancel'], { ns: 'common' })
-
+export function LogExportTrigger({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslation(['appLog'])
   return (
-    <Dialog
-      open={state.open}
-      onOpenChange={(next) => {
-        if (state.handleOpenChange(next) && next) onOpen?.()
-      }}
-      onOpenChangeComplete={state.handleOpenChangeComplete}
-    >
-      <DialogTrigger render={<Button variant="secondary" disabled={planState === 'pending'} />}>
-        <span className="i-ri-download-2-line size-4" aria-hidden />
-        {title}
-      </DialogTrigger>
-      <DialogContent>
-        {planState === 'sandbox' ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>{t(($) => $['export.upgradeTitle'], { ns: 'appLog' })}</DialogTitle>
-              <DialogDescription>
-                {t(($) => $['export.upgradeDescription'], { ns: 'appLog' })}
-              </DialogDescription>
-              <DialogHeaderCloseButton aria-label={closeLabel} />
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose render={<Button variant="secondary" />}>{cancelLabel}</DialogClose>
-              <UpgradeBtn isShort className="shrink-0" loc="logs-export" />
-            </DialogFooter>
-          </>
-        ) : state.progressTask ? (
-          progress
-        ) : planState === 'unrestricted' ? (
-          filters
-        ) : null}
-      </DialogContent>
-    </Dialog>
+    <DialogTrigger render={<Button variant="secondary" disabled={disabled} />}>
+      <span className="i-ri-download-2-line size-4" aria-hidden />
+      {t(($) => $['export.title'], { ns: 'appLog' })}
+    </DialogTrigger>
+  )
+}
+
+export function LogExportUpgradeContent() {
+  const { t } = useTranslation(['appLog', 'common'])
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['export.upgradeTitle'], { ns: 'appLog' })}</DialogTitle>
+        <DialogDescription>
+          {t(($) => $['export.upgradeDescription'], { ns: 'appLog' })}
+        </DialogDescription>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogFooter>
+        <DialogClose render={<Button variant="secondary" />}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </DialogClose>
+        <UpgradeBtn isShort className="shrink-0" loc="logs-export" />
+      </DialogFooter>
+    </>
   )
 }
