@@ -233,7 +233,7 @@ const renderMainNav = (
   queryClient.setQueryData(userProfileQueryOptions().queryKey, {
     profile: {
       ...mainNavUserProfile,
-      ...(currentConsoleState.userProfile ?? {}),
+      ...currentConsoleState.userProfile,
     },
     meta: {
       currentVersion: currentConsoleState.profileMeta.currentVersion,

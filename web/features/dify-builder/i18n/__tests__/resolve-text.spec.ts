@@ -76,8 +76,7 @@ describe('Builder scene presentation', () => {
         ),
       ).toEqual(Object.keys(english))
       expect(Object.keys(catalog)).toEqual(Object.keys(catalog).sort())
-      const params = (text: string) =>
-        [...text.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort()
+      const params = (text: string) => (text.match(/\{\{\w+\}\}/g) ?? []).sort()
       for (const key of Object.values(builderSceneKeys)) {
         expect(catalog[sourceKeys.has(key) ? key : `${key}_other`]).toBeTruthy()
       }

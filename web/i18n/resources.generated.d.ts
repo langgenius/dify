@@ -2831,7 +2831,6 @@ export default interface Resources {
     'platformPicker.addConflict': "The selected contacts couldn't be added because the data conflicts. Refresh the list and try again. Your selection has been kept."
     'platformPicker.addFailed': "The selected contacts couldn't be added. Your selection has been kept."
     'platformPicker.addForbidden': 'Only workspace administrators in an Enterprise deployment can add Platform contacts.'
-    'platformPicker.allMembers': 'All Members'
     'platformPicker.description': 'Choose Platform contacts that are not already in this workspace Contacts directory.'
     'platformPicker.empty': 'No available Platform contacts match this search.'
     'platformPicker.error': "Platform contacts couldn't be loaded."
@@ -7757,7 +7756,6 @@ export default interface Resources {
     'nodes.humanInputMigration.error.sync': 'The migrated workflow could not be saved. Review the current draft and try again.'
     'nodes.humanInputMigration.incompatibleVersions': 'Old and new Human Input nodes cannot be used in the same workflow.'
     'nodes.humanInputMigration.oldVersion': 'OLD VERSION'
-    'nodes.humanInputMigration.preview.author': 'By Dify Team'
     'nodes.humanInputMigration.preview.description': 'Migrate old Human Input nodes before adding a new one.'
     'nodes.humanInputMigration.success': 'Human Input nodes migrated successfully'
     'nodes.humanInputV2.card.configured': '{{count}} recipients configured'
@@ -7796,6 +7794,7 @@ export default interface Resources {
     'nodes.humanInputV2.recipients.added': 'Added'
     'nodes.humanInputV2.recipients.allWorkspaceContacts': 'All workspace contacts'
     'nodes.humanInputV2.recipients.allWorkspaceContactsDescription': 'Notify all contacts in the workspace; any of them can approve'
+    'nodes.humanInputV2.recipients.allWorkspaceContactsSubtitle': 'All members of {{workspaceName}}'
     'nodes.humanInputV2.recipients.cancel': 'Cancel'
     'nodes.humanInputV2.recipients.chooseVariable': 'Choose variable'
     'nodes.humanInputV2.recipients.confirm': 'Confirm'
@@ -7814,7 +7813,7 @@ export default interface Resources {
     'nodes.humanInputV2.recipients.empty': 'No recipients configured'
     'nodes.humanInputV2.recipients.help': 'Choose who can respond to this Human Input step.'
     'nodes.humanInputV2.recipients.initiator': 'The user who starts this run through Web App or CLI can approve'
-    'nodes.humanInputV2.recipients.initiatorDescription': 'The person who starts this workflow run can respond.'
+    'nodes.humanInputV2.recipients.initiatorDescription': 'Whoever starts this run'
     'nodes.humanInputV2.recipients.initiatorUnavailableInTriggerWorkflow': 'Trigger runs have no initiator to receive approval requests. Select a contact or use a variable to provide an email address.'
     'nodes.humanInputV2.recipients.inputHelp': 'Type or paste multiple emails separated by commas. Press / to insert a variable.'
     'nodes.humanInputV2.recipients.insertVariable': 'Insert variable'

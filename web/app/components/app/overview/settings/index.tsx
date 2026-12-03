@@ -506,7 +506,7 @@ function SettingsForm({
         <Fieldset className="grid gap-1">
           <Field name="copyright_enabled" disabled={webappCopyrightEnabled !== true}>
             <div className="flex items-center gap-1">
-              <FieldsetLegend id={copyrightLegendId} className="mb-0">
+              <FieldsetLegend id={copyrightLegendId} className="py-1">
                 {t(($) => $[`${prefixSettings}.more.copyright`], { ns: 'appOverview' })}
               </FieldsetLegend>
               {showUpgrade && <SettingsUpgradeButton />}

@@ -77,9 +77,8 @@ describe('useDifyBuilderSessionController trace capture', () => {
     expect(kinds).toContain('in:canvas')
     expect(kinds).toContain('in:command_finished')
     // seq is strictly increasing
-    expect(entries.map((entry) => entry.seq)).toEqual(
-      [...entries.map((entry) => entry.seq)].sort((left, right) => left - right),
-    )
+    const sequence = entries.map((entry) => entry.seq)
+    expect(sequence).toEqual([...sequence].sort((left, right) => left - right))
   })
 
   it('clears the trace on reset', async () => {

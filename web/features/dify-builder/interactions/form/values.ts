@@ -49,7 +49,7 @@ export const initialFormValues = (fields: FormField[], values?: Record<string, u
   fields.forEach((field) => {
     if (field.default !== undefined && field.default !== null) defaults[field.key] = field.default
   })
-  return { ...defaults, ...(values ?? {}) }
+  return { ...defaults, ...values }
 }
 
 const setValidationError = (

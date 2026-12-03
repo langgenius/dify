@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useInfiniteQuery } from '@tanstack/react-query'
@@ -523,13 +524,13 @@ function AgentKnowledgeRetrievalForm({
                     const unavailable = unavailableBindingIds.has(item.id)
                     const errors = validation.byId[item.id]
                     return (
-                      <fieldset
+                      <Fieldset
                         key={item.id}
-                        className="min-w-0 space-y-3 rounded-xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-3 shadow-xs"
+                        className="space-y-3 rounded-xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-3 shadow-xs"
                       >
-                        <legend className="sr-only">{title}</legend>
-                        <div aria-hidden className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
                           <span
+                            aria-hidden
                             className={cn(
                               'flex size-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-divider-regular bg-components-panel-bg',
                               unavailable ? 'text-text-warning' : 'text-text-tertiary',
@@ -542,9 +543,9 @@ function AgentKnowledgeRetrievalForm({
                               )}
                             />
                           </span>
-                          <span className="min-w-0 truncate system-sm-semibold text-text-primary">
+                          <FieldsetLegend className="min-w-0 truncate system-sm-semibold text-text-primary">
                             {title}
-                          </span>
+                          </FieldsetLegend>
                         </div>
                         <Field invalid={submitted && !!errors?.name}>
                           <FieldLabel className="system-xs-medium text-text-tertiary">
@@ -584,7 +585,7 @@ function AgentKnowledgeRetrievalForm({
                             errors={submitted ? errors : undefined}
                           />
                         )}
-                      </fieldset>
+                      </Fieldset>
                     )
                   })}
                 </div>

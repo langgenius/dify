@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode, Ref } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLayoutEffect, useRef } from 'react'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -9,11 +9,9 @@ const TOOLBAR_WIDTH = 48
 
 export function WorkflowEditorLayout({
   builderPanel: BuilderPanel,
-  canvasRef,
   children,
 }: {
   builderPanel?: ComponentType<{ minimumEditorWidth?: number }>
-  canvasRef?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -30,7 +28,6 @@ export function WorkflowEditorLayout({
   return (
     <div ref={viewportRef} className="flex size-full min-w-0 overflow-x-auto overflow-y-hidden">
       <div
-        ref={canvasRef}
         className={cn('relative flex-1', BuilderPanel && 'min-w-0 [--workflow-min-width:0px]')}
         style={BuilderPanel ? { minWidth: minimumEditorWidth } : undefined}
       >
