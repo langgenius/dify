@@ -78,15 +78,12 @@ const config: KnipConfig = {
       // Loaded dynamically via `.map(import.meta.resolve)` in `lint.config.ts#jsPlugins`.
       ignoreDependencies: [
         '@eslint-react/eslint-plugin',
-        '@tanstack/eslint-plugin-query',
         'eslint-plugin-antfu',
         'eslint-plugin-better-tailwindcss',
         'eslint-plugin-jsdoc',
         'eslint-plugin-n',
         'eslint-plugin-no-barrel-files',
         'eslint-plugin-perfectionist',
-        'eslint-plugin-regexp',
-        'eslint-plugin-storybook',
       ],
     },
   },

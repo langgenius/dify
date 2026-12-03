@@ -110,8 +110,19 @@ it('blocks native requests and client imports without blocking type-only imports
         "import { request } from 'node:https'",
       ].join('\n'),
     )
-    expect(result.diagnostics.map((d) => d.labels[0]!.span.line).sort((a, b) => a - b)).toEqual([
-      1, 3, 4, 5, 6, 7, 8,
+    expect(
+      result.diagnostics
+        .map((d) => [d.code ?? '', d.labels[0]!.span.line] as const)
+        .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])),
+    ).toEqual([
+      ['eslint(no-restricted-imports)', 1],
+      ['eslint(no-restricted-globals)', 3],
+      ['eslint(no-restricted-properties)', 4],
+      ['eslint(no-restricted-properties)', 5],
+      ['eslint(no-restricted-globals)', 6],
+      ['eslint(no-restricted-globals)', 7],
+      ['eslint(no-restricted-properties)', 7],
+      ['eslint(no-restricted-imports)', 8],
     ])
   } finally {
     test.close()
@@ -138,17 +149,73 @@ it('rejects crypto.randomUUID in production Web code but allows it in tests', ()
   }
 })
 
+it('preserves default global and property restrictions alongside storage and transport rules in web production TS files', () => {
+  const test = fixture()
+  try {
+    const source = [
+      'void global',
+      'void self',
+      'void ({} as { __proto__?: unknown }).__proto__',
+      "localStorage.getItem('key')",
+      "fetch('/one')",
+      'crypto.randomUUID()',
+    ].join('\n')
+    for (const file of ['web/feature.ts', 'web/feature.tsx']) {
+      expect(
+        test
+          .lint(source, file)
+          .diagnostics.map((d) => [d.code, d.labels[0]!.span.line] as const)
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['eslint(no-restricted-globals)', 1],
+        ['eslint(no-restricted-globals)', 2],
+        ['eslint(no-restricted-properties)', 3],
+        ['eslint(no-restricted-globals)', 4],
+        ['eslint(no-restricted-globals)', 5],
+        ['eslint(no-restricted-properties)', 6],
+      ])
+    }
+  } finally {
+    test.close()
+  }
+})
+
 it('preserves storage and service import restrictions alongside transport restrictions', () => {
   const test = fixture()
   try {
     const result = test.lint(
-      "import { get } from './base'\nlocalStorage.getItem('key')\nwindow.localStorage.getItem('key')\nfetch('/one')",
+      "import { get } from './base'\nimport { useTheme } from 'next-themes'\nlocalStorage.getItem('key')\nwindow.localStorage.getItem('key')\nfetch('/one')",
       'web/service/feature.ts',
     )
     expect(result.diagnostics.map((d) => d.labels[0]!.span.line).sort((a, b) => a - b)).toEqual([
-      1, 2, 3, 4,
+      1, 2, 3, 4, 5,
     ])
     expect(test.lint("fetch('/one')", 'web/instrumentation-client.ts').diagnostics).toHaveLength(1)
+  } finally {
+    test.close()
+  }
+})
+
+it('allows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
+  const test = fixture()
+  try {
+    expect(
+      test
+        .lint(
+          "import { useTheme } from 'next-themes'\nimport ky from 'ky'\nvoid useTheme\nvoid ky",
+          'web/features/theme/provider.tsx',
+        )
+        .diagnostics.map((d) => [d.code, d.labels[0]!.span.line]),
+    ).toEqual([['eslint(no-restricted-imports)', 2]])
+
+    for (const file of [
+      'web/features/theme/theme.spec.tsx',
+      'web/features/theme/__tests__/theme.spec.tsx',
+    ]) {
+      expect(
+        test.lint("import { useTheme } from 'next-themes'\nimport ky from 'ky'", file).diagnostics,
+      ).toEqual([])
+    }
   } finally {
     test.close()
   }

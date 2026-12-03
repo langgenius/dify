@@ -128,7 +128,7 @@ const withResourceKind = (
   resourceKind: EditorResource['kind'],
 ) => {
   return {
-    ...(moreDataForCheckValid ?? {}),
+    ...moreDataForCheckValid,
     resourceKind,
   }
 }
@@ -589,7 +589,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }
@@ -1111,7 +1111,7 @@ export const useChecklistBeforePublish = () => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }

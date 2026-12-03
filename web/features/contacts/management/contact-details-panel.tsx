@@ -98,7 +98,7 @@ function IMIdentityAvatar({
   size?: 'xs' | 'sm'
 }) {
   const name = identity.display_name || identity.email || identity.provider_user_id
-  const colorIndex = [...identity.id].reduce(
+  const colorIndex = Array.from(identity.id).reduce(
     (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
     0,
   )

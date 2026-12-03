@@ -31,6 +31,6 @@ export function normaliseUserCodeInput(raw: string): string {
 export function isValidUserCode(normalised: string): boolean {
   return (
     /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normalised) &&
-    [...normalised.replace('-', '')].every((c) => USER_CODE_ALPHABET.includes(c))
+    Array.from(normalised.replace('-', '')).every((c) => USER_CODE_ALPHABET.includes(c))
   )
 }

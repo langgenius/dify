@@ -227,12 +227,10 @@ const renderModelProviderPage = (
           (provider) =>
             ({
               ...providerSummaryFixture,
-              ...{
-                ...provider,
-                is_configured:
-                  provider.custom_configuration.status === CustomConfigurationStatusEnum.active ||
-                  provider.system_configuration.enabled,
-              },
+              ...provider,
+              is_configured:
+                provider.custom_configuration.status === CustomConfigurationStatusEnum.active ||
+                provider.system_configuration.enabled,
               custom_configuration: {
                 ...providerSummaryFixture.custom_configuration,
                 ...provider.custom_configuration,

@@ -190,9 +190,11 @@ async function captureDefaultScreenshot({
       : expect(page).toMatchScreenshot(screenshotName))
     return
   }
-  await (matcherOptions
-    ? expect.element(canvas).toMatchScreenshot(screenshotName, matcherOptions)
-    : expect.element(canvas).toMatchScreenshot(screenshotName))
+  if (matcherOptions) {
+    await expect.element(canvas).toMatchScreenshot(screenshotName, matcherOptions)
+    return
+  }
+  await expect.element(canvas).toMatchScreenshot(screenshotName)
 }
 
 /**

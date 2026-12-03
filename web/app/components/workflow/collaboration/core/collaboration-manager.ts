@@ -1452,7 +1452,7 @@ export class CollaborationManager {
           const clonedNode: Node = {
             ...node,
             data: {
-              ...(node.data || {}),
+              ...node.data,
             },
           }
           const clonedNodeData = clonedNode.data as CommonNodeType & Record<string, unknown>
@@ -1598,7 +1598,7 @@ export class CollaborationManager {
       if (!localNode) return node
 
       const nextNode = cloneDeep(node)
-      const nextData = { ...(nextNode.data || {}) } as Node['data']
+      const nextData = { ...nextNode.data } as Node['data']
       const nextDataRecord = nextData as Record<string, unknown>
       const localData = localNode.data as Record<string, unknown> | undefined
 
