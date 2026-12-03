@@ -97,7 +97,14 @@ The system SHALL serialize typed JSON operation responses from their declared re
 #### Scenario: Typed serialization
 
 - **GIVEN** an operation declaring response model and status
-- **THEN** the response body is the model serialized by its public field names at the declared status, and a handler may override status or add headers per response; a stream is served as SSE, and text and file operations return their own media types rather than a JSON envelope
+- **THEN** the response body is the model serialized by its public field names at the declared status, and a handler may override status or add headers per response; a stream operation is served as SSE unless the request asks for a job, and text and file operations return their own media types rather than a JSON envelope
+
+#### Scenario: Stream operation answered as a job
+
+- **GIVEN** an operation of kind `sse` on a workflow or chatflow app
+- **WHEN** a caller sends it with header `X-Dify-Stream-Result: job`
+- **THEN** the run starts as a background job and the response is the JSON job state instead of a stream; `X-Dify-Job-Wait-Seconds` (0 to 10, default 10) bounds how long the call waits for a result, `Idempotency-Key` makes a repeated start return the first job, and any other value of `X-Dify-Stream-Result`, or none, streams
+- **AND** with the job header, an invalid `X-Dify-Job-Wait-Seconds` or `Idempotency-Key` value answers the sanitized 422 with `loc` naming that header, and a chat, agent-chat or completion app answers 422 `job_not_supported` with a hint to call without the job header
 
 #### Scenario: Paginated envelope with next-page hint
 

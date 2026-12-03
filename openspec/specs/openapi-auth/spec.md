@@ -86,7 +86,7 @@ A `dfoa_` credential SHALL authenticate the Dify account that approved a device 
 
 ### Requirement: Authenticate a personal access token
 
-A `dpat_` credential SHALL authenticate the account that owns it, only on operations that declare a personal-access policy; every other operation SHALL answer 403 `personal_access_token_not_supported`. The token's own workspace and resource scopes SHALL decide what it reaches, and OAuth scopes SHALL NOT apply to it. An expired token SHALL answer 401 `invalid bearer`.
+A `dpat_` credential SHALL authenticate the account that owns it, only on operations that declare a personal-access policy; every other operation SHALL answer 403 `personal_access_token_not_supported`. The token's workspace and resource scopes SHALL decide what it reaches, and OAuth scopes SHALL NOT apply to it. Workspace discovery SHALL include the workspace owning each visible resource as well as those the workspace scope grants. An expired token SHALL answer 401 `invalid bearer`.
 
 #### Scenario: Operation without a personal-access policy
 
@@ -94,27 +94,33 @@ A `dpat_` credential SHALL authenticate the account that owns it, only on operat
 - **WHEN** a `dpat_` bearer calls it
 - **THEN** the response is 403 `personal_access_token_not_supported`, and the handler never runs
 
-#### Scenario: Identity and workspace discovery
+#### Scenario: Account discovery is bounded by the workspace scope
 
 - **GIVEN** a token whose owner belongs to three workspaces and whose workspace scope grants two
-- **WHEN** it reads the account and lists workspaces
-- **THEN** the account is readable and the listing contains only the two granted workspaces
+- **WHEN** it reads the account
+- **THEN** the account is readable and its workspace list contains only the two granted workspaces
+
+#### Scenario: Workspace discovery adds the workspaces of visible resources
+
+- **GIVEN** a token whose workspace scope selects one workspace and whose resource scope selects an app owned by another workspace the owner belongs to
+- **WHEN** it lists workspaces
+- **THEN** the reply contains the granted workspace and the workspace that owns the granted app, and no other workspace
 
 #### Scenario: Workspace outside the token scope
 
-- **GIVEN** a token scoped to workspace `ws-1`
+- **GIVEN** a token scoped to workspace `ws-1` and an owner who belongs to `ws-2`
 - **WHEN** it calls a workspace operation for `ws-2`
 - **THEN** the response is 403 `Workspace is outside the PAT scope.`
 
 #### Scenario: Workspace membership lost after mint
 
 - **GIVEN** a token whose owner has left the addressed workspace
-- **WHEN** it calls a workspace operation there
-- **THEN** the response is 403 `Current workspace membership is unavailable.`
+- **WHEN** it calls an operation that requires membership of that workspace
+- **THEN** the response is 404 `workspace not found`, as it is for any non-member, before the token's own policy is read
 
 #### Scenario: App outside the token scope
 
-- **GIVEN** a token scoped to app `app-1`
+- **GIVEN** a token scoped to app `app-1` and an owner who belongs to the workspace of `app-2`
 - **WHEN** it calls a run operation for `app-2`
 - **THEN** the response is 403 `App is outside the PAT scope.`
 
