@@ -113,6 +113,16 @@ function SelectionThumb() {
   )
 }
 
+/**
+ * A single-choice segmented control with an animated selection thumb for mode, filter, or view
+ * switching.
+ * Renders a `<div>` element.
+ *
+ * Requires either `value` or `defaultValue`. Use `Tabs` instead when each option controls a
+ * corresponding panel.
+ *
+ * Upstream: [Base UI Radio Group](https://base-ui.com/react/components/radio-group)
+ */
 function SegmentedControl<Value = string>({
   children,
   className,
@@ -136,6 +146,10 @@ function SegmentedControl<Value = string>({
 
 type SegmentedControlItemProps<Value = string> = BaseRadio.Root.Props<Value>
 
+/**
+ * An individual option inside `SegmentedControl`.
+ * Renders a `<button>` element and a hidden `<input>` beside.
+ */
 function SegmentedControlItem<Value = string>({
   className,
   nativeButton = true,

@@ -12,6 +12,12 @@ type SliderChangeEventDetails = BaseSlider.Root.ChangeEventDetails
 type SliderCommitEventReason = BaseSlider.Root.CommitEventReason
 type SliderCommitEventDetails = BaseSlider.Root.CommitEventDetails
 
+/**
+ * Groups all parts of a single-value or range slider.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Slider](https://base-ui.com/react/components/slider)
+ */
 function Slider<Value extends SliderRootValue = SliderRootValue>({
   className,
   ...props

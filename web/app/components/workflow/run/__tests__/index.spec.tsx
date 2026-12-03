@@ -501,4 +501,21 @@ describe('RunPanel', () => {
     )
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
+
+  it('does not refetch detail or tracing when rerendered with a new inline runOwner object for the same run', async () => {
+    const { rerender } = renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />,
+    )
+
+    await screen.findByTestId('monaco-editor')
+    expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+    expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+
+    rerender(<RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />)
+
+    await waitFor(() => {
+      expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+      expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+    })
+  })
 })

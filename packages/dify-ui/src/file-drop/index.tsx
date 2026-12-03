@@ -112,8 +112,12 @@ function isOwnFileDrag<
 }
 
 /**
- * Receives files dropped on it or chosen from the system file picker.
- * Drags that carry no files, such as selected text, pass through untouched.
+ * Receives local files via drag-and-drop or the system file picker, letting non-file drags pass
+ * through untouched.
+ * Renders a `<div>` element.
+ *
+ * Exposes `data-dragging` and `data-disabled` without imposing surface styles; validates `accept`
+ * and file counts unless `validate={false}`.
  */
 function FileDrop({
   render,
@@ -286,7 +290,10 @@ function FileDrop({
 
 type FileDropTriggerProps = NativeButtonProps & BaseUIComponentProps<'button', FileDropState>
 
-/** Opens the system file picker. It is the keyboard and screen reader path to the drop area. */
+/**
+ * Opens the system file picker as the keyboard and screen-reader path to the drop area.
+ * Renders a `<button>` element.
+ */
 function FileDropTrigger({
   render,
   className,

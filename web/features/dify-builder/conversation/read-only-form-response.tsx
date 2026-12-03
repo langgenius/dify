@@ -1,6 +1,7 @@
 import type { ConversationItem, FormField } from '../types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
@@ -82,10 +83,10 @@ export const ReadOnlyFormResponse = ({
         if (type && FILE_FIELD_TYPES.has(type)) {
           const files = toFileEntities(field.value)
           return (
-            <fieldset key={field.key} className="m-0 min-w-0 border-0 p-0">
-              <legend className="mb-1 max-w-full system-xs-medium text-text-secondary">
+            <Fieldset key={field.key}>
+              <FieldsetLegend className="mb-1 max-w-full system-xs-medium text-text-secondary">
                 {renderText(field.label)}
-              </legend>
+              </FieldsetLegend>
               <ul className="flex min-h-8 flex-col gap-1 rounded-lg bg-components-input-bg-normal px-3 py-1.75 system-sm-regular text-components-input-text-filled">
                 {files.length > 0 ? (
                   files.map((file) => (
@@ -98,7 +99,7 @@ export const ReadOnlyFormResponse = ({
                   <li>{renderText(field.display_value)}</li>
                 )}
               </ul>
-            </fieldset>
+            </Fieldset>
           )
         }
 

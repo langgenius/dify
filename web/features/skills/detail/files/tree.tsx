@@ -197,7 +197,6 @@ export function SkillFileTree({
     () => canEdit && !readonly && renameRequested,
   )
   useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Consume the URL navigation flag after the loaded detail initializes its local editor.
     if (renameRequested) void setRenameRequested(null)
   }, [renameRequested, setRenameRequested])
   const [selectedPaths, setSelectedPaths] = useState<string[]>([])

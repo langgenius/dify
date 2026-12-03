@@ -1,6 +1,7 @@
 import type { ConversationItem, DifyBuilderActionPayloadChange } from '../../types'
 import type { KnowledgeRetrievalV2SpaceSummary } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -123,7 +124,7 @@ export const ResourcePicker = memo(
       <>
         {resourceList}
         {knowledgeEnabled && (
-          <fieldset disabled={busy} className="mt-2 flex items-center gap-1">
+          <Fieldset disabled={busy} className="mt-2 flex items-center gap-1">
             <span className="system-xs-medium text-text-secondary">
               {t(($) => $['nodes.knowledgeRetrievalV2.knowledgeSpaces'], { ns: 'workflow' })}
             </span>
@@ -141,7 +142,7 @@ export const ResourcePicker = memo(
                 emitPayload(next, spaces)
               }}
             />
-          </fieldset>
+          </Fieldset>
         )}
       </>
     )
