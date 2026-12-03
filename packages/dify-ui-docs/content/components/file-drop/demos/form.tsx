@@ -1,6 +1,6 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
-import { useId, useState } from 'react'
+import * as React from 'react'
 
 async function installPlugin(file: File) {
   await new Promise((resolve) => setTimeout(resolve, 1000))
@@ -9,10 +9,10 @@ async function installPlugin(file: File) {
 }
 
 export function FileDropFormDemo() {
-  const [file, setFile] = useState<File | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [status, setStatus] = useState<'idle' | 'installing' | 'installed'>('idle')
-  const errorId = useId()
+  const [file, setFile] = React.useState<File | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [status, setStatus] = React.useState<'idle' | 'installing' | 'installed'>('idle')
+  const errorId = React.useId()
 
   async function install(selected: File) {
     setStatus('installing')

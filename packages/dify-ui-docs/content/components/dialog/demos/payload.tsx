@@ -2,8 +2,10 @@ import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
@@ -30,7 +32,7 @@ export function DialogPayloadDemo() {
   return (
     <Dialog<Member>>
       {({ payload }) => (
-        <>
+        <React.Fragment>
           <ul className="w-full max-w-sm divide-y divide-divider-subtle">
             {members.map((member, index) => (
               <li key={member.email} className="flex items-center gap-3 py-2.5">
@@ -59,7 +61,7 @@ export function DialogPayloadDemo() {
               <DialogDescription>{payload?.email}</DialogDescription>
               <DialogHeaderCloseButton aria-label="Close dialog" />
             </DialogHeader>
-            <DialogBody className="pb-6">
+            <DialogBody>
               <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 system-sm-regular">
                 <dt className="text-text-tertiary">Role</dt>
                 <dd className="text-text-primary">{payload?.role}</dd>
@@ -67,8 +69,11 @@ export function DialogPayloadDemo() {
                 <dd className="text-text-primary">{payload?.lastActive}</dd>
               </dl>
             </DialogBody>
+            <DialogFooter>
+              <DialogClose render={<Button />}>Close</DialogClose>
+            </DialogFooter>
           </DialogContent>
-        </>
+        </React.Fragment>
       )}
     </Dialog>
   )

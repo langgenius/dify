@@ -10,7 +10,7 @@ describe('site paths', () => {
       expect(paths).toContain(`/${entry.section}/${entry.slug}.md`)
     }
     expect(paths).toEqual(
-      expect.arrayContaining(['/', '/llms.txt', '/llms-full.txt', '/search.json']),
+      expect.arrayContaining(['/', '/llms.txt', '/llms-full.txt', '/search-index.json']),
     )
   })
 

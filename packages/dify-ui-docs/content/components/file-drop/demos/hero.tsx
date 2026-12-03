@@ -1,7 +1,7 @@
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useState } from 'react'
+import * as React from 'react'
 
 const maxFiles = 5
 const maxFileSize = 15 * 1024 * 1024
@@ -19,8 +19,8 @@ const rejectionLabels: Record<FileDropRejection['reason'], string> = {
 }
 
 export function FileDropHeroDemo() {
-  const [files, setFiles] = useState<File[]>([])
-  const [skipped, setSkipped] = useState<{ event: Event; messages: string[] }>()
+  const [files, setFiles] = React.useState<File[]>([])
+  const [skipped, setSkipped] = React.useState<{ event: Event; messages: string[] }>()
 
   const reportSkipped = (event: Event, messages: string[]) =>
     setSkipped((current) =>

@@ -1,19 +1,191 @@
-import type { TOCItemType } from 'fumadocs-core/toc'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
+import * as React from 'react'
+import { focusRingClassName } from './focus'
+import { revealCurrent } from './side-nav'
 
-function Toc({ items }: { items: TOCItemType[] }) {
-  if (items.length === 0) return null
+type TocEntry = {
+  id: string
+  title: React.ReactNode
+  depth: 2 | 3
+}
+
+type TocNode = TocEntry & {
+  children: TocEntry[]
+}
+
+const TocContext = React.createContext<{ active: string | null; lock: (id: string) => void }>({
+  active: null,
+  lock: () => {},
+})
+
+const TocTitleIdContext = React.createContext<string | undefined>(undefined)
+
+function findActive(ids: string[]) {
+  const headings = ids.flatMap((id) => {
+    const element = document.getElementById(id)
+    return element ? [element] : []
+  })
+  if (headings.length === 0) return null
+  const root = document.documentElement
+  if (window.scrollY + window.innerHeight >= root.scrollHeight - 2)
+    return headings.at(-1)?.id ?? null
+  const threshold = (Number.parseFloat(getComputedStyle(root).scrollPaddingTop) || 0) + 1
+  let active = headings[0]?.id ?? null
+  for (const heading of headings) {
+    if (heading.getBoundingClientRect().top <= threshold) active = heading.id
+    else break
+  }
+  return active
+}
+
+function useActiveHeading(ids: string[]) {
+  const [active, setActive] = React.useState<string | null>(null)
+  const locked = React.useRef<string | null>(null)
+  const key = ids.join('\n')
+
+  React.useEffect(() => {
+    const headingIds = key.split('\n')
+    let frame = 0
+    const update = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (locked.current === null) setActive(findActive(headingIds))
+      })
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [key])
+
+  const lock = (id: string) => {
+    locked.current = id
+    setActive(id)
+    let timeout: ReturnType<typeof setTimeout>
+    const release = () => {
+      clearTimeout(timeout)
+      window.removeEventListener('scrollend', release)
+      locked.current = null
+    }
+    timeout = setTimeout(release, 1000)
+    window.addEventListener('scrollend', release, { once: true })
+  }
+
+  return { active, lock }
+}
+
+function nestEntries(entries: TocEntry[]) {
+  const nodes: TocNode[] = []
+  for (const entry of entries) {
+    const parent = nodes.at(-1)
+    if (entry.depth === 3 && parent) parent.children.push(entry)
+    else nodes.push({ ...entry, children: [] })
+  }
+  return nodes
+}
+
+function Toc({ entries, className }: { entries: TocEntry[]; className?: string }) {
+  const titleId = React.useId()
+  const viewportRef = React.useRef<HTMLDivElement>(null)
+  const { active, lock } = useActiveHeading(entries.map((entry) => entry.id))
+
+  React.useEffect(() => {
+    if (active) revealCurrent(viewportRef.current, `a[href="#${CSS.escape(active)}"]`)
+  }, [active])
+
+  if (entries.length < 2) return null
+
   return (
-    <nav aria-label="On this page" className="docs-toc">
-      <h2>On this page</h2>
-      <ul>
-        {items.map((item) => (
-          <li key={item.url} data-depth={item.depth}>
-            <a href={item.url}>{item.title}</a>
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <TocContext value={{ active, lock }}>
+      <TocTitleIdContext value={titleId}>
+        <nav aria-labelledby={titleId} className={cn('flex min-h-0 flex-col', className)}>
+          <TocTitle>On this page</TocTitle>
+          <ScrollArea className="min-h-0">
+            <ScrollAreaViewport
+              ref={viewportRef}
+              className="relative data-has-overflow-y:overscroll-y-contain"
+            >
+              <ScrollAreaContent className="py-1">
+                <TocList>
+                  {nestEntries(entries).map((node) => (
+                    <TocItem key={node.id}>
+                      <TocLink id={node.id}>{node.title}</TocLink>
+                      {node.children.length > 0 && (
+                        <TocList className="border-s-0 ps-3">
+                          {node.children.map((child) => (
+                            <TocItem key={child.id}>
+                              <TocLink id={child.id} nested>
+                                {child.title}
+                              </TocLink>
+                            </TocItem>
+                          ))}
+                        </TocList>
+                      )}
+                    </TocItem>
+                  ))}
+                </TocList>
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar orientation="vertical">
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+          </ScrollArea>
+        </nav>
+      </TocTitleIdContext>
+    </TocContext>
   )
 }
 
-export { Toc }
+function TocTitle({ className, ...props }: React.ComponentProps<'p'>) {
+  const id = React.use(TocTitleIdContext)
+  return <p id={id} className={cn('docs-label mb-2 text-text-tertiary', className)} {...props} />
+}
+
+function TocList({ className, ...props }: React.ComponentProps<'ul'>) {
+  return <ul className={cn('border-s border-divider-subtle', className)} {...props} />
+}
+
+function TocItem(props: React.ComponentProps<'li'>) {
+  return <li {...props} />
+}
+
+type TocLinkProps = {
+  id: string
+  nested?: boolean
+  children: React.ReactNode
+}
+
+function TocLink({ id, nested = false, children }: TocLinkProps) {
+  const { active, lock } = React.use(TocContext)
+  return (
+    <a
+      href={`#${id}`}
+      aria-current={active === id ? 'true' : undefined}
+      onClick={() => lock(id)}
+      className={cn(
+        'docs-small relative block rounded-xs py-1 ps-3 text-text-tertiary hover:text-text-primary',
+        'aria-[current=true]:text-text-primary aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-1 aria-[current=true]:before:w-0.5 aria-[current=true]:before:bg-state-accent-solid',
+        nested
+          ? 'aria-[current=true]:before:-start-[calc(0.75rem+1px)]'
+          : 'aria-[current=true]:before:-start-px',
+        focusRingClassName,
+      )}
+    >
+      {children}
+    </a>
+  )
+}
+
+export { Toc, TocItem, TocLink, TocList, TocTitle }
+export type { TocEntry }

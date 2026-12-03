@@ -6,6 +6,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
+import * as React from 'react'
 
 type NodeInfo = {
   name: string
@@ -31,7 +32,7 @@ export function PopoverMultipleTriggersDemo() {
   return (
     <Popover<NodeInfo>>
       {({ payload }) => (
-        <>
+        <React.Fragment>
           <div className="flex flex-wrap gap-2">
             {nodes.map((node) => (
               <PopoverTrigger<NodeInfo>
@@ -53,7 +54,7 @@ export function PopoverMultipleTriggersDemo() {
               {payload?.description}
             </PopoverDescription>
           </PopoverContent>
-        </>
+        </React.Fragment>
       )}
     </Popover>
   )

@@ -41,7 +41,17 @@ function docsHighlighter({
 }: {
   transformers: NonNullable<HighlightsOptions['shikiTransformers']>
 }) {
-  return highlights.override({ shikiTransformers: transformers })
+  return highlights.override({
+    shikiTransformers: [
+      ...transformers,
+      {
+        name: 'dify-ui-docs:language',
+        pre(node) {
+          node.properties['data-language'] = this.options.lang
+        },
+      },
+    ],
+  })
 }
 
 export { docsHighlighter }

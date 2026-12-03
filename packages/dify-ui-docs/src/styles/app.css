@@ -1,199 +1,95 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 @import '@langgenius/dify-ui/styles.css';
 @import './docs-tokens.css';
 
 @plugin './icons.ts';
 
-@source '../../../dify-ui/src';
-@source not '../../../dify-ui/src/**/*.{spec,test}.{ts,tsx}';
-@source '../';
-@source '../../content';
+@source '../../../dify-ui/src/**/*.{ts,tsx}';
+@source not '../../../dify-ui/src/**/__tests__';
+@source '../**/*.{ts,tsx}';
+@source not '../**/__tests__';
+@source not '../routeTree.gen.ts';
+@source '../../content/**/*.{tsx,mdx}';
 
-@utility docs-title {
-  font-size: 2rem;
-  line-height: 1.25;
-  font-weight: 600;
-}
+@utility docs-prose {
+  & > :where(h2, h3, h4) {
+    color: var(--color-text-primary);
+  }
 
-@utility docs-heading {
-  font-size: 1.375rem;
-  line-height: 1.4;
-  font-weight: 600;
-}
+  & > :where(h2) {
+    @apply docs-h2 mt-12 mb-3;
+  }
 
-@utility docs-subheading {
-  font-size: 1.0625rem;
-  line-height: 1.5;
-  font-weight: 600;
+  & > :where(h3) {
+    @apply docs-h3 mt-8 mb-2;
+  }
+
+  & > :where(h4) {
+    @apply docs-h4 mt-6 mb-2;
+  }
+
+  & > :where(p, ul, ol) {
+    @apply my-4;
+  }
+
+  & > :where(ul),
+  & > :where(ul, ol) :where(ul) {
+    @apply list-disc ps-6;
+  }
+
+  & > :where(ol),
+  & > :where(ul, ol) :where(ol) {
+    @apply list-decimal ps-6;
+  }
+
+  & > :where(ul, ol) :where(li) {
+    @apply my-1.5 ps-1;
+  }
+
+  & > :where(ul, ol) :where(ul, ol) {
+    @apply my-1.5;
+  }
+
+  & :where(strong) {
+    @apply font-semibold text-text-primary;
+  }
+
+  & :where(hr) {
+    @apply my-10 border-divider-subtle;
+  }
+
+  & > :where([data-block], figure, [data-demo], [data-table], [role='note']) {
+    @apply my-6;
+  }
 }
 
 @layer base {
+  html {
+    @apply bg-background-default;
+    scroll-padding-top: 4.5rem;
+    scrollbar-gutter: stable;
+  }
+
   body {
-    @apply bg-background-default text-text-primary;
+    @apply docs-body relative min-h-dvh bg-background-default font-sans text-text-secondary;
   }
 
   #app {
-    @apply relative isolate h-dvh overflow-y-auto;
-    scroll-padding-top: 1rem;
-    scrollbar-gutter: stable;
-  }
-}
-
-@layer components {
-  .docs-shell {
-    @apply grid min-h-full grid-cols-[15rem_minmax(0,1fr)] grid-rows-[auto_1fr];
+    @apply isolate;
   }
 
-  .docs-skip-link {
-    @apply sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:rounded-md focus:bg-components-panel-bg focus:px-3 focus:py-2;
+  [data-theme-switching] * {
+    transition: none !important;
   }
 
-  .docs-header {
-    @apply col-span-2 flex items-center justify-between border-b border-divider-subtle px-6 py-3 system-md-semibold;
+  a code {
+    color: inherit;
   }
 
-  .docs-sidenav {
-    @apply flex flex-col gap-6 border-e border-divider-subtle p-6;
-
-    & h2 {
-      @apply mb-2 system-xs-semibold-uppercase text-text-tertiary;
-    }
-
-    & ul {
-      @apply flex flex-col gap-1;
-    }
-
-    & a {
-      @apply block rounded-md px-2 py-1 system-sm-regular text-text-secondary hover:bg-state-base-hover;
-    }
-
-    & a[aria-current='page'] {
-      @apply bg-state-accent-active text-text-accent;
-    }
-  }
-
-  main {
-    @apply min-w-0 px-10 py-8 outline-hidden;
-  }
-
-  .docs-article-grid {
-    @apply grid grid-cols-[minmax(0,48rem)_13rem] gap-10;
-  }
-
-  .docs-toc {
-    @apply sticky top-0 self-start;
-
-    & h2 {
-      @apply mb-2 system-xs-semibold-uppercase text-text-tertiary;
-    }
-
-    & li[data-depth='3'] {
-      @apply ps-3;
-    }
-
-    & a {
-      @apply block py-0.5 system-sm-regular text-text-tertiary hover:text-text-primary;
-    }
-  }
-
-  .docs-prose {
-    @apply min-w-0 text-base leading-relaxed text-text-secondary;
-
-    & h1 {
-      @apply docs-title mb-2 text-text-primary;
-    }
-
-    & h2 {
-      @apply docs-heading mt-12 mb-4 text-text-primary;
-    }
-
-    & h3 {
-      @apply docs-subheading mt-8 mb-3 text-text-primary;
-    }
-
-    & p,
-    & ul,
-    & ol {
-      @apply my-3;
-    }
-
-    & ul {
-      @apply list-disc ps-6;
-    }
-
-    & ol {
-      @apply list-decimal ps-6;
-    }
-
-    & a {
-      @apply text-text-accent underline-offset-2 hover:underline;
-    }
-
-    & :not(pre) > code {
-      @apply rounded-sm bg-background-section px-1 py-0.5 font-mono text-[0.875em] text-text-primary;
-    }
-
-    & table {
-      @apply my-4 w-full border-collapse text-sm;
-    }
-
-    & caption {
-      @apply mb-2 text-start system-sm-semibold text-text-primary;
-    }
-
-    & th,
-    & td {
-      @apply border-b border-divider-subtle px-2 py-2 text-start align-top;
-    }
-
-    & thead th {
-      @apply system-xs-medium-uppercase text-text-tertiary;
-    }
-
-    & td p,
-    & th p {
-      @apply my-0;
-    }
-
-    & details {
-      @apply my-3 rounded-lg border border-divider-subtle px-3 py-2;
-    }
-
-    & summary {
-      @apply cursor-pointer system-sm-medium text-text-primary;
-    }
-  }
-
-  .docs-lead {
-    @apply text-lg text-text-tertiary;
-  }
-
-  .docs-demo {
-    @apply my-6 overflow-hidden rounded-xl border border-divider-subtle;
-
-    & .docs-code-block {
-      @apply my-0 rounded-none border-0 border-t border-divider-subtle;
-    }
-  }
-
-  .docs-demo-preview {
-    @apply flex min-h-32 items-center justify-center bg-components-panel-bg p-8;
-  }
-
-  .docs-code-block {
-    @apply my-4 overflow-hidden rounded-xl border border-divider-subtle bg-(--docs-syntax-background);
-
-    & figcaption {
-      @apply border-b border-divider-subtle px-4 py-2 system-xs-medium text-text-tertiary;
-    }
-
-    & pre {
-      @apply overflow-x-auto p-4 font-mono text-sm leading-[1.7];
-      color: var(--docs-syntax-plain);
-    }
-
-    & pre span {
-      color: var(--shiki-docs);
+  @media print {
+    header,
+    nav {
+      display: none;
     }
   }
 }

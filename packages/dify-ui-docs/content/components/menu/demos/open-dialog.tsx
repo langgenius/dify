@@ -16,25 +16,26 @@ import * as React from 'react'
 type App = {
   id: string
   name: string
+  mode: string
 }
 
 const apps: App[] = [
-  { id: 'support-bot', name: 'Customer support bot' },
-  { id: 'release-notes', name: 'Release notes writer' },
+  { id: 'support-bot', name: 'Customer support bot', mode: 'Chatflow' },
+  { id: 'release-notes', name: 'Release notes writer', mode: 'Workflow' },
 ]
 
 export function MenuOpenDialogDemo() {
   const [deleteDialog] = React.useState(() => createAlertDialogHandle<App>())
 
   return (
-    <>
-      <ul className="flex w-72 flex-col gap-1">
+    <React.Fragment>
+      <ul className="flex w-80 flex-col divide-y-[0.5px] divide-divider-subtle rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg px-3 shadow-xs">
         {apps.map((app) => (
-          <li
-            key={app.id}
-            className="flex items-center justify-between rounded-lg py-1 ps-3 pe-1 system-sm-medium text-text-secondary hover:bg-state-base-hover"
-          >
-            {app.name}
+          <li key={app.id} className="flex items-center gap-2 py-2.5">
+            <div className="min-w-0 grow">
+              <p className="truncate system-sm-medium text-text-secondary">{app.name}</p>
+              <p className="system-xs-regular text-text-tertiary">{app.mode}</p>
+            </div>
             <Menu>
               <MenuTrigger
                 render={
@@ -74,6 +75,6 @@ export function MenuOpenDialogDemo() {
           </AlertDialogContent>
         )}
       </AlertDialog>
-    </>
+    </React.Fragment>
   )
 }

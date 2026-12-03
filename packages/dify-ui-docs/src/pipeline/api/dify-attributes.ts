@@ -1,48 +1,57 @@
-import type * as AvatarModule from '@langgenius/dify-ui/avatar'
+import fs from 'node:fs'
+import path from 'node:path'
+import { runnerImport } from 'vite'
+import { z } from 'zod'
 
-type DifyOwnedAttribute = {
-  name: string
-  type: string | null
-  description: string
+const attributeSchema = z.strictObject({
+  name: z.string().regex(/^(?:data-|--)[a-z][\w-]*$/),
+  type: z.string().nullable(),
+  description: z.string().min(1),
+})
+
+const internalAttributeSchema = z.strictObject({
+  name: attributeSchema.shape.name,
+  reason: z.string().min(1),
+})
+
+const partAttributesSchema = z.strictObject({
+  dataAttributes: z.array(attributeSchema).readonly().optional(),
+  cssVariables: z.array(attributeSchema).readonly().optional(),
+  internal: z.array(internalAttributeSchema).readonly().optional(),
+})
+
+const moduleAttributesSchema = z.record(z.string(), partAttributesSchema)
+
+type DifyOwnedAttribute = z.infer<typeof attributeSchema>
+
+type DifyOwnedPartAttributes = z.infer<typeof partAttributesSchema>
+
+type ModuleAttributes = Readonly<Record<string, DifyOwnedPartAttributes>>
+
+/**
+ * The shape of `attributes.ts` beside a component page: Dify-owned data attributes and CSS
+ * variables keyed by the parts of the module the page documents. `internal` lists definitions
+ * that consumers do not use, each with the reason, so the coverage check accepts them.
+ */
+type DifyOwnedAttributes<Module> = Partial<Record<keyof Module & string, DifyOwnedPartAttributes>>
+
+const attributesFileName = 'attributes.ts'
+
+function parseModuleAttributes(value: unknown, file: string): ModuleAttributes {
+  const parsed = moduleAttributesSchema.safeParse(value)
+  if (!parsed.success)
+    throw new Error(`${file} must export \`attributes\`: ${z.prettifyError(parsed.error)}`)
+  return parsed.data
 }
 
-type DifyOwnedPartAttributes = {
-  dataAttributes?: readonly DifyOwnedAttribute[]
-  cssVariables?: readonly DifyOwnedAttribute[]
-}
-
-type ModuleAttributes<Module> = Partial<Record<keyof Module, DifyOwnedPartAttributes>>
-
-type DifyOwnedAttributes = {
-  avatar?: ModuleAttributes<typeof AvatarModule>
-}
-
-const difyOwnedAttributes = {
-  avatar: {
-    Avatar: {
-      cssVariables: [
-        {
-          name: '--avatar-size',
-          type: 'length',
-          description:
-            'The avatar diameter. The `size` prop sets it; override it for a size outside the scale.',
-        },
-        {
-          name: '--avatar-font-size',
-          type: 'length',
-          description: 'The font size of the fallback initials, set together with `--avatar-size`.',
-        },
-      ],
-    },
-  },
-} as const satisfies DifyOwnedAttributes
-
-const registry: ReadonlyMap<string, Readonly<Record<string, DifyOwnedPartAttributes>>> = new Map(
-  Object.entries(difyOwnedAttributes),
-)
-
-function difyOwnedAttributesFor(module: string, part: string): DifyOwnedPartAttributes {
-  return registry.get(module)?.[part] ?? {}
+async function loadModuleAttributes(pageDirectory: string) {
+  const file = path.join(pageDirectory, attributesFileName)
+  if (!fs.existsSync(file)) return { file: null, attributes: {} }
+  const { module } = await runnerImport<Record<string, unknown>>(file, {
+    configFile: false,
+    logLevel: 'silent',
+  })
+  return { file, attributes: parseModuleAttributes(module.attributes, file) }
 }
 
 const definitionPatterns = [
@@ -60,38 +69,53 @@ function definedAttributes(source: string) {
   return names
 }
 
+function undocumentedHint(name: string) {
+  return name.startsWith('--')
+    ? 'add it to cssVariables in attributes.ts beside the page, or to internal with a reason if consumers should not read or set it'
+    : 'add it to dataAttributes in attributes.ts beside the page, list it under internal with a reason, or rename it to data-dify-*'
+}
+
 function checkDifyAttributeCoverage(options: {
   module: string
-  source: string
+  sources: readonly string[]
   parts: readonly string[]
+  registered: ModuleAttributes
   inherited: ReadonlySet<string>
 }) {
   const problems: string[] = []
   const registered = new Set<string>()
-  for (const [part, attributes] of Object.entries(registry.get(options.module) ?? {})) {
+  const defined = new Set(options.sources.flatMap((source) => [...definedAttributes(source)]))
+  const mentioned = (name: string) => options.sources.some((source) => source.includes(name))
+  for (const [part, attributes] of Object.entries(options.registered)) {
     if (!options.parts.includes(part))
       problems.push(`${options.module}: ${part} is registered but is not a documented part`)
     for (const attribute of [
       ...(attributes.dataAttributes ?? []),
       ...(attributes.cssVariables ?? []),
+      ...(attributes.internal ?? []),
     ]) {
       registered.add(attribute.name)
-      if (!options.source.includes(attribute.name))
+      if (!mentioned(attribute.name))
         problems.push(
           `${options.module}: ${attribute.name} is registered but ${part} no longer defines it`,
         )
     }
   }
-  for (const name of definedAttributes(options.source)) {
-    if (name.startsWith('data-dify-') || registered.has(name) || options.inherited.has(name))
+  for (const name of defined) {
+    if (
+      name.startsWith('data-dify-') ||
+      name.startsWith('--tw-') ||
+      registered.has(name) ||
+      options.inherited.has(name)
+    )
       continue
     problems.push(
-      `${options.module}: ${name} is defined in source but not documented; register it in src/pipeline/api/dify-attributes.ts or rename it to data-dify-*`,
+      `${options.module}: ${name} is defined in source but not documented; ${undocumentedHint(name)}`,
     )
   }
   return problems
 }
 
-export { checkDifyAttributeCoverage, difyOwnedAttributesFor }
+export { checkDifyAttributeCoverage, loadModuleAttributes, parseModuleAttributes }
 
-export type { DifyOwnedAttribute }
+export type { DifyOwnedAttribute, DifyOwnedAttributes, ModuleAttributes }

@@ -10,9 +10,11 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
+    "content/**/*.ts",
     "content/**/*.tsx",
     "source.config.ts",
-    "vite.config.ts"
+    "vite.config.ts",
+    "vitest.setup.ts"
   ],
   "exclude": ["node_modules", "dist", ".source", ".output"]
 }

@@ -22,12 +22,13 @@ export const disabledReactCompilerRules = {
   'react/void-use-memo': 'off',
 } satisfies OxlintRules
 
-/** React, TanStack Query, styling-contract, and UI-governance overrides for `web/` and shared `packages/dify-ui/`. */
+/** React, TanStack Query, styling-contract, and UI-governance overrides for `web/` and Dify UI with its documentation site. */
 export const webReactOverrides = [
   {
     files: [
       'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     ],
     rules: {
       'react/iframe-missing-sandbox': 'error',
@@ -99,7 +100,7 @@ export const webReactOverrides = [
     },
   },
   {
-    files: ['web/**/*.{jsx,tsx}'],
+    files: ['web/**/*.{jsx,tsx}', 'packages/dify-ui-docs/**/*.{jsx,tsx}'],
     rules: stylingContractRules,
   },
   {
@@ -159,9 +160,12 @@ export const webReactOverrides = [
   },
 ] satisfies OxlintOverride[]
 
-/** Component and hook style rules specific to `packages/dify-ui`. */
+/** Component and hook style rules for Dify UI and its documentation site. */
 export const difyUiComponentReactOverride = {
-  files: ['packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+  files: [
+    'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  ],
   rules: {
     'func-names': ['error', 'as-needed'],
     'id-denylist': ['error', 'e'],

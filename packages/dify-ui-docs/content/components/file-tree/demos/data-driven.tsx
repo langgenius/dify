@@ -11,7 +11,7 @@ import {
   FileTreeList,
   FileTreeMeta,
 } from '@langgenius/dify-ui/file-tree'
-import { useState } from 'react'
+import * as React from 'react'
 
 type DocumentNode = {
   id: string
@@ -60,7 +60,7 @@ const documents: DocumentNode[] = [
 ]
 
 export function FileTreeDataDrivenDemo() {
-  const [selectedId, setSelectedId] = useState('getting-started')
+  const [selectedId, setSelectedId] = React.useState('getting-started')
 
   const renderNodes = (nodes: DocumentNode[]) =>
     nodes.map((node) =>

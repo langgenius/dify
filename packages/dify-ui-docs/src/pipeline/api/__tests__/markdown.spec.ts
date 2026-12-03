@@ -19,7 +19,24 @@ const part: ApiPart = {
   inherited: {
     part: 'Select.Trigger',
     url: 'https://base-ui.com/react/components/select#trigger',
-    props: ['className', 'render'],
+    props: [
+      {
+        name: 'className',
+        type: 'string',
+        default: null,
+        description: [],
+        required: false,
+        deprecated: false,
+      },
+      {
+        name: 'render',
+        type: 'ReactElement',
+        default: null,
+        description: [],
+        required: false,
+        deprecated: false,
+      },
+    ],
   },
   dataAttributes: [
     {

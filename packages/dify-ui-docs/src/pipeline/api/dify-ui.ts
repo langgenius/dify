@@ -12,15 +12,28 @@ function findPackageRoot(file: string) {
   return directory
 }
 
-const difyUiRoot = findPackageRoot(
-  createRequire(import.meta.url).resolve('@langgenius/dify-ui/styles.css'),
-)
+type DifyUiPaths = {
+  root: string
+  source: string
+  tsconfig: string
+}
 
-const difyUiSourceRoot = path.join(difyUiRoot, 'src')
+let paths: DifyUiPaths | undefined
 
-const difyUiTsconfig = path.join(difyUiRoot, 'tsconfig.json')
+function difyUiPaths() {
+  if (!paths) {
+    const root = findPackageRoot(
+      createRequire(import.meta.url).resolve('@langgenius/dify-ui/styles.css'),
+    )
+    paths = { root, source: path.join(root, 'src'), tsconfig: path.join(root, 'tsconfig.json') }
+  }
+  return paths
+}
+
+const difyUiSourceRoot = difyUiPaths().source
 
 function readExportTargets(): ReadonlyMap<string, string> {
+  const difyUiRoot = difyUiPaths().root
   const manifest: unknown = JSON.parse(
     fs.readFileSync(path.join(difyUiRoot, 'package.json'), 'utf8'),
   )
@@ -28,7 +41,8 @@ function readExportTargets(): ReadonlyMap<string, string> {
   if (typeof manifest !== 'object' || manifest === null || !('exports' in manifest)) return targets
   const { exports } = manifest
   if (typeof exports !== 'object' || exports === null) return targets
-  for (const [subpath, target] of Object.entries(exports)) {
+  const entries: [string, unknown][] = Object.entries(exports)
+  for (const [subpath, target] of entries) {
     if (
       typeof target === 'object' &&
       target !== null &&
@@ -40,9 +54,10 @@ function readExportTargets(): ReadonlyMap<string, string> {
   return targets
 }
 
-const exportTargets = readExportTargets()
+let exportTargets: ReadonlyMap<string, string> | undefined
 
 function resolveDifyUiModule(module: string) {
+  exportTargets ??= readExportTargets()
   const file = exportTargets.get(module)
   if (!file) throw new Error(`@langgenius/dify-ui/${module} is not a public subpath`)
   return file
@@ -76,4 +91,63 @@ function componentParts(source: string) {
   return values.filter((name) => typeNames.has(`${name}Props`))
 }
 
-export { componentParts, difyUiSourceRoot, difyUiTsconfig, resolveDifyUiModule }
+let entryFiles: ReadonlySet<string> | undefined
+
+const sourceExtensions = ['.ts', '.tsx', '/index.ts', '/index.tsx']
+
+function resolveRelative(from: string, specifier: string) {
+  const base = path.resolve(path.dirname(from), specifier)
+  if (fs.existsSync(base) && fs.statSync(base).isFile()) return base
+  return sourceExtensions
+    .map((extension) => `${base}${extension}`)
+    .find((file) => fs.existsSync(file))
+}
+
+type ModuleFile = {
+  file: string
+  source: string
+}
+
+function readModuleGraph(entry: string): ModuleFile[] {
+  exportTargets ??= readExportTargets()
+  entryFiles ??= new Set(exportTargets.values())
+  const entries = entryFiles
+  const files: ModuleFile[] = []
+  const seen = new Set<string>()
+  const queue = [entry]
+  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    if (seen.has(file)) continue
+    seen.add(file)
+    const source = fs.readFileSync(file, 'utf8')
+    files.push({ file, source })
+    for (const [, specifier = ''] of source.matchAll(/(?:from|import)\s*'(\.{1,2}\/[^']+)'/g)) {
+      const resolved = resolveRelative(file, specifier)
+      if (resolved && !entries.has(resolved) && !/\.(?:spec|test)\.tsx?$/.test(resolved))
+        queue.push(resolved)
+    }
+  }
+  return files
+}
+
+let publicNames: ReadonlySet<string> | undefined
+
+function publicExportNames() {
+  exportTargets ??= readExportTargets()
+  publicNames ??= new Set(
+    Array.from(exportTargets.values()).flatMap((file) => {
+      const { values, types } = readExportManifest(fs.readFileSync(file, 'utf8'))
+      return [...values, ...types]
+    }),
+  )
+  return publicNames
+}
+
+export {
+  componentParts,
+  difyUiPaths,
+  difyUiSourceRoot,
+  publicExportNames,
+  readExportManifest,
+  readModuleGraph,
+  resolveDifyUiModule,
+}

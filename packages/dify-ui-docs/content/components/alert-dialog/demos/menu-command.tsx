@@ -17,7 +17,7 @@ export function AlertDialogMenuCommandDemo() {
   const [deleteDialog] = React.useState(() => createAlertDialogHandle())
 
   return (
-    <>
+    <React.Fragment>
       <Menu>
         <MenuTrigger
           render={
@@ -54,6 +54,6 @@ export function AlertDialogMenuCommandDemo() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </React.Fragment>
   )
 }

@@ -1,8 +1,8 @@
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useId } from 'react'
+import * as React from 'react'
 
 export function InfotipVisibleTopicDemo() {
-  const labelId = useId()
+  const labelId = React.useId()
 
   return (
     <div className="flex w-56 flex-col gap-1 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4">

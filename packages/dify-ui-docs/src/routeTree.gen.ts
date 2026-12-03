@@ -12,10 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
-import { Route as SearchDotjsonRouteImport } from './routes/search[.]json'
+import { Route as SearchIndexDotjsonRouteImport } from './routes/search-index[.]json'
 import { Route as SpaShellRouteImport } from './routes/spa-shell'
 import { Route as SectionSlugRouteImport } from './routes/$section/$slug'
 import { Route as SectionChar123slugChar125DotmdRouteImport } from './routes/$section/{$slug}[.]md'
+import { Route as InternalUiRouteImport } from './routes/internal/ui'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -32,9 +33,9 @@ const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
   path: '/llms.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SearchDotjsonRoute = SearchDotjsonRouteImport.update({
-  id: '/search.json',
-  path: '/search.json',
+const SearchIndexDotjsonRoute = SearchIndexDotjsonRouteImport.update({
+  id: '/search-index.json',
+  path: '/search-index.json',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SpaShellRoute = SpaShellRouteImport.update({
@@ -53,34 +54,42 @@ const SectionChar123slugChar125DotmdRoute =
     path: '/$section/{$slug}.md',
     getParentRoute: () => rootRouteImport,
   } as any)
+const InternalUiRoute = InternalUiRouteImport.update({
+  id: '/internal/ui',
+  path: '/internal/ui',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
-  '/search.json': typeof SearchDotjsonRoute
+  '/search-index.json': typeof SearchIndexDotjsonRoute
   '/spa-shell': typeof SpaShellRoute
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
+  '/internal/ui': typeof InternalUiRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
-  '/search.json': typeof SearchDotjsonRoute
+  '/search-index.json': typeof SearchIndexDotjsonRoute
   '/spa-shell': typeof SpaShellRoute
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
+  '/internal/ui': typeof InternalUiRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
-  '/search.json': typeof SearchDotjsonRoute
+  '/search-index.json': typeof SearchIndexDotjsonRoute
   '/spa-shell': typeof SpaShellRoute
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
+  '/internal/ui': typeof InternalUiRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -88,38 +97,42 @@ export interface FileRouteTypes {
     | '/'
     | '/llms-full.txt'
     | '/llms.txt'
-    | '/search.json'
+    | '/search-index.json'
     | '/spa-shell'
     | '/$section/$slug'
     | '/$section/{$slug}.md'
+    | '/internal/ui'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/llms-full.txt'
     | '/llms.txt'
-    | '/search.json'
+    | '/search-index.json'
     | '/spa-shell'
     | '/$section/$slug'
     | '/$section/{$slug}.md'
+    | '/internal/ui'
   id:
     | '__root__'
     | '/'
     | '/llms-full.txt'
     | '/llms.txt'
-    | '/search.json'
+    | '/search-index.json'
     | '/spa-shell'
     | '/$section/$slug'
     | '/$section/{$slug}.md'
+    | '/internal/ui'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
-  SearchDotjsonRoute: typeof SearchDotjsonRoute
+  SearchIndexDotjsonRoute: typeof SearchIndexDotjsonRoute
   SpaShellRoute: typeof SpaShellRoute
   SectionSlugRoute: typeof SectionSlugRoute
   SectionChar123slugChar125DotmdRoute: typeof SectionChar123slugChar125DotmdRoute
+  InternalUiRoute: typeof InternalUiRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -145,11 +158,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LlmsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/search.json': {
-      id: '/search.json'
-      path: '/search.json'
-      fullPath: '/search.json'
-      preLoaderRoute: typeof SearchDotjsonRouteImport
+    '/search-index.json': {
+      id: '/search-index.json'
+      path: '/search-index.json'
+      fullPath: '/search-index.json'
+      preLoaderRoute: typeof SearchIndexDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/spa-shell': {
@@ -173,6 +186,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SectionChar123slugChar125DotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/internal/ui': {
+      id: '/internal/ui'
+      path: '/internal/ui'
+      fullPath: '/internal/ui'
+      preLoaderRoute: typeof InternalUiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -180,10 +200,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
-  SearchDotjsonRoute: SearchDotjsonRoute,
+  SearchIndexDotjsonRoute: SearchIndexDotjsonRoute,
   SpaShellRoute: SpaShellRoute,
   SectionSlugRoute: SectionSlugRoute,
   SectionChar123slugChar125DotmdRoute: SectionChar123slugChar125DotmdRoute,
+  InternalUiRoute: InternalUiRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

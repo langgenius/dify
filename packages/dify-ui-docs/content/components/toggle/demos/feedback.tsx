@@ -45,7 +45,7 @@ export function ToggleFeedbackDemo() {
               <Toggle
                 pressed={rating === 'dislike'}
                 onPressedChange={(pressed) => setRating(pressed ? 'dislike' : null)}
-                className="data-pressed:bg-state-destructive-hover data-pressed:text-text-destructive data-pressed:hover:bg-state-destructive-hover data-pressed:hover:text-text-destructive"
+                className="data-pressed:bg-state-destructive-hover data-pressed:text-text-destructive data-pressed:hover:bg-state-destructive-hover-alt data-pressed:hover:text-text-destructive"
                 render={
                   <IconButton aria-label="Bad answer">
                     <span

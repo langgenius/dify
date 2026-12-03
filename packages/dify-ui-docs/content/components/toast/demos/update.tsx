@@ -2,42 +2,48 @@ import { Button } from '@langgenius/dify-ui/button'
 import * as React from 'react'
 import { toast } from './notifications'
 
+type ImportJob = {
+  toastId: string
+  complete: boolean
+}
+
 export function ToastUpdateDemo() {
-  const [importId, setImportId] = React.useState<string | null>(null)
+  const [job, setJob] = React.useState<ImportJob | null>(null)
 
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button
-        disabled={importId !== null}
+        disabled={job !== null}
         onClick={() => {
-          setImportId(
-            toast.info('Import queued', {
-              description: 'Records are imported in the background.',
-              timeout: 0,
-              onClose: () => setImportId(null),
-            }),
-          )
+          const toastId = toast.info('Import queued', {
+            description: 'Records are imported in the background.',
+            timeout: 0,
+            onClose: () => setJob(null),
+          })
+          setJob({ toastId, complete: false })
         }}
       >
         Queue import
       </Button>
       <Button
-        disabled={importId === null}
+        disabled={job === null || job.complete}
         onClick={() => {
-          if (importId)
-            toast.update(importId, {
-              type: 'success',
-              title: 'Import complete',
-              description: '128 records imported.',
-            })
+          if (!job) return
+          toast.update(job.toastId, {
+            type: 'success',
+            title: 'Import complete',
+            description: '128 records imported.',
+            timeout: 5000,
+          })
+          setJob({ ...job, complete: true })
         }}
       >
         Complete import
       </Button>
       <Button
-        disabled={importId === null}
+        disabled={job === null}
         onClick={() => {
-          if (importId) toast.dismiss(importId)
+          if (job) toast.dismiss(job.toastId)
         }}
       >
         Dismiss

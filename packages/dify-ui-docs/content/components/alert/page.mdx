@@ -12,7 +12,7 @@ description: An in-page status message with a type icon, optional actions and cl
 - Pass `role` when the default does not fit. An error that is already present when the page loads, rather than the result of something the user did, takes a non-live role such as `note` so it does not interrupt.
 - The icon comes from `type` and cannot be replaced. A banner that needs a product or business icon is not an `Alert`.
 - Every alert has an `AlertTitle`. A one-sentence message uses the title alone; add `AlertDescription` for detail and `AlertActions` for buttons below the text, using small `Button`s.
-- `AlertClose` is a stateless button with a required `aria-label`. The caller owns whether the alert is visible and whether the dismissal persists.
+- `AlertClose` is a stateless button with a required `aria-label`. The caller owns whether the alert is visible, whether the dismissal persists and where focus goes, because the focused close button leaves the page with the alert.
 
 ## Anatomy
 
@@ -41,7 +41,7 @@ import {
 
 ### Types
 
-`info`, `success`, `warning` and `error` set the icon, the halo and the default role.
+`info`, `success`, `warning` and `error` set the icon, the halo and the default role. These alerts are present when the page loads, so the error alert passes `role="note"`.
 
 <Demo src="./demos/types.tsx" />
 
@@ -53,7 +53,7 @@ import {
 
 ### Dismissible
 
-`AlertClose` only reports the click. The caller removes the alert and decides when it comes back.
+`AlertClose` only reports the click. The caller removes the alert, moves focus to the button that replaces it and decides when the alert comes back.
 
 <Demo src="./demos/dismissible.tsx" />
 

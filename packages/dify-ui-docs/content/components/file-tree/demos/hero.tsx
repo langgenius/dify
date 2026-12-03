@@ -9,7 +9,7 @@ import {
   FileTreeLabel,
   FileTreeList,
 } from '@langgenius/dify-ui/file-tree'
-import { useState } from 'react'
+import * as React from 'react'
 
 type PluginFile = { path: string; name: string; icon: FileTreeIconType }
 
@@ -34,7 +34,7 @@ const rootFiles: PluginFile[] = [
 ]
 
 export function FileTreeHeroDemo() {
-  const [selectedPath, setSelectedPath] = useState('tools/forecast.yaml')
+  const [selectedPath, setSelectedPath] = React.useState('tools/forecast.yaml')
 
   const renderFile = ({ path, name, icon }: PluginFile) => (
     <FileTreeFile key={path} selected={selectedPath === path} onClick={() => setSelectedPath(path)}>

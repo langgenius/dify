@@ -1,17 +1,20 @@
-import type { Heading, Root, RootContent } from 'mdast'
+import type { Blockquote, Heading, Link, PhrasingContent, Root, RootContent, Table } from 'mdast'
 import type { MdxJsxAttribute, MdxJsxFlowElement, MdxJsxTextElement } from 'mdast-util-mdx'
 import type { VFile } from 'vfile'
-import type { ApiPart } from '../data/api-reference'
+import type { ApiPartView } from '../data/api-reference'
+import type { JsonValue } from './estree'
 import fs from 'node:fs'
 import path from 'node:path'
 import { replaceSource } from 'fumadocs-core/mdx-plugins/stringifier'
 import { visit } from 'unist-util-visit'
-import { authoredComponents } from '../mdx/contract'
-import { findNavigationEntry } from '../site/navigation'
-import { isKnownInternalHref } from '../site/paths'
-import { extractApiReference } from './api/extract'
+import { authoredComponents, foundationBlocks } from '../mdx/contract'
+import { isKnownInternalHref, markdownHref } from '../site/paths'
+import { loadModuleAttributes } from './api/dify-attributes'
+import { inspectApiReference } from './api/extract'
 import { apiReferenceToMarkdown } from './api/markdown'
 import { expressionProgram, namedImportProgram, valueToEstree } from './estree'
+import { reportProblem } from './problems'
+import { highlightApiPart } from './syntax-tokens'
 
 type JsxElement = MdxJsxFlowElement | MdxJsxTextElement
 
@@ -24,8 +27,24 @@ const componentTemplate = ['Usage guidelines', 'Anatomy', 'Examples', 'Keyboard'
 
 const optionalTemplateSections = new Set(['Keyboard'])
 
+const alertTypes = {
+  NOTE: 'note',
+  TIP: 'tip',
+  IMPORTANT: 'note',
+  WARNING: 'warning',
+  CAUTION: 'danger',
+} as const
+
 function isAuthoredComponent(name: string): name is keyof typeof authoredComponents {
   return Object.hasOwn(authoredComponents, name)
+}
+
+function isFoundationBlock(name: string): name is keyof typeof foundationBlocks {
+  return Object.hasOwn(foundationBlocks, name)
+}
+
+function isAlertType(value: string): value is keyof typeof alertTypes {
+  return Object.hasOwn(alertTypes, value)
 }
 
 function readStringAttributes(node: JsxElement, file: VFile) {
@@ -50,7 +69,8 @@ function checkComponentTemplate(tree: Root, file: VFile) {
     (section) => !optionalTemplateSections.has(section) || sections.includes(section),
   )
   if (sections.join('\n') !== expected.join('\n')) {
-    file.fail(
+    reportProblem(
+      file,
       `Component pages use the sections ${componentTemplate.join(', ')} (Keyboard is optional); found ${sections.join(', ') || 'none'}`,
     )
   }
@@ -58,7 +78,8 @@ function checkComponentTemplate(tree: Root, file: VFile) {
   const hero = tree.children.findIndex(
     (node) => node.type === 'mdxJsxFlowElement' && node.name === 'Demo',
   )
-  if (hero === -1 || hero > firstSection) file.fail('Component pages start with a hero <Demo>')
+  if (hero === -1 || hero > firstSection)
+    reportProblem(file, 'Component pages start with a hero <Demo>')
 }
 
 function readDemoExport(source: string, file: VFile, demoPath: string) {
@@ -100,8 +121,14 @@ function renderDemo(
   local: string,
   file: VFile,
 ): RootContent {
+  const demoFile = { name: path.basename(src), lines: source.split('\n').length }
   node.attributes.push(
     expressionAttribute('component', local, expressionProgram({ type: 'Identifier', name: local })),
+    expressionAttribute(
+      'file',
+      JSON.stringify(demoFile),
+      expressionProgram(valueToEstree(demoFile)),
+    ),
   )
   node.children = [
     { type: 'code', lang: 'tsx', meta: `title="${path.basename(src)}"`, value: source },
@@ -114,7 +141,7 @@ function renderDemo(
   }
 }
 
-function renderApiReference(node: MdxJsxFlowElement, parts: ApiPart[]) {
+function renderApiReference(node: MdxJsxFlowElement, parts: ApiPartView[]) {
   node.children = parts.flatMap((part): MdxJsxFlowElement['children'] => [
     { type: 'heading', depth: 3, children: [{ type: 'text', value: part.name }] },
     {
@@ -128,14 +155,123 @@ function renderApiReference(node: MdxJsxFlowElement, parts: ApiPart[]) {
   ])
 }
 
+function isInternalTarget(contentDir: string, href: string) {
+  if (isKnownInternalHref(href)) return true
+  const [pathname = ''] = href.split('#')
+  const match = /^\/([a-z0-9-]+)\/([a-z0-9-]+)(?:\.md)?$/.exec(pathname)
+  return (
+    match !== null &&
+    fs.existsSync(path.join(contentDir, match[1] ?? '', match[2] ?? '', 'page.mdx'))
+  )
+}
+
+function sourceOf(file: VFile, node: RootContent | PhrasingContent) {
+  return String(file.value).slice(node.position?.start.offset, node.position?.end.offset)
+}
+
+function readAlert(node: Blockquote) {
+  const [first] = node.children
+  if (first?.type !== 'paragraph') return null
+  const [head] = first.children
+  if (head?.type !== 'text') return null
+  const match = /^\[!([A-Z]+)\][ \t]*(?:\n|$)/.exec(head.value)
+  const marker = match?.[1]
+  if (!match || !marker || !isAlertType(marker)) return null
+  return { type: alertTypes[marker], length: match[0].length }
+}
+
+function renderAlerts(tree: Root, file: VFile, output: RemarkDocsOptions['output']) {
+  tree.children = tree.children.map((node): RootContent => {
+    if (node.type !== 'blockquote') return node
+    const alert = readAlert(node)
+    if (!alert) return node
+    if (output === 'markdown') {
+      replaceSource(file, node, sourceOf(file, node))
+      return node
+    }
+    const [first, ...rest] = node.children
+    const children = [...rest]
+    if (first?.type === 'paragraph') {
+      const [head, ...inline] = first.children
+      const remainder = head?.type === 'text' ? head.value.slice(alert.length) : ''
+      const paragraphChildren: PhrasingContent[] = remainder
+        ? [{ type: 'text', value: remainder }, ...inline]
+        : inline
+      if (paragraphChildren.length > 0)
+        children.unshift({ type: 'paragraph', children: paragraphChildren })
+    }
+    return {
+      type: 'mdxJsxFlowElement',
+      name: 'Callout',
+      attributes: [{ type: 'mdxJsxAttribute', name: 'type', value: alert.type }],
+      children,
+    }
+  })
+}
+
+function readKeyCombos(cell: PhrasingContent[]) {
+  const combos: string[][] = [[]]
+  for (const child of cell) {
+    if (child.type === 'inlineCode') {
+      combos.at(-1)?.push(child.value)
+      continue
+    }
+    if (child.type !== 'text') return null
+    const separator = child.value.trim()
+    if (separator === '+') continue
+    if (separator !== ',' && separator !== 'or' && separator !== ', or') return null
+    combos.push([])
+  }
+  return combos.every((combo) => combo.length > 0) ? combos : null
+}
+
+function renderKeyboardTable(table: Table) {
+  for (const row of table.children.slice(1)) {
+    const [cell] = row.children
+    const combos = cell ? readKeyCombos(cell.children) : null
+    if (!cell || !combos) continue
+    cell.children = [
+      {
+        type: 'mdxJsxTextElement',
+        name: 'KeyboardKeys',
+        attributes: [
+          expressionAttribute(
+            'combos',
+            JSON.stringify(combos),
+            expressionProgram(valueToEstree(combos)),
+          ),
+        ],
+        children: [],
+      },
+    ]
+  }
+}
+
+function renderKeyboardSection(tree: Root) {
+  const start = tree.children.findIndex(
+    (node) => node.type === 'heading' && node.depth === 2 && headingText(node) === 'Keyboard',
+  )
+  if (start === -1) return
+  for (const node of tree.children.slice(start + 1)) {
+    if (node.type === 'heading' && node.depth <= 2) break
+    if (node.type === 'table') renderKeyboardTable(node)
+  }
+}
+
+function rewriteMarkdownLinks(tree: Root, file: VFile) {
+  visit(tree, 'link', (node: Link) => {
+    const href = markdownHref(node.url)
+    if (href === node.url) return
+    replaceSource(file, node, sourceOf(file, node).replace(node.url, href))
+  })
+}
+
 function remarkDocs({ contentDir, output }: RemarkDocsOptions) {
   return async function transform(tree: Root, file: VFile) {
     const relative = path.relative(contentDir, file.path).split(path.sep)
     const [section, slug, fileName] = relative
     if (relative.length !== 3 || fileName !== 'page.mdx' || !section || !slug)
       file.fail('Content pages live at content/<section>/<slug>/page.mdx')
-    if (!findNavigationEntry(section, slug))
-      file.fail(`${section}/${slug} is missing from src/site/navigation.ts`)
 
     visit(tree, (node, _index, parent) => {
       if (node.type === 'mdxjsEsm')
@@ -145,17 +281,24 @@ function remarkDocs({ contentDir, output }: RemarkDocsOptions) {
         )
       if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression')
         file.fail('MDX pages do not use JavaScript expressions', node)
-      if (node.type === 'link' && node.url.startsWith('/') && !isKnownInternalHref(node.url))
-        file.fail(`Broken internal link ${node.url}`, node)
+      if (
+        node.type === 'link' &&
+        node.url.startsWith('/') &&
+        !isInternalTarget(contentDir, node.url)
+      )
+        reportProblem(file, `Broken internal link ${node.url}`, node)
       if (node.type === 'link' && /^\.\.?\//.test(node.url))
         file.fail(`Use an absolute site path instead of ${node.url}`, node)
       if (node.type !== 'mdxJsxFlowElement' && node.type !== 'mdxJsxTextElement') return
       const name = node.name ?? ''
-      if (!isAuthoredComponent(name))
+      if (!isAuthoredComponent(name) && !isFoundationBlock(name))
         file.fail(`<${name || 'fragment'}> is not a documentation component`, node)
       if (node.type === 'mdxJsxTextElement' || parent !== tree)
         file.fail(`<${name}> must be a top-level block`, node)
-      const result = authoredComponents[name].safeParse(readStringAttributes(node, file))
+      const schema = isAuthoredComponent(name)
+        ? authoredComponents[name]
+        : foundationBlocks[name].attributes
+      const result = schema.safeParse(readStringAttributes(node, file))
       if (!result.success)
         file.fail(
           `<${name}>: ${result.error.issues.map((issue) => `${issue.path.join('.') || 'props'} ${issue.message}`).join('; ')}`,
@@ -171,16 +314,42 @@ function remarkDocs({ contentDir, output }: RemarkDocsOptions) {
       const attributes = readStringAttributes(node, file)
       if (node.name === 'Demo' && attributes.src) {
         const source = readDemoSource(node, attributes.src, file)
+        file.data._compiler?.addDependency(path.resolve(path.dirname(file.path), attributes.src))
         replaceSource(file, node, demoMarkdown(source, attributes.src))
         if (output === 'page')
           imports.push(renderDemo(node, attributes.src, source, `DocsDemo${imports.length}`, file))
       }
       if (node.name === 'ApiReference' && attributes.module) {
-        const parts = await extractApiReference(attributes.module)
+        const pageAttributes = await loadModuleAttributes(path.dirname(file.path))
+        const { parts, problems, dependencies } = await inspectApiReference(
+          attributes.module,
+          pageAttributes.attributes,
+        )
+        for (const dependency of dependencies) file.data._compiler?.addDependency(dependency)
+        if (pageAttributes.file) file.data._compiler?.addDependency(pageAttributes.file)
+        for (const problem of problems) reportProblem(file, problem, node)
         replaceSource(file, node, apiReferenceToMarkdown(parts))
-        if (output === 'page') renderApiReference(node, parts)
+        if (output === 'page')
+          renderApiReference(node, await Promise.all(parts.map(highlightApiPart)))
       }
     }
+    for (const node of tree.children) {
+      if (node.type !== 'mdxJsxFlowElement') continue
+      const name = node.name ?? ''
+      if (!isFoundationBlock(name)) continue
+      const block = foundationBlocks[name]
+      const { props, markdown } = block.expand(
+        block.attributes.parse(readStringAttributes(node, file)),
+      )
+      replaceSource(file, node, markdown)
+      if (output === 'page')
+        node.attributes = Object.entries<JsonValue>(props).map(([key, value]) =>
+          expressionAttribute(key, JSON.stringify(value), expressionProgram(valueToEstree(value))),
+        )
+    }
+    renderAlerts(tree, file, output)
+    if (output === 'page') renderKeyboardSection(tree)
+    else rewriteMarkdownLinks(tree, file)
     tree.children.unshift(...imports)
   }
 }

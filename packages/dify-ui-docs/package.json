@@ -36,14 +36,18 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "axe-core": "catalog:",
     "fumadocs-typescript": "catalog:",
     "mdast-util-mdx": "catalog:",
+    "playwright": "catalog:",
     "tailwindcss": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:ts71",
     "unist-util-visit": "catalog:",
     "vfile": "catalog:",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "vitest-browser-react": "catalog:"
   }
 }

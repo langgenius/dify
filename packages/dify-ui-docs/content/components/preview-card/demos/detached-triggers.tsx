@@ -30,7 +30,7 @@ export function PreviewCardDetachedTriggersDemo() {
   const [handle] = React.useState(() => createPreviewCardHandle<DocumentPreview>())
 
   return (
-    <>
+    <React.Fragment>
       <p className="max-w-md system-sm-regular text-text-secondary">
         The answer cites{' '}
         <PreviewCardTrigger
@@ -61,6 +61,6 @@ export function PreviewCardDetachedTriggersDemo() {
           </PreviewCardContent>
         )}
       </PreviewCard>
-    </>
+    </React.Fragment>
   )
 }

@@ -17,6 +17,7 @@ export const docs = defineDocs({
   docs: {
     files: ['**/page.mdx'],
     schema: frontmatter,
+    async: true,
   },
 })
 

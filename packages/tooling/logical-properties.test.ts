@@ -44,10 +44,14 @@ function fixture() {
   }
 }
 
-it('enforces logical classes in both Web and Dify UI without the canonical-class flag', () => {
+it('enforces logical classes in Web, Dify UI, and its docs without the canonical-class flag', () => {
   const test = fixture()
   try {
-    for (const file of ['web/example.tsx', 'packages/dify-ui/src/example.tsx']) {
+    for (const file of [
+      'web/example.tsx',
+      'packages/dify-ui/src/example.tsx',
+      'packages/dify-ui-docs/src/example.tsx',
+    ]) {
       const result = test.lint('<div className="pl-2 text-right rounded-tl-md" />', file)
       expect(result.status).toBe(1)
       expect(result.output).toContain('enforce-logical-properties')

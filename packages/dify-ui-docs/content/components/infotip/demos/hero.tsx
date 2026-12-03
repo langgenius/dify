@@ -1,8 +1,8 @@
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useId } from 'react'
+import * as React from 'react'
 
 export function InfotipHeroDemo() {
-  const labelId = useId()
+  const labelId = React.useId()
 
   return (
     <div className="flex items-center gap-1 system-sm-medium text-text-secondary">

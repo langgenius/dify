@@ -51,3 +51,5 @@ function namedImportProgram(source: string, imported: string, local: string): Pr
 }
 
 export { expressionProgram, namedImportProgram, valueToEstree }
+
+export type { JsonValue }

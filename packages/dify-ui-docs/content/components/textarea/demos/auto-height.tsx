@@ -1,9 +1,9 @@
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useState } from 'react'
+import * as React from 'react'
 
 export function TextareaAutoHeightDemo() {
-  const [prompt, setPrompt] = useState(
+  const [prompt, setPrompt] = React.useState(
     'You are a friendly assistant for Dify Cloud billing questions.',
   )
 

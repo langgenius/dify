@@ -5,6 +5,7 @@ import {
   TimePickerTrigger,
   TimePickerValue,
 } from '@langgenius/dify-ui/time-picker'
+import * as React from 'react'
 
 export function TimePickerStep24HourDemo() {
   return (
@@ -14,9 +15,9 @@ export function TimePickerStep24HourDemo() {
         <TimePickerTrigger className="w-40">
           <TimePickerValue>
             {(value) => (
-              <>
+              <React.Fragment>
                 {value} <span className="text-text-tertiary">UTC</span>
-              </>
+              </React.Fragment>
             )}
           </TimePickerValue>
         </TimePickerTrigger>

@@ -3,6 +3,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 import { fumadocsMdx } from 'fumadocs-mdx/vite'
 import { defineConfig } from 'vite-plus'
+import { playwright } from 'vite-plus/test/browser-playwright'
 import { docsChecks } from './src/pipeline/vite-plugin'
 import { prerenderPaths } from './src/site/paths'
 
@@ -46,6 +47,25 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include: ['src/**/__tests__/**/*.spec.ts'],
+        },
+      },
+      {
+        extends: false,
+        plugins: [tailwindcss(), react()],
+        resolve: {
+          tsconfigPaths: true,
+        },
+        test: {
+          name: 'browser',
+          include: ['src/**/__tests__/**/*.spec.tsx'],
+          setupFiles: ['./vitest.setup.ts'],
+          browser: {
+            enabled: true,
+            provider: playwright(process.env.CI ? {} : { launchOptions: { channel: 'chrome' } }),
+            instances: [{ browser: 'chromium' }],
+            headless: true,
+            screenshotFailures: false,
+          },
         },
       },
     ],

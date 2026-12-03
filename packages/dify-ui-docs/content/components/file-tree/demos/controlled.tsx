@@ -9,7 +9,7 @@ import {
   FileTreeLabel,
   FileTreeList,
 } from '@langgenius/dify-ui/file-tree'
-import { useId, useState } from 'react'
+import * as React from 'react'
 
 const folders = [
   { name: 'nodes', files: ['llm.json', 'knowledge-retrieval.json', 'code.json'] },
@@ -17,9 +17,9 @@ const folders = [
 ]
 
 export function FileTreeControlledDemo() {
-  const [openFolders, setOpenFolders] = useState<string[]>(['nodes'])
+  const [openFolders, setOpenFolders] = React.useState<string[]>(['nodes'])
   const allOpen = openFolders.length === folders.length
-  const titleId = useId()
+  const titleId = React.useId()
 
   return (
     <div className="flex w-80 flex-col rounded-xl border border-divider-subtle bg-background-default-subtle">

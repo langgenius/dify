@@ -1,5 +1,5 @@
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useId } from 'react'
+import * as React from 'react'
 
 const rows = [
   {
@@ -23,7 +23,7 @@ const rows = [
 ] as const
 
 function SizeRow({ size, topic, explanation, textClassName }: (typeof rows)[number]) {
-  const labelId = useId()
+  const labelId = React.useId()
 
   return (
     <div className={`flex items-center gap-1 text-text-secondary ${textClassName}`}>

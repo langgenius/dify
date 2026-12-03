@@ -4,7 +4,7 @@ export function AlertTypesDemo() {
   return (
     <div className="flex w-90 flex-col gap-3">
       <Alert type="info">
-        <AlertTitle>Web app settings apply to all environments.</AlertTitle>
+        <AlertTitle>Changes to this connection apply to every app that uses it.</AlertTitle>
       </Alert>
       <Alert type="success">
         <AlertTitle>The connection is ready.</AlertTitle>
@@ -12,8 +12,8 @@ export function AlertTypesDemo() {
       <Alert type="warning">
         <AlertTitle>This connection was updated by someone else.</AlertTitle>
       </Alert>
-      <Alert type="error">
-        <AlertTitle>Could not save the connection.</AlertTitle>
+      <Alert type="error" role="note">
+        <AlertTitle>The last sync of this connection failed.</AlertTitle>
       </Alert>
     </div>
   )

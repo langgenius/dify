@@ -11,19 +11,25 @@ import {
   DrawerTrigger,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
+import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-
-const settings = [
-  { label: 'Model', value: 'gpt-4.1' },
-  { label: 'Temperature', value: '0.7' },
-  { label: 'Max tokens', value: '4,096' },
-  { label: 'Response format', value: 'Streaming text' },
-]
+import {
+  NumberField,
+  NumberFieldControls,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+} from '@langgenius/dify-ui/number-field'
+import { Switch } from '@langgenius/dify-ui/switch'
 
 export function DrawerHeroDemo() {
   return (
     <Drawer swipeDirection="right">
-      <DrawerTrigger render={<Button />}>Model settings</DrawerTrigger>
+      <DrawerTrigger render={<Button />}>
+        <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
+        Model settings
+      </DrawerTrigger>
       <DrawerPortal>
         <DrawerBackdrop />
         <DrawerViewport>
@@ -46,17 +52,41 @@ export function DrawerHeroDemo() {
                   }
                 />
               </div>
-              <dl className="flex flex-1 flex-col gap-3 px-6 pb-6">
-                {settings.map((setting) => (
-                  <div
-                    key={setting.label}
-                    className="rounded-xl bg-background-section-burn px-3 py-2"
-                  >
-                    <dt className="system-xs-medium text-text-tertiary">{setting.label}</dt>
-                    <dd className="system-sm-medium text-text-secondary">{setting.value}</dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="flex flex-1 flex-col gap-5 px-6 pt-2 pb-6">
+                <Field name="temperature">
+                  <FieldLabel>Temperature</FieldLabel>
+                  <NumberField defaultValue={0.7} min={0} max={2} step={0.1}>
+                    <NumberFieldGroup>
+                      <NumberFieldInput />
+                      <NumberFieldControls>
+                        <NumberFieldIncrement />
+                        <NumberFieldDecrement />
+                      </NumberFieldControls>
+                    </NumberFieldGroup>
+                  </NumberField>
+                  <FieldDescription>Higher values make answers more varied.</FieldDescription>
+                </Field>
+                <Field name="maxTokens">
+                  <FieldLabel>Max tokens</FieldLabel>
+                  <NumberField defaultValue={4096} min={1} max={32768} step={256}>
+                    <NumberFieldGroup>
+                      <NumberFieldInput />
+                      <NumberFieldControls>
+                        <NumberFieldIncrement />
+                        <NumberFieldDecrement />
+                      </NumberFieldControls>
+                    </NumberFieldGroup>
+                  </NumberField>
+                  <FieldDescription>Caps the length of each response.</FieldDescription>
+                </Field>
+                <Field name="streaming">
+                  <FieldLabel className="flex w-full items-center justify-between gap-3">
+                    Stream responses
+                    <Switch defaultChecked />
+                  </FieldLabel>
+                  <FieldDescription>Show the answer as it is generated.</FieldDescription>
+                </Field>
+              </div>
               <div className="flex shrink-0 justify-end gap-2 border-t-[0.5px] border-divider-subtle px-6 py-4">
                 <DrawerClose render={<Button />}>Cancel</DrawerClose>
                 <DrawerClose render={<Button variant="primary" />}>Save</DrawerClose>

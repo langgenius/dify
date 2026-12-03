@@ -1,3 +1,18 @@
+@font-face {
+  font-family: 'Paper Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('/fonts/paper-mono.woff2') format('woff2');
+}
+
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial,
+    sans-serif;
+  --font-mono: 'Paper Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 :root {
   --docs-syntax-plain: var(--color-text-primary);
   --docs-syntax-punctuation: var(--color-text-secondary);
@@ -10,4 +25,70 @@
   --docs-syntax-constant: var(--color-util-colors-cyan-cyan-700);
   --docs-syntax-type: var(--color-util-colors-teal-teal-700);
   --docs-syntax-background: var(--color-background-section);
+}
+
+@utility docs-title {
+  font-size: 2rem;
+  line-height: 2.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+@utility docs-lead {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 400;
+}
+
+@utility docs-h2 {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
+}
+
+@utility docs-h3 {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+}
+
+@utility docs-h4 {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+@utility docs-body {
+  font-size: 1rem;
+  line-height: 1.625;
+  font-weight: 400;
+}
+
+@utility docs-small {
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+  font-weight: 400;
+}
+
+@utility docs-label {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+@utility docs-code {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  font-size-adjust: ch-width 0.606;
+  font-variation-settings: 'wght' 450;
+}
+
+@utility docs-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-size-adjust: ch-width 0.606;
+  font-variation-settings: 'wght' 450;
 }

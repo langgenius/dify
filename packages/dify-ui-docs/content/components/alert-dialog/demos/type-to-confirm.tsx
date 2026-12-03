@@ -23,7 +23,7 @@ function WorkspaceNameConfirmation() {
   const [value, setValue] = React.useState('')
 
   return (
-    <>
+    <React.Fragment>
       <AlertDialogBody>
         <Field name="confirmation">
           <FieldLabel>Type {workspaceName} to confirm</FieldLabel>
@@ -36,7 +36,7 @@ function WorkspaceNameConfirmation() {
           Delete workspace
         </AlertDialogConfirmButton>
       </AlertDialogFooter>
-    </>
+    </React.Fragment>
   )
 }
 

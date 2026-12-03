@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { extractApiReference } from '../extract'
+import { extractApiReference, inspectApiReference } from '../extract'
+import { apiReferenceToMarkdown } from '../markdown'
 
 describe('extractApiReference', { timeout: 60_000 }, () => {
   it('documents Dify props in full and folds inherited Base UI props', async () => {
@@ -13,8 +14,12 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
       part: 'Button',
       url: 'https://base-ui.com/react/components/button',
     })
-    expect(button?.inherited?.props).toEqual(expect.arrayContaining(['className', 'render']))
-    expect(button?.inherited?.props).not.toContain('onClick')
+    const inheritedNames = button?.inherited?.props.map((prop) => prop.name)
+    expect(inheritedNames).toEqual(expect.arrayContaining(['className', 'render']))
+    expect(inheritedNames).not.toContain('onClick')
+    expect(button?.inherited?.props.find((prop) => prop.name === 'nativeButton')?.type).toBe(
+      'boolean',
+    )
   })
 
   it('lists the branches of a discriminated union', async () => {
@@ -33,7 +38,7 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     const parts = await extractApiReference('dialog')
     const portal = parts.find((part) => part.name === 'DialogPortal')
     expect(portal?.inherited?.part).toBe('Dialog.Portal')
-    expect(portal?.inherited?.props).toContain('keepMounted')
+    expect(portal?.inherited?.props.map((prop) => prop.name)).toContain('keepMounted')
     const content = parts.find((part) => part.name === 'DialogContent')
     expect(content?.props.map((prop) => prop.name)).toEqual(['children', 'backdropProps'])
     expect(content?.inherited?.part).toBe('Dialog.Popup')
@@ -51,5 +56,35 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     const parts = await extractApiReference('dialog')
     const body = parts.find((part) => part.name === 'DialogBody')
     expect(body).toMatchObject({ props: [], inherited: null })
+  })
+
+  it('renders every part of a module with button-based parts to Markdown', async () => {
+    const parts = await extractApiReference('alert-dialog')
+    const markdown = apiReferenceToMarkdown(parts)
+    expect(markdown).not.toContain('undefined')
+    for (const part of parts) expect(markdown).toContain(`### ${part.name}`)
+  })
+
+  it('reports undocumented Dify attributes and merges registered ones', async () => {
+    const unregistered = await inspectApiReference('menu')
+    expect(unregistered.problems).toContain(
+      'menu: data-variant is defined in source but not documented; add it to dataAttributes in attributes.ts beside the page, list it under internal with a reason, or rename it to data-dify-*',
+    )
+    const variant = {
+      name: 'data-variant',
+      type: "'default' | 'destructive'",
+      description: 'The item variant.',
+    }
+    const registered = await inspectApiReference('menu', {
+      MenuItem: { dataAttributes: [variant] },
+      MenuLinkItem: { dataAttributes: [variant] },
+      MenuSubmenuTrigger: { dataAttributes: [variant] },
+    })
+    expect(registered.problems).toEqual([])
+    expect(
+      registered.parts
+        .find((part) => part.name === 'MenuItem')
+        ?.dataAttributes.map((attribute) => attribute.name),
+    ).toContain('data-variant')
   })
 })

@@ -1,16 +1,158 @@
-import type * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  ScrollArea,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
+import * as React from 'react'
+import { CopyButton } from './copy-button'
+import { insetFocusRingClassName } from './focus'
 
-type CodeBlockProps = React.ComponentProps<'pre'> & {
+const plainLanguages = new Set(['text', 'plaintext', 'txt'])
+
+const CodeBlockPreContext = React.createContext<React.RefObject<HTMLPreElement | null> | null>(null)
+
+const BareCodeContext = React.createContext<string | null>(null)
+
+const InsidePreContext = React.createContext(false)
+
+function readCode(pre: HTMLPreElement | null | undefined) {
+  return Promise.resolve(pre?.querySelector('code')?.textContent ?? pre?.textContent ?? '')
+}
+
+function selectCode(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.key.toLowerCase() !== 'a' || !(event.metaKey || event.ctrlKey) || event.altKey) return
+  const code = event.currentTarget.querySelector('pre')
+  if (!code) return
+  event.preventDefault()
+  window.getSelection()?.selectAllChildren(code)
+}
+
+type CodeBlockPreProps = React.ComponentProps<'pre'> & {
+  'data-language'?: string
+  label: string
+}
+
+function CodeBlockPre({ label, className, children, ...props }: CodeBlockPreProps) {
+  const contextRef = React.use(CodeBlockPreContext)
+  return (
+    <ScrollArea className="min-w-0 rounded-[inherit] [[data-code-header]~&]:rounded-t-none">
+      <ScrollAreaViewport
+        role="group"
+        aria-label={label}
+        onKeyDown={selectCode}
+        className={cn('data-has-overflow-x:overscroll-x-contain', insetFocusRingClassName)}
+      >
+        <pre
+          ref={contextRef}
+          {...props}
+          tabIndex={undefined}
+          className={cn(
+            'docs-code w-max min-w-full px-4 py-3 text-(--docs-syntax-plain)',
+            '[&_span]:text-(--shiki-docs)',
+            '[&>code]:grid',
+            '[&_.line]:-mx-4 [&_.line]:min-h-lh [&_.line]:px-4',
+            '[&_.highlighted]:bg-state-accent-active [&_.highlighted]:shadow-[inset_2px_0_0_var(--color-state-accent-solid)]',
+            '[&_.highlighted-word]:rounded-sm [&_.highlighted-word]:bg-state-accent-hover [&_.highlighted-word]:px-0.5',
+            className,
+          )}
+        >
+          <InsidePreContext value>{children}</InsidePreContext>
+        </pre>
+      </ScrollAreaViewport>
+      <ScrollAreaScrollbar orientation="horizontal" className="px-2">
+        <ScrollAreaThumb />
+      </ScrollAreaScrollbar>
+    </ScrollArea>
+  )
+}
+
+function CodeBlockHeader({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div
+      data-code-header=""
+      className={cn(
+        'flex h-10 items-center justify-between gap-2 border-b border-divider-subtle ps-4 pe-2',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+type CodeBlockTitleProps = React.ComponentProps<'figcaption'> & {
+  language?: boolean
+}
+
+function CodeBlockTitle({ className, language = false, ...props }: CodeBlockTitleProps) {
+  return (
+    <figcaption
+      className={cn(
+        'min-w-0 truncate text-text-tertiary',
+        language ? 'docs-label normal-case' : 'docs-small',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+function CodeBlockCopyButton({ className }: { className?: string }) {
+  const preRef = React.use(CodeBlockPreContext)
+  return (
+    <CopyButton
+      text={() => readCode(preRef?.current)}
+      aria-label="Copy code"
+      className={className}
+    />
+  )
+}
+
+type CodeBlockProps = Omit<CodeBlockPreProps, 'label'> & {
   title?: string
 }
 
 function CodeBlock({ title, ...props }: CodeBlockProps) {
+  const preRef = React.useRef<HTMLPreElement>(null)
+  const bareLabel = React.use(BareCodeContext)
+  if (bareLabel !== null)
+    return (
+      <CodeBlockPre
+        {...props}
+        label={bareLabel}
+        className={cn('bg-transparent', props.className)}
+      />
+    )
+  const language = props['data-language']
+  const label = title ?? (language && !plainLanguages.has(language) ? language : undefined)
   return (
-    <figure className="docs-code-block">
-      {title && <figcaption>{title}</figcaption>}
-      <pre {...props} />
-    </figure>
+    <CodeBlockPreContext value={preRef}>
+      <figure
+        data-block=""
+        className="group/code relative min-w-0 rounded-xl border border-divider-regular bg-background-section"
+      >
+        {label ? (
+          <CodeBlockHeader>
+            <CodeBlockTitle language={title === undefined}>{label}</CodeBlockTitle>
+            <CodeBlockCopyButton />
+          </CodeBlockHeader>
+        ) : (
+          <CodeBlockCopyButton className="absolute end-2.5 top-3 z-10 bg-background-section transition-opacity duration-150 motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-focus-within/code:opacity-100 pointer-fine:group-hover/code:opacity-100 pointer-fine:data-copied:opacity-100 pointer-fine:data-popup-open:opacity-100" />
+        )}
+        <CodeBlockPre {...props} label={label ?? 'Code'} />
+      </figure>
+    </CodeBlockPreContext>
   )
 }
 
-export { CodeBlock }
+export {
+  BareCodeContext,
+  CodeBlock,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockPre,
+  CodeBlockTitle,
+  InsidePreContext,
+  readCode,
+}

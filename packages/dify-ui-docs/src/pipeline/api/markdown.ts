@@ -56,7 +56,7 @@ function apiPartToMarkdown(part: ApiPart) {
   }
   if (part.inherited) {
     blocks.push(
-      `Inherits ${part.inherited.props.map(code).join(', ')} from [Base UI ${part.inherited.part}](${part.inherited.url}).`,
+      `Inherits ${part.inherited.props.map((prop) => code(prop.name)).join(', ')} from [Base UI ${part.inherited.part}](${part.inherited.url}).`,
     )
   }
   if (part.props.length === 0 && !part.inherited)

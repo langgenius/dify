@@ -1,72 +1,313 @@
 import type { TOCItemType } from 'fumadocs-core/toc'
-import type * as React from 'react'
-import { Link } from '@tanstack/react-router'
-import { navigation } from '../site/navigation'
+import type { TocEntry } from './toc'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  createDrawerHandle,
+  Drawer,
+  DrawerBackdrop,
+  DrawerClose,
+  DrawerContent,
+  DrawerPopup,
+  DrawerPortal,
+  DrawerTitle,
+  DrawerTrigger,
+  DrawerViewport,
+} from '@langgenius/dify-ui/drawer'
+import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@langgenius/dify-ui/tooltip'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { Link, useRouter, useRouterState } from '@tanstack/react-router'
+import * as React from 'react'
+import { githubTree } from '../site/links'
+import { findNavigationEntry, navigation } from '../site/navigation'
+import { pagePath } from '../site/paths'
+import { CopyToastProvider } from './copy-button'
+import { focusRingClassName } from './focus'
+import { PageHeaderBar, PageNav } from './page-chrome'
+import { SearchDialog, SearchTrigger } from './search'
+import { SideNav, SideNavItem, SideNavLabel, SideNavList, SideNavSection } from './side-nav'
 import { ThemeToggle } from './theme-toggle'
 import { Toc } from './toc'
 
-function SideNav() {
+const mobileNavHandle = createDrawerHandle()
+
+function DifyLogo({ className }: { className?: string }) {
   return (
-    <nav aria-label="Documentation" className="docs-sidenav">
-      {navigation
-        .filter((section) => section.pages.length > 0)
-        .map((section) => (
-          <section key={section.id} aria-labelledby={`nav-${section.id}`}>
-            <h2 id={`nav-${section.id}`}>{section.title}</h2>
-            <ul>
-              {section.pages.map((page) => (
-                <li key={page.slug}>
-                  <Link to="/$section/$slug" params={{ section: section.id, slug: page.slug }}>
-                    {page.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-    </nav>
+    <svg aria-hidden="true" viewBox="0 0 48 22" className={className}>
+      <path
+        className="fill-dify-logo-blue"
+        d="M21.2 3.735c1.363 0 1.867-.836 1.867-1.867S22.562.002 21.2.002c-1.362 0-1.866.835-1.866 1.866 0 1.031.504 1.867 1.866 1.867ZM27.734 4.134v1.2h-3.067v2.668h3.067v6.667h-5.067V5.336H16v2.667h3.734v6.667h-4.4v2.667h20v-2.667h-4.667V8.003h4.667V5.336h-4.667V2.669h4.667V.002h-3.467a4.133 4.133 0 0 0-4.133 4.133Z"
+      />
+      <path
+        className="fill-dify-logo-black"
+        d="M5.667.001H0v17.333h5.667c7 0 9-4 9-8.667S12.667 0 5.667 0Zm.067 14.667H3.2v-12h2.534c4.024 0 5.733 1.976 5.733 6s-1.709 6-5.733 6ZM44.834 5.335l-2.667 8.667-2.667-8.667h-3.167l3.868 11.212c.403 1.167-.278 2.121-1.512 2.121h-1.356v2.667h1.993a4.133 4.133 0 0 0 3.889-2.734L48 5.335h-3.166Z"
+      />
+    </svg>
+  )
+}
+
+function SiteLogo() {
+  const isHome = useRouterState({ select: (state) => state.location.pathname === '/' })
+  return (
+    <Link
+      to="/"
+      aria-current={isHome ? 'page' : undefined}
+      aria-label="Dify UI home"
+      className={cn('-mx-1.5 flex h-8 items-center rounded-lg px-1.5', focusRingClassName)}
+    >
+      <span
+        aria-hidden="true"
+        className="text-[1.0625rem] leading-none font-medium whitespace-nowrap text-text-secondary"
+      >
+        <DifyLogo className="inline-block h-5.5 w-12 align-[-0.292rem]" />
+        <span className="mx-2.5 inline-block h-4 w-px bg-divider-deep align-[0.042rem]" />
+        UI
+      </span>
+    </Link>
+  )
+}
+
+function DocsNavigation({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  return navigation
+    .filter((section) => section.pages.length > 0)
+    .map((section) => (
+      <SideNavSection key={section.id}>
+        <SideNavLabel>{section.title}</SideNavLabel>
+        <SideNavList>
+          {section.pages.map((page) => {
+            const path = pagePath({ section: section.id, slug: page.slug })
+            return (
+              <SideNavItem
+                key={page.slug}
+                section={section.id}
+                slug={page.slug}
+                current={pathname === path}
+                onClick={onNavigate}
+              >
+                {page.title}
+              </SideNavItem>
+            )
+          })}
+        </SideNavList>
+      </SideNavSection>
+    ))
+}
+
+function MobileNav() {
+  const closedByNavigation = React.useRef(false)
+  const wide = useMediaQuery('(min-width: 64rem)', {})
+
+  React.useEffect(() => {
+    if (wide) mobileNavHandle.close()
+  }, [wide])
+
+  return (
+    <Drawer
+      swipeDirection="left"
+      handle={mobileNavHandle}
+      onOpenChange={(open) => {
+        if (open) closedByNavigation.current = false
+      }}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DrawerTrigger
+              handle={mobileNavHandle}
+              render={
+                <IconButton size="lg" aria-label="Open navigation">
+                  <span aria-hidden="true" className="i-ri-menu-line size-5" />
+                </IconButton>
+              }
+            />
+          }
+        />
+        <TooltipContent>Navigation</TooltipContent>
+      </Tooltip>
+      <DrawerPortal>
+        <DrawerBackdrop />
+        <DrawerViewport>
+          <DrawerPopup
+            className="w-80"
+            initialFocus={() =>
+              document.querySelector<HTMLElement>('[data-mobile-nav] a[aria-current="page"]') ??
+              true
+            }
+            finalFocus={() => !closedByNavigation.current}
+          >
+            <div className="flex h-14 shrink-0 items-center justify-between ps-5 pe-3">
+              <DrawerTitle className="system-md-semibold text-text-primary">Dify UI</DrawerTitle>
+              <DrawerClose
+                render={
+                  <IconButton size="lg" aria-label="Close navigation">
+                    <span aria-hidden="true" className="i-ri-close-line size-5" />
+                  </IconButton>
+                }
+              />
+            </div>
+            <DrawerContent data-mobile-nav="" className="overflow-hidden">
+              <SideNav aria-label="Documentation" className="h-full">
+                <DocsNavigation
+                  onNavigate={() => {
+                    closedByNavigation.current = true
+                    mobileNavHandle.close()
+                  }}
+                />
+              </SideNav>
+            </DrawerContent>
+          </DrawerPopup>
+        </DrawerViewport>
+      </DrawerPortal>
+    </Drawer>
+  )
+}
+
+function SiteHeader() {
+  return (
+    <header className="fixed inset-x-0 top-0 z-1 flex h-14 items-center gap-2 border-b border-divider-subtle bg-background-default/90 px-4 backdrop-blur-sm lg:px-6">
+      <div className="lg:hidden">
+        <MobileNav />
+      </div>
+      <div className="lg:w-[calc(16rem-1.5rem)]">
+        <SiteLogo />
+      </div>
+      <div className="flex-1" />
+      <div className="lg:hidden">
+        <SearchTrigger variant="icon" />
+      </div>
+      <div className="max-lg:hidden">
+        <SearchTrigger variant="field" />
+      </div>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <a
+              href={githubTree}
+              aria-label="GitHub repository"
+              className={cn(iconButtonVariants({ size: 'lg' }), 'max-lg:hidden')}
+            />
+          }
+        >
+          <span aria-hidden="true" className="i-ri-github-fill size-5" />
+        </TooltipTrigger>
+        <TooltipContent>GitHub</TooltipContent>
+      </Tooltip>
+      <ThemeToggle />
+    </header>
+  )
+}
+
+function useRouteFocus() {
+  const router = useRouter()
+  React.useEffect(
+    () =>
+      router.subscribe('onResolved', ({ fromLocation, toLocation, pathChanged }) => {
+        if (!fromLocation || !pathChanged || fromLocation.pathname === toLocation.pathname) return
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>('#main h1')?.focus({ preventScroll: true })
+        })
+      }),
+    [router],
   )
 }
 
 function DocsShell({ children }: { children: React.ReactNode }) {
+  useRouteFocus()
   return (
-    <div className="docs-shell">
-      <a href="#main" className="docs-skip-link">
-        Skip to content
-      </a>
-      <header className="docs-header">
-        <Link to="/">Dify UI</Link>
-        <ThemeToggle />
-      </header>
-      <SideNav />
-      <main id="main" tabIndex={-1}>
+    <TooltipProvider>
+      <CopyToastProvider>
+        <a
+          href="#main"
+          className={cn(
+            'docs-small sr-only rounded-lg bg-components-button-primary-bg px-3 py-1.5 font-medium text-components-button-primary-text focus:not-sr-only focus:fixed focus:start-4 focus:top-3 focus:z-2',
+            focusRingClassName,
+          )}
+        >
+          Skip to content
+        </a>
+        <SiteHeader />
+        <SideNav
+          aria-label="Documentation"
+          className="fixed start-0 top-14 bottom-0 w-64 border-e border-divider-subtle max-lg:hidden"
+        >
+          <DocsNavigation />
+        </SideNav>
+        <div className="pt-14 lg:ps-64">{children}</div>
+        <SearchDialog />
+      </CopyToastProvider>
+    </TooltipProvider>
+  )
+}
+
+type DocsMainProps = {
+  toc?: TocEntry[]
+  children: React.ReactNode
+}
+
+function DocsMain({ toc = [], children }: DocsMainProps) {
+  return (
+    <div className="px-4 sm:px-8 lg:px-10 xl:grid xl:grid-cols-[minmax(0,38rem)_13.5rem] xl:justify-center xl:gap-12 xl:px-12">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto max-w-[38rem] min-w-0 outline-hidden xl:mx-0"
+      >
         {children}
       </main>
+      {toc.length >= 2 && (
+        <div className="max-xl:hidden">
+          <Toc entries={toc} className="fixed top-14 bottom-0 w-54 pt-12 pb-6" />
+        </div>
+      )}
     </div>
   )
 }
 
-function DocsArticle({
-  title,
-  description,
-  toc,
-  children,
-}: {
+function tocEntries(items: readonly TOCItemType[]): TocEntry[] {
+  return items.flatMap((item) =>
+    (item.depth === 2 || item.depth === 3) && item.url.startsWith('#')
+      ? [{ id: decodeURIComponent(item.url.slice(1)), title: item.title, depth: item.depth }]
+      : [],
+  )
+}
+
+function useCurrentEntry() {
+  return useRouterState({
+    select: (state) => {
+      const [, section = '', slug = ''] = state.location.pathname.split('/')
+      return findNavigationEntry(section, slug)
+    },
+  })
+}
+
+type DocsArticleProps = {
   title: string
-  description: string
-  toc: TOCItemType[]
+  description?: string
+  toc?: readonly TOCItemType[]
   children: React.ReactNode
-}) {
+}
+
+function DocsArticle({ title, description, toc = [], children }: DocsArticleProps) {
+  const entry = useCurrentEntry()
   return (
-    <div className="docs-article-grid">
-      <article className="docs-prose">
-        <h1>{title}</h1>
-        <p className="docs-lead">{description}</p>
+    <DocsMain toc={tocEntries(toc)}>
+      <article className="docs-prose pt-8 pb-24 lg:pt-10">
+        {entry && <PageHeaderBar entry={entry} />}
+        <h1 tabIndex={-1} className="docs-title text-text-primary outline-hidden">
+          {title}
+        </h1>
+        {description && <p className="docs-lead mt-2 mb-8 text-text-tertiary">{description}</p>}
         {children}
+        {entry && <PageNav entry={entry} />}
       </article>
-      <Toc items={toc} />
-    </div>
+    </DocsMain>
   )
 }
 
-export { DocsArticle, DocsShell }
+export { DocsArticle, DocsMain, DocsShell }

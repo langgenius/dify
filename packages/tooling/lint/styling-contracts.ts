@@ -21,7 +21,7 @@ const focusIndicatorOverrides = [
   '*:focus*:inset-ring-*',
 ]
 
-/** Styling contract rules protecting shared `@langgenius/dify-ui` and `TextLink` primitives in `web/`. */
+/** Styling contract rules protecting shared `@langgenius/dify-ui` and `TextLink` primitives in Web and the Dify UI docs. */
 export const stylingContractRules = {
   'shadcn/no-restyle': [
     'error',
@@ -272,6 +272,7 @@ const tailwindCanonicalClassesOverride = {
   files: [
     'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
   ],
   rules: {
     'better-tailwindcss/enforce-canonical-classes': [
@@ -289,6 +290,7 @@ const tailwindLogicalPropertiesOverride = {
   files: [
     'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
   ],
   rules: {
     'better-tailwindcss/enforce-logical-properties': [
@@ -310,7 +312,7 @@ const tailwindLogicalPropertiesOverride = {
   },
 } satisfies OxlintOverride
 
-/** Tailwind CSS overrides applied to `web/` and `packages/dify-ui/`. */
+/** Tailwind CSS overrides applied to Web, Dify UI, and its docs. */
 export const tailwindOverrides = [
   ...(enableTailwindCanonicalClasses ? [tailwindCanonicalClassesOverride] : []),
   tailwindLogicalPropertiesOverride,

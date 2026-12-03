@@ -57,13 +57,13 @@ toast.success('Workflow published', { description: 'The new version is live.' })
 
 ### Promise
 
-`toast.promise` shows a loading toast and updates the same card to success or error when the promise settles. Each state takes a title string or an options object, and the result states can derive it from the resolved value or the error. It returns the original promise, so handle its rejection.
+`toast.promise` shows a loading toast and updates the same card to success or error when the promise settles. Each state takes a title string or an options object, and the result states can derive it from the resolved value or the error. It returns the original promise, so handle its rejection, and keep the trigger in `loading` until it settles so the action cannot start twice.
 
 <Demo src="./demos/promise.tsx" />
 
 ### Updating and dismissing
 
-Every call returns the toast ID. Pass it to `toast.update` to change the card in place, or to `toast.dismiss` to close it; `toast.dismiss()` without an ID closes every toast of the manager. A call with an existing `id` option also updates that card instead of adding another.
+Every call returns the toast ID. Pass it to `toast.update` to change the card in place, or to `toast.dismiss` to close it; `toast.dismiss()` without an ID closes every toast of the manager. A call with an existing `id` option also updates that card instead of adding another. The queued toast below uses `timeout: 0` and stays; the update passes a `timeout` so the finished card closes on its own.
 
 <Demo src="./demos/update.tsx" />
 

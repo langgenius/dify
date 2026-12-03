@@ -61,9 +61,9 @@ export function DateTimePickerTimeZoneDemo() {
           <DateTimePickerTrigger className="w-72">
             <DateTimePickerValue>
               {(value) => (
-                <>
+                <React.Fragment>
                   {value} <span className="text-text-tertiary">{zoneLabel}</span>
-                </>
+                </React.Fragment>
               )}
             </DateTimePickerValue>
           </DateTimePickerTrigger>

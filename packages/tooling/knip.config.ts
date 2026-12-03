@@ -47,8 +47,9 @@ const config: KnipConfig = {
       ignoreDependencies: ['@iconify-json/ri'],
     },
     'packages/dify-ui-docs': {
-      // Demos are imported by the MDX pages that reference them, which knip does not follow.
-      entry: ['content/**/demos/*.tsx'],
+      // Demos are imported by the MDX pages that reference them, and `attributes.ts` beside a page
+      // is loaded by the API reference pipeline at build time; knip follows neither.
+      entry: ['content/**/demos/*.tsx', 'content/**/attributes.ts'],
       // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/styles/icons.ts`.
       ignoreDependencies: ['@iconify-json/ri'],
     },

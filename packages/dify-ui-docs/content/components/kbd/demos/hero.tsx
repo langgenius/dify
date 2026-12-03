@@ -1,4 +1,5 @@
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import * as React from 'react'
 
 const shortcuts = [
   { action: 'Go to anything', keys: [{ symbol: '⌘', name: 'Command' }, { symbol: 'K' }] },
@@ -21,10 +22,10 @@ export function KbdHeroDemo() {
               {keys.map(({ symbol, name }) => (
                 <Kbd key={symbol}>
                   {name ? (
-                    <>
+                    <React.Fragment>
                       <span aria-hidden="true">{symbol}</span>
                       <span className="sr-only">{name}</span>
-                    </>
+                    </React.Fragment>
                   ) : (
                     symbol
                   )}

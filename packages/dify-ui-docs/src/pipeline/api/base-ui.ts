@@ -59,10 +59,62 @@ function baseUiPartLabel(part: BaseUiPart) {
   return partName ? `${componentName}.${partName}` : componentName
 }
 
+function headingSlug(text: string) {
+  return text
+    .replace(/\s*\\?\[(?:New|Preview)\]\s*$/, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s/g, '-')
+}
+
+type BaseUiDocsPage = {
+  url: string
+  partSlugs: ReadonlySet<string>
+}
+
+const docsPages = new Map<string, BaseUiDocsPage | null>()
+
+function readBaseUiDocsPage(component: string) {
+  if (docsPages.has(component)) return docsPages.get(component) ?? null
+  let page: BaseUiDocsPage | null = null
+  for (const section of ['components', 'utils']) {
+    const file = path.join(baseUiRoot, 'docs', 'react', section, `${component}.md`)
+    if (!fs.existsSync(file)) continue
+    const [, reference = ''] = fs.readFileSync(file, 'utf8').split(/^## API reference$/m)
+    page = {
+      url: `https://base-ui.com/react/${section}/${component}`,
+      partSlugs: new Set(
+        Array.from(reference.matchAll(/^### (.+)$/gm), ([, heading = '']) => headingSlug(heading)),
+      ),
+    }
+    break
+  }
+  docsPages.set(component, page)
+  return page
+}
+
 function baseUiPartUrl(part: BaseUiPart) {
-  const partName = part.name.slice(pascalCase(part.component).length)
-  const anchor = partName ? `#${partName.toLowerCase()}` : ''
-  return `https://base-ui.com/react/components/${part.component}${anchor}`
+  const page = readBaseUiDocsPage(part.component)
+  const url = page?.url ?? `https://base-ui.com/react/components/${part.component}`
+  const slug = headingSlug(part.name.slice(pascalCase(part.component).length))
+  return slug && page?.partSlugs.has(slug) ? `${url}#${slug}` : url
+}
+
+const baseUiComponents = fs
+  .readdirSync(baseUiRoot, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && /^[a-z][a-z-]*$/.test(entry.name))
+  .map((entry) => pascalCase(entry.name))
+
+const baseUiPartReference = new RegExp(
+  `\\b(${baseUiComponents.join('|')})\\.(Root|[A-Z][A-Za-z]*)\\b`,
+  'g',
+)
+
+function toDifyNames(text: string) {
+  return text.replace(baseUiPartReference, (_, component: string, part: string) =>
+    part === 'Root' ? component : `${component}${part}`,
+  )
 }
 
 function readDeclaration(part: BaseUiPart, suffix: string) {
@@ -86,9 +138,32 @@ function parseConstants(source: string): BaseUiConstant[] {
   })
 }
 
+function kebabCase(name: string) {
+  return name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+}
+
+function parseStateAttributes(source: string, stateName: string): BaseUiConstant[] {
+  const body = new RegExp(`export interface ${stateName} \\{([\\s\\S]*?)\\n\\}`).exec(source)?.[1]
+  if (!body) return []
+  const field = /\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*(\w+)\??:([^;]+);/g
+  return Array.from(body.matchAll(field)).flatMap(([, comment = '', name = '', type = '']) => {
+    const isBoolean = type.trim() === 'boolean'
+    if (!isBoolean && !/^'[^']*'(?:\s*\|\s*'[^']*')*$/.test(type.trim())) return []
+    return [
+      {
+        value: `data-${kebabCase(name)}`,
+        type: isBoolean ? null : type.trim(),
+        description: commentLines(comment).join('\n').trim(),
+      },
+    ]
+  })
+}
+
 function readBaseUiDataAttributes(part: BaseUiPart) {
   const source = readDeclaration(part, 'DataAttributes')
-  return source ? parseConstants(source) : []
+  if (source) return parseConstants(source)
+  const declaration = readDeclaration(part, '')
+  return declaration ? parseStateAttributes(declaration, `${part.name}State`) : []
 }
 
 function readBaseUiCssVariables(part: BaseUiPart) {
@@ -106,11 +181,14 @@ function readBaseUiDescription(part: BaseUiPart) {
 export {
   baseUiPartLabel,
   baseUiPartUrl,
+  headingSlug,
   parseConstants,
+  parseStateAttributes,
   readBaseUiCssVariables,
   readBaseUiDataAttributes,
   readBaseUiDescription,
   resolveBaseUiPart,
+  toDifyNames,
 }
 
 export type { BaseUiConstant, BaseUiPart }

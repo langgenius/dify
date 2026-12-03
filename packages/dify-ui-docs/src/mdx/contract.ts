@@ -1,6 +1,8 @@
 import type * as React from 'react'
-import type { ApiPart } from '../data/api-reference'
+import type { ApiPartView } from '../data/api-reference'
+import type { GeneratedBlockProps } from '../pipeline/generated-block'
 import { z } from 'zod'
+import { foundationBlocks } from '../pipeline/foundations/blocks'
 
 const authoredComponents = {
   Demo: z.strictObject({
@@ -11,14 +13,29 @@ const authoredComponents = {
   }),
 } as const
 
+type DemoFile = {
+  name: string
+  lines: number
+}
+
 type DemoProps = {
   src: string
   component: React.ComponentType
+  file: DemoFile
   children: React.ReactNode
 }
 
 type ApiPartProps = {
-  part: ApiPart
+  part: ApiPartView
+}
+
+type CalloutProps = {
+  type: 'note' | 'tip' | 'warning' | 'danger'
+  children: React.ReactNode
+}
+
+type KeyboardKeysProps = {
+  combos: string[][]
 }
 
 type ApiReferenceProps = {
@@ -26,12 +43,29 @@ type ApiReferenceProps = {
   children: React.ReactNode
 }
 
-type RenderedComponentProps = {
+type FoundationBlocks = typeof foundationBlocks
+
+type FoundationComponentProps = {
+  [Name in keyof FoundationBlocks]: GeneratedBlockProps<FoundationBlocks[Name]>
+}
+
+type RenderedComponentProps = FoundationComponentProps & {
   Demo: DemoProps
   ApiReference: ApiReferenceProps
   ApiPart: ApiPartProps
+  Callout: CalloutProps
+  KeyboardKeys: KeyboardKeysProps
 }
 
-export { authoredComponents }
+export { authoredComponents, foundationBlocks }
 
-export type { ApiPartProps, ApiReferenceProps, DemoProps, RenderedComponentProps }
+export type {
+  ApiPartProps,
+  ApiReferenceProps,
+  CalloutProps,
+  DemoFile,
+  DemoProps,
+  FoundationComponentProps,
+  KeyboardKeysProps,
+  RenderedComponentProps,
+}
