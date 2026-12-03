@@ -1302,6 +1302,7 @@ export type PostRagPipelinesByPipelineIdCustomizedPublishData = {
 
 export type PostRagPipelinesByPipelineIdCustomizedPublishErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 

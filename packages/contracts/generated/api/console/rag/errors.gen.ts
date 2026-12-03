@@ -56,7 +56,10 @@ export const post6Errors = {
   dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
 }
 
-export const post7Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
+export const post7Errors = {
+  dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
+  pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+}
 
 export const get6Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
 

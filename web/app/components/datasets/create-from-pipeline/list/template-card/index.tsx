@@ -2,16 +2,16 @@ import type { PipelineTemplate } from '@/models/pipeline'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
-import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
+import DSLConfirmModal from '@/features/dsl-import/version-confirmation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
+import { usePipelineImportResult } from '../../use-pipeline-import-result'
 import Actions from './actions'
 import Content from './content'
 import Details from './details'
@@ -25,7 +25,6 @@ type TemplateCardProps = {
 
 const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
-  const { push } = useRouter()
   const [showEditModal, setShowEditModal] = useState(false)
 
   const { refetch: getPipelineTemplateInfo } = useQuery(
@@ -37,56 +36,48 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
       meta: { errorToast: false },
     }),
   )
-  const { mutate: createDataset } = useMutation(
+  const { mutateAsync: createDataset } = useMutation(
     consoleQuery.rag.pipeline.dataset.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
-  const { handleCheckPluginDependencies } = usePluginDependencies()
+  const applyingRef = useRef(false)
+  const {
+    handleResult,
+    notifyError,
+    showConfirmModal,
+    versions,
+    onDSLConfirm,
+    handleCancelConfirm,
+    isConfirming,
+  } = usePipelineImportResult(() => {
+    trackEvent('create_datasets_with_pipeline', {
+      template_name: pipeline.name,
+      template_id: pipeline.id,
+      template_type: type,
+    })
+  })
 
-  const handleUseTemplate = useCallback(async () => {
-    const { data: pipelineTemplateInfo, error } = await getPipelineTemplateInfo()
-    if (error || !pipelineTemplateInfo) {
-      toast.error(
-        getErrorMessage(error) ?? t(($) => $['creation.errorTip'], { ns: 'datasetPipeline' }),
+  async function handleUseTemplate() {
+    if (applyingRef.current || showConfirmModal) return
+    applyingRef.current = true
+    try {
+      const { data, error } = await getPipelineTemplateInfo()
+      if (error || !data) {
+        notifyError(getErrorMessage(error))
+        return
+      }
+      await handleResult(
+        await createDataset({
+          body: { yaml_content: data.export_data, icon_info: data.icon_info },
+        }),
       )
-      return
+    } catch (error) {
+      notifyError(getErrorMessage(error))
+    } finally {
+      applyingRef.current = false
     }
-    const request = {
-      yaml_content: pipelineTemplateInfo.export_data,
-      icon_info: pipelineTemplateInfo.icon_info,
-    }
-    createDataset(
-      { body: request },
-      {
-        onSuccess: async (newDataset) => {
-          toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
-          if (newDataset.pipeline_id)
-            await handleCheckPluginDependencies(newDataset.pipeline_id, true)
-          trackEvent('create_datasets_with_pipeline', {
-            template_name: pipeline.name,
-            template_id: pipeline.id,
-            template_type: type,
-          })
-          push(`/datasets/${newDataset.dataset_id}/pipeline`)
-        },
-        onError: (error) => {
-          toast.error(
-            getErrorMessage(error) ?? t(($) => $['creation.errorTip'], { ns: 'datasetPipeline' }),
-          )
-        },
-      },
-    )
-  }, [
-    getPipelineTemplateInfo,
-    createDataset,
-    t,
-    handleCheckPluginDependencies,
-    push,
-    pipeline.name,
-    pipeline.id,
-    type,
-  ])
+  }
 
   const openEditModal = useCallback(() => {
     setShowEditModal(true)
@@ -148,6 +139,14 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
           />
         </DialogContent>
       </Dialog>
+      {showConfirmModal && (
+        <DSLConfirmModal
+          versions={versions}
+          onConfirm={onDSLConfirm}
+          onCancel={handleCancelConfirm}
+          confirmLoading={isConfirming}
+        />
+      )}
       {showEditModal && (
         <Dialog
           open={showEditModal}

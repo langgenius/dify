@@ -12,7 +12,7 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, Mock, call
+from unittest.mock import MagicMock, Mock
 
 import pytest
 import yaml
@@ -191,55 +191,6 @@ def test_dataset_id_encryption_roundtrip_and_invalid(service: RagPipelineDslServ
     encrypted = service.encrypt_dataset_id("dataset-1", "tenant-1")
     assert service.decrypt_dataset_id(encrypted, "tenant-1") == "dataset-1"
     assert service.decrypt_dataset_id("not-base64", "tenant-1") is None
-
-
-def test_dependency_helpers_keep_plugin_analysis_external(
-    monkeypatch: pytest.MonkeyPatch, service: RagPipelineDslService
-) -> None:
-    assert service.get_leaked_dependencies("tenant-1", []) == []
-    dependency = MagicMock()
-    leaked = [MagicMock()]
-    analyze = Mock(return_value=leaked)
-    monkeypatch.setattr(module.DependenciesAnalysisService, "get_leaked_dependencies", analyze)
-    assert service.get_leaked_dependencies("tenant-1", [dependency]) == leaked
-    assert service._extract_dependencies_from_model_config({}) == []
-    assert service._extract_dependencies_from_workflow_graph({}) == []
-
-
-def test_extract_dependencies_from_model_config_covers_models_rerankers_and_tools(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def model_dependency(provider: str) -> str:
-        return f"model:{provider}"
-
-    def tool_dependency(provider: str) -> str:
-        return f"tool:{provider}"
-
-    analyze_model = Mock(side_effect=model_dependency)
-    analyze_tool = Mock(side_effect=tool_dependency)
-    monkeypatch.setattr(module.DependenciesAnalysisService, "analyze_model_provider_dependency", analyze_model)
-    monkeypatch.setattr(module.DependenciesAnalysisService, "analyze_tool_dependency", analyze_tool)
-    model_config: dict[str, Any] = {
-        "model": {"provider": "openai"},
-        "dataset_configs": {
-            "datasets": {
-                "datasets": [
-                    {
-                        "reranking_model": {
-                            "reranking_provider_name": {"provider": "cohere"},
-                        }
-                    }
-                ]
-            }
-        },
-        "agent_mode": {"tools": [{"provider_id": "google"}]},
-    }
-
-    dependencies = RagPipelineDslService._extract_dependencies_from_model_config(model_config)
-
-    assert dependencies == ["model:openai", "model:cohere", "tool:google"]
-    assert analyze_model.call_args_list == [call("openai"), call("cohere")]
-    analyze_tool.assert_called_once_with("google")
 
 
 def test_extract_workflow_dependencies_uses_llm_environment_variable_provider(
@@ -908,12 +859,8 @@ def test_export_reads_real_dataset_and_workflow_and_filters_credentials(
     monkeypatch: pytest.MonkeyPatch, service: RagPipelineDslService, sqlite_session: Session
 ) -> None:
     pipeline = _pipeline(sqlite_session)
-    with pytest.raises(ValueError, match="Missing dataset"):
-        service.export_rag_pipeline_dsl(pipeline)
-    _dataset(sqlite_session, pipeline)
-    with pytest.raises(ValueError, match="Missing draft workflow"):
-        service.export_rag_pipeline_dsl(pipeline)
-    _workflow(
+    dataset = _dataset(sqlite_session, pipeline)
+    workflow = _workflow(
         sqlite_session,
         pipeline,
         graph={
@@ -944,7 +891,9 @@ def test_export_reads_real_dataset_and_workflow_and_filters_credentials(
         },
     )
     monkeypatch.setattr(module.DependenciesAnalysisService, "generate_dependencies", Mock(return_value=[]))
-    exported = yaml.safe_load(service.export_rag_pipeline_dsl(pipeline))
+    exported = yaml.safe_load(
+        service.export_workflow(dataset, workflow, description=pipeline.description, include_secret=False)
+    )
     assert exported["kind"] == "rag_pipeline"
     nodes = exported["workflow"]["graph"]["nodes"]
     assert "credential_id" not in nodes[0]["data"]
@@ -956,8 +905,8 @@ def test_export_preserves_tool_and_agent_credentials_when_requested(
     monkeypatch: pytest.MonkeyPatch, service: RagPipelineDslService, sqlite_session: Session
 ) -> None:
     pipeline = _pipeline(sqlite_session)
-    _dataset(sqlite_session, pipeline)
-    _workflow(
+    dataset = _dataset(sqlite_session, pipeline)
+    workflow = _workflow(
         sqlite_session,
         pipeline,
         graph={
@@ -983,7 +932,9 @@ def test_export_preserves_tool_and_agent_credentials_when_requested(
     )
     monkeypatch.setattr(module.DependenciesAnalysisService, "generate_dependencies", Mock(return_value=[]))
 
-    exported = yaml.safe_load(service.export_rag_pipeline_dsl(pipeline, include_secret=True))
+    exported = yaml.safe_load(
+        service.export_workflow(dataset, workflow, description=pipeline.description, include_secret=True)
+    )
 
     nodes = exported["workflow"]["graph"]["nodes"]
     assert nodes[0]["data"]["credential_id"] == "tool-secret"

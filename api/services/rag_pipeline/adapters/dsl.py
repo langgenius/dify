@@ -11,12 +11,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
 from models.account import Account
-from repositories.knowledge.pipeline_query_repository import require_pipeline, require_pipeline_actor
+from repositories.knowledge.pipeline_query_repository import (
+    read_pipeline_export,
+    require_pipeline,
+    require_pipeline_actor,
+)
 from services.enterprise.rbac_service import try_sync_creator_access_policy_member_bindings
 from services.entities.dsl_entities import CheckDependenciesResult, ImportStatus
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineImportInfo
 from services.knowledge.datasets.contracts import DatasetCreationRecoveryError
 from services.rag_pipeline.entity.workflow import PipelineScope
+from services.rag_pipeline.pipeline_template.shared_dsl import ParameterTypes
 from services.rag_pipeline.rag_pipeline_dsl_service import (
     IMPORT_INFO_REDIS_EXPIRY,
     IMPORT_INFO_REDIS_KEY_PREFIX,
@@ -33,10 +38,12 @@ class ConsolePipelineDsl:
         sessions: sessionmaker[Session],
         redis: RedisClientWrapper,
         initialize_private_dataset: Callable[[RequestContext, str], object],
+        parameters_for_workspace: Callable[[str], ParameterTypes],
     ) -> None:
         self._sessions = sessions
         self._redis = redis
         self._initialize_private_dataset = initialize_private_dataset
+        self._parameters_for_workspace = parameters_for_workspace
 
     def import_pipeline(
         self,
@@ -138,10 +145,14 @@ class ConsolePipelineDsl:
 
     def export(self, scope: PipelineScope, *, include_secret: bool) -> str:
         """Export only a workflow still bound to the admitted dataset."""
-        with self._sessions() as session:
-            return RagPipelineDslService(session).export_rag_pipeline_dsl(
-                require_pipeline(session, scope), include_secret
-            )
+        dataset, workflow, description = read_pipeline_export(scope, published=False, sessions=self._sessions)
+        return RagPipelineDslService.export_workflow(
+            dataset,
+            workflow,
+            description=description,
+            include_secret=include_secret,
+            resolve=self._parameters_for_workspace(dataset.tenant_id),
+        )
 
     def dependencies(self, scope: PipelineScope) -> CheckDependenciesResult:
         """Resolve dependencies for the admitted pipeline."""

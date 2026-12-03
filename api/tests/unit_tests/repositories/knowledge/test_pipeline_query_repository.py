@@ -5,8 +5,8 @@ from models.dataset import Dataset, Pipeline, PipelineCustomizedTemplate
 from models.enums import DataSourceType
 from repositories.knowledge.pipeline_query_repository import (
     get_pipeline_dataset,
-    get_pipeline_template_creator_name,
     pipeline_dataset_query,
+    read_customized_template,
 )
 
 _TENANT_ID = "00000000-0000-0000-0000-000000000001"
@@ -86,5 +86,9 @@ def test_pipeline_template_creator_name_uses_persisted_account(sqlite_session: S
     sqlite_session.add_all([account, template, missing_creator])
     sqlite_session.flush()
 
-    assert get_pipeline_template_creator_name(template, sqlite_session) == "Pipeline Owner"
-    assert get_pipeline_template_creator_name(missing_creator, sqlite_session) == ""
+    detail = read_customized_template(sqlite_session, _TENANT_ID, template.id)
+    orphan = read_customized_template(sqlite_session, _TENANT_ID, missing_creator.id)
+    assert detail
+    assert detail["created_by"] == "Pipeline Owner"
+    assert orphan
+    assert orphan["created_by"] == ""

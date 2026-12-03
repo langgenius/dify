@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { httpErrorFromResponse } from '@/service/http-error'
 import { CreateFromDSLModalTab, useDSLImport } from '../use-dsl-import'
 
@@ -99,7 +99,6 @@ describe('useDSLImport', () => {
     toastMocks.record.mockReset()
     mockHandleCheckPluginDependencies.mockReset()
   })
-  afterEach(() => vi.useRealTimers())
 
   describe('handleFile', () => {
     it('should clear file when undefined is passed', async () => {
@@ -148,7 +147,6 @@ describe('useDSLImport', () => {
 
   describe('handleCreateApp with URL mode', () => {
     it('should handle successful import with COMPLETED status', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockResolvedValue(createImportDSLResponse({ status: 'completed' }))
       mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
 
@@ -166,10 +164,7 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await waitFor(() => {
         expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
@@ -188,12 +183,9 @@ describe('useDSLImport', () => {
         )
         expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
       })
-
-      vi.useRealTimers()
     })
 
     it('should handle import with COMPLETED_WITH_WARNINGS status', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({ status: 'completed-with-warnings' }),
       )
@@ -213,10 +205,7 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith(
@@ -225,12 +214,9 @@ describe('useDSLImport', () => {
           }),
         )
       })
-
-      vi.useRealTimers()
     })
 
     it('should handle import with PENDING status and show confirm modal', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
           status: 'pending',
@@ -251,31 +237,22 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await waitFor(() => {
         expect(onClose).toHaveBeenCalled()
       })
 
       // Wait for setTimeout to show confirm modal
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
 
       expect(result.current.showConfirmModal).toBe(true)
       expect(result.current.versions).toEqual({
         importedVersion: '0.9.0',
         systemVersion: '1.0.0',
       })
-
-      vi.useRealTimers()
     })
 
     it('should handle API error (null response)', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockResolvedValue(null)
 
       const { result } = renderHook(
@@ -287,10 +264,7 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith(
@@ -299,12 +273,9 @@ describe('useDSLImport', () => {
           }),
         )
       })
-
-      vi.useRealTimers()
     })
 
     it('should handle FAILED status', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
           status: 'failed',
@@ -321,10 +292,7 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith({
@@ -332,12 +300,9 @@ describe('useDSLImport', () => {
           message: 'Missing rag_pipeline data in YAML content',
         })
       })
-
-      vi.useRealTimers()
     })
 
     it('should show response error when import request rejects with a response body', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockRejectedValue(
         await httpErrorFromResponse(
           new Response(
@@ -361,10 +326,7 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith({
@@ -372,12 +334,9 @@ describe('useDSLImport', () => {
           message: 'Missing rag_pipeline data in YAML content',
         })
       })
-
-      vi.useRealTimers()
     })
 
     it('should not check plugin dependencies when pipeline_id is null', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
           status: 'completed',
@@ -394,21 +353,14 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await waitFor(() => {
         expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
       })
-
-      vi.useRealTimers()
     })
 
     it('should return early when URL tab is active but no URL is provided', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       const { result } = renderHook(
         () =>
           useDSLImport({
@@ -418,20 +370,14 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       expect(mockImportDSL).not.toHaveBeenCalled()
-
-      vi.useRealTimers()
     })
   })
 
   describe('handleCreateApp with FILE mode', () => {
-    it('should call importDSL with file content mode', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
+    it('submits the file selected at click time even if the selection changes immediately', async () => {
       mockImportDSL.mockResolvedValue(createImportDSLResponse())
       mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
 
@@ -448,30 +394,12 @@ describe('useDSLImport', () => {
         type: 'application/octet-stream',
       })
 
-      const readAsText = FileReader.prototype.readAsText
-      let loaded!: () => void
-      const fileLoaded = new Promise<void>((resolve) => {
-        loaded = resolve
+      act(() => result.current.handleFile(new File(['previous content'], 'previous.pipeline')))
+      act(() => result.current.handleFile(mockFile))
+      act(() => {
+        void result.current.handleCreateApp()
       })
-      const readerSpy = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (
-        this: FileReader,
-        file,
-      ) {
-        this.addEventListener('loadend', loaded, { once: true })
-        readAsText.call(this, file)
-      })
-      // Set up file and wait for FileReader to complete
-      await act(async () => {
-        result.current.handleFile(mockFile)
-        await fileLoaded
-      })
-
-      readerSpy.mockRestore()
-      // Trigger create
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      act(() => result.current.handleFile(new File(['next content'], 'next.pipeline')))
 
       await waitFor(() => {
         expect(mockImportDSL).toHaveBeenCalledWith({
@@ -481,13 +409,9 @@ describe('useDSLImport', () => {
           },
         })
       })
-
-      vi.useRealTimers()
     })
 
     it('should return early when file tab is active but no file is selected', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       const { result } = renderHook(
         () =>
           useDSLImport({
@@ -496,21 +420,14 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       expect(mockImportDSL).not.toHaveBeenCalled()
-
-      vi.useRealTimers()
     })
   })
 
   describe('onDSLConfirm', () => {
     it('should call importDSLConfirm and handle success', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       // First, trigger pending status to get importId
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
@@ -540,15 +457,7 @@ describe('useDSLImport', () => {
       )
 
       // Trigger pending status
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
-
-      // Wait for confirm modal to show
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       expect(result.current.showConfirmModal).toBe(true)
 
@@ -567,13 +476,9 @@ describe('useDSLImport', () => {
         expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
         expect(result.current.showConfirmModal).toBe(false)
       })
-
-      vi.useRealTimers()
     })
 
     it('should handle confirm API error', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
           id: 'import-123',
@@ -593,14 +498,7 @@ describe('useDSLImport', () => {
       )
 
       // Trigger pending status
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
-
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       // Call onDSLConfirm
       await act(async () => {
@@ -614,13 +512,9 @@ describe('useDSLImport', () => {
           }),
         )
       })
-
-      vi.useRealTimers()
     })
 
     it('should handle confirm with FAILED status', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
           id: 'import-123',
@@ -645,14 +539,7 @@ describe('useDSLImport', () => {
       )
 
       // Trigger pending status
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
-
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       // Call onDSLConfirm
       await act(async () => {
@@ -665,13 +552,9 @@ describe('useDSLImport', () => {
           message: 'Import information expired or does not exist',
         })
       })
-
-      vi.useRealTimers()
     })
 
     it('should show response error when confirm request rejects with a response body', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
           id: 'import-123',
@@ -702,14 +585,7 @@ describe('useDSLImport', () => {
         { wrapper: createWrapper() },
       )
 
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
-
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       await act(async () => {
         result.current.onDSLConfirm()
@@ -721,8 +597,6 @@ describe('useDSLImport', () => {
           message: 'Import information expired or does not exist',
         })
       })
-
-      vi.useRealTimers()
     })
 
     it('should return early when importId is not set', async () => {
@@ -744,8 +618,6 @@ describe('useDSLImport', () => {
     })
 
     it('should set isConfirming during confirm process', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       let resolveConfirm: (value: unknown) => void
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
@@ -771,14 +643,7 @@ describe('useDSLImport', () => {
       )
 
       // Trigger pending status
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
-
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       expect(result.current.isConfirming).toBe(false)
 
@@ -804,15 +669,11 @@ describe('useDSLImport', () => {
       await confirmPromise!
 
       expect(result.current.isConfirming).toBe(false)
-
-      vi.useRealTimers()
     })
   })
 
   describe('handleCancelConfirm', () => {
     it('should close confirm modal', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
           id: 'import-123',
@@ -830,14 +691,7 @@ describe('useDSLImport', () => {
       )
 
       // Trigger pending status to show confirm modal
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
-      })
-
-      await act(async () => {
-        vi.advanceTimersByTime(400)
-      })
+      await act(() => result.current.handleCreateApp())
 
       expect(result.current.showConfirmModal).toBe(true)
 
@@ -849,15 +703,11 @@ describe('useDSLImport', () => {
       expect(result.current.showConfirmModal).toBe(false)
       expect(mockImportDSLConfirm).not.toHaveBeenCalled()
       expect(mockPush).not.toHaveBeenCalled()
-
-      vi.useRealTimers()
     })
   })
 
   describe('duplicate submission prevention', () => {
     it('should prevent duplicate submissions while creating', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       let resolveImport: (value: unknown) => void
       mockImportDSL.mockImplementation(
         () =>
@@ -876,32 +726,27 @@ describe('useDSLImport', () => {
       )
 
       // First call
-      await act(async () => {
-        result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
+      act(() => {
+        void result.current.handleCreateApp()
       })
 
       // Second call should be ignored
       await act(async () => {
         result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
       })
 
       // Third call should be ignored
       await act(async () => {
         result.current.handleCreateApp()
-        vi.advanceTimersByTime(400)
       })
 
       // Only one call should be made
-      expect(mockImportDSL).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(mockImportDSL).toHaveBeenCalledOnce())
 
       // Resolve the first call
       await act(async () => {
         resolveImport!(createImportDSLResponse())
       })
-
-      vi.useRealTimers()
     })
   })
 })

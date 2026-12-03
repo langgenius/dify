@@ -393,7 +393,10 @@ export const post7 = oc
     }),
   )
   .output(zPostRagPipelinesByPipelineIdCustomizedPublishResponse)
-  .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
+  .errors({
+    dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
+    pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+  })
 
 export const publish = {
   post: post7,

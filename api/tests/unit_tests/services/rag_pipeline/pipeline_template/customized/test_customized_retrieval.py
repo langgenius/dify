@@ -86,14 +86,13 @@ def test_get_pipeline_template_detail_returns_detail(sqlite_session: Session) ->
         "icon_info": {"background": "#fff"},
         "description": "desc",
         "chunk_structure": "parent-child",
-        "export_data": "workflow:\n  graph:\n    edges: []",
-        "graph": {"edges": []},
+        "yaml_content": "workflow:\n  graph:\n    edges: []",
         "created_by": "creator",
     }
     assert sqlite_session.in_transaction()
 
 
-@pytest.mark.parametrize("sqlite_session", [(PipelineCustomizedTemplate,)], indirect=True)
+@pytest.mark.parametrize("sqlite_session", [(Account, PipelineCustomizedTemplate)], indirect=True)
 def test_get_pipeline_template_detail_rejects_other_tenant(sqlite_session: Session) -> None:
     sqlite_session.add(_template(tenant_id=OTHER_TENANT_ID))
     sqlite_session.commit()

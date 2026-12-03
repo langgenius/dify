@@ -13,7 +13,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useTranslation } from 'react-i18next'
-import DSLConfirmModal from './dsl-confirm-modal'
+import DSLConfirmModal from '@/features/dsl-import/version-confirmation'
 import { CreateFromDSLModalTab, useDSLImport } from './hooks/use-dsl-import'
 import Uploader from './uploader'
 
@@ -131,7 +131,7 @@ const CreateFromDSLModal = ({
           versions={versions}
           onCancel={handleCancelConfirm}
           onConfirm={onDSLConfirm}
-          confirmDisabled={isConfirming}
+          confirmLoading={isConfirming}
         />
       )}
     </>

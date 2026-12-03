@@ -1,37 +1,40 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+import json
 from inspect import unwrap
-from unittest.mock import ANY, PropertyMock, patch
+from typing import Never
+from unittest.mock import PropertyMock, patch
 
 import pytest
+import yaml
 from flask import Flask
-from sqlalchemy import Engine, Table
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden, NotFound
+from flask.testing import FlaskClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline import rag_pipeline as module
 from controllers.console.datasets.rag_pipeline.rag_pipeline import (
     CustomizedPipelineTemplateApi,
     CustomizedPipelineTemplatePayload,
-    PipelineTemplateDetailApi,
-    PipelineTemplateDetailQuery,
     PipelineTemplateListApi,
     PipelineTemplateListQuery,
     PublishCustomizedPipelineTemplateApi,
 )
-from machinery.context import RequestContext
-from models.account import Account, TenantAccountRole
-from models.dataset import Dataset, Pipeline, PipelineCustomizedTemplate
-from models.engine import db
+from core.helper import encrypter
+from core.plugin.impl.exc import PluginNotFoundError
+from core.plugin.impl.tool import PluginToolManager
+from core.rbac import RBACPermission
+from models.account import Account
+from models.dataset import Dataset, PipelineCustomizedTemplate
+from services.entities.feature_entities import FeatureModel
 from services.entities.knowledge_entities.rag_pipeline_entities import PipelineTemplateInfoEntity
-from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.knowledge.dataset_access import DatasetAccessDeniedError
-from tests.helpers.unit.config_override import config_overrides_context
+from services.feature_service import FeatureService
+from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 from tests.helpers.unit.model_factories import make_account
+
+from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT, dsl_payload
 
 
 def _template_item() -> dict[str, object]:
@@ -45,18 +48,6 @@ def _template_item() -> dict[str, object]:
     }
 
 
-def _template_detail() -> dict[str, object]:
-    return {
-        "id": "template-1",
-        "name": "Template",
-        "icon_info": {"icon": "book", "icon_type": "emoji", "icon_background": "#fff"},
-        "description": "Description",
-        "chunk_structure": "general",
-        "export_data": "dsl: value",
-        "graph": {"nodes": [], "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 1}},
-    }
-
-
 def _payload() -> dict[str, object]:
     return {
         "name": "Updated template",
@@ -67,56 +58,6 @@ def _payload() -> dict[str, object]:
 
 def _account() -> Account:
     return make_account(name="Test User", email="test@example.com")
-
-
-def _pipeline() -> Pipeline:
-    pipeline = Pipeline(tenant_id="tenant-1", name="Pipeline")
-    pipeline.id = "pipeline-1"
-    return pipeline
-
-
-def _dataset() -> Dataset:
-    dataset = Dataset(tenant_id="tenant-1", name="Dataset", created_by="account-1")
-    dataset.id = "dataset-1"
-    return dataset
-
-
-@dataclass
-class _DatasetAccessRecorder:
-    error: DatasetAccessDeniedError | None = None
-    calls: list[tuple[RequestContext, str]] = field(default_factory=list)
-
-    def require_accessible(self, context: RequestContext, dataset_id: str) -> None:
-        self.calls.append((context, dataset_id))
-        if self.error is not None:
-            raise self.error
-
-
-@dataclass(frozen=True)
-class _KnowledgeServices:
-    datasets: _DatasetAccessRecorder
-
-
-@dataclass(frozen=True)
-class _ApplicationServices:
-    knowledge: _KnowledgeServices
-
-
-def _services_with_datasets(datasets: _DatasetAccessRecorder) -> _ApplicationServices:
-    return _ApplicationServices(knowledge=_KnowledgeServices(datasets=datasets))
-
-
-@pytest.fixture
-def database_app() -> Iterator[Flask]:
-    app = Flask(__name__)
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
-    db.init_app(app)
-
-    with app.app_context():
-        template_table = PipelineCustomizedTemplate.__table__
-        assert isinstance(template_table, Table)
-        template_table.create(db.engine)
-        yield app
 
 
 class TestPipelineTemplateListApi:
@@ -177,58 +118,6 @@ class TestPipelineTemplateListApi:
         assert status == 200
         assert response == {"pipeline_templates": []}
         assert service_calls == [("customized", "ja-JP", tenant_id)]
-
-
-class TestPipelineTemplateDetailApi:
-    def test_get_serializes_template_detail(self, app: Flask, sqlite_engine: Engine) -> None:
-        api = PipelineTemplateDetailApi()
-        method = unwrap(api.get)
-        service_calls: list[tuple[str, str, str]] = []
-
-        def get_pipeline_template_detail(
-            template_id: str, current_tenant_id: str, type: str, *, session: Session
-        ) -> dict[str, object]:
-            del session
-            service_calls.append((template_id, current_tenant_id, type))
-            return _template_detail()
-
-        with (
-            Session(sqlite_engine) as session,
-            app.test_request_context("/rag/pipeline/templates/template-1?type=customized"),
-            patch.object(
-                module.RagPipelineService,
-                "get_pipeline_template_detail",
-                side_effect=get_pipeline_template_detail,
-            ),
-        ):
-            response, status = method(
-                api, PipelineTemplateDetailQuery(type="customized"), session, "tenant-1", "template-1"
-            )
-
-        assert status == 200
-        assert response == {**_template_detail(), "created_by": None}
-        assert service_calls == [("template-1", "tenant-1", "customized")]
-
-    def test_get_raises_not_found_without_custom_response_body(self, app: Flask, sqlite_engine: Engine) -> None:
-        api = PipelineTemplateDetailApi()
-        method = unwrap(api.get)
-
-        def get_pipeline_template_detail(
-            template_id: str, current_tenant_id: str, type: str, *, session: Session
-        ) -> None:
-            del template_id, current_tenant_id, type, session
-
-        with (
-            Session(sqlite_engine) as session,
-            app.test_request_context("/rag/pipeline/templates/missing"),
-            patch.object(
-                module.RagPipelineService,
-                "get_pipeline_template_detail",
-                side_effect=get_pipeline_template_detail,
-            ),
-            pytest.raises(NotFound),
-        ):
-            method(api, PipelineTemplateDetailQuery(), session, "tenant-1", "missing")
 
 
 class TestCustomizedPipelineTemplateApi:
@@ -348,258 +237,245 @@ class TestCustomizedPipelineTemplateApi:
         assert (response, status) == ("", 204)
         assert deleted_templates == [("template-1", tenant_id)]
 
-    @pytest.mark.parametrize("sqlite_session", [(PipelineCustomizedTemplate,)], indirect=True)
-    def test_post_exports_yaml_from_orm_template(self, app: Flask, sqlite_session: Session) -> None:
-        api = CustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        template = PipelineCustomizedTemplate(
-            tenant_id="00000000-0000-0000-0000-000000000001",
-            name="Template",
-            description="Description",
-            chunk_structure="general",
-            icon={"icon": "book", "icon_type": "emoji", "icon_background": "#fff"},
-            position=1,
-            yaml_content="dsl: value",
-            install_count=0,
-            language="en-US",
-            created_by="00000000-0000-0000-0000-000000000002",
-        )
-        template.id = "template-1"
-        sqlite_session.add(template)
-        sqlite_session.commit()
 
-        with app.test_request_context("/rag/pipeline/customized/templates/template-1", method="POST"):
-            response, status = method(
-                api,
-                sqlite_session,
-                "00000000-0000-0000-0000-000000000001",
-                "template-1",
-            )
-
-        assert status == 200
-        assert response == {"data": "dsl: value"}
-
-    @pytest.mark.parametrize("sqlite_session", [(PipelineCustomizedTemplate,)], indirect=True)
-    def test_post_returns_not_found_for_other_tenant(self, app: Flask, sqlite_session: Session) -> None:
-        api = CustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        template = PipelineCustomizedTemplate(
-            tenant_id="00000000-0000-0000-0000-000000000002",
-            name="Other tenant template",
-            description="Description",
-            chunk_structure="general",
-            icon={},
-            position=1,
-            yaml_content="secret: value",
-            install_count=0,
-            language="en-US",
-            created_by="00000000-0000-0000-0000-000000000003",
-        )
-        template.id = "template-1"
-        sqlite_session.add(template)
-        sqlite_session.commit()
-
-        with (
-            app.test_request_context("/rag/pipeline/customized/templates/template-1", method="POST"),
-            pytest.raises(NotFound, match="Customized pipeline template not found"),
-        ):
-            method(
-                api,
-                sqlite_session,
-                "00000000-0000-0000-0000-000000000001",
-                "template-1",
-            )
-
-
-class TestPublishCustomizedPipelineTemplateApi:
-    def test_post_uses_pipeline_release_rbac_scene(self) -> None:
-        [check] = rbac_checks(PublishCustomizedPipelineTemplateApi.post)
-        assert check.scene == module.RBACPermission.DATASET_PIPELINE_RELEASE
-
-    def test_post_validates_payload_and_returns_empty_204(self, unbound_session: Session) -> None:
-        api = PublishCustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        payload = _payload()
-        account = _account()
-        pipeline = _pipeline()
-        dataset = _dataset()
-        datasets = _DatasetAccessRecorder()
-
-        with (
-            config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "get_pipeline_dataset", return_value=dataset),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(module.RagPipelineService, "publish_customized_pipeline_template") as publish,
-        ):
-            response, status = method(
-                api, CustomizedPipelineTemplatePayload.model_validate(payload), unbound_session, account, pipeline
-            )
-
-        assert (response, status) == ("", 204)
-        publish.assert_called_once_with(pipeline, dataset, payload, account, session=unbound_session)
-        assert datasets.calls == []
-
-    @pytest.mark.parametrize(
-        ("payload", "expected_icon_info"),
-        [
-            (
-                {"name": "Published template", "description": "Description"},
-                {"icon": "", "icon_background": None, "icon_type": None, "icon_url": None},
-            ),
-            ({"name": "Published template", "description": "Description", "icon_info": {}}, {}),
-        ],
+def test_published_template_uses_published_graph_metadata_and_masks_secrets(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    features = FeatureModel()
+    features.knowledge_pipeline.publish_enabled = True
+    monkeypatch.setattr(FeatureService, "get_features", lambda *_, **__: features)
+    url = BASE + "/customized/publish"
+    payload = {"name": "Template", "icon_info": {"icon": "book"}}
+    draft_url = BASE + "/workflows/draft"
+    graph = json.loads(dsl_payload()["yaml_content"])["workflow"]["graph"]
+    secret = {
+        "id": "00000000-0000-0000-0000-000000000022",
+        "name": "TOKEN",
+        "value_type": "secret",
+        "value": "publish-fixture-key",
+    }
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda tenant_id, token: f"{tenant_id}:{token}")
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda tenant_id, token: token.removeprefix(f"{tenant_id}:"))
+    assert (
+        client.post(
+            draft_url,
+            json={
+                "graph": graph,
+                "environment_variables": [secret],
+                "conversation_variables": [{**secret, "value": "published-conversation-key"}],
+            },
+        ).status_code
+        == 200
     )
-    def test_post_preserves_valid_icon_info(
-        self,
-        payload: dict[str, object],
-        expected_icon_info: dict[str, object | None],
-        unbound_session: Session,
-    ) -> None:
-        api = PublishCustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        account = _account()
-        pipeline = _pipeline()
-        dataset = _dataset()
+    assert client.post(url, json=payload).status_code == 404
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    imported = dsl_payload()
+    spec = json.loads(imported["yaml_content"])
+    spec["rag_pipeline"]["description"] = "Unpublished description"
+    spec["workflow"]["graph"]["nodes"][0]["data"]["title"] = "Unpublished edit"
+    overwrite = client.post(
+        "/console/api/rag/pipelines/imports",
+        json={**imported, "yaml_content": json.dumps(spec), "pipeline_id": PIPELINE},
+    )
+    assert overwrite.status_code == 200, overwrite.get_json()
+    response = client.post(url, json=payload)
+    assert response.status_code == 204, response.get_json(silent=True)
+    assert client.post(url, json=payload).status_code == 400
+    with sqlite_session_factory.begin() as session:
+        template = session.scalars(select(PipelineCustomizedTemplate)).one()
+        assert "Unpublished description" not in template.yaml_content
+        assert "Unpublished edit" not in template.yaml_content
+        assert "publish-fixture-key" not in template.yaml_content
+        assert "published-conversation-key" not in template.yaml_content
+        assert yaml.safe_load(template.yaml_content)["workflow"]["environment_variables"][0]["value"] == ""
 
-        with (
-            config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "get_pipeline_dataset", return_value=dataset),
-            patch.object(module.RagPipelineService, "publish_customized_pipeline_template") as publish,
-        ):
-            response, status = method(
-                api, CustomizedPipelineTemplatePayload.model_validate(payload), unbound_session, account, pipeline
-            )
 
-        assert (response, status) == ("", 204)
-        publish.assert_called_once_with(pipeline, dataset, ANY, account, session=unbound_session)
-        assert publish.call_args.args[2]["icon_info"] == expected_icon_info
-
-    def test_post_translates_missing_owned_resource_to_not_found(self, unbound_session: Session) -> None:
-        api = PublishCustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        payload = _payload()
-
-        with (
-            config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "get_pipeline_dataset", return_value=object()),
-            patch.object(
-                module.RagPipelineService,
-                "publish_customized_pipeline_template",
-                side_effect=RagPipelineResourceNotFoundError("Workflow not found"),
-            ),
-            pytest.raises(NotFound, match="Workflow not found"),
-        ):
-            method(
-                api, CustomizedPipelineTemplatePayload.model_validate(payload), unbound_session, _account(), _pipeline()
-            )
-
-    def test_post_allows_legacy_dataset_operator_after_dataset_acl(self, unbound_session: Session) -> None:
-        api = PublishCustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        account = _account()
-        account.role = TenantAccountRole.DATASET_OPERATOR
-        pipeline = _pipeline()
-        dataset = _dataset()
-        datasets = _DatasetAccessRecorder()
-        payload = _payload()
-
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "get_pipeline_dataset", return_value=dataset),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(module.RagPipelineService, "publish_customized_pipeline_template") as publish,
-        ):
-            response = method(
-                api, CustomizedPipelineTemplatePayload.model_validate(payload), unbound_session, account, pipeline
-            )
-
-        assert response == ("", 204)
-        [(context, dataset_id)] = datasets.calls
-        assert (context.account_id, context.active_workspace_id, dataset_id) == (
-            account.id,
-            pipeline.tenant_id,
-            dataset.id,
+def test_existing_template_detail_and_download_redact_plugin_inputs_and_credentials(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = json.loads(dsl_payload()["yaml_content"])
+    old["workflow"]["conversation_variables"] = [
+        {"name": "TOKEN", "value_type": "secret", "value": "old-conversation-key"}
+    ]
+    old["workflow"]["graph"]["nodes"].append(
+        {
+            "data": {
+                "type": "http-request",
+                "headers": (
+                    "Authorization:Bearer old-header-key\nX-Token:{{#env.PRIVATE#}}\nContent-Type:application/json"
+                ),
+            }
+        }
+    )
+    old["workflow"]["environment_variables"] = [
+        {"name": "PUBLIC", "value_type": "string", "value": "visible"},
+        {"name": "PRIVATE", "value_type": "secret", "value": "old-fixture-secret"},
+    ]
+    old["workflow"]["graph"]["nodes"].append(
+        {"id": "tool", "data": {"type": "tool", "credential_id": "old-fixture-credential"}}
+    )
+    schema = [{"name": "key", "type": "secret-input", "default": "old-fixture-plugin-key"}]
+    old["workflow"]["graph"]["nodes"].extend(
+        [
+            {
+                "data": {
+                    "type": "tool",
+                    "paramSchemas": schema,
+                    "tool_configurations": {"key": {"type": "constant", "value": "old-fixture-plugin-key"}},
+                }
+            },
+            {
+                "data": {
+                    "type": "agent",
+                    "agent_parameters": {
+                        "selected_tools": {
+                            "value": [
+                                {
+                                    "schemas": schema,
+                                    "settings": {
+                                        "key": {"value": {"type": "mixed", "value": "old-fixture-plugin-key"}}
+                                    },
+                                }
+                            ]
+                        }
+                    },
+                }
+            },
+        ]
+    )
+    for version in ("plugin:1.0.0", "plugin:removed"):
+        old["workflow"]["graph"]["nodes"].append(
+            {
+                "data": {
+                    "type": "datasource",
+                    "plugin_id": "plugin",
+                    "provider_name": "docs",
+                    "datasource_name": "pages",
+                    "plugin_unique_identifier": version,
+                    "datasource_parameters": {
+                        "access": {"type": "constant", "value": "old-datasource-secret"},
+                        "title": {"type": "constant", "value": version},
+                        "saved_ref": {"type": "variable", "value": ["env", "PRIVATE"]},
+                    },
+                }
+            }
         )
-        publish.assert_called_once_with(pipeline, dataset, payload, account, session=unbound_session)
+    old["workflow"]["graph"]["nodes"].append(
+        {
+            "data": {
+                "type": "agent",
+                "agent_parameters": {
+                    "selected_tools": {
+                        "value": [
+                            {
+                                "tool_name": "search",
+                                "provider_name": "org/missing/tools",
+                                "settings": {"access": {"value": {"type": "mixed", "value": "old-schema-less-key"}}},
+                                "parameters": {"query": {"value": {"type": "mixed", "value": "{{#env.PRIVATE#}}"}}},
+                            }
+                        ]
+                    }
+                },
+            }
+        }
+    )
+    for api_key in ("old-fixture-http-key", "{{#env.PRIVATE#}}"):
+        old["workflow"]["graph"]["nodes"].append(
+            {"data": {"type": "http-request", "authorization": {"type": "api-key", "config": {"api_key": api_key}}}}
+        )
+    with sqlite_session_factory.begin() as session:
+        template = PipelineCustomizedTemplate(
+            name="Existing",
+            description="",
+            tenant_id=TENANT,
+            icon={},
+            language="en-US",
+            created_by=ACTOR,
+            yaml_content=yaml.safe_dump(old),
+            install_count=0,
+            position=1,
+            chunk_structure="text_model",
+        )
+        session.add(template)
+        session.flush()
+        template_id = template.id
+    detail_url = f"/console/api/rag/pipeline/templates/{template_id}?type=customized"
+    export_url = f"/console/api/rag/pipeline/customized/templates/{template_id}"
 
-    def test_post_rejects_legacy_non_editor_before_dataset_acl(self, unbound_session: Session) -> None:
-        api = PublishCustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        account = _account()
-        account.role = TenantAccountRole.NORMAL
-        datasets = _DatasetAccessRecorder()
+    def missing_provider(*_args: object, **_kwargs: object) -> Never:
+        raise PluginNotFoundError("Tool provider is no longer installed")
 
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "get_pipeline_dataset", return_value=_dataset()),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(module.RagPipelineService, "publish_customized_pipeline_template") as publish,
-            pytest.raises(Forbidden),
-        ):
-            method(
-                api, CustomizedPipelineTemplatePayload.model_validate(_payload()), unbound_session, account, _pipeline()
-            )
+    monkeypatch.setattr(PluginToolManager, "_request_with_plugin_daemon_response", missing_provider)
+    detail = client.get(detail_url)
+    download = client.post(export_url)
+    for result in (detail, download):
+        assert result.status_code == 200, result.get_json()
+        assert b"old-conversation-key" not in result.data
+        assert b"old-header-key" not in result.data
+        assert b"old-fixture-secret" not in result.data
+        assert b"old-fixture-credential" not in result.data
+        assert b"old-fixture-plugin-key" not in result.data
+        assert b"old-datasource-secret" not in result.data
+        assert b"old-schema-less-key" not in result.data
+        assert b"old-fixture-http-key" not in result.data
+        assert b"{{#env.PRIVATE#}}" in result.data
+    exported = yaml.safe_load(download.get_json()["data"])
+    assert exported == yaml.safe_load(detail.get_json()["export_data"])
+    graph = exported["workflow"]["graph"]
+    assert graph == detail.get_json()["graph"]
+    source_inputs = [
+        node["data"]["datasource_parameters"] for node in graph["nodes"] if node["data"].get("type") == "datasource"
+    ]
+    reference = {"type": "variable", "value": ["env", "PRIVATE"]}
+    assert source_inputs == [
+        {"title": {"type": "constant", "value": "plugin:1.0.0"}, "saved_ref": reference},
+        {"saved_ref": reference},
+    ]
+    other_kind = client.get(detail_url.replace("customized", "unknown")).get_json()
+    assert other_kind["graph"] == graph
+    headers = next(node["data"]["headers"] for node in graph["nodes"] if "headers" in node["data"])
+    assert headers.splitlines() == ["Authorization:", "X-Token:{{#env.PRIVATE#}}", "Content-Type:application/json"]
+    assert [v["value"] for v in exported["workflow"]["environment_variables"]] == ["visible", ""]
+    with sqlite_session_factory.begin() as session:
+        session.get_one(PipelineCustomizedTemplate, template_id).tenant_id = "another-workspace"
+    assert client.get(detail_url).status_code == 404
+    assert client.post(export_url).status_code == 404
 
-        assert datasets.calls == []
-        publish.assert_not_called()
 
-    def test_post_rejects_legacy_dataset_acl_before_publish(self, unbound_session: Session) -> None:
-        api = PublishCustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        account = _account()
-        account.role = TenantAccountRole.EDITOR
-        datasets = _DatasetAccessRecorder(error=DatasetAccessDeniedError("Dataset is private"))
+def test_template_publication_enforces_dataset_access_and_feature(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    features = FeatureModel()
+    monkeypatch.setattr(FeatureService, "get_features", lambda *_, **__: features)
+    target = BASE + "/customized/publish"
+    assert client.post(target, json=_payload()).status_code == 403
+    features.knowledge_pipeline.publish_enabled = True
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).maintainer = "another-member"
+    assert client.post(target, json=_payload()).status_code == 403
+    [check] = rbac_checks(PublishCustomizedPipelineTemplateApi.post)
+    assert check.scene == RBACPermission.DATASET_PIPELINE_RELEASE
 
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "get_pipeline_dataset", return_value=_dataset()),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(module.RagPipelineService, "publish_customized_pipeline_template") as publish,
-            pytest.raises(Forbidden, match="Dataset is private"),
-        ):
-            method(
-                api, CustomizedPipelineTemplatePayload.model_validate(_payload()), unbound_session, account, _pipeline()
-            )
 
-        publish.assert_not_called()
+def test_template_publication_rejects_a_replaced_snapshot(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    features = FeatureModel()
+    features.knowledge_pipeline.publish_enabled = True
+    monkeypatch.setattr(FeatureService, "get_features", lambda *_, **__: features)
+    graph = json.loads(dsl_payload()["yaml_content"])["workflow"]["graph"]
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
 
-    def test_post_rejects_missing_legacy_dataset_before_publish(self, unbound_session: Session) -> None:
-        api = PublishCustomizedPipelineTemplateApi()
-        method = unwrap(api.post)
-        account = _account()
-        account.role = TenantAccountRole.EDITOR
-        datasets = _DatasetAccessRecorder()
+    def republish(*, tenant_id: str, dependencies: list[str]) -> list[object]:
+        assert tenant_id == TENANT
+        assert not dependencies
+        assert client.post(BASE + "/workflows/publish").status_code == 200
+        return []
 
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "get_pipeline_dataset", return_value=None),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(module.RagPipelineService, "publish_customized_pipeline_template") as publish,
-            pytest.raises(NotFound, match="Dataset not found"),
-        ):
-            method(
-                api, CustomizedPipelineTemplatePayload.model_validate(_payload()), unbound_session, account, _pipeline()
-            )
-
-        assert datasets.calls == []
-        publish.assert_not_called()
+    monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", republish)
+    response = client.post(BASE + "/customized/publish", json=_payload())
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "dataset_concurrent_update"
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(PipelineCustomizedTemplate.id)) is None

@@ -5,6 +5,7 @@ import type { IconInfo } from '@/models/datasets'
 import type { RAGPipelineVariables } from '@/models/pipeline'
 
 export type RagPipelineSliceShape = {
+  draftRefreshRequest?: symbol
   knowledgeName: string
   knowledgeIcon?: IconInfo
   showInputFieldPanel: boolean

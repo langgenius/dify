@@ -49,6 +49,14 @@ def test_upgrade_preserves_only_cleanup_ids_added_after_the_recorded_source(offl
             for statement in sql.getvalue().split(";"):
                 if statement.strip():
                     conn.exec_driver_sql(statement)
+        # Simulate a database already stamped by the original offline migration.
+        conn.exec_driver_sql("UPDATE documents SET pipeline_upload_cleanup_ids = NULL WHERE id = 'ambiguous'")
+        fix = run_path(str(next(Path(__file__).resolve().parents[4].glob("migrations/versions/*185a932bd468*"))))
+        sql = StringIO()
+        with Operations.context(MigrationContext.configure(conn, opts={"as_sql": offline, "output_buffer": sql})):
+            fix["upgrade"]()
+        if offline:
+            conn.exec_driver_sql(sql.getvalue().strip())
         rows = dict(conn.exec_driver_sql("SELECT id, pipeline_upload_cleanup_ids FROM documents").tuples().all())
         if offline:
             assert rows["matched"] is None

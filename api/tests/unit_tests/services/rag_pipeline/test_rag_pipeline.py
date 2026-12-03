@@ -1,6 +1,6 @@
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -15,7 +15,7 @@ from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from extensions.application_services.rag_pipeline import build_pipeline_node_engine, build_rag_pipeline_service
-from graphon.engine_events import NodeRunFailedEvent
+from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -43,15 +43,14 @@ from services.credentials.query import CredentialQuery
 from services.data_source.credential_gateway import DatasourceProviderCredentialStore
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.file_service import FileService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.rag_pipeline import rag_pipeline as rag_pipeline_module
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.workflow.persistence import WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVariableSaver
 from tests.helpers.unit.credential_refresh import build_datasource_provider_service
+from tests.helpers.unit.model_factories import make_tenant
 
 
 @dataclass
@@ -105,10 +104,6 @@ def _make_pipeline(
     )
     pipeline.id = pipeline_id
     return pipeline
-
-
-def _make_template_args(name: str = "New Template") -> dict[str, object]:
-    return {"name": name, "description": "Desc", "icon_info": {"icon": "star"}}
 
 
 def _make_workflow(
@@ -186,6 +181,10 @@ def _make_start_node(data: StartNodeData | None = None, variable_pool: VariableP
             start_at=time.perf_counter(),
         ),
     )
+
+
+def _node_events(*events: NodeEvent) -> Generator[NodeEvent]:
+    yield from events
 
 
 def _make_failed_published_node_run() -> tuple[StartNode, NodeRunFailedEvent]:
@@ -462,33 +461,6 @@ class TestRagPipelineServiceCases:
         assert result.inputs == {"q": "hi"}
         assert result.outputs == {"ans": "hello"}
         assert result.metadata == {WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 10}
-
-    @staticmethod
-    def test_publish_customized_pipeline_template_success(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
-        pipeline = _make_pipeline(workflow_id="wf-1", is_published=True)
-        workflow = _make_workflow(workflow_id="wf-1")
-        session = rag_pipeline_service.session
-        dataset = _make_dataset()
-        dataset.chunk_structure = "paragraph"
-        _persist(session, pipeline, workflow, dataset)
-
-        # Mock RagPipelineDslService
-        mock_dsl_service = mocker.Mock()
-        mock_dsl_service.export_rag_pipeline_dsl.return_value = "dsl: content"
-        mocker.patch.object(rag_pipeline_module, "RagPipelineDslService", return_value=mock_dsl_service)
-
-        account = _make_account(account_id="user-123")
-
-        rag_pipeline_service.service.publish_customized_pipeline_template(
-            pipeline, dataset, _make_template_args(), account, session=session
-        )
-
-        mock_dsl_service.export_rag_pipeline_dsl.assert_called_once_with(pipeline=pipeline, include_secret=True)
-        templates = session.query(PipelineCustomizedTemplate).all()
-        assert len(templates) == 1
-        assert templates[0].name == "New Template"
 
     @staticmethod
     def test_get_datasource_plugins_success(
@@ -1074,17 +1046,15 @@ class TestRagPipelineServiceCases:
             )
 
     @staticmethod
-    def test_handle_node_run_result_raises_when_no_terminal_event(
-        mocker: MockerFixture, node_engine: NodeEngineContext
-    ) -> None:
+    def test_handle_node_run_result_raises_when_no_terminal_event(node_engine: NodeEngineContext) -> None:
         node_instance = _make_start_node()
-
-        def _event_generator():
-            yield object()
+        started = NodeRunStartedEvent(
+            id="evt-1", node_id="node-1", node_type="start", node_title="Start", start_at=time.time()
+        )
 
         with pytest.raises(ValueError, match="Node run failed with no run result"):
             node_engine.service._handle_node_run_result(
-                getter=lambda: (node_instance, _event_generator()),
+                getter=lambda: (node_instance, _node_events(started)),
                 start_at=time.perf_counter(),
                 tenant_id="t1",
                 node_id="node-1",
@@ -1104,7 +1074,7 @@ class TestRagPipelineServiceCases:
         )
 
         result = node_engine.service._handle_node_run_result(
-            getter=lambda: (node_instance, iter([event])),
+            getter=lambda: (node_instance, _node_events(event)),
             start_at=time.perf_counter(),
             tenant_id="t1",
             node_id="node-1",
@@ -1124,7 +1094,7 @@ class TestRagPipelineServiceCases:
         node_instance, event = _make_failed_published_node_run()
 
         result = node_engine.service._handle_node_run_result(
-            getter=lambda: (node_instance, iter([event])),
+            getter=lambda: (node_instance, _node_events(event)),
             start_at=time.perf_counter(),
             tenant_id="t1",
             node_id="node-1",
@@ -1132,18 +1102,6 @@ class TestRagPipelineServiceCases:
 
         assert result.status == WorkflowNodeExecutionStatus.FAILED
         assert node_engine.session.query(Document).count() == 0
-
-    @staticmethod
-    def test_publish_customized_pipeline_template_raises_for_missing_workflow_id(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        pipeline = _make_pipeline(workflow_id=None)
-        _persist(rag_pipeline_service.session, pipeline)
-
-        with pytest.raises(RagPipelineResourceNotFoundError, match="Pipeline workflow not found"):
-            rag_pipeline_service.service.publish_customized_pipeline_template(
-                pipeline, _make_dataset(), _make_template_args(), _make_account(), session=rag_pipeline_service.session
-            )
 
     @staticmethod
     def test_get_pipeline_raises_when_dataset_missing(
@@ -1304,31 +1262,6 @@ class TestRagPipelineServiceCases:
         assert events[1]["data"] == {"items": [1]}
 
     @staticmethod
-    @pytest.mark.parametrize(("workflow_tenant_id", "workflow_app_id"), [("t2", "p1"), ("t1", "p2")])
-    def test_publish_customized_pipeline_template_rejects_unowned_workflow_before_export(
-        mocker: MockerFixture,
-        rag_pipeline_service: RagPipelineServiceTestContext,
-        workflow_tenant_id: str,
-        workflow_app_id: str,
-    ) -> None:
-        pipeline = _make_pipeline(workflow_id="wf-1")
-        workflow = _make_workflow(workflow_id="wf-1", tenant_id=workflow_tenant_id, app_id=workflow_app_id)
-        _persist(rag_pipeline_service.session, pipeline, workflow)
-        dsl_service = mocker.patch.object(rag_pipeline_module, "RagPipelineDslService")
-
-        with pytest.raises(RagPipelineResourceNotFoundError, match="Workflow not found"):
-            rag_pipeline_service.service.publish_customized_pipeline_template(
-                pipeline,
-                _make_dataset(),
-                _make_template_args(),
-                _make_account(),
-                session=rag_pipeline_service.session,
-            )
-
-        dsl_service.assert_not_called()
-        assert rag_pipeline_service.session.query(PipelineCustomizedTemplate).count() == 0
-
-    @staticmethod
     def test_pipeline_retrieve_dataset_rejects_unowned_dataset(
         rag_pipeline_service: RagPipelineServiceTestContext,
     ) -> None:
@@ -1337,35 +1270,6 @@ class TestRagPipelineServiceCases:
         _persist(rag_pipeline_service.session, pipeline, other_tenant_dataset)
 
         assert get_pipeline_dataset(pipeline, session=rag_pipeline_service.session) is None
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        ("draft_tenant_id", "draft_app_id"),
-        [(None, None), ("t2", "p1"), ("t1", "p2")],
-    )
-    def test_publish_customized_pipeline_template_rejects_missing_or_unowned_draft_before_side_effects(
-        mocker: MockerFixture,
-        rag_pipeline_service: RagPipelineServiceTestContext,
-        draft_tenant_id: str | None,
-        draft_app_id: str | None,
-    ) -> None:
-        session = rag_pipeline_service.session
-        pipeline = _make_pipeline(workflow_id="wf-published")
-        published_workflow = _make_workflow(workflow_id="wf-published", version="published")
-        dataset = _make_dataset()
-        resources = [pipeline, published_workflow, dataset]
-        if draft_tenant_id and draft_app_id:
-            resources.append(_make_workflow(workflow_id="wf-draft", tenant_id=draft_tenant_id, app_id=draft_app_id))
-        _persist(session, *resources)
-        dsl_service = mocker.patch.object(rag_pipeline_module, "RagPipelineDslService")
-
-        with pytest.raises(RagPipelineResourceNotFoundError, match="Draft workflow not found"):
-            rag_pipeline_service.service.publish_customized_pipeline_template(
-                pipeline, dataset, _make_template_args(), _make_account(), session=session
-            )
-
-        dsl_service.assert_not_called()
-        assert session.query(PipelineCustomizedTemplate).count() == 0
 
     @staticmethod
     def test_retry_error_document_raises_when_pipeline_missing(
@@ -1554,7 +1458,7 @@ class TestRagPipelineServiceCases:
 def test_update_customized_pipeline_template_revalidates_image_icon_upload(sqlite_session: Session) -> None:
     template = _make_customized_template()
     template.id = "tpl-1"
-    _persist(sqlite_session, template)
+    _persist(sqlite_session, make_tenant(tenant_id="t1"), template)
     info = PipelineTemplateInfoEntity(
         name="updated",
         description="updated",

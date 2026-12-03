@@ -11,12 +11,11 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiFileDownloadLine } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Uploader } from '@/features/dsl-import/uploader'
+import DSLConfirmModal from '@/features/dsl-import/version-confirmation'
 import { useUpdateDSLModal } from '../hooks/use-update-dsl-modal'
-import VersionMismatchModal from './version-mismatch-modal'
 
 type UpdateDSLModalProps = {
   onCancel: () => void
@@ -29,9 +28,7 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
   const {
     currentFile,
     handleFile,
-    show,
     showErrorModal,
-    setShowErrorModal,
     loading,
     versions,
     handleImport,
@@ -41,7 +38,7 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
   return (
     <>
       <Dialog
-        open={show}
+        open={!showErrorModal}
         onOpenChange={(open) => {
           if (!open) onCancel()
         }}
@@ -60,7 +57,7 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
               </AlertTitle>
               <AlertActions>
                 <Button size="small" onClick={onBackup}>
-                  <RiFileDownloadLine className="size-3.5" />
+                  <span aria-hidden className="i-ri-file-download-line size-3.5" />
                   {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
                 </Button>
               </AlertActions>
@@ -93,12 +90,14 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <VersionMismatchModal
-        isShow={showErrorModal}
-        versions={versions}
-        onClose={() => setShowErrorModal(false)}
-        onConfirm={onUpdateDSLConfirm}
-      />
+      {showErrorModal && (
+        <DSLConfirmModal
+          versions={versions}
+          onCancel={onCancel}
+          onConfirm={onUpdateDSLConfirm}
+          confirmLoading={loading}
+        />
+      )}
     </>
   )
 }

@@ -38,16 +38,14 @@ from models.workflow import (
 )
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.knowledge.document_repository import latest_document_execution_log
-from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
+from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow, require_available_template_name
 from services.credentials.query import CredentialQuery
 from services.data_source.provider_service import DatasourceProviderService
 from services.entities.knowledge_entities.rag_pipeline_entities import (
     PipelineTemplateInfoEntity,
 )
-from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.file_reference_parser import added_trusted_upload_file_ids, trusted_upload_file_ids
+from services.file_reference_parser import added_trusted_upload_file_ids
 from services.rag_pipeline.pipeline_template.pipeline_template_factory import PipelineTemplateRetrievalFactory
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
 
 logger = logging.getLogger(__name__)
 
@@ -124,18 +122,6 @@ class RagPipelineService:
             )
             return customized_result
 
-    @staticmethod
-    def get_customized_pipeline_template_yaml(template_id: str, current_tenant_id: str, *, session: Session) -> str:
-        yaml_content = session.scalar(
-            select(PipelineCustomizedTemplate.yaml_content).where(
-                PipelineCustomizedTemplate.id == template_id,
-                PipelineCustomizedTemplate.tenant_id == current_tenant_id,
-            )
-        )
-        if yaml_content is None:
-            raise RagPipelineResourceNotFoundError("Customized pipeline template not found.")
-        return yaml_content
-
     @classmethod
     def update_customized_pipeline_template(
         cls,
@@ -152,6 +138,8 @@ class RagPipelineService:
         :param template_info: template info
         """
         current_user, current_tenant_id = resolve_account_fallback(current_user, current_tenant_id)
+        if template_info.name:
+            require_available_template_name(session, current_tenant_id, template_info.name, excluding=template_id)
         customized_template: PipelineCustomizedTemplate | None = session.scalar(
             select(PipelineCustomizedTemplate)
             .where(
@@ -163,20 +151,6 @@ class RagPipelineService:
         )
         if not customized_template:
             raise ValueError("Customized pipeline template not found.")
-        # check template name is exist
-        template_name = template_info.name
-        if template_name:
-            template = session.scalar(
-                select(PipelineCustomizedTemplate)
-                .where(
-                    PipelineCustomizedTemplate.name == template_name,
-                    PipelineCustomizedTemplate.tenant_id == current_tenant_id,
-                    PipelineCustomizedTemplate.id != template_id,
-                )
-                .limit(1)
-            )
-            if template:
-                raise ValueError("Template name is already exists")
         icon_info = template_info.icon_info.model_dump()
         lock_and_validate_owned_upload_files_in_session(
             session,
@@ -246,78 +220,6 @@ class RagPipelineService:
                 pipeline.tenant_id, provider, plugin_id, credential_id or saved_id
             ),
         )
-
-    @staticmethod
-    def publish_customized_pipeline_template(
-        pipeline: Pipeline,
-        dataset: Dataset,
-        args: dict[str, Any],
-        current_user: Account,
-        *,
-        session: Session,
-    ) -> None:
-        """Publish a customized template from a caller-validated pipeline and dataset."""
-        if not pipeline.workflow_id:
-            raise RagPipelineResourceNotFoundError("Pipeline workflow not found")
-        workflow = session.scalar(
-            select(Workflow).where(
-                Workflow.id == pipeline.workflow_id,
-                Workflow.tenant_id == pipeline.tenant_id,
-                Workflow.app_id == pipeline.id,
-            )
-        )
-        if not workflow:
-            raise RagPipelineResourceNotFoundError("Workflow not found")
-        draft_workflow_id = session.scalar(
-            select(Workflow.id).where(
-                Workflow.tenant_id == pipeline.tenant_id,
-                Workflow.app_id == pipeline.id,
-                Workflow.version == Workflow.VERSION_DRAFT,
-            )
-        )
-        if not draft_workflow_id:
-            raise RagPipelineResourceNotFoundError("Draft workflow not found")
-
-        # check template name is exist
-        template = session.scalar(
-            select(PipelineCustomizedTemplate)
-            .where(
-                PipelineCustomizedTemplate.name == args["name"],
-                PipelineCustomizedTemplate.tenant_id == pipeline.tenant_id,
-            )
-            .limit(1)
-        )
-        if template:
-            raise ValueError("Template name is already exists")
-
-        max_position = session.scalar(
-            select(func.max(PipelineCustomizedTemplate.position)).where(
-                PipelineCustomizedTemplate.tenant_id == pipeline.tenant_id
-            )
-        )
-
-        rag_pipeline_dsl_service = RagPipelineDslService(session)
-        dsl = rag_pipeline_dsl_service.export_rag_pipeline_dsl(pipeline=pipeline, include_secret=True)
-        icon_info = args["icon_info"]
-        lock_and_validate_owned_upload_files_in_session(
-            session,
-            tenant_id=pipeline.tenant_id,
-            upload_file_ids=tuple(sorted(trusted_upload_file_ids(icon_info))),
-        )
-        pipeline_customized_template = PipelineCustomizedTemplate(
-            name=args["name"],
-            description=args["description"],
-            icon=icon_info,
-            tenant_id=pipeline.tenant_id,
-            yaml_content=dsl,
-            install_count=0,
-            position=max_position + 1 if max_position else 1,
-            chunk_structure=dataset.chunk_structure,
-            language="en-US",
-            created_by=current_user.id,
-        )
-        session.add(pipeline_customized_template)
-        session.commit()
 
     def is_workflow_exist(self, pipeline: Pipeline) -> bool:
         return (

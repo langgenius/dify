@@ -12,13 +12,14 @@ from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
 from models.dataset import Dataset
+from models.enums import PermissionEnum
 from services.enterprise.rbac_service import RBACService
 from services.entities.feature_entities import KnowledgeRateLimitModel
 from services.feature_service import FeatureService
 from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
 from tasks.clean_dataset_task import clean_dataset_task
 
-from .conftest import ACTOR, TENANT, dsl_payload
+from .conftest import ACTOR, BASE, DATASET, TENANT, dsl_payload
 
 
 @pytest.fixture(autouse=True)
@@ -85,6 +86,10 @@ def test_dataset_operator_can_confirm_own_template(
     confirmed = client.post(url)
     assert confirmed.status_code == 200, confirmed.get_json()
     assert not pending_cache
+    check = client.get(
+        "/console/api/rag/pipelines/imports/" + confirmed.get_json()["pipeline_id"] + "/check-dependencies"
+    )
+    assert check.status_code == 200, check.get_json()
 
 
 def test_creator_access_failure_compensates_template_and_keeps_confirmation(
@@ -132,3 +137,15 @@ def test_authorized_empty_creation_returns_the_bound_private_dataset(
         assert dataset.tenant_id == TENANT
         assert dataset.pipeline_id == response.get_json()["pipeline_id"]
         assert dataset.pipeline_id
+    draft = f"/console/api/rag/pipelines/{dataset.pipeline_id}/workflows/draft"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    assert client.post(draft, json={"graph": graph}).status_code == 200
+    assert client.get(draft).get_json()["graph"] == graph
+
+    with sqlite_session_factory.begin() as session:
+        other = session.get_one(Dataset, DATASET)
+        other.maintainer = "other-member"
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == 403
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).permission = PermissionEnum.ALL_TEAM
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == 200

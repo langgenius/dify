@@ -1,12 +1,11 @@
 from typing import Any, TypedDict, override
 
-import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from libs.login import resolve_tenant_id_fallback
 from models.dataset import PipelineCustomizedTemplate
-from repositories.knowledge.pipeline_query_repository import get_pipeline_template_creator_name
+from repositories.knowledge.pipeline_query_repository import read_customized_template
 from services.rag_pipeline.pipeline_template.pipeline_template_base import PipelineTemplateRetrievalBase
 from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
 
@@ -22,17 +21,6 @@ class CustomizedTemplateItemDict(TypedDict):
 
 class CustomizedTemplatesResultDict(TypedDict):
     pipeline_templates: list[CustomizedTemplateItemDict]
-
-
-class CustomizedTemplateDetailDict(TypedDict):
-    id: str
-    name: str
-    icon_info: dict[str, Any]
-    description: str
-    chunk_structure: str
-    export_data: str
-    graph: dict[str, Any]
-    created_by: str
 
 
 class CustomizedPipelineTemplateRetrieval(PipelineTemplateRetrievalBase):
@@ -53,7 +41,7 @@ class CustomizedPipelineTemplateRetrieval(PipelineTemplateRetrievalBase):
     def get_pipeline_template_detail(
         self, template_id: str, current_tenant_id: str, *, session: Session
     ) -> dict[str, Any] | None:
-        return self.fetch_pipeline_template_detail_from_db(template_id, current_tenant_id, session=session)
+        return read_customized_template(session, current_tenant_id, template_id)
 
     @override
     def get_type(self) -> str:
@@ -90,35 +78,3 @@ class CustomizedPipelineTemplateRetrieval(PipelineTemplateRetrievalBase):
             recommended_pipelines_results.append(recommended_pipeline_result)
 
         return {"pipeline_templates": recommended_pipelines_results}
-
-    @classmethod
-    def fetch_pipeline_template_detail_from_db(
-        cls, template_id: str, current_tenant_id: str, *, session: Session
-    ) -> dict[str, Any] | None:
-        """
-        Fetch pipeline template detail from db.
-        :param template_id: Template ID
-        :return:
-        """
-        pipeline_template = session.scalar(
-            select(PipelineCustomizedTemplate).where(
-                PipelineCustomizedTemplate.id == template_id,
-                PipelineCustomizedTemplate.tenant_id == current_tenant_id,
-            )
-        )
-        if not pipeline_template:
-            return None
-
-        dsl_data = yaml.safe_load(pipeline_template.yaml_content)
-        graph_data = dsl_data.get("workflow", {}).get("graph", {})
-
-        return {
-            "id": pipeline_template.id,
-            "name": pipeline_template.name,
-            "icon_info": pipeline_template.icon,
-            "description": pipeline_template.description,
-            "chunk_structure": pipeline_template.chunk_structure,
-            "export_data": pipeline_template.yaml_content,
-            "graph": graph_data,
-            "created_by": get_pipeline_template_creator_name(pipeline_template, session=session),
-        }

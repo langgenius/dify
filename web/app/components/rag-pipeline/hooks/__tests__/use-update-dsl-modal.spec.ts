@@ -1,21 +1,12 @@
 import { act } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { renderWorkflowCanvasHook as renderHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
-import { renderEditorHook as renderHook } from '@/app/components/workflow/editor-resource/__tests__/render'
 import { toast } from '@/app/notifications'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
 import { fetchPipelineWorkflowDraft } from '@/service/workflow'
 import { useUpdateDSLModal } from '../use-update-dsl-modal'
-
-class MockFileReader {
-  onload: ((this: FileReader, event: ProgressEvent<FileReader>) => void) | null = null
-
-  readAsText(_file: Blob) {
-    const event = { target: { result: 'test content' } } as unknown as ProgressEvent<FileReader>
-    this.onload?.call(this as unknown as FileReader, event)
-  }
-}
 
 const toastMocks = vi.hoisted(() => {
   const call = vi.fn()
@@ -83,6 +74,9 @@ vi.mock('@/service/workflow', () => ({
     graph: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
     hash: 'test-hash',
     rag_pipeline_variables: [],
+    environment_variables: [
+      { id: 'token', name: 'TOKEN', value_type: 'secret', value: 'imported' },
+    ],
   }),
 }))
 
@@ -105,7 +99,6 @@ describe('useUpdateDSLModal', () => {
     )
 
   beforeEach(() => {
-    vi.stubGlobal('FileReader', MockFileReader as typeof FileReader)
     vi.clearAllMocks()
     mockImportDSL.mockResolvedValue({
       id: 'import-id',
@@ -121,8 +114,9 @@ describe('useUpdateDSLModal', () => {
   })
 
   describe('handleImport', () => {
-    it('should call importDSL with correct parameters', async () => {
-      const { result } = renderUpdateDSLModal()
+    it('refreshes the imported graph, hash and masked variables before the next save', async () => {
+      const { result, store } = renderUpdateDSLModal()
+      act(() => result.current.handleFile(new File(['old content'], 'first.pipeline')))
 
       act(() => {
         result.current.handleFile(createFile())
@@ -151,10 +145,12 @@ describe('useUpdateDSLModal', () => {
         payload: {
           nodes: [],
           edges: [],
-          viewport: { x: 0, y: 0, zoom: 1 },
-          hash: 'test-hash',
-          rag_pipeline_variables: [],
         },
+      })
+      expect(store.getState()).toMatchObject({
+        syncWorkflowDraftHash: 'test-hash',
+        envSecrets: { token: 'imported' },
+        environmentVariables: [{ id: 'token', value: '[__HIDDEN__]' }],
       })
     })
 
@@ -231,7 +227,6 @@ describe('useUpdateDSLModal', () => {
         await vi.advanceTimersByTimeAsync(350)
       })
 
-      expect(result.current.show).toBe(false)
       expect(result.current.showErrorModal).toBe(true)
       expect(result.current.versions).toEqual({
         importedVersion: '0.8.0',

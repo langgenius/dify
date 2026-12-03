@@ -48,6 +48,7 @@ vi.mock('@/app/components/workflow/workflow-preview', () => ({
 }))
 
 const mockCreateDataset = vi.fn()
+const mockConfirmImport = vi.fn()
 const mockGetPipelineTemplateInfo = vi.fn()
 const mockExportPipelineDSL = vi.fn()
 const mockHandleCheckPluginDependencies = vi.fn()
@@ -82,6 +83,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'rag.pipelines.imports.byImportId.confirm.post': (input) => mockConfirmImport(input),
       'rag.pipeline.dataset.post': (input) => mockCreateDataset(input),
       'rag.pipeline.templates.byTemplateId.get': (input) => mockGetPipelineTemplateInfo(input),
       'rag.pipeline.customized.templates.byTemplateId.post': (input) =>
@@ -113,9 +115,11 @@ async function action(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(await screen.findByRole('menuitem', { name }))
 }
 beforeEach(() => {
-  mockCreateDataset
-    .mockReset()
-    .mockResolvedValue({ dataset_id: 'created-dataset', pipeline_id: 'created-pipeline' })
+  mockCreateDataset.mockReset().mockResolvedValue({
+    status: 'completed',
+    dataset_id: 'created-dataset',
+    pipeline_id: 'created-pipeline',
+  })
   mockExportPipelineDSL.mockReset().mockResolvedValue({ data: 'yaml_export' })
   mockHandleCheckPluginDependencies.mockReset().mockResolvedValue(undefined)
   mockGetPipelineTemplateInfo.mockReset().mockResolvedValue({
@@ -160,9 +164,61 @@ it.each(['card', 'details'])(
   },
 )
 
+it.each(['confirm', 'cancel'])(
+  'waits for the user to %s an incompatible template',
+  async (decision) => {
+    const user = userEvent.setup()
+    const { trackEvent } = await import('@/app/components/base/amplitude')
+    mockCreateDataset.mockResolvedValueOnce({
+      id: 'pending-import',
+      status: 'pending',
+      dataset_id: null,
+      pipeline_id: null,
+      imported_dsl_version: '2.0.0',
+      current_dsl_version: '1.0.0',
+    })
+    mockConfirmImport.mockResolvedValueOnce({
+      status: 'completed',
+      dataset_id: 'confirmed-dataset',
+      pipeline_id: 'confirmed-pipeline',
+    })
+    setup()
+    await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('2.0.0')
+    expect(dialog).toHaveTextContent('1.0.0')
+    expect(mockToastSuccess).not.toHaveBeenCalled()
+    expect(trackEvent).not.toHaveBeenCalled()
+    expect(mockPush).not.toHaveBeenCalled()
+    if (decision === 'cancel') {
+      await user.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
+      expect(mockConfirmImport).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(mockPush).not.toHaveBeenCalled()
+      return
+    }
+    await user.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledExactlyOnceWith('/datasets/confirmed-dataset/pipeline'),
+    )
+    expect(mockConfirmImport).toHaveBeenCalledExactlyOnceWith({
+      params: { import_id: 'pending-import' },
+    })
+    expect(mockHandleCheckPluginDependencies).toHaveBeenCalledExactlyOnceWith(
+      'confirmed-pipeline',
+      true,
+    )
+    expect(trackEvent).toHaveBeenCalledOnce()
+  },
+)
+
 it('navigates without a dependency check when the created dataset has no pipeline ID', async () => {
   const user = userEvent.setup()
-  mockCreateDataset.mockResolvedValueOnce({ dataset_id: 'created-dataset', pipeline_id: '' })
+  mockCreateDataset.mockResolvedValueOnce({
+    status: 'completed',
+    dataset_id: 'created-dataset',
+    pipeline_id: '',
+  })
   setup()
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))

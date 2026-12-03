@@ -6,6 +6,7 @@ import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/wo
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { createHttpError } from '@/service/http-error'
+import { createDeferred } from '@/test/deferred'
 import { useNodesSyncDraft } from '../use-nodes-sync-draft'
 
 const mockSyncWorkflowDraft = vi.fn()
@@ -260,6 +261,33 @@ describe('useNodesSyncDraft', () => {
       }),
     )
     expect(store.getState().syncWorkflowDraftHash).toBe('hash-after-second-sync')
+  })
+
+  it('discards queued saves and late acknowledgements when a refresh replaces the draft', async () => {
+    const pending = createDeferred<{ hash: string; updated_at: number }>()
+    mockSyncWorkflowDraft.mockReturnValueOnce(pending.promise)
+    const { result, store } = renderPipelineDraftSync()
+    const onSuccess = vi.fn()
+    const onSettled = vi.fn()
+    const saves = [
+      result.current.doSyncWorkflowDraft(false, { onSuccess, onSettled }),
+      result.current.doSyncWorkflowDraft(false, { onSuccess, onSettled }),
+    ]
+    await vi.waitFor(() => expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce())
+    act(() => {
+      store.setState({
+        draftRefreshRequest: Symbol('imported draft'),
+        syncWorkflowDraftHash: 'imported-hash',
+      })
+      pending.resolve({ hash: 'previous-hash', updated_at: 1 })
+    })
+    await act(async () => {
+      await Promise.all(saves)
+    })
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+    expect(store.getState().syncWorkflowDraftHash).toBe('imported-hash')
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onSettled).toHaveBeenCalledTimes(2)
   })
 
   it('reports success and failure through the sync callbacks', async () => {

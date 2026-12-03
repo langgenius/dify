@@ -56,26 +56,32 @@ describe('usePluginDependencies', () => {
   )
 
   it.each([
-    [new TypeError('Network unavailable'), 'Network unavailable'],
+    [true, new TypeError('Network unavailable'), 'Network unavailable'],
     [
+      false,
       createHttpError(new Response(null, { status: 503 }), {
         message: 'Dependency check unavailable',
       }),
       'Dependency check unavailable',
     ],
-  ])('reports app dependency errors and clears stale dependencies', async (error, description) => {
-    useStore.getState().setDependencies([
-      {
-        type: 'marketplace',
-        value: { marketplace_plugin_unique_identifier: 'previous-app-plugin' },
-      },
-    ])
-    mocks.request.mockRejectedValue(error)
-    const { result } = renderHookWithConsoleQuery(usePluginDependencies)
-    await act(async () =>
-      expect(await result.current.handleCheckPluginDependencies('app-1')).toBe(false),
-    )
-    expect(mocks.error).toHaveBeenCalledExactlyOnceWith('common.error', { description })
-    expect(useStore.getState().dependencies).toEqual([])
-  })
+  ])(
+    'reports dependency errors and clears stale dependencies',
+    async (isPipeline, error, description) => {
+      useStore.getState().setDependencies([
+        {
+          type: 'marketplace',
+          value: { marketplace_plugin_unique_identifier: 'previous-app-plugin' },
+        },
+      ])
+      mocks.request.mockRejectedValue(error)
+      const { result } = renderHookWithConsoleQuery(usePluginDependencies)
+      await act(async () =>
+        expect(await result.current.handleCheckPluginDependencies('resource-1', isPipeline)).toBe(
+          false,
+        ),
+      )
+      expect(mocks.error).toHaveBeenCalledExactlyOnceWith('common.error', { description })
+      expect(useStore.getState().dependencies).toEqual([])
+    },
+  )
 })

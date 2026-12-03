@@ -28,8 +28,14 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     const nodesOriginal = getNodes()
     const nodes = nodesOriginal.filter((node) => !node.data._isTempNode)
     const [x, y, zoom] = transform
-    const { environmentVariables, syncWorkflowDraftHash, ragPipelineVariables } =
-      workflowStore.getState()
+    const {
+      environmentVariables,
+      syncWorkflowDraftHash,
+      ragPipelineVariables,
+      draftRefreshRequest,
+      isSyncingWorkflowDraft,
+    } = workflowStore.getState()
+    if (isSyncingWorkflowDraft) return
 
     if (pipelineId && !!nodes.length) {
       const producedNodes = produce(nodes, (draft) => {
@@ -48,6 +54,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
       })
       return {
         pipelineId,
+        draftRefreshRequest,
         url: `/rag/pipelines/${pipelineId}/workflows/draft`,
         params: {
           graph: {
@@ -84,13 +91,17 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
 
       const { setSyncWorkflowDraftHash, setDraftUpdatedAt, syncWorkflowDraftHash } =
         workflowStore.getState()
-      const [error, res, isDefined] = await safe(
-        consoleClient.rag.pipelines.byPipelineId.workflows.draft.post({
-          params: { pipeline_id: baseParams.pipelineId },
-          body: { ...baseParams.params, hash: syncWorkflowDraftHash },
-        }),
-      )
+      const isCurrent = () =>
+        workflowStore.getState().draftRefreshRequest === baseParams.draftRefreshRequest
       try {
+        if (!isCurrent()) return
+        const [error, res, isDefined] = await safe(
+          consoleClient.rag.pipelines.byPipelineId.workflows.draft.post({
+            params: { pipeline_id: baseParams.pipelineId },
+            body: { ...baseParams.params, hash: syncWorkflowDraftHash },
+          }),
+        )
+        if (!isCurrent()) return
         if (error) {
           const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
           if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft()

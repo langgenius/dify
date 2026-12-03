@@ -23,7 +23,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { List } from './list'
 
-const DSLConfirmModal = dynamic(() => import('../app/create-from-dsl-modal/dsl-confirm-modal'), {
+const DSLConfirmModal = dynamic(() => import('@/features/dsl-import/version-confirmation'), {
   ssr: false,
 })
 const TryApp = dynamic(() => import('../explore/try-app'), { ssr: false })

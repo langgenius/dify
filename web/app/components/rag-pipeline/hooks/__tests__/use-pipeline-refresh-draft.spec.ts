@@ -68,6 +68,26 @@ describe('usePipelineRefreshDraft', () => {
     })
   })
 
+  it('keeps the imported revision when an earlier visibility refresh finishes last', async () => {
+    const older = createDeferred<ReturnType<typeof createDraft>>()
+    const imported = createDraft({ hash: 'imported' })
+    mockFetchWorkflowDraft.mockReturnValueOnce(older.promise).mockResolvedValueOnce(imported)
+    const { result, store } = renderWorkflowCanvasHook(
+      () => [usePipelineRefreshDraft(), usePipelineRefreshDraft()] as const,
+      {
+        resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
+      },
+    )
+    act(() => {
+      result.current[0].handleRefreshWorkflowDraft()
+      result.current[1].handleRefreshWorkflowDraft()
+    })
+    await waitFor(() => expect(store.getState().syncWorkflowDraftHash).toBe('imported'))
+    await act(async () => older.resolve(createDraft({ hash: 'before' })))
+    expect(store.getState().syncWorkflowDraftHash).toBe('imported')
+    expect(mockHandleUpdateWorkflowCanvas).toHaveBeenCalledOnce()
+  })
+
   it('keeps secret environment values out of the visible variables', async () => {
     mockFetchWorkflowDraft.mockResolvedValue(
       createDraft({

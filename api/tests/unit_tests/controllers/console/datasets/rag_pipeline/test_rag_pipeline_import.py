@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.rbac import RBACPermission
 from models.dataset import Dataset, Pipeline
 from models.enums import PermissionEnum
+from models.workflow import Workflow
 from services.enterprise.rbac_service import RBACService
 from services.rag_pipeline.adapters import dsl
 from services.rbac.contracts import RBACResourceType
@@ -200,3 +201,33 @@ def test_declared_dependencies_change_only_after_committing_the_import(
     assert client.post(IMPORTS, json={**dsl_payload(), "pipeline_id": PIPELINE}).status_code == 200
     with sqlite_session_factory() as session:
         assert session.get_one(Pipeline, PIPELINE).dsl_dependency_check == {}
+
+
+@pytest.mark.parametrize("missing_draft", [False, True])
+def test_import_into_published_pipeline_changes_only_draft_until_publication(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], missing_draft: bool
+) -> None:
+    payload = dsl_payload()
+    spec = json.loads(payload["yaml_content"])
+    config = spec["workflow"]["graph"]["nodes"][0]["data"]
+    config["keyword_number"] = 19
+    assert client.post(BASE + "/workflows/draft", json={"graph": spec["workflow"]["graph"]}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    active_id = client.get(BASE + "/workflows/publish").get_json()["id"]
+    if missing_draft:
+        with sqlite_session_factory.begin() as session:
+            previous = session.scalars(
+                select(Workflow).filter_by(tenant_id=TENANT, app_id=PIPELINE, version="draft")
+            ).one()
+            session.delete(previous)
+
+    config["keyword_number"] = 5
+    response = client.post(IMPORTS, json={**payload, "pipeline_id": PIPELINE, "yaml_content": json.dumps(spec)})
+    assert response.status_code == 200, response.get_json()
+    with sqlite_session_factory() as session:
+        assert session.get_one(Pipeline, PIPELINE).workflow_id == active_id
+        assert session.get_one(Dataset, DATASET).keyword_number == 19
+    assert client.get(BASE + "/workflows/draft").get_json()["graph"]["nodes"][0]["data"]["keyword_number"] == 5
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, DATASET).keyword_number == 5

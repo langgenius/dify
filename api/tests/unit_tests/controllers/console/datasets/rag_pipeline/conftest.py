@@ -47,6 +47,26 @@ def client(
                 "plugin_unique_identifier": "plugin:1.0.0",
                 "declaration": {
                     "provider_type": "online_document",
+                    "datasources": [
+                        {
+                            "identity": {
+                                "author": "docs",
+                                "name": "pages",
+                                "label": {"en_US": "Pages"},
+                                "provider": "docs",
+                            },
+                            "description": {"en_US": "Pages"},
+                            "parameters": [
+                                {
+                                    "name": name,
+                                    "label": {"en_US": name},
+                                    "description": {"en_US": name},
+                                    "type": field_type,
+                                }
+                                for name, field_type in (("access", "secret-input"), ("title", "string"))
+                            ],
+                        }
+                    ],
                     "identity": {
                         "name": "docs",
                         "author": "plugin",

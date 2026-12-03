@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -92,3 +92,9 @@ class KnowledgeConfiguration(BaseModel):
         if v is None:
             return ""
         return v
+
+
+class PublishedTemplateContent(NamedTuple):
+    version_id: str
+    chunk_structure: str
+    yaml_content: str

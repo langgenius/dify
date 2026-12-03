@@ -7,8 +7,10 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from core.plugin.impl.agent import PluginAgentClient
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.plugin import PluginInstaller
+from core.plugin.impl.tool import PluginToolManager
 from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
 from models import Account
@@ -16,7 +18,7 @@ from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.pipeline_query_repository import recommended_plugin_ids
+from repositories.knowledge.pipeline_query_repository import recommended_plugin_ids, store_pipeline_template
 from repositories.knowledge.pipeline_run_queries import PipelineRunQueries
 from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
 from repositories.knowledge.rag_pipeline_repository import DatasetPipelineConversionRepository
@@ -37,6 +39,8 @@ from services.rag_pipeline.adapters.marketplace import (
     provision_pipeline_plugins,
 )
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
+from services.rag_pipeline.adapters.templates import PluginParameterDeclarations, prepare_template, read_template
+from services.rag_pipeline.pipeline_template.application import PipelineTemplates
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
@@ -66,6 +70,7 @@ def build_pipeline_node_engine(
 
 @dataclass(frozen=True, slots=True)
 class ConsolePipelineServices:
+    templates: PipelineTemplates
     dsl: ConsolePipelineDsl
     workflows: PipelineWorkflows
     runs: PipelineRuns
@@ -96,8 +101,19 @@ def build_console_pipeline_services(
         resolver,
         AppTaskControlService(redis_client=redis),
     )
+    datasources = PluginDatasourceManager()
+    parameters = PluginParameterDeclarations(
+        datasources.fetch_datasource_provider,
+        PluginToolManager().fetch_tool_provider,
+        PluginAgentClient().fetch_agent_strategy_provider,
+    )
     return ConsolePipelineServices(
-        dsl=ConsolePipelineDsl(sessions, redis, finish_created_dataset),
+        templates=PipelineTemplates(
+            partial(read_template, sessions=sessions, parameters=parameters),
+            partial(prepare_template, sessions=sessions, parameters=parameters),
+            partial(store_pipeline_template, sessions=sessions),
+        ),
+        dsl=ConsolePipelineDsl(sessions, redis, finish_created_dataset, parameters.for_workspace),
         workflows=PipelineWorkflows(
             PipelineWorkflowVersionRepository(sessions, datasets),
             datasets,
@@ -110,7 +126,7 @@ def build_console_pipeline_services(
             PipelineRunQueries(sessions, WorkflowRepositoryFactory.create_api_workflow_run_repository(sessions), nodes),
         ),
         catalog=RagPipelineManageService(
-            PluginDatasourceManager().fetch_datasource_providers,
+            datasources.fetch_datasource_providers,
             credentials,
             partial(recommended_plugin_ids, sessions=sessions),
             BuiltinToolManageService.list_builtin_tools,
