@@ -129,7 +129,7 @@ const CollectionSection = ({
   const isPartnersCollection = PARTNER_COLLECTION_NAMES.has(collection.name)
 
   useEffect(() => {
-    if (isMounted) return
+    if (isMounted || typeof IntersectionObserver === 'undefined') return
 
     const section = sectionRef.current
     if (!section) return
