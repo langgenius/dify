@@ -11,12 +11,8 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import {
-  Progress,
-  ProgressIndicator,
-  ProgressTrack,
-  ProgressValue,
-} from '@langgenius/dify-ui/progress'
+import { Progress, ProgressIndicator, ProgressTrack } from '@langgenius/dify-ui/progress'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { describeRequestError } from '@/service/request-error-message'
@@ -44,6 +40,7 @@ export function LogExportProgressContent<
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
   const intlLocale = toIntlLocale(useLocale())
+  const statusId = useId()
   const { task, statusError, emailNotification, retry } = useLogExportProgress({
     byTaskId,
     params,
@@ -127,29 +124,28 @@ export function LogExportProgressContent<
       </DialogHeader>
       <DialogBody className="space-y-4">
         {active || ready ? (
-          <Progress
-            value={percentage ?? null}
-            min={0}
-            max={100}
-            aria-label={title}
-            getAriaValueText={(formattedValue) => rows ?? formattedValue}
-            className="space-y-2"
-          >
+          <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 system-sm-medium">
-              <p role="status" className="text-text-primary">
+              <p id={statusId} role="status" className="text-text-primary">
                 {statusText}
               </p>
               {percentage !== undefined && (
-                <ProgressValue aria-hidden>
-                  {() => (percentage / 100).toLocaleString(intlLocale, { style: 'percent' })}
-                </ProgressValue>
+                <span aria-hidden className="text-text-secondary tabular-nums">
+                  {(percentage / 100).toLocaleString(intlLocale, { style: 'percent' })}
+                </span>
               )}
             </div>
-            <ProgressTrack>
-              <ProgressIndicator />
-            </ProgressTrack>
+            <Progress
+              value={percentage ?? null}
+              aria-labelledby={statusId}
+              getAriaValueText={(formattedValue) => rows ?? formattedValue}
+            >
+              <ProgressTrack>
+                <ProgressIndicator />
+              </ProgressTrack>
+            </Progress>
             {rows && <p className="system-sm-regular text-text-secondary">{rows}</p>}
-          </Progress>
+          </div>
         ) : (
           statusText && (
             <p role="status" className="system-sm-medium text-text-primary">

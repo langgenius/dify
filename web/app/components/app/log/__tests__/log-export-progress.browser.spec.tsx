@@ -189,7 +189,7 @@ async function renderNotifications() {
 }
 
 const progressDialog = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
-const progressBar = progressDialog.getByRole('progressbar', { name: 'appLog.export.progressTitle' })
+const progressBar = progressDialog.getByRole('progressbar')
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
 const progressDownload = progressDialog.getByRole('link', { name: 'common.operation.download' })
 const cancelExport = progressDialog.getByRole('button', { name: 'appLog.export.cancel' })
