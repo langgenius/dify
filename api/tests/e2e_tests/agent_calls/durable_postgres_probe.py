@@ -14,6 +14,7 @@ import multiprocessing
 import os
 import queue
 import time
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -135,45 +136,53 @@ def expect(error_type: type[Exception], action: Any) -> None:
     raise AssertionError(f"Expected {error_type.__name__}")
 
 
+def worker_result(engine: Engine, mode: str, scope: ParentScope, payload: Any, *, barrier: Any = None) -> dict:
+    """Run the same repository operation in a supplied independent worker engine.
+
+    Both process and CI thread drivers prepare their own engine/session owner.
+    A supplied barrier releases only after the backend connection is ready; the
+    caller owns engine disposal and any transport of the observed result.
+    """
+    api = service(engine)
+    with engine.connect() as connection:
+        backend_pid = connection.scalar(text("SELECT pg_backend_pid()"))
+    if barrier is not None:
+        barrier.wait(timeout=20)
+    if mode == "admit":
+        try:
+            value = api.admit(scope, payload)
+            observed = {"kind": "admitted", "call_id": value.call_id, "context_id": value.context_id}
+        except ContextBusyError:
+            observed = {"kind": "busy"}
+    elif mode == "finish":
+        api.finish_call(scope, payload["call_id"], payload["dispatch_token"], payload["terminal"])
+        observed = {"kind": "finished", "call_id": payload["call_id"]}
+    elif mode == "supplement":
+        try:
+            value = api.append_supplement(scope, payload["call_id"], "racing-feed", {"material": "racing"})
+            observed = {"kind": "fed", "sequence": value.sequence}
+        except InvalidCallStateError:
+            observed = {"kind": "closed"}
+    else:
+        value = api.get_call(scope, payload)
+        offered = api.offer_result(scope, payload)
+        observed = {
+            "kind": "read",
+            "call_id": value.call_id,
+            "status": value.status.value,
+            "offered": value.delivery_offered_at is not None,
+            "consumed": value.delivery_consumed_at is not None,
+            "offer_token": offered.delivery_token if offered else None,
+            "output_data": value.output_data,
+        }
+    return {"os_pid": os.getpid(), "backend_pid": backend_pid, "parent_run_id": scope.parent_run_id, **observed}
+
+
 def worker(mode: str, name: str, scope: ParentScope, payload: Any, barrier: Any, result: Any) -> None:
     """Create all database state locally in a spawn-created worker process."""
     engine = database_engine(name)
     try:
-        api = service(engine)
-        with engine.connect() as connection:
-            backend_pid = connection.scalar(text("SELECT pg_backend_pid()"))
-        if barrier is not None:
-            barrier.wait(timeout=20)
-        if mode == "admit":
-            try:
-                value = api.admit(scope, payload)
-                observed = {"kind": "admitted", "call_id": value.call_id, "context_id": value.context_id}
-            except ContextBusyError:
-                observed = {"kind": "busy"}
-        elif mode == "finish":
-            api.finish_call(scope, payload["call_id"], payload["dispatch_token"], payload["terminal"])
-            observed = {"kind": "finished", "call_id": payload["call_id"]}
-        elif mode == "supplement":
-            try:
-                value = api.append_supplement(scope, payload["call_id"], "racing-feed", {"material": "racing"})
-                observed = {"kind": "fed", "sequence": value.sequence}
-            except InvalidCallStateError:
-                observed = {"kind": "closed"}
-        else:
-            value = api.get_call(scope, payload)
-            offered = api.offer_result(scope, payload)
-            observed = {
-                "kind": "read",
-                "call_id": value.call_id,
-                "status": value.status.value,
-                "offered": value.delivery_offered_at is not None,
-                "consumed": value.delivery_consumed_at is not None,
-                "offer_token": offered.delivery_token if offered else None,
-                "output_data": value.output_data,
-            }
-        result.put(
-            {"os_pid": os.getpid(), "backend_pid": backend_pid, "parent_run_id": scope.parent_run_id, **observed}
-        )
+        result.put(worker_result(engine, mode, scope, payload, barrier=barrier))
     except Exception as error:
         result.put({"os_pid": os.getpid(), "error_type": type(error).__name__})
     finally:
@@ -368,8 +377,20 @@ def run_scope_tree(engine: Engine, surface: ParentSurface) -> dict:
     }
 
 
-def run_surface(engine: Engine, surface: ParentSurface, run_id: str) -> dict:
-    """Exercise admission, fences, phase checks and delivery on one Parent surface."""
+def run_surface(
+    engine: Engine,
+    surface: ParentSurface,
+    run_id: str,
+    *,
+    contend_fn: Callable[..., dict] = contend,
+    cold_reader_fn: Callable[[ParentScope, str, str], dict] = cold_reader,
+) -> dict:
+    """Share unchanged assertions between explicit concurrency drivers.
+
+    CLI acceptance defaults to independent OS processes and true cold readers.
+    CI may supply independent thread/engine drivers to measure production-code
+    coverage; that driver must describe its own narrower execution boundary.
+    """
     scope = scope_for(surface)
     policy = Policy()
     api = service(engine, policy)
@@ -380,7 +401,7 @@ def run_surface(engine: Engine, surface: ParentSurface, run_id: str) -> dict:
     expect(AdmissionDeniedError, lambda: api.admit(scope, request))
     assert row_counts(engine) == before
     policy.allowed = True
-    dedup = contend(engine, (scope, scope), (request, request), f"d3084-{run_id[:8]}-{surface.value}-dedup")
+    dedup = contend_fn(engine, (scope, scope), (request, request), f"d3084-{run_id[:8]}-{surface.value}-dedup")
     ids = {item["call_id"] for item in dedup["workers"]}
     assert len(ids) == 1
     call_id = next(iter(ids))
@@ -421,7 +442,7 @@ def run_surface(engine: Engine, surface: ParentSurface, run_id: str) -> dict:
     offered = api.offer_result(scope, call_id)
     assert offered is not None
     assert api.get_call(scope, call_id).delivery_consumed_at is None
-    fresh = cold_reader(scope, call_id, f"d3084-{run_id[:8]}-cold-before-ack")
+    fresh = cold_reader_fn(scope, call_id, f"d3084-{run_id[:8]}-cold-before-ack")
     assert fresh["call_id"] == call_id
     assert fresh["offered"]
     assert fresh["offer_token"] is None
@@ -433,7 +454,7 @@ def run_surface(engine: Engine, surface: ParentSurface, run_id: str) -> dict:
     assert consumed_at is not None
     api.ack_result(scope, call_id, offered.delivery_token, "checkpoint-1")
     assert api.get_call(scope, call_id).delivery_consumed_at == consumed_at
-    after_ack = cold_reader(scope, call_id, f"d3084-{run_id[:8]}-cold-after-ack")
+    after_ack = cold_reader_fn(scope, call_id, f"d3084-{run_id[:8]}-cold-after-ack")
     assert after_ack["consumed"]
     assert after_ack["status"] == CallStatus.SUCCEEDED.value
 
@@ -454,7 +475,7 @@ def run_surface(engine: Engine, surface: ParentSurface, run_id: str) -> dict:
             api.register_parent(ParentRegistration(owner, datetime.now(UTC) + timedelta(minutes=20)))
     else:
         continuation_scopes = (scope, scope)
-    competition = contend(
+    competition = contend_fn(
         engine,
         continuation_scopes,
         (continuation_a, continuation_b),
@@ -504,7 +525,7 @@ def run_surface(engine: Engine, surface: ParentSurface, run_id: str) -> dict:
     racing_permit = api.dispatch(scope, racing.call_id)
     assert racing_permit is not None
     api.record_started(scope, racing.call_id, racing_permit.dispatch_token, "racing-execution")
-    terminal_feed = contend(
+    terminal_feed = contend_fn(
         engine,
         (scope, scope),
         (

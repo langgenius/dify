@@ -1,0 +1,327 @@
+"""Collected lifecycle/error checks with real, per-test SQLite transactions.
+
+Only the policy and clocks are fixtures. These tests verify persisted effects
+and rollback, not database lock arbitration; the CI PostgreSQL suite owns the
+multi-connection concurrency evidence.
+"""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
+from models.base import TypeBase
+from repositories.agent_calls import SqlAlchemyAgentCallRepository
+from services.agent_calls.contracts import (
+    AdmissionDeniedError,
+    AdmissionReceipt,
+    AdmissionRequest,
+    CallNotFoundError,
+    CallStatus,
+    DispatchPermit,
+    IdempotencyConflictError,
+    InvalidAgentCallError,
+    InvalidCallStateError,
+    ParentNotActiveError,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    Target,
+    TargetKind,
+    TerminalResult,
+)
+from services.agent_calls.service import AgentCallService
+
+_NOW = datetime(2026, 12, 3, 12)
+_TABLES = (AgentCallParentRun, AgentCallContext, AgentCall, AgentCallMessage)
+
+
+def _uid() -> str:
+    return str(uuid4())
+
+
+@dataclass
+class _Clock:
+    value: datetime = _NOW
+
+    def __call__(self) -> datetime:
+        return self.value
+
+
+@dataclass
+class _Policy:
+    admission_hook: Callable[[], None] | None = None
+    dispatch_hook: Callable[[], None] | None = None
+    dispatch_error: bool = False
+    admission_checks: int = 0
+    dispatch_checks: int = 0
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        del scope, request
+        self.admission_checks += 1
+        if self.admission_hook is not None:
+            self.admission_hook()
+        return PolicyDecision(True, pinned_snapshot_id or "published-v1")
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        del scope
+        self.dispatch_checks += 1
+        if self.dispatch_error:
+            raise RuntimeError("policy source unavailable")
+        if self.dispatch_hook is not None:
+            self.dispatch_hook()
+        return PolicyDecision(True, queued.pinned_snapshot_id)
+
+
+@dataclass(frozen=True)
+class _Running:
+    request: AdmissionRequest
+    receipt: AdmissionReceipt
+    permit: DispatchPermit
+    execution_ref: str
+
+
+@dataclass
+class _Lifecycle:
+    sessions: sessionmaker[Session]
+    repository: SqlAlchemyAgentCallRepository
+    service: AgentCallService
+    policy: _Policy
+    service_clock: _Clock
+    repository_clock: _Clock
+    scope: ParentScope
+    deadline: datetime
+
+    @staticmethod
+    def request() -> AdmissionRequest:
+        return AdmissionRequest(_uid(), Target(TargetKind.DIFY, _uid()), {"initial": ["keep"]})
+
+    def running(self) -> _Running:
+        request = self.request()
+        receipt = self.service.admit(self.scope, request)
+        permit = self.service.dispatch(self.scope, receipt.call_id)
+        assert permit is not None
+        execution_ref = _uid()
+        self.service.record_started(self.scope, receipt.call_id, permit.dispatch_token, execution_ref)
+        return _Running(request, receipt, permit, execution_ref)
+
+    def counts(self) -> tuple[int, ...]:
+        with self.sessions() as session:
+            return tuple(session.scalar(select(func.count()).select_from(model)) or 0 for model in _TABLES)
+
+    def context_owner(self, receipt: AdmissionReceipt) -> str | None:
+        assert receipt.context_id is not None
+        with self.sessions() as session:
+            return session.get_one(AgentCallContext, receipt.context_id).active_call_id
+
+
+@pytest.fixture
+def lifecycle() -> Iterator[_Lifecycle]:
+    engine = create_engine("sqlite://")
+    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in _TABLES])
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    service_clock, repository_clock, policy = _Clock(), _Clock(), _Policy()
+    repository = SqlAlchemyAgentCallRepository(sessions, clock=repository_clock)
+    service = AgentCallService(repository, policy, clock=service_clock)
+    scope = ParentScope(
+        tenant_id=_uid(),
+        app_id=_uid(),
+        root_run_id=_uid(),
+        parent_run_id=_uid(),
+        parent_agent_id=_uid(),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id=_uid(),
+        surface=ParentSurface.AGENT_APP,
+        conversation_id=_uid(),
+    )
+    deadline = _NOW + timedelta(minutes=5)
+    service.register_parent(ParentRegistration(scope, deadline))
+    try:
+        yield _Lifecycle(sessions, repository, service, policy, service_clock, repository_clock, scope, deadline)
+    finally:
+        engine.dispose()
+
+
+def test_expired_queued_call_settles_before_an_unavailable_policy_is_read(lifecycle: _Lifecycle) -> None:
+    receipt = lifecycle.service.admit(lifecycle.scope, lifecycle.request())
+    lifecycle.repository_clock.value = lifecycle.deadline
+    lifecycle.policy.dispatch_error = True
+
+    assert lifecycle.service.dispatch(lifecycle.scope, receipt.call_id) is None
+    assert lifecycle.policy.dispatch_checks == 0
+    view = lifecycle.service.get_call(lifecycle.scope, receipt.call_id)
+    assert view.status == CallStatus.NOT_EXECUTED
+    assert view.execution_ref is None
+    assert view.terminal_reason == "parent_not_active"
+    assert view.terminal_at == lifecycle.deadline
+    assert lifecycle.context_owner(receipt) is None
+
+
+@pytest.mark.parametrize("phase", ["admission", "dispatch"])
+def test_deadline_crossed_during_policy_read_is_rechecked_before_commit(lifecycle: _Lifecycle, phase: str) -> None:
+    def elapse_deadline() -> None:
+        lifecycle.repository_clock.value = lifecycle.deadline
+
+    if phase == "admission":
+        lifecycle.policy.admission_hook = elapse_deadline
+        with pytest.raises(ParentNotActiveError):
+            lifecycle.service.admit(lifecycle.scope, lifecycle.request())
+        assert lifecycle.counts() == (1, 0, 0, 0)
+    else:
+        receipt = lifecycle.service.admit(lifecycle.scope, lifecycle.request())
+        lifecycle.policy.dispatch_hook = elapse_deadline
+        assert lifecycle.service.dispatch(lifecycle.scope, receipt.call_id) is None
+        assert lifecycle.policy.dispatch_checks == 1
+        assert lifecycle.service.get_call(lifecycle.scope, receipt.call_id).status == CallStatus.NOT_EXECUTED
+        assert lifecycle.context_owner(receipt) is None
+    assert lifecycle.service_clock.value == _NOW
+
+
+@pytest.mark.parametrize("mismatch", ["execution", "principal", "root"])
+def test_invalid_child_execution_link_cannot_register_a_new_parent(lifecycle: _Lifecycle, mismatch: str) -> None:
+    running = lifecycle.running()
+    child = replace(
+        lifecycle.scope,
+        app_id=_uid(),
+        parent_run_id=running.execution_ref,
+        parent_agent_id=running.request.target.id,
+        conversation_id=_uid(),
+        parent_call_id=running.receipt.call_id,
+    )
+    if mismatch == "execution":
+        child = replace(child, parent_run_id=_uid())
+    elif mismatch == "principal":
+        child = replace(child, principal_id=_uid())
+    else:
+        child = replace(child, root_run_id=_uid())
+    before = lifecycle.counts()
+    with pytest.raises(CallNotFoundError):
+        lifecycle.service.register_parent(ParentRegistration(child, lifecycle.deadline))
+    assert lifecycle.counts() == before
+    assert lifecycle.service.get_call(lifecycle.scope, running.receipt.call_id).status == CallStatus.RUNNING
+
+
+@pytest.mark.parametrize("phase", ["admission", "supplement", "terminal"])
+def test_non_json_payload_rolls_back_without_partial_call_or_history(lifecycle: _Lifecycle, phase: str) -> None:
+    if phase == "admission":
+        with pytest.raises(InvalidAgentCallError, match="invalid_json_payload"):
+            lifecycle.service.admit(lifecycle.scope, replace(lifecycle.request(), input_data=float("nan")))
+        assert lifecycle.counts() == (1, 0, 0, 0)
+    else:
+        running = lifecycle.running()
+        before = lifecycle.counts()
+        if phase == "supplement":
+            with pytest.raises(InvalidAgentCallError, match="invalid_json_payload"):
+                lifecycle.service.append_supplement(lifecycle.scope, running.receipt.call_id, "invalid", float("nan"))
+        else:
+            with pytest.raises(InvalidAgentCallError, match="invalid_json_payload"):
+                lifecycle.service.finish_call(
+                    lifecycle.scope,
+                    running.receipt.call_id,
+                    running.permit.dispatch_token,
+                    TerminalResult("invalid", CallStatus.SUCCEEDED, float("nan")),
+                )
+        assert lifecycle.counts() == before
+        view = lifecycle.service.get_call(lifecycle.scope, running.receipt.call_id)
+        assert view.status == CallStatus.RUNNING
+        assert view.input_data == running.request.input_data
+        assert view.terminal_at is None
+        assert view.output_data is None
+        assert lifecycle.context_owner(running.receipt) == running.receipt.call_id
+
+
+def test_terminal_preceding_start_is_not_reopened_and_old_callbacks_cannot_release_continuation(
+    lifecycle: _Lifecycle,
+) -> None:
+    request = lifecycle.request()
+    receipt = lifecycle.service.admit(lifecycle.scope, request)
+    permit = lifecycle.service.dispatch(lifecycle.scope, receipt.call_id)
+    assert permit is not None
+    terminal = TerminalResult("failed-before-start-callback", CallStatus.FAILED, None, "execution_failed")
+    lifecycle.service.finish_call(lifecycle.scope, receipt.call_id, permit.dispatch_token, terminal)
+    continuation = replace(request, idempotency_key=_uid(), previous_call_id=receipt.call_id)
+    with pytest.raises(AdmissionDeniedError, match="snapshot_unavailable"):
+        lifecycle.service.admit(lifecycle.scope, continuation)
+    assert lifecycle.counts() == (1, 1, 1, 0)
+
+    execution_ref = _uid()
+    lifecycle.service.record_started(lifecycle.scope, receipt.call_id, permit.dispatch_token, execution_ref)
+    assert lifecycle.service.get_call(lifecycle.scope, receipt.call_id).status == CallStatus.FAILED
+    next_call = lifecycle.service.admit(lifecycle.scope, continuation)
+    lifecycle.service.record_started(lifecycle.scope, receipt.call_id, permit.dispatch_token, execution_ref)
+    lifecycle.service.finish_call(lifecycle.scope, receipt.call_id, permit.dispatch_token, terminal)
+    with pytest.raises(IdempotencyConflictError, match="execution_changed"):
+        lifecycle.service.record_started(lifecycle.scope, receipt.call_id, permit.dispatch_token, _uid())
+    with pytest.raises(IdempotencyConflictError, match="terminal_changed"):
+        lifecycle.service.finish_call(
+            lifecycle.scope, receipt.call_id, permit.dispatch_token, replace(terminal, key="another-terminal")
+        )
+    assert lifecycle.context_owner(next_call) == next_call.call_id
+    assert lifecycle.service.get_call(lifecycle.scope, receipt.call_id).execution_ref == execution_ref
+    assert lifecycle.service.get_call(lifecycle.scope, next_call.call_id).status == CallStatus.QUEUED
+
+
+@pytest.mark.parametrize("end_parent", ["close", "deadline"])
+def test_unacknowledged_offer_is_retained_but_cannot_be_acknowledged_after_parent_ends(
+    lifecycle: _Lifecycle, end_parent: str
+) -> None:
+    running = lifecycle.running()
+    lifecycle.service.finish_call(
+        lifecycle.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED),
+    )
+    with pytest.raises(InvalidCallStateError, match="delivery_claim_lost"):
+        lifecycle.service.ack_result(lifecycle.scope, running.receipt.call_id, _uid(), "premature-checkpoint")
+    offer = lifecycle.service.offer_result(lifecycle.scope, running.receipt.call_id)
+    assert offer is not None
+    with pytest.raises(InvalidCallStateError, match="delivery_claim_lost"):
+        lifecycle.service.ack_result(lifecycle.scope, running.receipt.call_id, _uid(), "wrong-token")
+    if end_parent == "close":
+        lifecycle.service.close_parent(lifecycle.scope)
+    else:
+        lifecycle.repository_clock.value = lifecycle.deadline
+    with pytest.raises(ParentNotActiveError):
+        lifecycle.service.ack_result(lifecycle.scope, running.receipt.call_id, offer.delivery_token, "not-committed")
+    view = lifecycle.service.get_call(lifecycle.scope, running.receipt.call_id)
+    assert view.delivery_offered_at == _NOW
+    assert view.delivery_consumed_at is None
+    assert view.status == CallStatus.SUCCEEDED
+    assert view.output_data is None
+    assert lifecycle.service.offer_result(lifecycle.scope, running.receipt.call_id) is None
+
+
+@pytest.mark.parametrize("mismatch", ["target", "conversation", "missing_previous"])
+def test_invalid_continuation_handle_cannot_create_a_call(lifecycle: _Lifecycle, mismatch: str) -> None:
+    running = lifecycle.running()
+    lifecycle.service.finish_call(
+        lifecycle.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED, "retained"),
+    )
+    scope = lifecycle.scope
+    request = replace(running.request, idempotency_key=_uid(), previous_call_id=running.receipt.call_id)
+    if mismatch == "target":
+        request = replace(request, target=Target(TargetKind.DIFY, _uid()))
+    elif mismatch == "missing_previous":
+        request = replace(request, previous_call_id=_uid())
+    else:
+        scope = replace(scope, parent_run_id=_uid(), root_run_id=_uid(), conversation_id=_uid())
+        lifecycle.service.register_parent(ParentRegistration(scope, lifecycle.deadline))
+    before = lifecycle.counts()
+    with pytest.raises(CallNotFoundError, match="previous_call_unavailable"):
+        lifecycle.service.admit(scope, request)
+    assert lifecycle.counts() == before
+    assert lifecycle.service.get_call(lifecycle.scope, running.receipt.call_id).output_data == "retained"
