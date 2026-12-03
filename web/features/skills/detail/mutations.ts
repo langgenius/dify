@@ -7,6 +7,12 @@ export type SkillDraftMutationCoordinator = {
    */
   flushPendingDraft?: () => void
   latestDetail: SkillDetailResponse | undefined
+  /**
+   * Receives each successful mutation's result. The queue runs mutations one at a time, so each
+   * result is the newest draft, even when it carries the same second-precision `updated_at` as
+   * the one before it, which a later refetch cannot tell apart.
+   */
+  onMutationResult?: (detail: SkillDetailResponse) => void
   queue: Promise<void>
   skillId: string
 }
@@ -20,8 +26,10 @@ export function runSkillDraftMutation(
     if (!latestDetail) throw new Error('skill detail is required')
 
     const nextDetail = await mutation(latestDetail.updated_at)
-    if (!coordinator.latestDetail || nextDetail.updated_at >= coordinator.latestDetail.updated_at)
+    if (!coordinator.latestDetail || nextDetail.updated_at >= coordinator.latestDetail.updated_at) {
       coordinator.latestDetail = nextDetail
+      coordinator.onMutationResult?.(nextDetail)
+    }
 
     return nextDetail
   })

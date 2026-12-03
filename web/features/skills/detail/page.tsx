@@ -52,6 +52,9 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const draftMutationCoordinator = useMemo<SkillDraftMutationCoordinator>(
     () => ({
       latestDetail: undefined,
+      // Every draft write (file, tag or name) becomes the detail the page shows.
+      onMutationResult: (nextDetail) =>
+        setDraftDetailOverride(deriveSkillDetailFromDraftFiles(nextDetail)),
       queue: Promise.resolve(),
       skillId,
     }),
@@ -280,7 +283,6 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           draftMutationCoordinator={draftMutationCoordinator}
           files={activeFiles}
           onCollapsedChange={setSidebarCollapsed}
-          onDraftDetailChange={handleDraftDetailChange}
           onSelect={handleOpenFile}
           readonly={!!activeVersionId || !canEdit}
           selectedPath={activeSelectedPath}

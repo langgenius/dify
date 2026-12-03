@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createHttpError } from '@/service/http-error'
 import {
   createAgentReference,
+  createFileTabSkillDetail,
   createSkillDetail,
   createSkillVersion,
   getFileTreeButton,
@@ -318,6 +319,57 @@ describe('SkillDetailPage metadata', () => {
     await waitFor(() => {
       expect(screen.queryByText('Search')).not.toBeInTheDocument()
     })
+  })
+
+  it('shows a tag removed after saving a file although the timestamp stays the same', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetailQueryOptions.mockImplementation(() => ({
+      queryFn: async () => mocks.skillDetail,
+    }))
+    mocks.skillDetail = { ...createFileTabSkillDetail(), tags: ['Search', 'Productivity'] }
+    mocks.saveDraftFileMutationFn.mockImplementation(
+      async ({ body }: { body: { content?: string; path: string } }) => {
+        const current = mocks.skillDetail!
+        mocks.skillDetail = {
+          ...current,
+          files: current.files!.map((file) =>
+            file.path === body.path ? { ...file, content: body.content ?? file.content } : file,
+          ),
+          updated_at: current.updated_at + 1,
+        }
+        return mocks.skillDetail
+      },
+    )
+    // Tag bindings do not advance the skill's `updated_at`.
+    mocks.skillMetadataMutationFn.mockImplementation(
+      async ({ body }: { body: { tags: string[] } }) => {
+        mocks.skillDetail = { ...mocks.skillDetail!, tags: body.tags }
+        return mocks.skillDetail
+      },
+    )
+    renderSkillDetailPage()
+
+    await user.click(await waitFor(() => getFileTreeButton('prompt.md')))
+    await user.click(
+      await screen.findByRole('radio', {
+        name: 'skill.skillManagement.detail.markdownSourceMode',
+      }),
+    )
+    await user.type(getSourceEditor(), '\nSaved before the tag change')
+    await waitFor(() => expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledOnce(), {
+      timeout: 2500,
+    })
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'skill.skillManagement.detail.removeTag:{"tag":"Search"}',
+      }),
+    )
+
+    await waitFor(() => expect(mocks.skillMetadataMutationFn).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.queryByText('Search')).not.toBeInTheDocument())
+    expect(screen.getByText('Productivity')).toBeInTheDocument()
+    expect(getSourceEditor().value).toContain('Saved before the tag change')
   })
 
   it('renames the skill from the sidebar title without changing SKILL.md content', async () => {
