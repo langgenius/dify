@@ -588,6 +588,7 @@ export function FileTreeItem({
           />
         ) : (
           renderWithContextMenu(
+            // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Context-menu wrapper handles right-click row selection while its inner button and FileActions provide keyboard activation.
             <div
               data-skill-file-tree-item
               draggable={!readonly}
@@ -705,6 +706,7 @@ export function FileTreeItem({
   return (
     <li className="min-w-0">
       {renderWithContextMenu(
+        // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Context-menu wrapper handles right-click row selection while its inner button and FileActions provide keyboard activation.
         <div
           data-skill-file-tree-item
           draggable={!readonly}

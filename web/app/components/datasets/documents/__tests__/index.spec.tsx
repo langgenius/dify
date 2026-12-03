@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -106,10 +107,9 @@ async function setup({
   await act(async () => {
     rendered = renderWithConsoleQuery(
       <NuqsTestingAdapter hasMemory searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <DatasetDetailContext.Provider value={{ dataset: currentDataset }}>
+        <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: currentDataset }}>
           <Documents datasetId="dataset-1" />
-        </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>,
       { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
     )
@@ -443,12 +443,12 @@ it('does not retain previous dataset documents when datasetId changes', async ()
   await act(async () => {
     rerender(
       <NuqsTestingAdapter hasMemory searchParams="" onUrlUpdate={onUrlUpdate}>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-        <DatasetDetailContext.Provider
+        <ContextSelectorProvider
+          context={DatasetDetailContext}
           value={{ dataset: createDatasetFixture({ id: 'dataset-2' }) }}
         >
           <Documents datasetId="dataset-2" />
-        </DatasetDetailContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>,
     )
   })

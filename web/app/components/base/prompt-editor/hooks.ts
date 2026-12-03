@@ -152,10 +152,10 @@ export function useBasicTypeaheadTriggerMatch(
       if (match !== null) {
         const maybeLeadingWhitespace = match[1]
         const matchingString = match[3]!
-        if (matchingString!.length >= minLength) {
+        if (matchingString.length >= minLength) {
           return {
             leadOffset: match.index + maybeLeadingWhitespace!.length,
-            matchingString: matchingString!,
+            matchingString,
             replaceableString: match[2]!,
           }
         }

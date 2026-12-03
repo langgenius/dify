@@ -26,12 +26,17 @@ const coerceWorkflowLaunchDefaultValue = (
   if (variable.type === InputVarType.checkbox) {
     if (typeof variable.default === 'boolean') return variable.default
 
-    return String(variable.default).toLowerCase() === 'true'
+    return typeof variable.default === 'string' && variable.default.toLowerCase() === 'true'
   }
 
-  if (typeof variable.default === 'number') return String(variable.default)
+  if (
+    typeof variable.default === 'string' ||
+    typeof variable.default === 'number' ||
+    typeof variable.default === 'boolean'
+  )
+    return String(variable.default)
 
-  return String(variable.default ?? '')
+  return ''
 }
 
 export const isWorkflowLaunchInputSupported = (variable: WorkflowHiddenStartVariable) => {

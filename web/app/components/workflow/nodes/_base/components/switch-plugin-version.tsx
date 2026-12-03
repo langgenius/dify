@@ -141,6 +141,7 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
 
   return (
     <div
+      role="presentation"
       className={cn('flex w-fit items-center justify-center', className)}
       onClick={(e) => e.stopPropagation()}
     >

@@ -1,17 +1,16 @@
 import type { ReactNode } from 'react'
 import type { Features } from '@/app/components/base/features/types'
 import type { TestEditorResource } from '@/app/components/workflow/editor-resource/__tests__/fixture-resource'
-import type { Shape } from '@/app/components/workflow/store'
+import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { Node } from '@/app/components/workflow/types'
 import { act } from '@testing-library/react'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import {
   baseRunningData,
   renderWorkflowCanvasHook,
 } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
+import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { useWorkflowStartRun } from '../use-workflow-start-run'
 

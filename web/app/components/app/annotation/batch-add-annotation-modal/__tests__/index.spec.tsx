@@ -4,7 +4,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
-import BatchModal, { ProcessStatus } from '../index'
+import BatchModal from '../index'
+import { ProcessStatus } from '../types'
 
 let annotationQuota = { size: 0, limit: 10 }
 
@@ -208,5 +209,77 @@ describe('BatchModal', () => {
       expect(props.onCancel).toHaveBeenCalledTimes(1)
     })
     vi.useRealTimers()
+  })
+
+  it('keeps polling and calls onAdded when the dialog is dismissed while processing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const { rerender, props } = renderComponent()
+    await selectFile(user)
+
+    annotationBatchImportMock.mockResolvedValue({
+      job_id: 'job-bg',
+      job_status: ProcessStatus.PROCESSING,
+    })
+    checkAnnotationBatchImportProgressMock
+      .mockResolvedValueOnce({ job_id: 'job-bg', job_status: ProcessStatus.PROCESSING })
+      .mockResolvedValueOnce({ job_id: 'job-bg', job_status: ProcessStatus.COMPLETED })
+
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' }))
+    await waitFor(() => expect(checkAnnotationBatchImportProgressMock).toHaveBeenCalledTimes(1))
+
+    rerender(<BatchModal {...props} isShow={false} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
+
+    await waitFor(() => {
+      expect(checkAnnotationBatchImportProgressMock).toHaveBeenCalledTimes(2)
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'success',
+        message: 'appAnnotation.batchModal.completed',
+      })
+      expect(props.onAdded).toHaveBeenCalledTimes(1)
+    })
+    expect(props.onCancel).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it('clears pending status on polling failure so the user can reopen and retry', async () => {
+    const user = userEvent.setup()
+    const { rerender, props } = renderComponent()
+    annotationBatchImportMock
+      .mockResolvedValueOnce({ job_id: 'job-fail', job_status: ProcessStatus.PROCESSING })
+      .mockResolvedValueOnce({ job_id: 'job-retry', job_status: ProcessStatus.PROCESSING })
+    checkAnnotationBatchImportProgressMock
+      .mockRejectedValueOnce(new Error('Status endpoint unavailable'))
+      .mockResolvedValueOnce({ job_id: 'job-retry', job_status: ProcessStatus.COMPLETED })
+
+    await selectFile(user)
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' }))
+
+    await waitFor(() =>
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'appAnnotation.batchModal.runError: Status endpoint unavailable',
+      }),
+    )
+
+    rerender(<BatchModal {...props} isShow={false} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    rerender(<BatchModal {...props} isShow />)
+
+    await selectFile(user)
+    const runButton = screen.getByRole('button', { name: 'appAnnotation.batchModal.run' })
+    expect(runButton).toBeEnabled()
+    expect(runButton).not.toHaveAttribute('aria-busy', 'true')
+
+    await user.click(runButton)
+    await waitFor(() => {
+      expect(annotationBatchImportMock).toHaveBeenCalledTimes(2)
+      expect(props.onAdded).toHaveBeenCalledTimes(1)
+    })
   })
 })

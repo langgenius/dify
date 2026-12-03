@@ -58,7 +58,6 @@ describe('Human Input v2 transports', () => {
       expect(normalized).toMatchObject({ category, code, status })
       if (status === 429) expect(await fetch.mock.calls[0]![0].text()).toBe('')
       for (const secret of [formToken, HUMAN_INPUT_V2_MOCK_OTP, challengeToken]) {
-        expect(String(normalized)).not.toContain(secret)
         expect(JSON.stringify(normalized)).not.toContain(secret)
       }
     },

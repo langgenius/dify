@@ -59,7 +59,9 @@ const Form: FC<Props> = ({ className, label, inputs, values, onChange }) => {
     },
     [valuesRef, onChange, mapKeysWithSameValueSelector],
   )
-  const isArrayLikeType = collectionInputTypes.includes(inputs[0]?.type!)
+  const firstInputType = inputs[0]?.type
+  const isArrayLikeType =
+    firstInputType !== undefined && collectionInputTypes.includes(firstInputType)
   const isIteratorItemFile = inputs[0]?.type === InputVarType.iterator && inputs[0]?.isFileItem
 
   const isContext = inputs[0]?.type === InputVarType.contexts

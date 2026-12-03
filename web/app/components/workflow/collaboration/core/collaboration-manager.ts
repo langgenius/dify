@@ -940,9 +940,11 @@ export class CollaborationManager {
     this.eventEmitter.emit('graphReloadRequired', this.getGraphReloadRequest())
   }
 
-  onGraphReloadRequired(callback: (request: GraphReloadRequest) => void): () => void {
+  onGraphReloadRequired(
+    callback: (request: GraphReloadRequest) => void | Promise<void>,
+  ): () => void {
     const unsubscribe = this.eventEmitter.on('graphReloadRequired', callback)
-    if (this.graphReloadRequired) callback(this.getGraphReloadRequest())
+    if (this.graphReloadRequired) void callback(this.getGraphReloadRequest())
     return unsubscribe
   }
 
@@ -1159,11 +1161,15 @@ export class CollaborationManager {
     return this.eventEmitter.on('onlineUsers', callback)
   }
 
-  onWorkflowUpdate(callback: (update: { appId: string; timestamp: number }) => void): () => void {
+  onWorkflowUpdate(
+    callback: (update: { appId: string; timestamp: number }) => void | Promise<void>,
+  ): () => void {
     return this.eventEmitter.on('workflowUpdate', callback)
   }
 
-  onVarsAndFeaturesUpdate(callback: (update: CollaborationUpdate) => void): () => void {
+  onVarsAndFeaturesUpdate(
+    callback: (update: CollaborationUpdate) => void | Promise<void>,
+  ): () => void {
     return this.eventEmitter.on('varsAndFeaturesUpdate', callback)
   }
 
@@ -1226,7 +1232,7 @@ export class CollaborationManager {
 
     this.sendCollaborationEvent({
       type: 'workflow_restore_intent',
-      data: data as Record<string, unknown>,
+      data,
       timestamp: Date.now(),
     })
   }
@@ -1236,7 +1242,7 @@ export class CollaborationManager {
 
     this.sendCollaborationEvent({
       type: 'workflow_restore_complete',
-      data: data as Record<string, unknown>,
+      data,
       timestamp: Date.now(),
     })
   }

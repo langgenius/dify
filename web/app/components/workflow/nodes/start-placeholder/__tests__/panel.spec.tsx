@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react'
-import type { AvailableNodesMetaData } from '@/app/components/workflow/hooks-store'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
+import type { AvailableNodesMetaData } from '@/app/components/workflow/hooks-store/store'
+import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { useNodes } from 'reactflow'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { useNodesSyncDraft } from '@/app/components/workflow-app/hooks/use-nodes-sync-draft'
 import { createWorkflowSlice } from '@/app/components/workflow-app/store/workflow/workflow-slice'
 import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
@@ -115,7 +114,7 @@ it('replaces the placeholder and generates webhook URLs only after the graph is 
   })
   const { store } = renderPanel()
   await user.click(await screen.findByRole('button', { name: 'workflow.blocks.trigger-webhook' }))
-  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent!)
+  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent)
   expect(nodes[0]).toMatchObject({
     id: 'placeholder-1',
     data: { type: BlockEnum.TriggerWebhook, title: 'Webhook', selected: true, webhook_url: '' },
@@ -141,7 +140,7 @@ it('replaces the placeholder and generates webhook URLs only after the graph is 
   expect(fetchWebhook).not.toHaveBeenCalled()
   await act(async () => pending.resolve({ hash: 'saved-hash', updated_at: 123 }))
   await waitFor(() =>
-    expect(JSON.parse(screen.getByLabelText('Graph').textContent!)[0].data).toMatchObject({
+    expect(JSON.parse(screen.getByLabelText('Graph').textContent)[0].data).toMatchObject({
       webhook_url: 'https://hooks.example.com/live',
       webhook_debug_url: 'https://hooks.example.com/debug',
     }),
@@ -186,7 +185,7 @@ it('keeps the placeholder untouched while the collaborative graph is not ready',
   onTestFinished(() => canApply.mockRestore())
   const { store } = renderPanel()
   await user.click(await screen.findByRole('button', { name: 'workflow.blocks.trigger-webhook' }))
-  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent!)
+  const nodes = JSON.parse(screen.getByLabelText('Graph').textContent)
   expect(nodes[0].data.type).toBe(BlockEnum.StartPlaceholder)
   expect(store.getState().hasSelectedStartNode).toBeFalsy()
   expect(persistDraft).not.toHaveBeenCalled()

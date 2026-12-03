@@ -1,6 +1,7 @@
 import { act, render as renderUI, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChatContext } from '@/app/components/base/chat/chat/context'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createDeferred } from '@/test/deferred'
 import MarkdownForm from '../form'
 
@@ -33,10 +34,9 @@ const { mockOnSend } = vi.hoisted(() => ({
 const render = (ui: Parameters<typeof renderUI>[0]) =>
   renderUI(ui, {
     wrapper: ({ children }) => (
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its custom Provider.
-      <ChatContext.Provider value={{ chatList: [], onSend: mockOnSend }}>
+      <ContextSelectorProvider context={ChatContext} value={{ chatList: [], onSend: mockOnSend }}>
         {children}
-      </ChatContext.Provider>
+      </ContextSelectorProvider>
     ),
   })
 
@@ -357,6 +357,49 @@ describe('MarkdownForm', () => {
         expect(mockOnSend).toHaveBeenCalledWith('acceptTerms: true')
       })
     })
+
+    it('should associate checkbox and text labels when HAST htmlFor is a token array', async () => {
+      const user = userEvent.setup()
+      const node = createRootNode([
+        createElementNode('label', { htmlFor: ['email'] }, [createTextNode('Email')]),
+        createElementNode('input', { type: 'email', name: 'email', value: '' }),
+        createElementNode('label', { htmlFor: ['acceptTerms'] }, [createTextNode('Accept terms')]),
+        createElementNode('input', { type: 'checkbox', name: 'acceptTerms', value: false }),
+        createElementNode('button', {}, [createTextNode('Submit')]),
+      ])
+
+      render(<MarkdownForm node={node} />)
+
+      await user.type(screen.getByLabelText('Email'), 'user@example.com')
+      await user.click(screen.getByText('Accept terms'))
+      await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+      await waitFor(() => {
+        expect(mockOnSend).toHaveBeenCalledWith('email: user@example.com\nacceptTerms: true')
+      })
+    })
+
+    it('should ignore non-primitive tokens and fall back when HAST htmlFor array is empty', () => {
+      const node = createRootNode([
+        createElementNode('label', { htmlFor: [{ invalid: true }, 'email'] }, [
+          createTextNode('Email'),
+        ]),
+        createElementNode('input', { type: 'email', name: 'email' }),
+        createElementNode('label', { htmlFor: [], for: 'fallbackField' }, [
+          createTextNode('Fallback'),
+        ]),
+        createElementNode('input', { type: 'text', name: 'fallbackField' }),
+      ])
+
+      render(<MarkdownForm node={node} />)
+
+      expect(screen.getByLabelText('Email')).toHaveAttribute('name', 'email')
+      expect(screen.getByLabelText('Fallback')).toHaveAttribute('name', 'fallbackField')
+      expect(screen.getByText('Email')).not.toHaveAttribute(
+        'for',
+        expect.stringContaining('[object Object]'),
+      )
+    })
   })
 
   describe('Form submit behavior', () => {
@@ -399,6 +442,23 @@ describe('MarkdownForm', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       await user.keyboard('{Enter}')
       expect(await screen.findByRole('dialog', { name: 'Departure' })).toBeInTheDocument()
+    },
+  )
+
+  it.each(['date', 'time', 'datetime'])(
+    'resolves the configured visible label for a %s picker when HAST htmlFor is a token array',
+    (type) => {
+      render(
+        <MarkdownForm
+          node={createRootNode([
+            createElementNode('label', { htmlFor: ['departure'] }, [createTextNode('Departure')]),
+            createElementNode('input', { name: 'departure', type }),
+          ])}
+        />,
+      )
+      const placeholder = type === 'time' ? 'time.title.pickTime' : 'time.operation.pickDate'
+      expect(screen.getByRole('button', { name: `Departure ${placeholder}` })).toBeInTheDocument()
+      expect(screen.getAllByText('Departure')).toHaveLength(1)
     },
   )
 

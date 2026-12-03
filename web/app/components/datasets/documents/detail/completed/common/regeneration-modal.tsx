@@ -132,12 +132,14 @@ const RegenerationModal: FC<IRegenerationModalProps> = ({
 
   return (
     <AlertDialog open={isShow}>
-      <AlertDialogContent className="overflow-hidden border-none p-6 shadow-xl">
-        {!loading && !updateSucceeded && (
-          <DefaultContent onCancel={onCancel} onConfirm={onConfirm} />
-        )}
-        {loading && !updateSucceeded && <RegeneratingContent />}
-        {!loading && updateSucceeded && <RegenerationCompletedContent onClose={onClose} />}
+      <AlertDialogContent className="overflow-hidden">
+        <div className="p-6">
+          {!loading && !updateSucceeded && (
+            <DefaultContent onCancel={onCancel} onConfirm={onConfirm} />
+          )}
+          {loading && !updateSucceeded && <RegeneratingContent />}
+          {!loading && updateSucceeded && <RegenerationCompletedContent onClose={onClose} />}
+        </div>
       </AlertDialogContent>
     </AlertDialog>
   )

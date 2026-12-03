@@ -115,7 +115,7 @@ The non-code baseline and its repository-wide file scope live in `packages/tooli
 
 ### Type-aware Linting
 
-The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. These diagnostics cover only files inside Oxlint's scope: `packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped, and the OpenAPI content mapper's own check uses the official compiler. Run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
+The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. `packages/dify-ui` and `sdks/nodejs-client` enforce the full type-aware correctness suite (including `typescript/no-unsafe-*`); `web/` enforces the core non-`no-unsafe-*` correctness suite (`no-floating-promises`, `no-misused-promises`, `no-unnecessary-type-assertion`, `switch-exhaustiveness-check`, etc.) with legacy counts baselined in `oxlint-suppressions.json`. These diagnostics cover only files inside Oxlint's scope (`packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped); run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
 
 Vite+ runs type-aware rules through the `tsrs-lint` executable from its bundled tsrs. The catalog pins the same tsrs version for the `type-check` scripts, so both paths use one checker build.
 
@@ -127,18 +127,14 @@ vp run -r type-check
 
 The TS Common CI job runs this command after the static check to cover the files outside Oxlint's scope.
 
-tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta and uses the upstream checker defaults. Keep
-the default mode rather than `--fast`, whose optimizations can change diagnostics.
-The OpenAPI content mapper package and the example VS Code configuration continue
-to use the official TypeScript 7.1 beta compiler and language server, including
-content mapper execution. Updating tsrs does not change that editor contract.
+tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta with upstream defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics. The OpenAPI content mapper package and editor setup continue to use the official TypeScript 7.1 beta compiler and language server.
 
 The shared `packages/tsconfig/base.json` enforces erasable TypeScript syntax through
 `erasableSyntaxOnly`. Root tooling and TypeScript packages inherit this contract; enum
 declarations, runtime namespaces, parameter properties, and import assignments are checked
 by the compiler without a separate lint plugin.
 
-The web package still runs its existing TSSLint rule separately:
+The web package runs TSSLint solely for `react-x/no-leaked-conditional-rendering` (which requires TypeScript type information inside a JS ESLint rule); native Oxlint enforces `typescript/no-unnecessary-type-assertion`:
 
 ```sh
 vp run dify-web#lint:tss
@@ -191,6 +187,12 @@ Explain the concrete reason after `--`: which external contract, lifecycle, or r
 `dify/require-disable-directive-description` uses Oxlint's parsed directives to report missing explanations, including JSX comments. It runs at `error`; existing undescribed exceptions are tracked in the bulk-suppression baseline for incremental cleanup. Enable comments do not need a repeated explanation. This rule does not assess whether a reason is valid and does not replace review. Do not add generic descriptions just to silence it.
 
 `reportUnusedDisableDirectives` runs at `error` repository-wide. Remove an exception when the finding no longer exists. Keep both checks active: a described disable may still be unused, and a used disable may still lack a reason.
+
+Additional suppression guardrails enforced in `packages/tooling/lint.config.ts` and CI:
+
+- **Inline disable allowlist (`dify/no-restricted-disable`)**: Only the explicitly allowlisted rules in `packages/tooling/lint.config.ts` (25 base rules plus 3 test-only rules in test overrides) may be suppressed inline, with rule-specific remediation hints for commonly mis-disabled rules. The meta-governance rules (`dify/no-restricted-disable`, `dify/no-file-wide-disable`, `dify/require-disable-directive-description`, and `unicorn/no-abusive-eslint-disable`) are hardcoded as permanently un-disableable regardless of allowlist configuration.
+- **Production `@ts-expect-error` ban (`typescript/ban-ts-comment`)**: `@ts-expect-error`, `@ts-ignore`, and `@ts-nocheck` are forbidden in production code. `@ts-expect-error` is permitted only with a description of at least 10 characters in test and type-contract files (`**/*.{spec,test,test-d}.*`, `**/__tests__/**`, `web/test/**`, `packages/**/test/**`, `cli/test/**`, and `sdks/nodejs-client/tests/**`).
+- **PR-diff inline suppression audit**: `packages/tooling/scripts/audit-inline-suppressions.ts` runs in the `TS Common` workflow job on pull requests to surface any newly added `oxlint-disable*`, `eslint-disable*`, `@ts-expect-error`, `@ts-ignore`, or `@ts-nocheck` directives as GitHub Actions notices and a step summary table.
 
 ### Handwritten HTTP Calls
 

@@ -28,7 +28,9 @@ const SuggestedQuestions: FC<SuggestedQuestionsProps> = ({ item }) => {
               readonly && 'pointer-events-none opacity-50',
             )}
             disabled={readonly}
-            onClick={() => onSend?.(question)}
+            onClick={() => {
+              void onSend?.(question)
+            }}
           >
             {question}
           </button>

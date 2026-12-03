@@ -14,7 +14,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiDeleteBinLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
@@ -335,8 +334,10 @@ const GenericTable: FC<GenericTableProps> = ({
                       className="rounded-sm p-1 focus-visible:ring-2 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                       aria-label="Delete row"
                     >
-                      {/* oxlint-disable-next-line dify/prefer-tailwind-icons */}
-                      <RiDeleteBinLine className="size-3.5 text-text-destructive" />
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-delete-bin-line size-3.5 text-text-destructive"
+                      />
                     </button>
                   </div>
                 )}

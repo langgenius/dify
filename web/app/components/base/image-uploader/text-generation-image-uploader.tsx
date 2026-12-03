@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { ImageFile, VisionSettings } from '@/types/app'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import { useImageFiles } from './hooks'
@@ -71,8 +71,12 @@ const TextGenerationImageUploader: FC<TextGenerationImageUploaderProps> = ({
   const { files, onUpload, onRemove, onImageLinkLoadError, onImageLinkLoadSuccess, onReUpload } =
     useImageFiles()
 
+  const handleFilesChange = useEffectEvent((nextFiles: ImageFile[]) => {
+    onFilesChange(nextFiles)
+  })
+
   useEffect(() => {
-    onFilesChange(files)
+    handleFilesChange(files)
   }, [files])
 
   const localUpload = (

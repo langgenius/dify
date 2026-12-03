@@ -22,6 +22,12 @@ type Props = Readonly<{
   inputs: Inputs
 }>
 
+function formatChatInputValue(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return ''
+}
+
 const ChatUserInput = ({ inputs }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const baseId = useId()
@@ -101,7 +107,7 @@ const ChatUserInput = ({ inputs }: Props) => {
                 {type === 'string' && (
                   <Input
                     aria-labelledby={`${baseId}-${key}-label`}
-                    value={inputs[key] ? `${inputs[key]}` : ''}
+                    value={inputs[key] ? formatChatInputValue(inputs[key]) : ''}
                     onValueChange={(value) => handleInputValueChange(key, value)}
                     placeholder={name}
                     maxLength={max_length}
@@ -113,7 +119,7 @@ const ChatUserInput = ({ inputs }: Props) => {
                     className="h-30 grow"
                     aria-labelledby={`${baseId}-${key}-label`}
                     placeholder={name}
-                    value={inputs[key] ? `${inputs[key]}` : ''}
+                    value={inputs[key] ? formatChatInputValue(inputs[key]) : ''}
                     onValueChange={(value) => {
                       handleInputValueChange(key, value)
                     }}
@@ -150,7 +156,9 @@ const ChatUserInput = ({ inputs }: Props) => {
                   <Input
                     aria-labelledby={`${baseId}-${key}-label`}
                     type="number"
-                    value={inputs[key] || inputs[key] === 0 ? `${inputs[key]}` : ''}
+                    value={
+                      inputs[key] || inputs[key] === 0 ? formatChatInputValue(inputs[key]) : ''
+                    }
                     onValueChange={(value) => handleInputValueChange(key, value)}
                     placeholder={name}
                     maxLength={max_length}

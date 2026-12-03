@@ -16,6 +16,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -99,8 +100,8 @@ const render = (ui: ReactElement) => {
     createFileUploadConfigFixture(),
   )
   const view = renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- This use-context-selector context requires its Provider.
-    <DatasetDetailContext.Provider
+    <ContextSelectorProvider
+      context={DatasetDetailContext}
       value={{
         dataset: mocks.state.dataset
           ? createDatasetFixture({ id: 'ds-1', ...mocks.state.dataset })
@@ -111,7 +112,7 @@ const render = (ui: ReactElement) => {
         {ui}
         <AppToaster timeout={0} />
       </EventEmitterContextProvider>
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     { queryClient, workspacePermissionKeys: [] },
   )
   return { ...view, queryClient }

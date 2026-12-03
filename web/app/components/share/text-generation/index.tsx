@@ -7,7 +7,7 @@ import type { VisionFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useBoolean } from 'ahooks'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
@@ -96,9 +96,6 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
     notify,
     t,
   })
-  useEffect(() => {
-    if (isCallBatchAPI) setRunControl(null)
-  }, [isCallBatchAPI])
   const showResultPanel = useCallback(() => {
     setTimeout(() => {
       showResultPanelState()
@@ -133,6 +130,7 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
       if (snapshot === false) return
       runBatchExecution(data, {
         onStart: () => {
+          setRunControl(null)
           setRunSnapshot(snapshot)
           setControlSend(Date.now())
           setControlStopResponding(Date.now())

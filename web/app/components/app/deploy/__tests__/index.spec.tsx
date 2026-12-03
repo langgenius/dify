@@ -2005,9 +2005,7 @@ describe('AppDeploy', () => {
     expect(precheckAlert).toHaveTextContent('Notion MCP')
     expect(precheckAlert).not.toHaveTextContent('node-1')
     const notionNode = within(precheckAlert).getByText('Notion MCP').closest('li')
-    expect(notionNode?.querySelector<HTMLElement>('[style]')?.style.backgroundImage).toContain(
-      '/notion-mcp.svg',
-    )
+    expect(notionNode?.querySelector('img')).toHaveAttribute('src', '/notion-mcp.svg')
     expect(
       within(configurationDialog).getByRole('button', { name: 'common.appMenus.deploy' }),
     ).toBeDisabled()

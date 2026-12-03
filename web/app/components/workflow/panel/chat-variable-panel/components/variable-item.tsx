@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { RiDeleteBinLine, RiEditLine } from '@remixicon/react'
 import { capitalize } from 'es-toolkit/string'
 import { memo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type VariableItemProps = {
   item: ConversationVariable
@@ -11,6 +12,7 @@ type VariableItemProps = {
 }
 
 const VariableItem = ({ item, onEdit, onDelete }: VariableItemProps) => {
+  const { t } = useTranslation(['common'])
   const [destructive, setDestructive] = useState(false)
   return (
     <div
@@ -29,16 +31,26 @@ const VariableItem = ({ item, onEdit, onDelete }: VariableItemProps) => {
           <div className="system-xs-medium text-text-tertiary">{capitalize(item.value_type)}</div>
         </div>
         <div className="flex shrink-0 items-center gap-1 text-text-tertiary">
-          <div className="cursor-pointer rounded-lg p-1 hover:bg-state-base-hover hover:text-text-secondary">
-            <RiEditLine className="size-4" onClick={() => onEdit(item)} />
-          </div>
-          <div
-            className="cursor-pointer rounded-lg p-1 hover:bg-state-destructive-hover hover:text-text-destructive"
-            onMouseOver={() => setDestructive(true)}
-            onMouseOut={() => setDestructive(false)}
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
+            className="flex items-center justify-center rounded-lg border-none bg-transparent p-1 text-inherit hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            onClick={() => onEdit(item)}
           >
-            <RiDeleteBinLine className="size-4" onClick={() => onDelete(item)} />
-          </div>
+            <RiEditLine className="size-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+            className="flex items-center justify-center rounded-lg border-none bg-transparent p-1 text-inherit hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
+            onClick={() => onDelete(item)}
+            onMouseOver={() => setDestructive(true)}
+            onFocus={() => setDestructive(true)}
+            onMouseOut={() => setDestructive(false)}
+            onBlur={() => setDestructive(false)}
+          >
+            <RiDeleteBinLine className="size-4" aria-hidden="true" />
+          </button>
         </div>
       </div>
       <div className="truncate system-xs-regular text-text-tertiary">{item.description}</div>
