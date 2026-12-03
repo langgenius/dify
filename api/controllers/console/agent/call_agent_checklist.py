@@ -12,6 +12,7 @@ from controllers.console import console_ns
 from controllers.console.app.wraps import get_app_model
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
+from enums.account import TenantAccountRole
 from fields.agent_call_publication_fields import CallAgentChecklistResponse
 from machinery.context import RequestContext
 from models.model import App, AppMode
@@ -26,7 +27,10 @@ class WorkflowCallAgentChecklistApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Call Agent reference checklist", console_ns.models[CallAgentChecklistResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     def get(self, context: RequestContext, app_model: App) -> dict[str, object]:
         """Check the current draft without publishing it or modifying saved references."""

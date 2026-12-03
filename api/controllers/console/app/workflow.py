@@ -24,8 +24,8 @@ from configs import dify_config
 from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
 from controllers.common.call_agent_publication import (
     CALL_AGENT_PUBLICATION_ERRORS,
-    call_agent_publication_http_error,
     publication_request_context,
+    workflow_call_agent_publication_http_error,
 )
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
@@ -1393,7 +1393,7 @@ class PublishedWorkflowApi(Resource):
                 )
             except CallAgentPublicationError as exc:
                 context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
-                raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
+                raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
             except WorkflowToolEndUserAuthError as exc:
                 raise BadRequest(str(exc)) from exc
             except EvaluationDisabledError as exc:
@@ -1457,7 +1457,7 @@ class EvaluationPublishedWorkflowApi(Resource):
             )
         except CallAgentPublicationError as exc:
             context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
-            raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
+            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
         except EvaluationDisabledError as exc:

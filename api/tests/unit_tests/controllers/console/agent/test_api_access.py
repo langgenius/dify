@@ -100,6 +100,7 @@ from controllers.console.app.completion import (
     AgentChatMessageStopApi,
 )
 from controllers.console.app.message import AgentChatMessageListApi
+from controllers.console.app.workflow import PublishedWorkflowApi
 from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
@@ -286,6 +287,7 @@ def harness(
         snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         api.add_resource(WorkflowAgentComposerApi, workflow_composer)
         api.add_resource(WorkflowCallAgentChecklistApi, "/apps/<uuid:app_id>/workflows/draft/call-agent-checklist")
+        api.add_resource(PublishedWorkflowApi, "/apps/<uuid:app_id>/workflows/publish")
         api.add_resource(WorkflowCallTargetListApi, f"{workflow_composer}/call-agents")
         api.add_resource(WorkflowCallTargetReferencesApi, f"{workflow_composer}/call-agents/references")
         api.add_resource(

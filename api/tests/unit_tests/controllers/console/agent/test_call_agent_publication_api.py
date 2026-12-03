@@ -5,9 +5,11 @@ from http import HTTPStatus
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.exc import OperationalError
 
+from core.rbac import RBACPermission
+from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
@@ -18,13 +20,15 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.workflow import Workflow
+from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.controllers.console.agent import test_api_access as api_access_tests
-from tests.unit_tests.controllers.console.agent.test_api_access import Harness, NodeComposerTarget
+from tests.unit_tests.controllers.console.agent.test_api_access import ComposerBackends, Harness, NodeComposerTarget
 from tests.unit_tests.repositories.agent import test_agent_app_call_publication as publication_tests
 from tests.unit_tests.repositories.agent.test_agent_app_call_publication import PublicationState
 
 harness = api_access_tests.harness
 node_composer_target = api_access_tests.node_composer_target
+composer_backends = api_access_tests.composer_backends
 publication = publication_tests.publication
 
 
@@ -82,10 +86,8 @@ def test_direct_app_publish_reports_incomplete_authoritative_read(publication: P
     publication.assert_unchanged(soul)
 
 
-@pytest.mark.parametrize("node_composer_target", ["workflow"], indirect=True)
-def test_workflow_checklist_reports_inline_fix_location(
-    harness: Harness, node_composer_target: NodeComposerTarget
-) -> None:
+@pytest.fixture
+def invalid_inline_reference(harness: Harness, node_composer_target: NodeComposerTarget) -> tuple[str, str]:
     missing = str(uuid4())
     parent = str(uuid4())
     with harness.sessions.begin() as session:
@@ -137,6 +139,14 @@ def test_workflow_checklist_reports_inline_fix_location(
             ]
         )
 
+    return parent, missing
+
+
+@pytest.mark.parametrize("node_composer_target", ["workflow"], indirect=True)
+def test_workflow_checklist_reports_inline_fix_location(
+    harness: Harness, node_composer_target: NodeComposerTarget, invalid_inline_reference: tuple[str, str]
+) -> None:
+    parent, missing = invalid_inline_reference
     response = harness.client.get(
         f"/console/api/apps/{node_composer_target.app_id}/workflows/draft/call-agent-checklist",
         headers=harness.headers,
@@ -151,3 +161,46 @@ def test_workflow_checklist_reports_inline_fix_location(
     assert finding["reason"] == "deleted"
     assert finding["fix"]["kind"] == "workflow_node"
     assert finding["fix"]["node_id"] == "node-1"
+
+
+@pytest.mark.parametrize("node_composer_target", ["workflow"], indirect=True)
+def test_workflow_checklist_denies_member_without_workspace_edit_role(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    with harness.sessions.begin() as session:
+        membership = session.scalars(
+            select(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account_id)
+        ).one()
+        membership.role = TenantAccountRole.NORMAL
+
+    response = harness.client.get(
+        f"/console/api/apps/{node_composer_target.app_id}/workflows/draft/call-agent-checklist", headers=harness.headers
+    )
+
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+
+
+@pytest.mark.parametrize("node_composer_target", ["workflow"], indirect=True)
+@pytest.mark.parametrize(("can_edit", "fix_kind"), [(False, "contact_maintainer"), (True, "workflow_node")])
+def test_workflow_publish_offers_inline_fix_to_rbac_editors(
+    harness: Harness,
+    node_composer_target: NodeComposerTarget,
+    invalid_inline_reference: tuple[str, str],
+    composer_backends: ComposerBackends,
+    can_edit: bool,
+    fix_kind: str,
+) -> None:
+    composer_backends.allowed_scenes.add(RBACPermission.APP_RELEASE_AND_VERSION)
+    if can_edit:
+        composer_backends.allowed_scenes.add(RBACPermission.APP_EDIT)
+
+    with config_overrides_context(RBAC_ENABLED=True):
+        response = harness.client.post(
+            f"/console/api/apps/{node_composer_target.app_id}/workflows/publish", headers=harness.headers, json={}
+        )
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+    [finding] = response.get_json()["details"]["findings"]
+    assert finding["reference"]["id"] == invalid_inline_reference[1]
+    assert finding["can_edit"] is can_edit
+    assert finding["fix"]["kind"] == fix_kind

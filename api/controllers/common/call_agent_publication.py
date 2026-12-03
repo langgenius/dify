@@ -1,15 +1,26 @@
 """Expose structured publication findings using existing HTTP error categories."""
 
+import logging
 from dataclasses import asdict
 from http import HTTPStatus
 
+from werkzeug.exceptions import Forbidden, NotFound
+
+from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission, enforce_rbac_checks
 from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
 from fields.agent_call_publication_fields import CallAgentChecklistResponse
 from libs.exception import BaseHTTPException
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.agent_call_publication import CallAgentPublicationError, PublicationCheckResult, PublicationCheckStatus
+from services.agent_call_publication import (
+    CallAgentFindingReason,
+    CallAgentPublicationError,
+    PublicationCheckResult,
+    PublicationCheckStatus,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class CallAgentPublicationInvalidHTTPError(BaseHTTPException):
@@ -61,3 +72,27 @@ def call_agent_publication_http_error(
         "retryable": incomplete,
     }
     return result
+
+
+def workflow_call_agent_publication_http_error(
+    error: CallAgentPublicationError, context: RequestContext, *, app_id: str
+) -> BaseHTTPException:
+    """Offer an inline edit link only when the legacy Console publisher can edit the Workflow."""
+    inline_edit_allowed = False
+    if any(
+        finding.source.inline and finding.reason != CallAgentFindingReason.CHECK_INCOMPLETE
+        for finding in error.report.findings
+    ):
+        try:
+            enforce_rbac_checks(
+                tenant_id=context.active_workspace_id,
+                account_id=context.account_id,
+                checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+                path_args={"app_id": app_id},
+            )
+            inline_edit_allowed = True
+        except (Forbidden, NotFound):
+            pass
+        except Exception:
+            logger.warning("Could not resolve edit permission for Workflow publication findings", exc_info=True)
+    return call_agent_publication_http_error(error, context, inline_edit_allowed=inline_edit_allowed)
