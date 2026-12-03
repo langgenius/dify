@@ -1874,11 +1874,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/create/step-one/upgrade-card.tsx": {
-    "better-tailwindcss/enforce-logical-properties": {
-      "count": 3
-    }
-  },
   "web/app/components/datasets/create/step-three/index.tsx": {
     "better-tailwindcss/enforce-logical-properties": {
       "count": 1
