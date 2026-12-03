@@ -30,7 +30,6 @@ export const generatedBuildIgnores = [
   '**/.vinext/**',
   '**/coverage/**',
   '**/dist/**',
-  '**/storybook-static/**',
   'e2e/.auth/**',
   'e2e/cucumber-report/**',
   'web/next/**',

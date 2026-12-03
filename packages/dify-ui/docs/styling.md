@@ -58,7 +58,6 @@ stylesheet:
 /* Example only: resolve paths from this stylesheet. */
 @source '../../../packages/dify-ui/src';
 @source not '../../../packages/dify-ui/src/**/*.{spec,test}.{ts,tsx}';
-@source not '../../../packages/dify-ui/src/**/*.stories.{ts,tsx}';
 ```
 
 ## Theme

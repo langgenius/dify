@@ -13,7 +13,6 @@ import {
 } from './lint/governance.ts'
 import {
   difyUiComponentReactOverride,
-  difyUiStorybookOverrides,
   disabledReactCompilerRules,
   webReactOverrides,
 } from './lint/react.ts'
@@ -31,11 +30,7 @@ import {
   webBaseRestrictedImports,
   webServiceAndStorageOverrides,
 } from './lint/restrictions.ts'
-import {
-  storyStylingContractRules,
-  stylingContractRules,
-  tailwindOverrides,
-} from './lint/styling-contracts.ts'
+import { stylingContractRules, tailwindOverrides } from './lint/styling-contracts.ts'
 import {
   coreTypeAwareTypeScriptRules,
   globalTypeScriptOverride,
@@ -45,7 +40,7 @@ import {
 } from './lint/typescript.ts'
 import { repositoryRoot } from './paths.ts'
 
-export { jsxA11yRules, storyStylingContractRules, stylingContractRules }
+export { jsxA11yRules, stylingContractRules }
 
 /** Root Oxlint configuration assembled from modular domain rules and scoped overrides under `./lint/`. */
 export const lintConfig = {
@@ -81,7 +76,6 @@ export const lintConfig = {
     },
     'eslint-plugin-perfectionist',
     'eslint-plugin-regexp',
-    'eslint-plugin-storybook',
   ].map((plugin) =>
     typeof plugin === 'string'
       ? fileURLToPath(import.meta.resolve(plugin))
@@ -145,10 +139,9 @@ export const lintConfig = {
       },
     },
     ...webServiceAndStorageOverrides,
-    // Dify UI component rules, strict unsafe TypeScript packages, Storybook, and test boundaries
+    // Dify UI component rules, strict unsafe TypeScript packages, and test boundaries
     difyUiComponentReactOverride,
     strictTypeScriptOverride,
-    ...difyUiStorybookOverrides,
     difyUiTestRestrictionsOverride,
     // Apply after the existing Web overrides and preserve their unrelated restrictions.
     ...handwrittenApiPreThemeOverrides,
