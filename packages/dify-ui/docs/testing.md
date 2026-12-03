@@ -96,14 +96,11 @@ warrant pixel-level regression coverage without duplicating unit behavior assert
   `__screenshots__/<spec-name>/`) without OS or browser suffixes (`-darwin`/`-linux`) because CI
   (`depot-ubuntu-24.04-4` Linux Chromium) is the sole source of truth for font rasterization and
   subpixel anti-aliasing. Do not commit macOS-generated baselines.
-- **Generating or updating baselines**: Dispatch the [visual baseline update workflow] with
-  `pr_number` (or `branch`). A read-only job runs `pnpm -C packages/dify-ui test:visual:update` on
-  `depot-ubuntu-24.04-4`, then a separate trusted job validates and commits only updated
-  `__screenshots__/**/*.png` files back to the PR branch. When repository visual-baseline GitHub
-  App credentials (`DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID` and
-  `DIFY_UI_VISUAL_BASELINES_APP_PRIVATE_KEY`) are configured, the push triggers PR checks
-  automatically; otherwise it falls back to `GITHUB_TOKEN`, so push a follow-up commit (or close
-  and reopen the PR) to trigger required CI checks on the updated PR head.
+- **Generating or updating baselines**: Add the `update-visual-baselines` label to the pull
+  request. The [autofix.ci workflow] runs `vp run test:visual:update` in `packages/dify-ui` on
+  `depot-ubuntu-24.04-4`, and autofix.ci commits the updated screenshots to the PR branch, which
+  starts the PR checks again. Only the labeling event runs the update, so later pushes keep
+  comparing against the committed baselines; remove and re-add the label to regenerate them.
 
 [Browser Mode]: https://vitest.dev/guide/browser
 [Storybook Vitest addon]: https://storybook.js.org/docs/writing-tests/integrations/vitest-addon/index
@@ -113,4 +110,4 @@ warrant pixel-level regression coverage without duplicating unit behavior assert
 [`vitest.visual.css`]: ../vitest.visual.css
 [`vitest.visual.setup.ts`]: ../vitest.visual.setup.ts
 [accessibility testing]: https://storybook.js.org/docs/writing-tests/accessibility-testing
-[visual baseline update workflow]: ../../../.github/workflows/dify-ui-visual-baselines.yml
+[autofix.ci workflow]: ../../../.github/workflows/autofix.yml
