@@ -4,6 +4,7 @@ from http import HTTPStatus
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 
 from models.agent import (
     Agent,
@@ -66,6 +67,11 @@ def test_publish_reads_the_same_delegation_in_workflow_and_restore_fences_stale_
         session.add(initial_snapshot)
         session.flush()
         session.get_one(Agent, agent_id).active_config_snapshot_id = initial_snapshot.id
+        # Store the historical JSON shape without passing it through today's serializer.
+        session.execute(
+            text("UPDATE agent_config_snapshots SET config_snapshot = :soul WHERE id = :snapshot_id"),
+            {"soul": "{}", "snapshot_id": initial_snapshot.id},
+        )
     candidate_id = _native_candidate(harness)
     token = f"[§agent:{candidate_id}:Published target§]"
     prompt = f"Ask {token}. Verify with {token}."
