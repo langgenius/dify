@@ -17,7 +17,7 @@ function EditingTitle({ saveStatus }: { saveStatus?: ReactNode }) {
     <div
       role="status"
       aria-label={t(($) => $['common.workflowSaveStatus'], { ns: 'workflow' })}
-      className="h-4 system-xs-regular text-text-tertiary"
+      className="max-h-8 min-h-4 system-xs-regular text-text-tertiary"
     >
       {saveStatus ??
         (!!draftUpdatedAt && (
