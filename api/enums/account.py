@@ -1,7 +1,14 @@
-"""Shared workspace membership roles, independent of persistence models."""
+"""Shared workspace membership roles and seat status, independent of persistence models."""
 
 from enum import StrEnum
 from typing import Optional
+
+
+class TenantAccountJoinStatus(StrEnum):
+    """Plan-based seat availability, independent of role and account or tenant lifecycle."""
+
+    ACTIVE = "active"
+    DISABLED = "disabled"
 
 
 class TenantAccountRole(StrEnum):

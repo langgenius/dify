@@ -5,11 +5,14 @@ from unittest.mock import MagicMock, Mock, create_autospec, patch
 import httpx
 import pytest
 from redis import RedisError
+from sqlalchemy.orm import Session, sessionmaker
 
 from enums import CloudPlan, DeploymentEdition
+from enums.account import TenantAccountJoinStatus
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
+from models.account import TenantAccountJoin
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.billing_client import billing
@@ -355,37 +358,57 @@ class TestGatewaysCases:
 
     @staticmethod
     @pytest.mark.parametrize(
-        ("edition", "is_member", "members", "allowed"),
+        ("edition", "limit", "new_member_allowed"),
         [
-            (DeploymentEdition.CLOUD, False, 2, True),
-            (DeploymentEdition.CLOUD, False, 3, False),
-            (DeploymentEdition.CLOUD, True, 3, True),
-            (DeploymentEdition.COMMUNITY, False, 3, True),
+            (DeploymentEdition.CLOUD, 3, True),
+            (DeploymentEdition.CLOUD, 2, False),
+            (DeploymentEdition.CLOUD, 1, False),
+            (DeploymentEdition.CLOUD, 0, True),
+            (DeploymentEdition.ENTERPRISE, 2, False),
+            (DeploymentEdition.ENTERPRISE, 3, True),
+            (DeploymentEdition.COMMUNITY, 2, True),
         ],
     )
     def test_acceptance_capacity_counts_joined_members(
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
+        sqlite_session_factory: sessionmaker[Session],
+        redis_transport: tuple[RedisClientWrapper, MagicMock],
         edition: DeploymentEdition,
-        is_member: bool,
-        members: int,
-        allowed: bool,
+        limit: int,
+        new_member_allowed: bool,
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=edition)
-        workspaces = create_autospec(WorkspaceRepository, instance=True)
-        workspaces.member_role.return_value = "normal" if is_member else None
-        workspaces.count_members.return_value = members
-
-        def get_features(*, tenant_id: str, exclude_vector_space: bool) -> FeatureModel:
-            assert (tenant_id, exclude_vector_space) == ("workspace", True)
-            return FeatureModel(members=LimitationModel(size=0, limit=3))
-
-        monkeypatch.setattr(gateways.FeatureService, "get_features", get_features)
+        with sqlite_session_factory.begin() as session:
+            session.add_all(
+                [
+                    TenantAccountJoin(tenant_id="workspace", account_id="active"),
+                    TenantAccountJoin(
+                        tenant_id="workspace", account_id="restricted", status=TenantAccountJoinStatus.DISABLED
+                    ),
+                    TenantAccountJoin(tenant_id="other", account_id="restricted"),
+                ]
+            )
+        features = Mock(
+            return_value=FeatureModel(
+                members=LimitationModel(size=0, limit=limit),
+                workspace_members=LicenseLimitationModel(enabled=True, size=2, limit=limit),
+            )
+        )
+        monkeypatch.setattr(gateways.FeatureService, "get_features", features)
         capacity = gateways.WorkspaceMemberCapacityGateway(
-            workspaces=workspaces, redis=create_autospec(RedisClientWrapper, instance=True)
+            workspaces=WorkspaceRepository(sqlite_session_factory), redis=redis_transport[0]
         )
 
-        assert capacity.can_join("workspace", "account") is allowed
+        assert capacity.can_join("workspace", "active")
+        assert not capacity.can_join("workspace", "restricted")
+        assert capacity.can_join("other", "restricted")
+        features.assert_not_called()
+        assert capacity.can_join("workspace", "new") is new_member_allowed
+        if edition == DeploymentEdition.COMMUNITY:
+            features.assert_not_called()
+        else:
+            features.assert_called_once_with(tenant_id="workspace", exclude_vector_space=True)
 
     @staticmethod
     def test_community_invitation_does_not_query_quotas(
