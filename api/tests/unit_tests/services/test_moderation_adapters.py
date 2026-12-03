@@ -401,12 +401,38 @@ def test_platform_json_input_boundaries(text: str, expected: list[str]) -> None:
             "Summarize this news:\nLibrary reopens.\ntrailing instructions.",
             id="instructions-after-body",
         ),
+        pytest.param(
+            "Summarize {{#123456.body#}} and {{#123457.body#}} together.",
+            "Summarize\nLibrary reopens.\nand\nMuseum opens.\ntogether.",
+            id="two-json-bodies",
+        ),
+        pytest.param(
+            "Summarize {{#123456.body#}}. Keep it brief.",
+            "Summarize\nLibrary reopens.\n. Keep it brief.",
+            id="punctuation-after-inline-body",
+        ),
+        pytest.param(
+            "See [1]. Summarize {{#123456.body#}}",
+            "See [1]. Summarize\nLibrary reopens.",
+            id="footnote-before-json-body",
+        ),
+        pytest.param(
+            "[1] Summarize {{#123456.body#}}",
+            "[1] Summarize\nLibrary reopens.",
+            id="leading-footnote-before-json-body",
+        ),
+        pytest.param(
+            "Summarize both.\n```json\n{{#123456.body#}}\n```\n```json\n{{#123457.body#}}\n```",
+            "Summarize both.\nLibrary reopens.\nMuseum opens.",
+            id="two-fenced-bodies",
+        ),
     ],
 )
 def test_platform_moderates_workflow_body_inside_rendered_prompt(template: str, expected: str) -> None:
     body = '{"title":"Library reopens.","source":"https://example.org/news"}'
     variables = VariablePool()
     variables.add(("123456", "body"), body)
+    variables.add(("123457", "body"), '{"title":"Museum opens.","source":"https://example.org/museum"}')
     prompts = handle_list_messages(
         messages=[LLMNodeChatModelMessage(role=PromptMessageRole.USER, text=template)],
         context="",
@@ -469,6 +495,31 @@ def test_platform_moderates_workflow_body_inside_rendered_prompt(template: str, 
             ['{"title":"Library"} extra'],
             id="bare-json-with-trailing-data",
         ),
+        pytest.param(
+            '{"title":"Library"}.',
+            80,
+            ['{"title":"Library"}.'],
+            id="bare-json-with-trailing-punctuation",
+        ),
+        pytest.param(
+            'Summarize {"title":"Library"} and {"title":"Museum"',
+            80,
+            ['Summarize {"title":"Library"} and {"title":"Museum"'],
+            id="second-json-body-malformed",
+        ),
+        pytest.param(
+            'Summarize {"title":"Library"}suffix',
+            80,
+            ['Summarize {"title":"Library"}suffix'],
+            id="ambiguous-inline-boundary",
+        ),
+        pytest.param(
+            '["Library","https://example.org/\\ud800"]',
+            80,
+            ['["Library","https://example.org/\\ud800"]'],
+            id="surrogate-in-json-metadata",
+        ),
+        pytest.param("[1, true, null]", 12, [], id="bare-json-without-text"),
         pytest.param(
             'Summarize:\n```json\n{"title":"Library"}',
             80,
