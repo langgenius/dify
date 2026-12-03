@@ -120,6 +120,53 @@ def _save_payload(soul: dict[str, object], *, revision: str | None) -> dict[str,
     return result
 
 
+@pytest.mark.parametrize(
+    "invalid_overrides",
+    [
+        pytest.param({"candidate_agent_id": None}, id="missing-target"),
+        pytest.param({"expected_config_revision": None}, id="missing-revision"),
+        pytest.param({"idempotency_key": None}, id="missing-operation-key"),
+        pytest.param({"idempotency_key": " "}, id="blank-operation-key"),
+        pytest.param({"idempotency_key": "x" * 129}, id="oversized-operation-key"),
+        pytest.param({"agent_soul": {"prompt": {"system_prompt": "Injected full save"}}}, id="mixed-soul-write"),
+        pytest.param({"node_job": {}}, id="mixed-node-job-write"),
+        pytest.param({"binding": {"binding_type": "roster_agent"}}, id="mixed-binding-write"),
+        pytest.param({"save_strategy": "save_to_current_version"}, id="target-on-full-save"),
+        pytest.param(
+            {"save_strategy": "save_to_current_version", "candidate_agent_id": None, "candidate_kind": "dify"},
+            id="target-kind-on-full-save",
+        ),
+    ],
+)
+def test_candidate_request_cannot_mix_narrow_add_and_full_save(
+    harness: Harness, invalid_overrides: dict[str, object]
+) -> None:
+    """Reject an invalid operation before it can write the owner draft or record a receipt."""
+    candidate_id = _external_agent(harness)
+    path = _composer(harness)
+    original = harness.client.get(path, headers=harness.headers).get_json()
+    add = _add_payload(candidate_id, key="invalid-operation", revision=original["config_revision"])
+    rejected = harness.client.put(path, headers=harness.headers, json={**add, **invalid_overrides})
+    assert rejected.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, rejected.get_json()
+    after = harness.client.get(path, headers=harness.headers).get_json()
+    assert after["agent_soul"] == original["agent_soul"]
+    assert after["config_revision"] == original["config_revision"]
+    assert after["candidate_operation"] is None
+
+
+def test_candidate_add_cannot_change_the_kind_of_a_workspace_target(harness: Harness) -> None:
+    """The submitted kind must match the actual target, even inside the admitted workspace."""
+    candidate_id = _external_agent(harness)
+    path = _composer(harness)
+    original = harness.client.get(path, headers=harness.headers).get_json()
+    add = _add_payload(candidate_id, key="wrong-kind", revision=original["config_revision"])
+    rejected = harness.client.put(path, headers=harness.headers, json={**add, "candidate_kind": "dify"})
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST, rejected.get_json()
+    after = harness.client.get(path, headers=harness.headers).get_json()
+    assert after["agent_soul"]["call_agents"] == []
+    assert after["config_revision"] == original["config_revision"]
+
+
 def test_add_call_agent_recovery_returns_current_draft_without_reapplying(harness: Harness) -> None:
     """An uncertain response can recover its receipt while preserving later prompt edits."""
     candidate_id = _external_agent(harness)

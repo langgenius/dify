@@ -19,9 +19,11 @@ from models.agent import (
     AgentKind,
     AgentScope,
     AgentSource,
+    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.composer_candidate import ComposerCandidateOperation, ComposerDraftRevision
 from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead
 from models.workflow import Workflow
 from repositories.agent.composer_candidate_repository import (
@@ -433,6 +435,113 @@ def test_inline_candidate_write_rolls_back_if_receipt_cannot_be_committed(
     assert loaded.get_json()["agent_soul"]["call_agents"] == []
     assert loaded.get_json()["config_revision"] == initial["config_revision"]
     assert _snapshot_count(harness, initial["agent"]["id"]) == count
+
+
+def _delegation_storage_counts(harness: Harness) -> tuple[int, int, int]:
+    """Observe rejected-command atomicity without relying on a service's in-memory state."""
+    with harness.sessions() as session:
+        return (
+            session.scalar(select(func.count()).select_from(ComposerCandidateOperation)) or 0,
+            session.scalar(select(func.count()).select_from(ComposerDraftRevision)) or 0,
+            session.scalar(select(func.count()).select_from(AgentConfigSnapshot)) or 0,
+        )
+
+
+def test_missing_inline_binding_rejects_add_before_creating_configuration(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """An existing graph node alone cannot authorize a candidate operation on a missing inline owner."""
+    candidate_id = _external_candidate(harness)
+    before = _delegation_storage_counts(harness)
+    rejected = harness.client.put(
+        node_composer_target.path, headers=harness.headers, json=_add_payload(candidate_id, "0")
+    )
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST
+    assert _delegation_storage_counts(harness) == before
+    with harness.sessions() as session:
+        assert session.scalar(select(WorkflowAgentNodeBinding.id)) is None
+
+
+@pytest.mark.parametrize("field", ["scope", "status", "app_id", "workflow_id", "workflow_node_id"])
+def test_inline_add_requires_the_exact_active_workflow_owner(
+    harness: Harness, node_composer_target: NodeComposerTarget, field: str
+) -> None:
+    """Tenant and Native kind alone cannot grant access to another inline owner's configuration."""
+    initial = _inline_composer(harness, node_composer_target)
+    candidate_id = _external_candidate(harness)
+    mutations: dict[str, object] = {
+        "scope": AgentScope.ROSTER,
+        "status": AgentStatus.ARCHIVED,
+        "app_id": str(uuid4()),
+        "workflow_id": str(uuid4()),
+        "workflow_node_id": "another-node",
+    }
+    with harness.sessions.begin() as session:
+        setattr(session.get_one(Agent, initial["agent"]["id"]), field, mutations[field])
+    before = _delegation_storage_counts(harness)
+    rejected = harness.client.put(
+        node_composer_target.path,
+        headers=harness.headers,
+        json=_add_payload(candidate_id, initial["config_revision"]),
+    )
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST
+    assert _delegation_storage_counts(harness) == before
+    with harness.sessions() as session:
+        binding = session.get_one(WorkflowAgentNodeBinding, initial["binding"]["id"])
+        assert binding.current_snapshot_id == initial["binding"]["current_snapshot_id"]
+        assert (
+            read_composer_revision(session, tenant_id=harness.tenant_id, scope=workflow_composer_scope(binding.id))
+            == initial["config_revision"]
+        )
+
+
+@pytest.mark.parametrize("operation", ["add", "save"])
+def test_missing_bound_snapshot_rejects_mutation_without_receipt_or_revision(
+    harness: Harness, node_composer_target: NodeComposerTarget, operation: str
+) -> None:
+    """A broken persisted snapshot reference cannot be repaired implicitly by Add or a full write."""
+    initial = _inline_composer(harness, node_composer_target)
+    candidate_id = _external_candidate(harness)
+    missing = str(uuid4())
+    with harness.sessions.begin() as session:
+        session.get_one(WorkflowAgentNodeBinding, initial["binding"]["id"]).current_snapshot_id = missing
+    before = _delegation_storage_counts(harness)
+    payload = (
+        _add_payload(candidate_id, initial["config_revision"])
+        if operation == "add"
+        else {
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "expected_config_revision": initial["config_revision"],
+            "agent_soul": {"prompt": {"system_prompt": "Must not overwrite"}},
+        }
+    )
+    rejected = harness.client.put(node_composer_target.path, headers=harness.headers, json=payload)
+    assert rejected.status_code == HTTPStatus.NOT_FOUND
+    assert _delegation_storage_counts(harness) == before
+    with harness.sessions() as session:
+        assert session.get_one(WorkflowAgentNodeBinding, initial["binding"]["id"]).current_snapshot_id == missing
+
+
+def test_unbound_scope_rejects_old_revision_without_creating_a_replacement(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """An old incarnation's token cannot authorize creation of an absent current inline configuration."""
+    before = _delegation_storage_counts(harness)
+    rejected = harness.client.put(
+        node_composer_target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "expected_config_revision": str(uuid4()),
+            "agent_soul": {"prompt": {"system_prompt": "Old incarnation"}},
+        },
+    )
+    assert rejected.status_code == HTTPStatus.CONFLICT
+    assert _delegation_storage_counts(harness) == before
+    with harness.sessions() as session:
+        assert session.scalar(select(WorkflowAgentNodeBinding.id)) is None
 
 
 def test_roster_node_cannot_add_candidates_to_its_source(
