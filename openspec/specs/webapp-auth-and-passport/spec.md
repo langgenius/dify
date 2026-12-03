@@ -55,7 +55,7 @@ When Web App auth is disabled, omitting an app reference SHALL return `public`, 
 - **THEN** the lookup reports the app as not found
 - **AND** querying without an app identifier or code returns `public`
 
-#### Scenario: Permission check denies unauthorized users on restricted Web Apps
+#### Scenario: EE - Permission check denies unauthorized users on restricted Web Apps
 
 - **GIVEN** Web App authentication is enabled and an app's access mode is `private`
 - **WHEN** a caller queries permission without an internal authenticated Passport or for an unpermitted user
@@ -75,27 +75,39 @@ Standard Passport issuance SHALL require an active, published, site-enabled app 
 
 Account (`end_user`) Passport issuance (forbidden if disabled) SHALL require an Account login cookie or PKCE login code, reject `sso_verified` apps, enforce `internal` permissions, and bind an Account-scoped end user without claiming guest history. Web App requests SHALL revalidate app availability, app-code match, companion Account login cookie for Account Passports, and current auth mode, permissions, and `granted_at` against SSO updates.
 
-#### Scenario: SSO settings update or access-mode change invalidates stale Web App Passports
+#### Scenario: EE - SSO settings update or access-mode change invalidates stale Web App Passports
 
 - **GIVEN** a caller holds a valid `internal` or `external` Web App Passport issued before SSO settings were updated or before the app changed between `public` and restricted modes
 - **WHEN** the caller uses that Passport on a Web App request after the change
 - **THEN** the request is rejected as requiring re-authentication or access denied
 
-#### Scenario: Account-linked Passport rejects SSO-only apps and requires its companion Account login cookie
+#### Scenario: Account-linked Passport requires its companion Account login cookie
 
-- **GIVEN** an Account-enabled deployment with a `public` app and an `sso_verified` app
-- **WHEN** an Account requests an `end_user` Passport on the `sso_verified` app, or uses a valid `public` Account Passport without the Web-only Account login cookie
-- **THEN** the `sso_verified` request is rejected as requiring external login and the cookieless Passport request is rejected as unauthorized
+- **GIVEN** an Account-enabled deployment with a `public` app
+- **WHEN** an Account uses a valid `public` Account Passport without the Web-only Account login cookie
+- **THEN** the request is rejected as unauthorized
+
+#### Scenario: EE - Account-linked Passport rejects SSO-only apps
+
+- **GIVEN** an Account-enabled deployment with Web App authentication enabled and an `sso_verified` app
+- **WHEN** an Account requests an `end_user` Passport on the `sso_verified` app
+- **THEN** the request is rejected as requiring external login
 
 ### Requirement: Authenticate Web App users and report login status
 
 Enterprise deployments SHALL support Web password login, email-code login (defaulting locale to `en-US`), and rate-limited password reset, rejecting banned accounts. Login status SHALL reflect Account cookie plus Account Passport in `end_user` mode, or active session (with optional `user_id` match) and `public` status in standard mode. Logout SHALL clear the Web App login cookie, and public bootstrap SHALL expose non-sensitive system features and Console URL.
 
-#### Scenario: Enterprise login status distinguishes standard public access from Account mode
+#### Scenario: Login status distinguishes standard public access from Account mode
 
 - **GIVEN** a `public` Web App and an unauthenticated visitor without an Account cookie
 - **WHEN** the visitor queries login status in standard mode versus `end_user` mode
 - **THEN** standard mode reports `logged_in: true` for the public app while `end_user` mode reports `logged_in: false`
+
+#### Scenario: EE - Web password and email-code login reject banned accounts and enforce reset limits
+
+- **GIVEN** an Enterprise deployment with a banned account and an active account hitting password-reset verification limits
+- **WHEN** the banned account attempts Web password or email-code login, or the active account exceeds reset verification failures
+- **THEN** the banned account is rejected and audited, and the reset verification check is rejected as rate-limited
 
 ### Requirement: Complete PKCE login handoffs and manage Web-only Account settings
 
@@ -117,11 +129,17 @@ PKCE handoffs SHALL issue 60-second single-use codes (capped by login expiry) va
 
 An Account with a Web-only Account login cookie SHALL be able to list accessible published Web Apps (`chat`, `completion`, `agent-chat`, `advanced-chat`, `workflow`, `agent`) across `recent`, `favorites`, and `shared` views with name filtering and cursor pagination. Pages SHALL advance cursors across denied entries without leaking counts, mark apps missing required End User connections as `not_configured`, toggle independent favorites, and remove entries without deleting execution data.
 
-#### Scenario: Filtered personal app list fills pages across denied candidates and marks missing connections
+#### Scenario: Personal app list marks apps missing required connections as not_configured
 
-- **GIVEN** an authenticated Web Account where several recent Web Apps are no longer accessible and one accessible Chatflow lacks saved required End User connections
+- **GIVEN** an authenticated Web Account with an accessible published Chatflow lacking saved required End User connections
 - **WHEN** the Account requests a page of `recent` apps
-- **THEN** inaccessible apps are omitted while the page fills up to the requested limit, the accessible Chatflow reports `connection_status: "not_configured"`, and the returned cursor advances past consumed candidates
+- **THEN** the Chatflow entry reports `connection_status: "not_configured"`
+
+#### Scenario: EE - Filtered personal app list fills pages across denied candidates without leaking counts
+
+- **GIVEN** an authenticated Web Account in an Enterprise deployment where several recent Web Apps deny access to that Account
+- **WHEN** the Account requests a page of `recent` apps
+- **THEN** denied apps are omitted while the page fills up to the requested limit, and the returned cursor advances past consumed candidates without leaking hidden counts
 
 #### Scenario: Removing an app from personal lists preserves data and subsequent execution restores recency
 
@@ -145,9 +163,15 @@ Claiming up to 50 Guest Passports SHALL require an authenticated Web Account and
 
 #### Scenario: Preflight failure aborts Guest migration batch without partial transfers
 
-- **GIVEN** an authenticated Web Account submitting two Guest Passports where the first is valid and the second is expired or targets an app denying that Account
+- **GIVEN** an authenticated Web Account submitting two Guest Passports where the first is valid and the second is expired or targets an unpublished app
 - **WHEN** the Account submits the migration claim request
 - **THEN** preflight fails for the whole batch reporting the failing item index and no resources are transferred for the first app
+
+#### Scenario: EE - Preflight aborts Guest migration batch when Enterprise app access is denied
+
+- **GIVEN** an authenticated Web Account in an Enterprise deployment submitting a valid Guest Passport alongside a Guest Passport for a restricted app denying that Account
+- **WHEN** the Account submits the migration claim request
+- **THEN** preflight fails for the whole batch reporting `web_app_access_denied` for that index without transferring any resources
 
 ### Requirement: Transfer Guest resources atomically to an Account
 

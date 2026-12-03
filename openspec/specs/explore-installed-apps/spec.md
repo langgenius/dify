@@ -10,21 +10,27 @@ Define the observable contract for workspace-installed applications in Explore: 
 
 Creating a workspace app SHALL provision an installation record in that workspace if absent. Listing installed apps SHALL require workspace authentication and return only active-workspace published installations (published workflow for `workflow`/`advanced-chat`, published model config otherwise; excluding `agent` mode), omitting apps without access settings, `sso_verified` apps, and denied apps, and filtering by `app_id`, literal substring `name`, and `mode`.
 
-#### Scenario: Installed app listing excludes Agent, unpublished, and SSO-only apps
+#### Scenario: Installed app listing excludes Agent and unpublished apps
 
-- **GIVEN** a workspace with a published Chatflow, an unpublished app, an `agent` mode app, an `sso_verified` app, and an app denied to the current member
+- **GIVEN** a workspace with a published Chatflow, an unpublished app, and an `agent` mode app
+- **WHEN** a workspace member lists installed apps with `mode=all`
+- **THEN** only the published Chatflow appears
+
+#### Scenario: EE - Installed app listing excludes SSO-only and unauthorized apps while filling pages
+
+- **GIVEN** an Enterprise workspace with a permitted published Chatflow interspersed with an `sso_verified` app and an app denying the current member
 - **WHEN** the member lists installed apps with `mode=all`
-- **THEN** only the permitted published Chatflow appears
+- **THEN** the `sso_verified` and denied apps are omitted while pagination advances past excluded items to fill up to the requested limit
 
 ### Requirement: Paginate, sort, and indicate editability on installed apps
 
 Default ordering SHALL sort pinned installations first, then `last_used_at` descending (nulls last), then installation ID ascending; explicit `sort_by` (`created_at`, `earliest_created`, `last_modified`) SHALL sort by app timestamp and installation ID ascending. Sort-bound opaque cursors SHALL reject cross-order reuse, scans SHALL fill pages across denied items without leaking counts, and `editable` SHALL be true only for `owner` or `admin`.
 
-#### Scenario: Reusing a pagination cursor across sort modes is rejected and denied items do not truncate pages
+#### Scenario: Reusing a pagination cursor across sort modes is rejected
 
-- **GIVEN** an opaque cursor from a default-sorted installed-apps page, and a workspace containing denied candidates interspersed with permitted ones
-- **WHEN** a caller supplies the default cursor with `sort_by=last_modified`, or requests a page of permitted apps
-- **THEN** the mismatched cursor is rejected as invalid, while valid pagination fills up to the requested limit across denied candidates
+- **GIVEN** an opaque cursor from a default-sorted installed-apps page
+- **WHEN** a caller supplies the default cursor with `sort_by=last_modified`
+- **THEN** the mismatched cursor is rejected as invalid
 
 ### Requirement: Inspect, pin, and read parameters and tool metadata for installed apps
 
