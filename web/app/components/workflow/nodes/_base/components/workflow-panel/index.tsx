@@ -354,9 +354,13 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     isPaused,
   })
   const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
+  const externalBindingEpoch = externalRun
+    ? (externalRun.agent_binding?.binding_epoch ?? null)
+    : undefined
   useExternalAgentSingleRunCompletion({
     resource,
     nodeId: id,
+    bindingEpoch: externalBindingEpoch,
     executionId: externalRun?._externalSingleRunExecutionId,
     createdAt: externalRun?._externalSingleRunCreatedAt,
     onCompleted: completeExternalRun,
@@ -833,7 +837,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         {!isStartPlaceholderPanel && (
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
             <LastRun
+              key={externalBindingEpoch ?? undefined}
               nodeId={id}
+              externalBindingEpoch={externalBindingEpoch}
               pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
               canSingleRun={isSupportSingleRun}
               runningStatus={runningStatus}

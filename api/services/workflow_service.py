@@ -127,6 +127,7 @@ from services.errors.evaluation import (
     EvaluationPlanRequiredError,
 )
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
+from services.external_agents.workflow_portability import iter_external_nodes
 from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
@@ -264,17 +265,20 @@ class WorkflowService:
         )
 
     def get_node_last_run(self, app_model: App, workflow: Workflow, node_id: str) -> WorkflowNodeExecutionModel | None:
-        """
-        Get the most recent execution for a specific node.
+        """Read the latest draft node execution under the node's current binding.
 
-        Args:
-            app_model: The application model
-            workflow: The workflow model
-            node_id: The node identifier
-
-        Returns:
-            The most recent WorkflowNodeExecutionModel for the node, or None if not found
+        The caller provides an admitted application and its persisted draft.
+        An unbound External node has no Last Run. Historical executions are
+        still available through workflow-run history.
         """
+        if any(identifier == node_id for identifier, _data in iter_external_nodes(workflow.graph_dict)):
+            return self._node_execution_service_repo.get_node_last_execution(
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                workflow_id=workflow.id,
+                node_id=node_id,
+                match_current_external_binding=True,
+            )
         return self._node_execution_service_repo.get_node_last_execution(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,

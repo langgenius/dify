@@ -3496,6 +3496,28 @@ class TestWorkflowServiceCases:
             # Assert
             assert result is None
 
+        def test_get_external_node_last_run_requests_current_binding(self, service: WorkflowService) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
+            data = {
+                "type": "agent",
+                "version": "2",
+                "agent_node_kind": "external_a2a",
+                "agent_binding": {"agent_id": "agent-b"},
+            }
+            graph = {"nodes": [{"id": "node-1", "data": data}], "edges": []}
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(workflow_id="wf-1", graph=graph)
+            repository = MagicMock()
+            service._node_execution_service_repo = repository
+
+            assert service.get_node_last_run(app, workflow, "node-1") is repository.get_node_last_execution.return_value
+            repository.get_node_last_execution.assert_called_once_with(
+                tenant_id="tenant-1",
+                app_id="app-1",
+                workflow_id="wf-1",
+                node_id="node-1",
+                match_current_external_binding=True,
+            )
+
     # ===========================================================================
     # TestWorkflowServiceModuleLevelHelpers
     # Tests for module-level helper functions exported from workflow_service

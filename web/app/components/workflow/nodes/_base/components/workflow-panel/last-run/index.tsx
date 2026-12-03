@@ -20,6 +20,7 @@ import NoData from './no-data'
 
 type Props = Readonly<{
   nodeId: string
+  externalBindingEpoch?: string | null
   pendingExternalExecutionId?: string
   canSingleRun: boolean
   isRunAfterSingleRun: boolean
@@ -38,6 +39,7 @@ const isFinishedStatus = (status?: NodeRunningStatus): status is NodeRunningStat
 
 const LastRun: FC<Props> = ({
   nodeId,
+  externalBindingEpoch,
   pendingExternalExecutionId,
   canSingleRun,
   isRunAfterSingleRun,
@@ -105,7 +107,7 @@ const LastRun: FC<Props> = ({
     Boolean(singleRunResult && getExternalAgentInvocationId(singleRunResult))
   const expectedExecutionId = pendingExternalExecutionId
   const { data: lastRunResult, isFetching } = useQuery({
-    ...lastRunQueryOptions(resource, nodeId),
+    ...lastRunQueryOptions(resource, nodeId, externalBindingEpoch),
     enabled: canRunLastRun,
     select: (execution) =>
       execution && expectedExecutionId && execution.id !== expectedExecutionId

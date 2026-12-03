@@ -1,5 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
-import { apiError } from '@/test/fake-api'
+import { apiError, hold } from '@/test/fake-api'
 import {
   createExternalAgentWorkflowGraph,
   createSerializedWorkflowDraftStorage,
@@ -20,7 +20,7 @@ const draftApi = vi.hoisted(() => ({
     >(),
 }))
 
-setupWorkflowPreviewApi(draftApi)
+const fake = setupWorkflowPreviewApi(draftApi)
 
 async function setup(...args: Parameters<typeof renderExternalAgentWorkflow>) {
   const rendered = await renderExternalAgentWorkflow(...args)
@@ -377,4 +377,71 @@ it('shows the empty Last Run tab using the existing execution record API', async
   await expect
     .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
     .toBeVisible()
+})
+
+it('keeps the last run after a task edit and clears it when a new agent is selected', async () => {
+  fake.use({
+    console: {
+      apps: {
+        byAppId: {
+          externalAgentInvocations: {
+            byInvocationId: {
+              traceCapture: {
+                get: ({ params }) => ({
+                  invocation_id: params.invocation_id,
+                  targets_frozen: false,
+                  targets: [],
+                }),
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  const lastRun = fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get
+  lastRun.mockResolvedValue({
+    id: 'previous-execution',
+    node_id: 'external-agent',
+    node_type: 'agent',
+    status: 'succeeded',
+    inputs: { agent_task: 'Original task' },
+    outputs: { text: 'Original result' },
+    process_data: { external_invocation_id: '94118674-4807-451a-ac2e-add5f341dc5c' },
+  })
+  const { panel } = await setup()
+  const settingsTab = panel.getByRole('tab', { name: 'SETTINGS', exact: true })
+  const lastRunTab = panel.getByRole('tab', { name: 'LAST RUN', exact: true })
+  await lastRunTab.click()
+  await expect.element(panel.getByText('OUTPUT', { exact: true })).toBeVisible()
+  await settingsTab.click()
+  await panel.getByRole('textbox', { name: 'Agent task', exact: true }).fill('Revised task')
+  await lastRunTab.click()
+  await expect.element(panel.getByText('OUTPUT', { exact: true })).toBeVisible()
+  await settingsTab.click()
+
+  await panel.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByRole('button', { name: /^Document Review Agent/ }).click()
+  const changedPanel = page.getByRole('region', {
+    name: 'Document Review Agent Node configuration panel',
+    exact: true,
+  })
+  await expect.element(changedPanel).toBeVisible()
+  lastRun.mockImplementation(() => {
+    throw apiError({ status: 404, message: 'Last run not found' })
+  })
+  const nextLastRun = hold(lastRun)
+  await changedPanel.getByRole('tab', { name: 'LAST RUN', exact: true }).click()
+  const result = changedPanel.getByRole('tabpanel', { name: 'LAST RUN', exact: true })
+  await nextLastRun.arrived
+  await expect.element(result.getByText('OUTPUT', { exact: true })).not.toBeInTheDocument()
+  nextLastRun.release()
+  await expect
+    .element(
+      result.getByText('The results of the last run will be displayed here', { exact: true }),
+    )
+    .toBeVisible()
+  await expect
+    .element(result.getByRole('button', { name: 'Run this node', exact: true }))
+    .toBeEnabled()
 })

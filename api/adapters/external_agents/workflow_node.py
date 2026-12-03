@@ -117,7 +117,10 @@ def _terminal_metadata(
     """
     metadata = {
         **{key: value for key, value in existing.items() if key != WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS},
-        WorkflowNodeExecutionMetadataKey.AGENT_LOG: agent_log,
+        WorkflowNodeExecutionMetadataKey.AGENT_LOG: {
+            **agent_log,
+            "binding_epoch": invocation.identity.binding_epoch,
+        },
     }
     try:
         total = usage.total_tokens(invocation.scope, invocation.id, now=now)
@@ -354,6 +357,7 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
         Success emits a result or an identity-only pause; configuration errors
         emit a failed node event and never create an implicit business retry.
         """
+        binding_epoch: str | None = None
         try:
             context = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
             ensure_supported_workflow_owner(context, self._root_app_id)
@@ -365,6 +369,7 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
             binding = self._bindings.load_workflow_binding(
                 scope, workflow_id=self.init_params.workflow_id, node_id=self.id
             )
+            binding_epoch = binding.binding_epoch
             graph_job = ExternalNodeJob.parse_graph(self.node_data.model_dump(exclude_unset=True))
             binding.job.validate_for_publish(
                 ExternalGraphBinding(agent_id=binding.agent_id, binding_epoch=binding.binding_epoch)
@@ -458,6 +463,9 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
                 node_run_result=NodeRunResult(
                     status=WorkflowNodeExecutionStatus.FAILED,
                     outputs={},
+                    metadata={WorkflowNodeExecutionMetadataKey.AGENT_LOG: {"binding_epoch": binding_epoch}}
+                    if binding_epoch
+                    else {},
                     error=str(error),
                     error_type=error.code if isinstance(error, RuntimeError) else "external_node_configuration_error",
                 )

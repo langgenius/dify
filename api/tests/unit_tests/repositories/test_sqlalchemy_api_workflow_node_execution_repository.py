@@ -15,9 +15,13 @@ from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowNodeExecutionStatus
+from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent_config_entities import WorkflowNodeJobConfig
+from models.external_agent import ExternalAgentInvocation
 from models.model import UploadFile
 from models.workflow import (
     ExecutionOffLoadType,
+    Workflow,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
@@ -345,6 +349,128 @@ def test_last_run_keeps_durable_external_preview_identity_while_paused(
     terminal = repository.get_node_last_execution("tenant", "app", "workflow", "same-node")
     assert terminal is not None
     assert terminal.id == ids[1]
+
+
+@pytest.mark.parametrize("logstore", [False, True])
+def test_external_last_run_selects_the_current_binding_without_removing_history(
+    sqlite_session_factory: sessionmaker[Session], logstore: bool
+) -> None:
+    repository: DifyAPIWorkflowNodeExecutionRepository
+    if logstore:
+        with patch(
+            "extensions.logstore.repositories.logstore_api_workflow_node_execution_repository.AliyunLogStore"
+        ) as logstore_client:
+            from extensions.logstore.repositories.logstore_api_workflow_node_execution_repository import (
+                LogstoreAPIWorkflowNodeExecutionRepository,
+            )
+
+            repository = LogstoreAPIWorkflowNodeExecutionRepository(sqlite_session_factory)
+        logstore_client.return_value.execute_sql.side_effect = AssertionError("A scoped read uses durable SQL")
+    else:
+        repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
+
+    binding = WorkflowAgentNodeBinding(
+        tenant_id="tenant",
+        app_id="app",
+        workflow_id="workflow",
+        workflow_version=Workflow.VERSION_DRAFT,
+        node_id="external",
+        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+        node_job_config=WorkflowNodeJobConfig(),
+        agent_id="agent-a",
+        binding_epoch="epoch-a",
+    )
+    binding_id = binding.id
+    with sqlite_session_factory.begin() as session:
+        session.add(binding)
+
+    def rebind(agent_id: str, epoch: str) -> None:
+        with sqlite_session_factory.begin() as session:
+            current = session.get(WorkflowAgentNodeBinding, binding_id)
+            assert current is not None
+            current.agent_id = agent_id
+            current.binding_epoch = epoch
+
+    def add_execution(
+        execution_id: str, epoch: str, order: int, *, paused: bool = False, before_admission: bool = False
+    ) -> None:
+        status = "paused" if paused else "failed" if before_admission else "succeeded"
+        run_id = None if paused else f"run-{execution_id}"
+        metadata = (
+            {"external_wait": True, "invocation_id": f"invocation-{execution_id}"}
+            if paused
+            else {"binding_epoch": epoch}
+            if before_admission
+            else {"invocation_id": f"invocation-{execution_id}"}
+        )
+        execution = WorkflowNodeExecutionModel(
+            id=execution_id,
+            tenant_id="tenant",
+            app_id="app",
+            workflow_id="workflow",
+            workflow_run_id=run_id,
+            node_id="external",
+            node_type="agent",
+            title="External",
+            index=1,
+            status=WorkflowNodeExecutionStatus(status),
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
+            if paused
+            else WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="account",
+            execution_metadata=json.dumps({"agent_log": metadata}),
+        )
+        execution.created_at = datetime(2026, 1, 1) + timedelta(seconds=order)
+        with sqlite_session_factory.begin() as session:
+            session.add(execution)
+            if not before_admission:
+                session.add(
+                    ExternalAgentInvocation(
+                        id=f"invocation-{execution_id}",
+                        tenant_id="tenant",
+                        app_id="app",
+                        agent_id="agent-b" if epoch == "epoch-b" else "agent-a",
+                        origin="node_debug" if paused else "workflow_debug",
+                        request_key=execution_id,
+                        execution_key=execution_id,
+                        workflow_run_id=run_id,
+                        node_execution_id=execution_id,
+                        node_id="external",
+                        binding_epoch=epoch,
+                    )
+                )
+
+    def read() -> WorkflowNodeExecutionModel | None:
+        return repository.get_node_last_execution(
+            "tenant", "app", "workflow", "external", match_current_external_binding=True
+        )
+
+    add_execution("old-a", "epoch-a", 1)
+    original = read()
+    assert original is not None
+    assert original.id == "old-a"
+    rebind("agent-b", "epoch-b")
+    assert read() is None
+    add_execution("new-b", "epoch-b", 2)
+    add_execution("late-a", "epoch-a", 3)
+    result = read()
+    assert result is not None
+    assert result.id == "new-b"
+    add_execution("failed-b", "epoch-b", 4, before_admission=True)
+    failed = read()
+    assert failed is not None
+    assert failed.id == "failed-b"
+    add_execution("pending-b", "epoch-b", 5, paused=True)
+    pending = read()
+    assert pending is not None
+    assert pending.id == "pending-b"
+    rebind("agent-a", "epoch-a-rebound")
+    assert read() is None
+    history = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory).get_executions_by_workflow_run(
+        "tenant", "app", "run-old-a"
+    )
+    assert [execution.id for execution in history] == ["old-a"]
 
 
 def test_workflow_tool_children_are_scoped_to_exact_parent_and_run(

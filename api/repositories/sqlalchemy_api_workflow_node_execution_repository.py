@@ -18,9 +18,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.ext_storage import storage
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
+from models.agent import WorkflowAgentNodeBinding
+from models.external_agent import ExternalAgentInvocation
 from models.model import UploadFile
 from models.workflow import (
     ExecutionOffLoadType,
+    Workflow,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
@@ -129,6 +132,8 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
         app_id: str,
         workflow_id: str,
         node_id: str,
+        *,
+        match_current_external_binding: bool = False,
     ) -> WorkflowNodeExecutionModel | None:
         """
         Get the most recent execution for a specific node.
@@ -141,6 +146,8 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
             app_id: The application identifier
             workflow_id: The workflow identifier
             node_id: The node identifier
+            match_current_external_binding: Restrict the latest run to the
+                generation of the authoritative draft External binding row.
 
         Returns:
             The most recent WorkflowNodeExecutionModel for the node, or None if not found.
@@ -167,6 +174,38 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
             .order_by(desc(WorkflowNodeExecutionModel.created_at))
             .limit(1)
         )
+        if match_current_external_binding:
+            current_epoch = (
+                select(WorkflowAgentNodeBinding.binding_epoch)
+                .where(
+                    WorkflowAgentNodeBinding.tenant_id == tenant_id,
+                    WorkflowAgentNodeBinding.app_id == app_id,
+                    WorkflowAgentNodeBinding.workflow_id == workflow_id,
+                    WorkflowAgentNodeBinding.workflow_version == Workflow.VERSION_DRAFT,
+                    WorkflowAgentNodeBinding.node_id == node_id,
+                    WorkflowAgentNodeBinding.agent_id.is_not(None),
+                )
+                .scalar_subquery()
+            )
+            # Admitted runs already persist their binding on the durable invocation.
+            # A failure before admission can only carry it on the execution itself.
+            invocation_matches = (
+                select(ExternalAgentInvocation.id)
+                .where(
+                    ExternalAgentInvocation.tenant_id == tenant_id,
+                    ExternalAgentInvocation.app_id == app_id,
+                    ExternalAgentInvocation.node_id == node_id,
+                    ExternalAgentInvocation.workflow_run_id.is_not_distinct_from(
+                        WorkflowNodeExecutionModel.workflow_run_id
+                    ),
+                    ExternalAgentInvocation.node_execution_id == WorkflowNodeExecutionModel.id,
+                    ExternalAgentInvocation.binding_epoch == current_epoch,
+                )
+                .exists()
+            )
+            stmt = stmt.where(
+                or_(metadata["agent_log"]["binding_epoch"].as_string() == current_epoch, invocation_matches)
+            )
 
         with self._session_maker() as session:
             return session.scalar(stmt)
