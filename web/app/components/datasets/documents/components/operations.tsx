@@ -311,8 +311,12 @@ const Operations = ({
   }
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Only stops child control events from reaching row navigation.
-    <div className="flex items-center" onClick={stopPropagation} onKeyDown={stopPropagation}>
+    <div
+      role="presentation"
+      className="flex items-center"
+      onClick={stopPropagation}
+      onKeyDown={stopPropagation}
+    >
       {isListScene && !embeddingAvailable && (
         <Switch
           aria-label={enabledLabel}

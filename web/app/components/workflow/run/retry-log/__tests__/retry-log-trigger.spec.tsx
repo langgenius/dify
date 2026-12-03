@@ -19,15 +19,13 @@ describe('RetryLogTrigger', () => {
         createNodeTracing({ id: 'retry-2' }),
       ]
 
-      render(
-        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Test-only ancestor observes click propagation without being a control.
-        <div onClick={parentClick}>
-          <RetryLogTrigger
-            nodeInfo={createNodeTracing({ retryDetail })}
-            onShowRetryResultList={onShowRetryResultList}
-          />
-        </div>,
+      const { container } = render(
+        <RetryLogTrigger
+          nodeInfo={createNodeTracing({ retryDetail })}
+          onShowRetryResultList={onShowRetryResultList}
+        />,
       )
+      container.addEventListener('click', parentClick)
 
       await user.click(
         screen.getByRole('button', { name: 'workflow.nodes.common.retry.retries:{"num":2}' }),

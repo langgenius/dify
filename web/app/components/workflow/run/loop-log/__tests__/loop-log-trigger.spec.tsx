@@ -34,25 +34,23 @@ describe('LoopLogTrigger', () => {
       const loopDurationMap: LoopDurationMap = { 0: 1.2, 1: 2.5 }
       const loopVariableMap: LoopVariableMap = { 1: { item: 'alpha' } }
 
-      render(
-        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Test-only ancestor observes click propagation without being a control.
-        <div onClick={onParentClick}>
-          <LoopLogTrigger
-            nodeInfo={createNodeTracing({
-              details: detailList,
-              loopDurationMap,
-              execution_metadata: {
-                total_tokens: 0,
-                total_price: 0,
-                currency: 'USD',
-                loop_duration_map: loopDurationMap,
-                loop_variable_map: loopVariableMap,
-              },
-            })}
-            onShowLoopResultList={onShowLoopResultList}
-          />
-        </div>,
+      const { container } = render(
+        <LoopLogTrigger
+          nodeInfo={createNodeTracing({
+            details: detailList,
+            loopDurationMap,
+            execution_metadata: {
+              total_tokens: 0,
+              total_price: 0,
+              currency: 'USD',
+              loop_duration_map: loopDurationMap,
+              loop_variable_map: loopVariableMap,
+            },
+          })}
+          onShowLoopResultList={onShowLoopResultList}
+        />,
       )
+      container.addEventListener('click', onParentClick)
 
       expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/)).toBeInTheDocument()
       expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/)).toBeInTheDocument()

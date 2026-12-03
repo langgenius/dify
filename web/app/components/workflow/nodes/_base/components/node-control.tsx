@@ -35,8 +35,8 @@ const NodeControl: FC<NodeControlProps> = ({ id, data, pluginInstallLocked }) =>
       )}
       style={{ scale: 'var(--workflow-control-scale, 1)' }}
     >
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Floating action bar isolates node canvas pointer clicks from parent React Flow selection. */}
       <div
+        role="presentation"
         className="nodrag nopan nowheel flex h-7 items-center rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg px-0.5 text-text-tertiary shadow-md backdrop-blur-[5px]"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
