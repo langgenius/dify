@@ -81,6 +81,20 @@ it('searches full-document child chunks and clears an empty result filter', asyn
   expect(screen.getByText('Child content')).toBeInTheDocument()
 })
 
+it('waits for the next child chunk search instead of showing an empty previous result', () => {
+  parentMode = 'full-doc'
+  render(
+    <ChildSegmentList
+      {...defaultProps}
+      childChunks={[]}
+      total={0}
+      inputValue="next"
+      isPlaceholderData
+    />,
+  )
+  expect(screen.queryByText('datasetDocuments.segment.empty')).not.toBeInTheDocument()
+})
+
 it('blocks adding child chunks while the full document is loading', async () => {
   const user = userEvent.setup()
   parentMode = 'full-doc'

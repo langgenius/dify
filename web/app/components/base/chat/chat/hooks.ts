@@ -1829,16 +1829,15 @@ export const useChat = (
           const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.node_id === humanInputRequiredData.node_id,
           )
-          if (currentTracingIndex > -1) {
+          if (currentTracingIndex > -1)
             responseItem.workflowProcess!.tracing[currentTracingIndex]!.status =
               NodeRunningStatus.Paused
-            updateCurrentQAOnTree({
-              placeholderQuestionId,
-              questionItem,
-              responseItem,
-              parentId: data.parent_message_id,
-            })
-          }
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: data.parent_message_id,
+          })
         },
         onHumanInputFormFilled: ({ data: humanInputFilledFormData }) => {
           workflowPauseConfirmedRef.current = false

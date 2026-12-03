@@ -1,11 +1,11 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop } from '@/app/components/base/file-drop'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
 import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'

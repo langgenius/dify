@@ -436,6 +436,53 @@ describe('Logs', () => {
     expect(screen.queryByText('Initial chat log')).not.toBeInTheDocument()
   })
 
+  it('waits for a keyword search that follows an empty result instead of showing the empty state', async () => {
+    const searchDeferred = createDeferred<{
+      has_more: boolean
+      limit: number
+      page: number
+      total: number
+      data: never[]
+    }>()
+    getChatConversations.mockImplementation((input?: { query?: { keyword?: string } }) => {
+      if (input?.query?.keyword === 'alpha') return searchDeferred.promise
+      return Promise.resolve({
+        has_more: false,
+        limit: APP_PAGE_LIMIT,
+        page: 1,
+        total: 0,
+        data: [],
+      })
+    })
+
+    render(<Logs appDetail={createAppDetailFixture({ id: 'app-empty-search', mode: 'chat' })} />)
+    expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
+
+    await runDebouncedUserInteraction(500, async (debouncedUser) => {
+      await debouncedUser.type(
+        screen.getByRole('searchbox', { name: 'common.operation.search' }),
+        'alpha',
+      )
+    })
+    await waitFor(() =>
+      expect(getChatConversations).toHaveBeenCalledWith(
+        expect.objectContaining({ query: expect.objectContaining({ keyword: 'alpha' }) }),
+      ),
+    )
+    expect(screen.queryByText('appLog.table.empty.element.title')).not.toBeInTheDocument()
+
+    await act(async () => {
+      searchDeferred.resolve({
+        has_more: false,
+        limit: APP_PAGE_LIMIT,
+        page: 1,
+        total: 0,
+        data: [],
+      })
+    })
+    expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
+  })
+
   it('does not retain previous app logs when switching to another appId', async () => {
     const user = userEvent.setup()
     getChatConversations.mockImplementation((input?: { params?: { app_id?: string } }) => {

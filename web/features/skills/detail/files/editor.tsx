@@ -638,6 +638,21 @@ function SkillFileEditorContent({
     }
   }, [])
 
+  useEffect(() => {
+    const flushPendingDraft = () => {
+      if (!canEditRef.current) return
+      if (draftContentRef.current === lastSavedContentRef.current) return
+      if (draftContentRef.current === saveConflictContentRef.current) return
+
+      void saveDraftContentRef.current(draftContentRef.current)
+    }
+    draftMutationCoordinator.flushPendingDraft = flushPendingDraft
+    return () => {
+      if (draftMutationCoordinator.flushPendingDraft === flushPendingDraft)
+        draftMutationCoordinator.flushPendingDraft = undefined
+    }
+  }, [draftMutationCoordinator])
+
   const updateDraftContent = useCallback(
     (nextContent: string) => {
       const normalizedContent = normalizeSkillDraftContentForEditing(nextContent)

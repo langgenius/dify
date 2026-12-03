@@ -1,8 +1,10 @@
 import type { FileDropEventDetails, FileDropProps, FileDropRejection } from '..'
-import { createPortal } from 'react-dom'
+import * as React from 'react'
+import * as ReactDOM from 'react-dom'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { FileDrop, FileDropTrigger } from '..'
+import { Button } from '../../button'
 
 const csv = (name = 'data.csv') => new File(['a,b'], name, { type: 'text/csv' })
 
@@ -120,10 +122,8 @@ it('delivers one accepted file and reports wrong types and extra files', async (
   const text = new File(['x'], 'notes.txt', { type: 'text/plain' })
 
   dispatchDrag(area.element(), 'drop', [file])
-  expect(onFileSelect).toHaveBeenCalledWith(
-    file,
-    expect.objectContaining({ reason: 'drop', event: expect.any(DragEvent) }),
-  )
+  expect(onFileSelect).toHaveBeenCalledWith(file, expect.objectContaining({ reason: 'drop' }))
+  expect(onFileSelect.mock.calls[0]?.[1].event).toBeInstanceOf(DragEvent)
 
   dispatchDrag(area.element(), 'drop', [text])
   expect(onFilesReject).toHaveBeenLastCalledWith(
@@ -175,23 +175,25 @@ it('accepts up to maxFiles when multiple and reports the rest', async () => {
 
   expect(onFilesSelect).toHaveBeenCalledWith(
     files.slice(0, 2),
-    expect.objectContaining({ reason: 'drop', event: expect.any(DragEvent) }),
+    expect.objectContaining({ reason: 'drop' }),
   )
+  expect(onFilesSelect.mock.calls[0]?.[1].event).toBeInstanceOf(DragEvent)
   expect(onFilesReject).toHaveBeenCalledWith(
     [{ file: files[2], reason: 'count' }],
-    expect.objectContaining({ reason: 'drop', event: expect.any(DragEvent) }),
+    expect.objectContaining({ reason: 'drop' }),
   )
+  expect(onFilesReject.mock.calls[0]?.[1].event).toBeInstanceOf(DragEvent)
 })
 
 it('opens the picker from its trigger and keeps the hidden input out of the tab order', async () => {
   const onFileSelect = vi.fn()
   const screen = await render(
-    <>
+    <React.Fragment>
       <FileDrop onFileSelect={onFileSelect} render={<section aria-label="Upload area" />}>
         <FileDropTrigger>browse</FileDropTrigger>
       </FileDrop>
       <button type="button">After</button>
-    </>,
+    </React.Fragment>,
   )
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
@@ -200,12 +202,84 @@ it('opens the picker from its trigger and keeps the hidden input out of the tab 
   input.addEventListener('click', pickerOpenings)
 
   await userEvent.tab()
-  await expect.element(screen.getByRole('button', { name: 'browse' })).toHaveFocus()
+  const trigger = screen.getByRole('button', { name: 'browse' })
+  await expect.element(trigger).toHaveFocus()
+  expect(getComputedStyle(trigger.element()).boxShadow).not.toBe('none')
   await userEvent.keyboard('{Enter}')
   expect(pickerOpenings).toHaveBeenCalledTimes(1)
 
   await userEvent.tab()
   await expect.element(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+})
+
+it('supports non-native trigger elements with button semantics and keyboard activation', async () => {
+  const onFileSelect = vi.fn()
+  const screen = await render(
+    <React.Fragment>
+      <FileDrop onFileSelect={onFileSelect} render={<section aria-label="Upload area" />}>
+        <FileDropTrigger nativeButton={false} render={<span />}>
+          browse
+        </FileDropTrigger>
+      </FileDrop>
+      <button type="button">After</button>
+    </React.Fragment>,
+  )
+  const area = screen.getByRole('region', { name: 'Upload area' })
+  const input = area.element().querySelector<HTMLInputElement>('input[type="file"]')!
+  const pickerOpenings = vi.fn((event: Event) => event.preventDefault())
+  input.addEventListener('click', pickerOpenings)
+
+  const trigger = screen.getByRole('button', { name: 'browse' })
+  await expect.element(trigger).not.toHaveAttribute('type')
+  await expect.element(trigger).not.toHaveAttribute('disabled')
+
+  await userEvent.tab()
+  await expect.element(trigger).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await userEvent.keyboard(' ')
+  expect(pickerOpenings).toHaveBeenCalledTimes(2)
+
+  await screen.rerender(
+    <React.Fragment>
+      <FileDrop onFileSelect={onFileSelect} render={<section aria-label="Upload area" />}>
+        <FileDropTrigger disabled nativeButton={false} render={<span />}>
+          browse
+        </FileDropTrigger>
+      </FileDrop>
+      <button type="button">After</button>
+    </React.Fragment>,
+  )
+  await expect.element(trigger).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(trigger).toHaveAttribute('data-disabled')
+  await expect.element(trigger).not.toHaveAttribute('disabled')
+  expect(getComputedStyle(trigger.element()).cursor).toBe('not-allowed')
+  await trigger.click({ force: true })
+  expect(pickerOpenings).toHaveBeenCalledTimes(2)
+})
+
+it('supports Button composition and state style callbacks on FileDrop and FileDropTrigger', async () => {
+  const screen = await render(
+    <FileDrop
+      onFileSelect={vi.fn()}
+      render={<section aria-label="Upload area" />}
+      style={(state) => ({ outlineWidth: state.dragging ? '2px' : '0px' })}
+    >
+      <FileDropTrigger
+        render={<Button variant="secondary" />}
+        style={(state) => ({ opacity: state.dragging ? 0.5 : 1 })}
+      >
+        Choose file
+      </FileDropTrigger>
+    </FileDrop>,
+  )
+  const area = screen.getByRole('region', { name: 'Upload area' })
+  const trigger = screen.getByRole('button', { name: 'Choose file' })
+
+  expect(getComputedStyle(trigger.element()).opacity).toBe('1')
+  dispatchDrag(area.element(), 'dragenter', [csv()])
+  await expect.element(area).toHaveAttribute('data-dragging')
+  expect(getComputedStyle(area.element()).outlineWidth).toBe('2px')
+  expect(getComputedStyle(trigger.element()).opacity).toBe('0.5')
 })
 
 it('applies the same rules to picked files and lets the same file be picked again', async () => {
@@ -234,12 +308,14 @@ it('applies the same rules to picked files and lets the same file be picked agai
 })
 
 it('clears the highlight when the child under the pointer is removed mid-drag', async () => {
-  const Area = ({ showChild }: { showChild: boolean }) => (
-    <FileDrop onFileSelect={vi.fn()} render={<section aria-label="Upload area" />}>
-      <p>Drop here</p>
-      {showChild && <p>Transient</p>}
-    </FileDrop>
-  )
+  function Area({ showChild }: { showChild: boolean }) {
+    return (
+      <FileDrop onFileSelect={vi.fn()} render={<section aria-label="Upload area" />}>
+        <p>Drop here</p>
+        {showChild && <p>Transient</p>}
+      </FileDrop>
+    )
+  }
   const screen = await render(<Area showChild />)
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
@@ -254,12 +330,12 @@ it('clears the highlight when the child under the pointer is removed mid-drag', 
 
 it('clears the highlight when dragleave moves to an element outside the drop area', async () => {
   const screen = await render(
-    <>
+    <React.Fragment>
       <FileDrop onFileSelect={vi.fn()} render={<section aria-label="Upload area" />}>
         <p>Child</p>
       </FileDrop>
       <p>Outside</p>
-    </>,
+    </React.Fragment>,
   )
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
@@ -298,15 +374,17 @@ it('refuses drops and disables the picker when disabled', async () => {
 })
 
 it('does not restore a stale highlight when disabled mid-drag and later re-enabled', async () => {
-  const Area = ({ disabled }: { disabled: boolean }) => (
-    <FileDrop
-      disabled={disabled}
-      onFileSelect={vi.fn()}
-      render={<section aria-label="Upload area" />}
-    >
-      <p>Drop here</p>
-    </FileDrop>
-  )
+  function Area({ disabled }: { disabled: boolean }) {
+    return (
+      <FileDrop
+        disabled={disabled}
+        onFileSelect={vi.fn()}
+        render={<section aria-label="Upload area" />}
+      >
+        <p>Drop here</p>
+      </FileDrop>
+    )
+  }
   const screen = await render(<Area disabled={false} />)
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
@@ -329,7 +407,7 @@ it('keeps trigger-level disabled independent and enforces root disabled over tri
   const onFileSelect = vi.fn()
   const screen = await render(
     <FileDrop onFileSelect={onFileSelect} render={<section aria-label="Upload area" />}>
-      <FileDropTrigger disabled render={<span role="button" tabIndex={0} />}>
+      <FileDropTrigger disabled nativeButton={false} render={<span />}>
         browse
       </FileDropTrigger>
     </FileDrop>,
@@ -341,7 +419,8 @@ it('keeps trigger-level disabled independent and enforces root disabled over tri
 
   const trigger = screen.getByRole('button', { name: 'browse' })
   await expect.element(trigger).toHaveAttribute('data-disabled')
-  await trigger.click()
+  await expect.element(trigger).toHaveAttribute('aria-disabled', 'true')
+  await trigger.click({ force: true })
   expect(pickerOpenings).not.toHaveBeenCalled()
   dispatchDrag(area.element(), 'drop', [csv()])
   expect(onFileSelect).toHaveBeenCalledTimes(1)
@@ -376,7 +455,7 @@ it('ignores drops inside content portalled out of it', async () => {
   const onFileSelect = vi.fn()
   const screen = await render(
     <FileDrop onFileSelect={onFileSelect} render={<section aria-label="Page" />}>
-      {createPortal(<section aria-label="Dialog">Dialog body</section>, document.body)}
+      {ReactDOM.createPortal(<section aria-label="Dialog">Dialog body</section>, document.body)}
     </FileDrop>,
   )
   const dialog = screen.getByRole('region', { name: 'Dialog' })
@@ -387,6 +466,34 @@ it('ignores drops inside content portalled out of it', async () => {
 
   expect(over.defaultPrevented).toBe(false)
   expect(onFileSelect).not.toHaveBeenCalled()
+})
+
+it('skips dropped directories when expandDirectories is off', async () => {
+  const onFilesSelect = vi.fn()
+  const { area } = await renderArea({ multiple: true, onFilesSelect })
+  const loose = csv('loose.csv')
+  const event = new DragEvent('drop', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', {
+    value: {
+      types: ['Files'],
+      files: [new File([], 'docs'), loose],
+      items: [
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => ({ isFile: false, isDirectory: true, name: 'docs' }),
+          getAsFile: () => new File([], 'docs'),
+        },
+        {
+          kind: 'file',
+          webkitGetAsEntry: () => ({ isFile: true, isDirectory: false, name: 'loose.csv' }),
+          getAsFile: () => loose,
+        },
+      ],
+    },
+  })
+
+  area.element().dispatchEvent(event)
+  expect(onFilesSelect).toHaveBeenCalledWith([loose], expect.objectContaining({ reason: 'drop' }))
 })
 
 it.each([
@@ -458,18 +565,20 @@ it('ignores async directory expansion if unmounted or disabled before it resolve
   }
   const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
   const onFilesSelect = vi.fn()
-  const Area = ({ disabled = false }: { disabled?: boolean }) => (
-    <FileDrop
-      accept=".csv"
-      multiple
-      disabled={disabled}
-      expandDirectories
-      onFilesSelect={onFilesSelect}
-      render={<section aria-label="Upload area" />}
-    >
-      <p>Drop folder</p>
-    </FileDrop>
-  )
+  function Area({ disabled = false }: { disabled?: boolean }) {
+    return (
+      <FileDrop
+        accept=".csv"
+        multiple
+        disabled={disabled}
+        expandDirectories
+        onFilesSelect={onFilesSelect}
+        render={<section aria-label="Upload area" />}
+      >
+        <p>Drop folder</p>
+      </FileDrop>
+    )
+  }
   const screen = await render(<Area />)
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
