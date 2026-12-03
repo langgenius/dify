@@ -10,6 +10,7 @@ it('isolates retry detail interactions from the parent tracing card and returns 
   const onBack = vi.fn()
   const props = { retryResultList: [createNodeTracing()], setShowRetryDetailFalse: onBack }
   const view = (show: boolean) => (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Test-only ancestor observes click propagation without being a control.
     <div onClick={parentClick}>
       <SpecialResultPanel {...props} showRetryDetail={show} />
     </div>

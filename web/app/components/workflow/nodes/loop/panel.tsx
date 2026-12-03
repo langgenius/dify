@@ -90,7 +90,7 @@ const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
             availableNodes={loopChildrenNodes}
             availableVars={childrenNodeVars}
             conditions={inputs.break_conditions || []}
-            logicalOperator={inputs.logical_operator!}
+            logicalOperator={inputs.logical_operator}
           />
         </Field>
         <Split className="mt-2" />

@@ -2,12 +2,13 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { FC } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { ModelProviderPluginSummary } from '../index'
-import type { ModelProviderQuotaGetPaid } from '../utils'
+import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
@@ -164,15 +165,16 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
       >
         <div className="p-4 pb-3">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-background-default-subtle">
-              <img
-                alt=""
-                src={renderI18nObject(provider.icon_small, language)}
-                width={40}
-                height={40}
-                className="size-10 rounded-lg object-contain"
-              />
-            </div>
+            <PluginIdentityIcon
+              size={40}
+              src={renderI18nObject(provider.icon_small, language)}
+              darkSrc={
+                provider.icon_small_dark
+                  ? renderI18nObject(provider.icon_small_dark, language)
+                  : undefined
+              }
+              category="model"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex h-5 min-w-0 items-center gap-1">
                 <div

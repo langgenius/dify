@@ -11,24 +11,27 @@ import List from '../list'
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
   default: ({
+    open = true,
     uniqueIdentifier,
     onClose,
     onSuccess,
   }: {
+    open?: boolean
     uniqueIdentifier: string
     onClose: () => void
     onSuccess: () => void
-  }) => (
-    <div data-testid="install-from-marketplace">
-      {uniqueIdentifier}
-      <button type="button" onClick={onSuccess}>
-        install-success
-      </button>
-      <button type="button" onClick={onClose}>
-        install-close
-      </button>
-    </div>
-  ),
+  }) =>
+    !open ? null : (
+      <div data-testid="install-from-marketplace">
+        {uniqueIdentifier}
+        <button type="button" onClick={onSuccess}>
+          install-success
+        </button>
+        <button type="button" onClick={onClose}>
+          install-close
+        </button>
+      </div>
+    ),
 }))
 
 vi.mock(

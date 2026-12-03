@@ -119,9 +119,9 @@ describe('Tabs', () => {
     const user = userEvent.setup()
     render(<BlockSelectorPanels {...baseProps} />)
 
-    expect(screen.getByText('start-content'))!.toBeInTheDocument()
+    expect(screen.getByText('start-content')).toBeInTheDocument()
     await user.hover(screen.getByRole('tab', { name: 'Blocks' }))
-    expect(await screen.findByText('workflow.tabs.startDisabledTip'))!.toBeInTheDocument()
+    expect(await screen.findByText('workflow.tabs.startDisabledTip')).toBeInTheDocument()
   })
 
   it('should expose tab semantics and use manual keyboard activation', async () => {
@@ -203,7 +203,7 @@ describe('Tabs', () => {
       />,
     )
 
-    expect(screen.getByText('sources-content'))!.toBeInTheDocument()
+    expect(screen.getByText('sources-content')).toBeInTheDocument()
   })
 
   it('keeps search state independent for each tab during the popup session', async () => {
@@ -247,7 +247,7 @@ describe('Tabs', () => {
     ]
     await user.click(screen.getByRole('button', { name: 'Install featured tool' }))
 
-    expect(screen.getByText('tools-content'))!.toBeInTheDocument()
+    expect(screen.getByText('tools-content')).toBeInTheDocument()
     expect(await screen.findByText('/console/installed-tool.svg')).toBeInTheDocument()
     expect(queryClient.getQueryData(builtInToolsKey)).toEqual(mockToolsState.buildInTools)
   })
@@ -255,7 +255,7 @@ describe('Tabs', () => {
   it('should compose start content directly without tab semantics in standalone mode', () => {
     render(<BlockSelectorPanels {...baseProps} standalonePanel={TabType.Start} />)
 
-    expect(screen.getByText('start-content'))!.toBeInTheDocument()
+    expect(screen.getByText('start-content')).toBeInTheDocument()
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   })
 })

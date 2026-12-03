@@ -115,7 +115,7 @@ The non-code baseline and its repository-wide file scope live in `packages/tooli
 
 ### Type-aware Linting
 
-The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. These diagnostics cover only files inside Oxlint's scope: `packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped, and the OpenAPI content mapper's own check uses the official compiler. Run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
+The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. `packages/dify-ui` and `sdks/nodejs-client` enforce the full type-aware correctness suite (including `typescript/no-unsafe-*`); `web/` enforces the core non-`no-unsafe-*` correctness suite (`no-floating-promises`, `no-misused-promises`, `no-unnecessary-type-assertion`, `switch-exhaustiveness-check`, etc.) with legacy counts baselined in `oxlint-suppressions.json`. These diagnostics cover only files inside Oxlint's scope (`packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped); run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
 
 Vite+ runs type-aware rules through the `tsrs-lint` executable from its bundled tsrs. The catalog pins the same tsrs version for the `type-check` scripts, so both paths use one checker build.
 
@@ -127,18 +127,14 @@ vp run -r type-check
 
 The TS Common CI job runs this command after the static check to cover the files outside Oxlint's scope.
 
-tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta and uses the upstream checker defaults. Keep
-the default mode rather than `--fast`, whose optimizations can change diagnostics.
-The OpenAPI content mapper package and the example VS Code configuration continue
-to use the official TypeScript 7.1 beta compiler and language server, including
-content mapper execution. Updating tsrs does not change that editor contract.
+tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta with upstream defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics. The OpenAPI content mapper package and editor setup continue to use the official TypeScript 7.1 beta compiler and language server.
 
 The shared `packages/tsconfig/base.json` enforces erasable TypeScript syntax through
 `erasableSyntaxOnly`. Root tooling and TypeScript packages inherit this contract; enum
 declarations, runtime namespaces, parameter properties, and import assignments are checked
 by the compiler without a separate lint plugin.
 
-The web package still runs its existing TSSLint rule separately:
+The web package runs TSSLint solely for `react-x/no-leaked-conditional-rendering` (which requires TypeScript type information inside a JS ESLint rule); native Oxlint enforces `typescript/no-unnecessary-type-assertion`:
 
 ```sh
 vp run dify-web#lint:tss

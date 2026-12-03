@@ -10,7 +10,7 @@ import { ConfigurationMethodEnum, ModelTypeEnum } from '../../declarations'
 import { modelProviderDetailsQueryOptions } from '../../utils'
 import ModelLoadBalancingConfigs from '../model-load-balancing-configs'
 
-const provider = modelProviderDetailsQueryOptions().select!({
+const provider = modelProviderDetailsQueryOptions().select({
   data: [createProviderResponseFixture({ provider: 'test-provider' })],
 }).data[0]!
 const model = { model: 'gpt-4', model_type: ModelTypeEnum.textGeneration }
@@ -67,7 +67,7 @@ function setup(props: ComponentProps<typeof DraftEditor> = {}, enabled = true) {
   return { user: userEvent.setup(), onUrlUpdate }
 }
 const readDraft = (): ModelLoadBalancingConfig =>
-  JSON.parse(screen.getByLabelText('Draft load balancing configuration').textContent!)
+  JSON.parse(screen.getByLabelText('Draft load balancing configuration').textContent)
 const balancingName = 'modelProvider.modelProvider.loadBalancing'
 const modeButton = () =>
   screen

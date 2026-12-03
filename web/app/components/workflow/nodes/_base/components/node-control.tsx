@@ -2,14 +2,14 @@ import type { FC } from 'react'
 import type { Node } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useNodesInteractions } from '../../../hooks/use-nodes-interactions'
 import { useSingleRunAuthorization } from '../../../hooks/use-single-run-authorization'
 import { useNodesReadOnly } from '../../../hooks/use-workflow'
 import { NodeRunningStatus } from '../../../types'
-import { canRunBySingle } from '../../../utils'
+import { canRunBySingle } from '../../../utils/workflow'
 import SingleRunButton from './single-run-button'
 
 type NodeControlProps = Pick<Node, 'id' | 'data'> & {
@@ -35,6 +35,7 @@ const NodeControl: FC<NodeControlProps> = ({ id, data, pluginInstallLocked }) =>
       )}
       style={{ scale: 'var(--workflow-control-scale, 1)' }}
     >
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Floating action bar isolates node canvas pointer clicks from parent React Flow selection. */}
       <div
         className="nodrag nopan nowheel flex h-7 items-center rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg px-0.5 text-text-tertiary shadow-md backdrop-blur-[5px]"
         onMouseDown={(e) => e.stopPropagation()}

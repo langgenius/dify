@@ -127,7 +127,7 @@ describe('useChat', () => {
     audio.getAudioPlayer
       .mockReset()
       .mockReturnValue({ playAudioWithAudio: audio.playAudioWithAudio })
-    vi.mocked(useParams).mockReturnValue({} as ReturnType<typeof useParams>)
+    vi.mocked(useParams).mockReturnValue({})
     vi.mocked(usePathname).mockReturnValue('')
   })
 
@@ -295,7 +295,7 @@ describe('useChat', () => {
           useChat(undefined, undefined, undefined, undefined, undefined, undefined, conversationId),
         {
           initialProps: {
-            conversationId: 'build-conversation' as string | undefined,
+            conversationId: 'build-conversation',
           },
         },
       )
@@ -320,13 +320,14 @@ describe('useChat', () => {
     })
 
     it('should not reuse a previous conversation when the selected session has no id', () => {
+      const initialProps: { conversationId?: string } = {
+        conversationId: 'build-conversation',
+      }
       const { result, rerender } = renderHookWithConsoleQuery(
         ({ conversationId }: { conversationId?: string }) =>
           useChat(undefined, undefined, undefined, undefined, undefined, undefined, conversationId),
         {
-          initialProps: {
-            conversationId: 'build-conversation' as string | undefined,
-          },
+          initialProps,
         },
       )
 
@@ -2675,8 +2676,8 @@ describe('useChat', () => {
     ])(
       '%s plays speech from %s with the correct API scope',
       (mode, pathname, params, url, isPublic) => {
-        vi.mocked(usePathname).mockReturnValue(pathname as string)
-        vi.mocked(useParams).mockReturnValue(params as ReturnType<typeof useParams>)
+        vi.mocked(usePathname).mockReturnValue(pathname)
+        vi.mocked(useParams).mockReturnValue(params)
         const tree = [
           {
             id: 'q',
@@ -3935,7 +3936,7 @@ describe('useChat', () => {
     })
 
     const lastResponse = result.current.chatList[1]
-    const tracing = lastResponse!.workflowProcess!.tracing!
+    const tracing = lastResponse!.workflowProcess!.tracing
     expect(tracing).toHaveLength(3)
     expect(tracing[0]!.status).toBe('succeeded')
     expect(tracing[1]!.status).toBe('succeeded')

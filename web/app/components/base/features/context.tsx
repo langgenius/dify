@@ -1,8 +1,6 @@
-import type { FeaturesState, FeaturesStore } from './store'
-import { createContext, useState } from 'react'
-import { createFeaturesStore } from './store'
-
-export const FeaturesContext = createContext<FeaturesStore | null>(null)
+import type { FeaturesState } from './store'
+import { useState } from 'react'
+import { createFeaturesStore, FeaturesContext } from './store'
 
 type FeaturesProviderProps = {
   children: React.ReactNode

@@ -13,13 +13,10 @@ import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import { FileDrop } from '@/app/components/base/file-drop'
-import { FileListInChatInput } from '@/app/components/base/file-uploader'
+import { FileListInChatInput } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
-import {
-  FileContextProvider,
-  useStore as useFilesStore,
-  useFileStore,
-} from '@/app/components/base/file-uploader/store'
+import { FileContextProvider } from '@/app/components/base/file-uploader/provider'
+import { useStore as useFilesStore, useFileStore } from '@/app/components/base/file-uploader/store'
 import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -27,8 +24,6 @@ import { TransferMethod } from '@/types/app'
 import { useCheckInputsForms } from '../check-input-forms-hooks'
 import { useTextAreaHeight } from './hooks'
 import Operation from './operation'
-
-type SendAcceptance = void | boolean | Promise<void | boolean>
 
 function isMicrophonePermissionDenied(error: unknown) {
   return error instanceof DOMException && error.name === 'NotAllowedError'
@@ -164,7 +159,7 @@ const ChatInputArea = ({
         return
       }
       if (checkInputsForm(inputs, inputsForm)) {
-        const sendResult = onSend(query, files) as SendAcceptance
+        const sendResult = onSend(query, files)
         if (sendResult instanceof Promise) {
           sendResult
             .then((accepted) => {
@@ -329,7 +324,7 @@ const ChatInputArea = ({
         )}
       >
         <div className="px-2.25 pt-2.25">
-          <FileListInChatInput fileConfig={visionConfig!} disabled={disabled} />
+          <FileListInChatInput fileConfig={visionConfig} disabled={disabled} />
         </div>
         <div className="relative max-h-39.5 overflow-x-hidden overflow-y-auto px-2.25">
           <div ref={wrapperRef} className="flex items-center justify-between">

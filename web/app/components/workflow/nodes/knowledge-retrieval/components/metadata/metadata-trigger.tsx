@@ -13,10 +13,10 @@ const MetadataTrigger = ({
   ...restProps
 }: MetadataShape) => {
   const { t } = useTranslation(['workflowModels'])
-  const conditions = metadataFilteringConditions?.conditions || []
 
   useEffect(() => {
     if (selectedDatasetsLoaded) {
+      const conditions = metadataFilteringConditions?.conditions || []
       conditions.forEach((condition) => {
         // First try to match by metadata_id for reliable reference
         const foundById =

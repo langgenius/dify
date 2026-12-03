@@ -2,8 +2,8 @@ import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '../store'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { useStore } from '../store/workflow'
+import { formatWorkflowRunIdentifier } from '../utils/common'
 
 const RunningTitle = () => {
   const { t } = useTranslation(['workflow'] as const)

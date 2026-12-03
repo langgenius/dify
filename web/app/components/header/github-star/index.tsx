@@ -13,6 +13,7 @@ const defaultData: GithubStarResponse = {
 }
 
 const getStar = async (): Promise<GithubStarResponse> => {
+  // oxlint-disable-next-line no-restricted-globals -- Public third-party ungh.cc repository endpoint is outside Dify backend contracts.
   const res = await fetch('https://ungh.cc/repos/langgenius/dify')
 
   if (!res.ok) throw new Error('Failed to fetch github star')

@@ -58,8 +58,9 @@ const { initialFiles, mockNotify } = vi.hoisted(() => ({
 }))
 
 // Seed the real store at the provider boundary; preserve its subscription and reset behavior.
-vi.mock('@/app/components/base/file-uploader/store', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/app/components/base/file-uploader/store')>()
+vi.mock('@/app/components/base/file-uploader/provider', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/app/components/base/file-uploader/provider')>()
   return {
     ...actual,
     FileContextProvider: ({ children }: { children: React.ReactNode }) => (
@@ -141,8 +142,8 @@ const makeFile = (overrides: Partial<FileEntity> = {}): FileEntity =>
 // Helpers
 // ---------------------------------------------------------------------------
 const getTextarea = () =>
-  (screen.queryByPlaceholderText(/inputPlaceholder/i) ||
-    screen.queryByPlaceholderText(/inputDisabledPlaceholder/i)) as HTMLTextAreaElement | null
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputPlaceholder/i) ||
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputDisabledPlaceholder/i)
 
 // ---------------------------------------------------------------------------
 // Tests

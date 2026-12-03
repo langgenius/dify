@@ -14,10 +14,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { unionBy } from 'es-toolkit/compat'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
@@ -45,7 +45,7 @@ import QuestionClassifyDefault from '@/app/components/workflow/nodes/question-cl
 import TemplateTransformDefault from '@/app/components/workflow/nodes/template-transform/default'
 import ToolDefault from '@/app/components/workflow/nodes/tool/default'
 import VariableAssigner from '@/app/components/workflow/nodes/variable-assigner/default'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   InputVarType,
@@ -53,7 +53,7 @@ import {
   VarType,
   WorkflowRunningStatus,
 } from '@/app/components/workflow/types'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -160,7 +160,7 @@ const { checkValid: checkDocumentExtractorValid } = DocumentExtractorDefault
 const { checkValid: checkLoopValid } = LoopDefault
 const { checkValid: checkHumanInputValid } = HumanInputDefault
 
-// oxlint-disable-next-line typescript/no-unsafe-function-type
+// oxlint-disable-next-line typescript/no-unsafe-function-type -- Node validators accept distinct node-specific payload types; Function preserves bivariant lookup without widening validators to any.
 const checkValidFns: Partial<Record<BlockEnum, Function>> = {
   [BlockEnum.LLM]: checkLLMValid,
   [BlockEnum.KnowledgeRetrieval]: checkKnowledgeRetrievalValid,
@@ -585,7 +585,7 @@ const useOneStepRun = <T>({
     }
   }, [resource, id, handleNodeDataUpdate, data, t])
 
-  const runWebhookSingleRun = useCallback(async (): Promise<any | null> => {
+  const runWebhookSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     webhookSingleRunActiveRef.current = true
@@ -678,7 +678,7 @@ const useOneStepRun = <T>({
     return null
   }, [resource, id, data, handleNodeDataUpdate, cancelWebhookSingleRun, t])
 
-  const runPluginSingleRun = useCallback(async (): Promise<any | null> => {
+  const runPluginSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     pluginSingleRunActiveRef.current = true
@@ -709,7 +709,9 @@ const useOneStepRun = <T>({
         toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
         cancelPluginSingleRun()
         markErrorHandled(requestError)
-        throw requestError
+        throw requestError instanceof Error
+          ? requestError
+          : new Error('Request failed', { cause: requestError })
       }
 
       if (!response) {
@@ -781,22 +783,19 @@ const useOneStepRun = <T>({
     }
     return res
   }
-  const [canShowSingleRun, setCanShowSingleRun] = useState(false)
-  const isShowSingleRun = data._isSingleRun && canShowSingleRun
+  const singleRunValidation =
+    data._isSingleRun && checkValid
+      ? checkValid(data, t, moreDataForCheckValid)
+      : { isValid: true, errorMessage: '' }
+  const isShowSingleRun = Boolean(data._isSingleRun && singleRunValidation.isValid)
   const [iterationRunResult, setIterationRunResult] = useState<NodeTracing[]>([])
   const [loopRunResult, setLoopRunResult] = useState<NodeTracing[]>([])
 
-  useEffect(() => {
-    if (!checkValid) {
-      setCanShowSingleRun(true)
-      return
-    }
+  const notifyInvalidSingleRun = useEffectEvent(() => checkValidWrap())
 
-    if (data._isSingleRun) {
-      const { isValid } = checkValidWrap()
-      setCanShowSingleRun(isValid)
-    }
-  }, [data._isSingleRun])
+  useEffect(() => {
+    if (data._isSingleRun && !singleRunValidation.isValid) notifyInvalidSingleRun()
+  }, [data._isSingleRun, singleRunValidation.isValid])
 
   useEffect(() => {
     setShowSingleRunPanel(!!isShowSingleRun)
@@ -1192,7 +1191,6 @@ const useOneStepRun = <T>({
     stopTriggerListening,
     updateNodeInspectRunningState,
     workflowStore,
-    data,
   ])
 
   const toVarInputs = (variables: Variable[]): InputVar[] => {

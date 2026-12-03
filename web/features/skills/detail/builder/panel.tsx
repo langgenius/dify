@@ -130,7 +130,7 @@ function BuilderModelSelector({
           hideDebugWithMultipleModel
           modelId={selectedModel?.model ?? ''}
           provider={selectedModel?.provider ?? ''}
-          completionParams={(selectedModel?.model_settings ?? { temperature: 0.7 }) as FormValue}
+          completionParams={selectedModel?.model_settings ?? { temperature: 0.7 }}
           modelList={modelList}
           modelSelectorPopupClassName="h-[480px]! max-h-[480px]! w-80! max-w-80!"
           showModelMeta={false}

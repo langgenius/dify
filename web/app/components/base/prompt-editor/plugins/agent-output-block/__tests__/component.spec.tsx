@@ -6,9 +6,9 @@ import { OutputEditor } from './test-helpers'
 
 const outputs: DeclaredOutputConfig[] = [{ name: 'output', type: 'string', required: false }]
 const nameInput = () =>
-  screen.getByRole('textbox', {
+  screen.getByRole<HTMLInputElement>('textbox', {
     name: 'workflowAgent.nodes.agent.outputVars.nameLabel',
-  }) as HTMLInputElement
+  })
 const typeSelect = () =>
   screen.getByRole('combobox', { name: 'workflowAgent.nodes.agent.outputVars.typeLabel' })
 

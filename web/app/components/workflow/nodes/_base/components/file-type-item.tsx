@@ -6,7 +6,7 @@ import { noop } from 'es-toolkit/function'
 import * as React from 'react'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileTypeIcon } from '@/app/components/base/file-uploader'
+import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import TagInput from '@/app/components/base/tag-input'
 import { SupportUploadFileTypes } from '../../../types'
@@ -82,7 +82,7 @@ const FileTypeItem: FC<Props> = ({
               onChange={onCustomFileTypesChange}
               placeholder={t(($) => $['variableConfig.file.custom.createPlaceholder'], {
                 ns: 'appDebug',
-              })!}
+              })}
             />
           </div>
         </div>

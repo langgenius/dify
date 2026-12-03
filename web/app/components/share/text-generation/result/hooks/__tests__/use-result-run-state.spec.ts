@@ -87,7 +87,7 @@ describe('useResultRunState', () => {
         isWorkflow ? '/workflow/stop-test' : '/completion/stop-test',
       )
       const scope = captureAppAccessScope()
-      const error = new Response(null, { status: 403 })
+      const error = new Error('IP access denied')
       const stop = isWorkflow ? stopWorkflowMessageMock : stopChatMessageRespondingMock
       stop.mockImplementationOnce(async () => {
         handleAppAccessError(403, { code: 'ip_access_denied' }, scope, error)

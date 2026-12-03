@@ -1,8 +1,9 @@
 import type { SuggestedQuestionsResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
-import type { ChatItem, ChatItemInTree, Inputs } from '@/app/components/base/chat/types'
+import type { ChatItem, ChatItemInTree } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { Inputs } from '@/models/debug'
 import type { StreamCallbacks } from '@/service/event-stream'
 import type { ReasoningChunkResponse } from '@/types/workflow'
 import { useQueryClient } from '@tanstack/react-query'
@@ -40,11 +41,11 @@ import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
 import { DEFAULT_ITER_TIMES, DEFAULT_LOOP_TIMES } from '../../constants'
-import { useHooksStore } from '../../hooks-store'
+import { useHooksStore } from '../../hooks-store/store'
 import { useSetWorkflowVarsWithValue } from '../../hooks/use-set-workflow-vars-with-value'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import { agentLogItemFromStream } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
-import { useWorkflowStore } from '../../store'
+import { useWorkflowStore } from '../../store/workflow'
 import { NodeRunningStatus, WorkflowRunningStatus } from '../../types'
 
 type SendCallback = {
@@ -541,7 +542,7 @@ export const useChat = (
           })
         },
         onIterationStart: ({ data }) => {
-          responseItem.workflowProcess!.tracing!.push({
+          responseItem.workflowProcess!.tracing.push({
             ...data,
             status: NodeRunningStatus.Running,
           })
@@ -553,7 +554,7 @@ export const useChat = (
           })
         },
         onIterationFinish: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.id === data.id,
           )
           if (currentTracingIndex > -1) {
@@ -570,7 +571,7 @@ export const useChat = (
           }
         },
         onLoopStart: ({ data }) => {
-          responseItem.workflowProcess!.tracing!.push({
+          responseItem.workflowProcess!.tracing.push({
             ...data,
             status: NodeRunningStatus.Running,
           })
@@ -582,7 +583,7 @@ export const useChat = (
           })
         },
         onLoopFinish: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.id === data.id,
           )
           if (currentTracingIndex > -1) {
@@ -599,16 +600,16 @@ export const useChat = (
           }
         },
         onNodeStarted: ({ data }) => {
-          const currentIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.node_id === data.node_id,
           )
           if (currentIndex > -1) {
-            responseItem.workflowProcess!.tracing![currentIndex] = {
+            responseItem.workflowProcess!.tracing[currentIndex] = {
               ...data,
               status: NodeRunningStatus.Running,
             }
           } else {
-            responseItem.workflowProcess!.tracing!.push({
+            responseItem.workflowProcess!.tracing.push({
               ...data,
               status: NodeRunningStatus.Running,
             })
@@ -621,7 +622,7 @@ export const useChat = (
           })
         },
         onNodeRetry: ({ data }) => {
-          responseItem.workflowProcess!.tracing!.push(data)
+          responseItem.workflowProcess!.tracing.push(data)
 
           updateCurrentQAOnTree({
             placeholderQuestionId,
@@ -631,7 +632,7 @@ export const useChat = (
           })
         },
         onNodeFinished: ({ data }) => {
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.id === data.id,
           )
           if (currentTracingIndex > -1) {
@@ -651,30 +652,30 @@ export const useChat = (
           upsertWorkflowToolActivity(responseItem, data)
           if (!isWorkflowAgentToolLog(data)) {
             const item = agentLogItemFromStream(data)
-            const currentNodeIndex = responseItem.workflowProcess!.tracing!.findIndex(
+            const currentNodeIndex = responseItem.workflowProcess!.tracing.findIndex(
               (tracing) => tracing.node_id === item.node_id,
             )
             if (currentNodeIndex > -1) {
-              const current = responseItem.workflowProcess!.tracing![currentNodeIndex]!
+              const current = responseItem.workflowProcess!.tracing[currentNodeIndex]!
 
-              if (current!.execution_metadata) {
-                if (current!.execution_metadata.agent_log) {
-                  const currentLogIndex = current!.execution_metadata.agent_log.findIndex(
+              if (current.execution_metadata) {
+                if (current.execution_metadata.agent_log) {
+                  const currentLogIndex = current.execution_metadata.agent_log.findIndex(
                     (log) => log.message_id === item.message_id,
                   )
                   if (currentLogIndex > -1) {
-                    current!.execution_metadata.agent_log[currentLogIndex] = {
-                      ...current!.execution_metadata.agent_log[currentLogIndex],
+                    current.execution_metadata.agent_log[currentLogIndex] = {
+                      ...current.execution_metadata.agent_log[currentLogIndex],
                       ...item,
                     }
                   } else {
-                    current!.execution_metadata.agent_log.push(item)
+                    current.execution_metadata.agent_log.push(item)
                   }
                 } else {
-                  current!.execution_metadata.agent_log = [item]
+                  current.execution_metadata.agent_log = [item]
                 }
               } else {
-                current!.execution_metadata = {
+                current.execution_metadata = {
                   agent_log: [item],
                 } as any
               }
@@ -694,7 +695,7 @@ export const useChat = (
         },
         onHumanInputRequired: ({ data }) => {
           updatePendingHumanInputForm(responseItem, data)
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.node_id === data.node_id,
           )
           if (currentTracingIndex > -1) {
@@ -907,7 +908,7 @@ export const useChat = (
                 (item.execution_metadata?.parallel_id ===
                   iterationFinishedData.execution_metadata?.parallel_id ||
                   item.parallel_id === iterationFinishedData.execution_metadata?.parallel_id),
-            )!
+            )
             if (iterationIndex > -1) {
               tracing[iterationIndex] = {
                 ...tracing[iterationIndex],
@@ -983,7 +984,7 @@ export const useChat = (
                 (item.execution_metadata?.parallel_id ===
                   loopFinishedData.execution_metadata?.parallel_id ||
                   item.parallel_id === loopFinishedData.execution_metadata?.parallel_id),
-            )!
+            )
             if (loopIndex > -1) {
               tracing[loopIndex] = {
                 ...tracing[loopIndex],

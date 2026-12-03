@@ -110,12 +110,7 @@ const Debug: FC<IDebug> = ({
 
   const [isResponding, { setTrue: setRespondingTrue, setFalse: setRespondingFalse }] =
     useBoolean(false)
-  const [isShowFormattingChangeConfirm, setIsShowFormattingChangeConfirm] = useState(false)
   const [isShowCannotQueryDataset, setShowCannotQueryDataset] = useState(false)
-
-  useEffect(() => {
-    if (formattingChanged) setIsShowFormattingChangeConfirm(true)
-  }, [formattingChanged])
 
   const debugWithSingleModelRef = React.useRef<DebugWithSingleModelRefType>(null!)
   const handleClearConversation = () => {
@@ -125,7 +120,7 @@ const Debug: FC<IDebug> = ({
     if (debugWithMultipleModel) {
       eventEmitter?.emit({
         type: APP_CHAT_WITH_MULTIPLE_MODEL_RESTART,
-      } as any)
+      })
       return
     }
 
@@ -134,12 +129,10 @@ const Debug: FC<IDebug> = ({
 
   const handleConfirm = () => {
     clearConversation()
-    setIsShowFormattingChangeConfirm(false)
     setFormattingChanged(false)
   }
 
   const handleCancel = () => {
-    setIsShowFormattingChangeConfirm(false)
     setFormattingChanged(false)
   }
   const logError = useCallback((message: string) => {
@@ -338,7 +331,7 @@ const Debug: FC<IDebug> = ({
           message: '',
           files: completionFiles,
         },
-      } as any)
+      })
       return
     }
 
@@ -647,9 +640,7 @@ const Debug: FC<IDebug> = ({
             onCancel={() => setSelectedLogItem(undefined)}
           />
         ))}
-      {isShowFormattingChangeConfirm && (
-        <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />
-      )}
+      {formattingChanged && <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />}
     </>
   )
 }

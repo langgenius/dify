@@ -37,6 +37,7 @@ export type ChangeEmailActions = {
 }
 
 type Props = {
+  open?: boolean
   onClose: () => void
   email: string
   actions: ChangeEmailActions
@@ -54,9 +55,51 @@ type Operation = 'sendOrigin' | 'verifyOrigin' | 'sendNew' | 'verifyNew'
 
 const emailPattern = /^[\w.!#$%&'*+\-/=?^`{|}~]+@(?:[\w-]+\.)+[\w-]{2,}$/
 
-export default function ChangeEmailDialog({ onClose, email, actions }: Props) {
+type ContentProps = {
+  onClose: () => void
+  email: string
+  actions: ChangeEmailActions
+  submissionRef: React.RefObject<boolean>
+}
+
+export default function ChangeEmailDialog({ open = true, onClose, email, actions }: Props) {
+  const submissionRef = useRef(false)
+
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen) return
+        if (submissionRef.current) {
+          details.cancel()
+          return
+        }
+        onClose()
+      }}
+    >
+      <DialogContent className="w-105">
+        <ChangeEmailDialogContent
+          onClose={onClose}
+          email={email}
+          actions={actions}
+          submissionRef={submissionRef}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ChangeEmailDialogContent({
+  onClose,
+  email: initialEmail,
+  actions,
+  submissionRef,
+}: ContentProps) {
   const { t } = useTranslation(['common', 'accountSettings', 'login'])
   const locale = useLocale()
+  // Freeze the displayed origin email while this modal is open so updates during closing don't swap copy.
+  const [email] = useState(initialEmail)
   const [step, setStep] = useState<Step>(STEP.start)
   const [code, setCode] = useState('')
   const [mail, setMail] = useState('')
@@ -67,8 +110,13 @@ export default function ChangeEmailDialog({ onClose, email, actions }: Props) {
   const [isCheckingEmail, setIsCheckingEmail] = useState(false)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const latestEmailRef = useRef('')
-  const submissionRef = useRef(false)
   const verifiedNewTokenRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      submissionRef.current = false
+    }
+  }, [submissionRef])
 
   const clearCountdown = useCallback(() => {
     if (!timerRef.current) return
@@ -202,310 +250,291 @@ export default function ChangeEmailDialog({ onClose, email, actions }: Props) {
     isCheckingEmail
 
   return (
-    <Dialog
-      open
-      disablePointerDismissal
-      onOpenChange={(open, details) => {
-        if (open) return
-        if (submissionRef.current) {
-          details.cancel()
-          return
-        }
-        onClose()
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (step === STEP.start) runOperation('sendOrigin')
+        else if (step === STEP.verifyOrigin && code.length === 6) runOperation('verifyOrigin')
+        else if (step === STEP.newEmail && !isSendCodeDisabled) runOperation('sendNew')
+        else if (step === STEP.verifyNew && code.length === 6) runOperation('verifyNew')
       }}
     >
-      <DialogContent className="w-105">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (step === STEP.start) runOperation('sendOrigin')
-            else if (step === STEP.verifyOrigin && code.length === 6) runOperation('verifyOrigin')
-            else if (step === STEP.newEmail && !isSendCodeDisabled) runOperation('sendNew')
-            else if (step === STEP.verifyNew && code.length === 6) runOperation('verifyNew')
-          }}
-        >
-          {step === STEP.start && (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {t(($) => $['account.changeEmail.title'], { ns: 'accountSettings' })}
-                </DialogTitle>
-                <DialogHeaderCloseButton
-                  disabled={isPending}
-                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+      {step === STEP.start && (
+        <>
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => $['account.changeEmail.title'], { ns: 'accountSettings' })}
+            </DialogTitle>
+            <DialogHeaderCloseButton
+              disabled={isPending}
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            />
+          </DialogHeader>
+          <DialogBody>
+            <div className="space-y-0.5 pt-1 pb-2">
+              <div className="body-md-medium text-text-warning">
+                {t(($) => $['account.changeEmail.authTip'], { ns: 'accountSettings' })}
+              </div>
+              <div className="body-md-regular text-text-secondary">
+                <Trans
+                  i18nKey={($) => $['account.changeEmail.content1']}
+                  ns="accountSettings"
+                  components={{
+                    email: <span className="body-md-medium text-text-primary"></span>,
+                  }}
+                  values={{ email }}
                 />
-              </DialogHeader>
-              <DialogBody>
-                <div className="space-y-0.5 pt-1 pb-2">
-                  <div className="body-md-medium text-text-warning">
-                    {t(($) => $['account.changeEmail.authTip'], { ns: 'accountSettings' })}
-                  </div>
-                  <div className="body-md-regular text-text-secondary">
-                    <Trans
-                      i18nKey={($) => $['account.changeEmail.content1']}
-                      ns="accountSettings"
-                      components={{
-                        email: <span className="body-md-medium text-text-primary"></span>,
-                      }}
-                      values={{ email }}
-                    />
-                  </div>
-                </div>
-                {errorMessage && (
-                  <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
-                    {errorMessage}
-                  </p>
-                )}
-              </DialogBody>
-              <DialogFooter className="flex-col items-stretch">
-                <Button variant="primary" type="submit" loading={isPending}>
-                  {t(($) => $['account.changeEmail.sendVerifyCode'], { ns: 'accountSettings' })}
-                </Button>
-                <Button onClick={onClose} disabled={isPending}>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </Button>
-              </DialogFooter>
-            </>
-          )}
-          {step === STEP.verifyOrigin && (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {t(($) => $['account.changeEmail.verifyEmail'], { ns: 'accountSettings' })}
-                </DialogTitle>
-                <DialogHeaderCloseButton
-                  disabled={isPending}
-                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              </div>
+            </div>
+            {errorMessage && (
+              <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
+                {errorMessage}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter className="flex-col items-stretch">
+            <Button variant="primary" type="submit" loading={isPending}>
+              {t(($) => $['account.changeEmail.sendVerifyCode'], { ns: 'accountSettings' })}
+            </Button>
+            <Button onClick={onClose} disabled={isPending}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+          </DialogFooter>
+        </>
+      )}
+      {step === STEP.verifyOrigin && (
+        <>
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => $['account.changeEmail.verifyEmail'], { ns: 'accountSettings' })}
+            </DialogTitle>
+            <DialogHeaderCloseButton
+              disabled={isPending}
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            />
+          </DialogHeader>
+          <DialogBody>
+            <div className="space-y-0.5 pt-1 pb-2">
+              <div className="body-md-regular text-text-secondary">
+                <Trans
+                  i18nKey={($) => $['account.changeEmail.content2']}
+                  ns="accountSettings"
+                  components={{
+                    email: <span className="body-md-medium text-text-primary"></span>,
+                  }}
+                  values={{ email }}
                 />
-              </DialogHeader>
-              <DialogBody>
-                <div className="space-y-0.5 pt-1 pb-2">
-                  <div className="body-md-regular text-text-secondary">
-                    <Trans
-                      i18nKey={($) => $['account.changeEmail.content2']}
-                      ns="accountSettings"
-                      components={{
-                        email: <span className="body-md-medium text-text-primary"></span>,
-                      }}
-                      values={{ email }}
-                    />
-                  </div>
-                </div>
-                <Field name="code" invalid={!!codeError} className="pt-3">
-                  <FieldLabel>
-                    {t(($) => $['account.changeEmail.codeLabel'], { ns: 'accountSettings' })}
-                  </FieldLabel>
-                  <Input
-                    className="w-full!"
-                    placeholder={t(($) => $['account.changeEmail.codePlaceholder'], {
-                      ns: 'accountSettings',
-                    })}
-                    value={code}
-                    onValueChange={(value) => {
-                      setCode(value)
-                      verifiedNewTokenRef.current = null
-                      operation.reset()
-                    }}
-                    readOnly={isPending}
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                  />
-                  {codeError && <FieldError match>{codeError}</FieldError>}
-                </Field>
-                {errorMessage && !codeError && (
-                  <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
-                    {errorMessage}
-                  </p>
-                )}
-              </DialogBody>
-              <DialogFooter className="flex-col items-stretch">
-                <Button
-                  disabled={code.length !== 6}
-                  variant="primary"
-                  type="submit"
-                  loading={isPending}
-                >
-                  {t(($) => $['account.changeEmail.continue'], { ns: 'accountSettings' })}
-                </Button>
-                <Button onClick={onClose} disabled={isPending}>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </Button>
-                <div className="flex items-center gap-1 system-xs-regular text-text-tertiary">
-                  <span>
-                    {t(($) => $['account.changeEmail.resendTip'], { ns: 'accountSettings' })}
-                  </span>
-                  {time > 0 && (
-                    <span>
-                      {t(($) => $['account.changeEmail.resendCount'], {
-                        ns: 'accountSettings',
-                        count: time,
-                      })}
-                    </span>
-                  )}
-                  {!time && (
-                    <button
-                      type="button"
-                      onClick={() => runOperation('sendOrigin')}
-                      disabled={isPending}
-                      className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                    >
-                      {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
-                    </button>
-                  )}
-                </div>
-              </DialogFooter>
-            </>
-          )}
-          {step === STEP.newEmail && (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {t(($) => $['account.changeEmail.newEmail'], { ns: 'accountSettings' })}
-                </DialogTitle>
-                <DialogHeaderCloseButton
-                  disabled={isPending}
-                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                />
-              </DialogHeader>
-              <DialogBody>
-                <div className="space-y-0.5 pt-1 pb-2">
-                  <div className="body-md-regular text-text-secondary">
-                    {t(($) => $['account.changeEmail.content3'], { ns: 'accountSettings' })}
-                  </div>
-                </div>
-                <Field name="email" invalid={!!emailError} className="pt-3">
-                  <FieldLabel>
-                    {t(($) => $['account.changeEmail.emailLabel'], { ns: 'accountSettings' })}
-                  </FieldLabel>
-                  <Input
-                    className="w-full!"
-                    placeholder={t(($) => $['account.changeEmail.emailPlaceholder'], {
-                      ns: 'accountSettings',
-                    })}
-                    value={mail}
-                    onValueChange={(value) => handleNewEmailValueChange(value)}
-                    type="email"
-                    readOnly={isPending}
-                    autoComplete="email"
-                  />
-                  {emailError && <FieldError match>{emailError}</FieldError>}
-                </Field>
-                {errorMessage && (
-                  <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
-                    {errorMessage}
-                  </p>
-                )}
-              </DialogBody>
-              <DialogFooter className="flex-col items-stretch">
-                <Button
-                  disabled={isSendCodeDisabled}
-                  variant="primary"
-                  type="submit"
-                  loading={isPending}
-                >
-                  {t(($) => $['account.changeEmail.sendVerifyCode'], { ns: 'accountSettings' })}
-                </Button>
-                <Button onClick={onClose} disabled={isPending}>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </Button>
-              </DialogFooter>
-            </>
-          )}
-          {step === STEP.verifyNew && (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {t(($) => $['account.changeEmail.verifyNew'], { ns: 'accountSettings' })}
-                </DialogTitle>
-                <DialogHeaderCloseButton
-                  disabled={isPending}
-                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                />
-              </DialogHeader>
-              <DialogBody>
-                <div className="space-y-0.5 pt-1 pb-2">
-                  <div className="body-md-regular text-text-secondary">
-                    <Trans
-                      i18nKey={($) => $['account.changeEmail.content4']}
-                      ns="accountSettings"
-                      components={{
-                        email: <span className="body-md-medium text-text-primary"></span>,
-                      }}
-                      values={{ email: mail }}
-                    />
-                  </div>
-                </div>
-                <Field name="code" invalid={!!codeError} className="pt-3">
-                  <FieldLabel>
-                    {t(($) => $['account.changeEmail.codeLabel'], { ns: 'accountSettings' })}
-                  </FieldLabel>
-                  <Input
-                    className="w-full!"
-                    placeholder={t(($) => $['account.changeEmail.codePlaceholder'], {
-                      ns: 'accountSettings',
-                    })}
-                    value={code}
-                    onValueChange={(value) => {
-                      setCode(value)
-                      verifiedNewTokenRef.current = null
-                      operation.reset()
-                    }}
-                    readOnly={isPending}
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                  />
-                  {codeError && <FieldError match>{codeError}</FieldError>}
-                </Field>
-                {errorMessage && !codeError && (
-                  <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
-                    {errorMessage}
-                  </p>
-                )}
-              </DialogBody>
-              <DialogFooter className="flex-col items-stretch">
-                <Button
-                  disabled={code.length !== 6}
-                  variant="primary"
-                  type="submit"
-                  loading={isPending}
-                >
-                  {t(($) => $['account.changeEmail.changeTo'], {
+              </div>
+            </div>
+            <Field name="code" invalid={!!codeError} className="pt-3">
+              <FieldLabel>
+                {t(($) => $['account.changeEmail.codeLabel'], { ns: 'accountSettings' })}
+              </FieldLabel>
+              <Input
+                className="w-full!"
+                placeholder={t(($) => $['account.changeEmail.codePlaceholder'], {
+                  ns: 'accountSettings',
+                })}
+                value={code}
+                onValueChange={(value) => {
+                  setCode(value)
+                  verifiedNewTokenRef.current = null
+                  operation.reset()
+                }}
+                readOnly={isPending}
+                autoComplete="one-time-code"
+                maxLength={6}
+              />
+              {codeError && <FieldError match>{codeError}</FieldError>}
+            </Field>
+            {errorMessage && !codeError && (
+              <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
+                {errorMessage}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter className="flex-col items-stretch">
+            <Button
+              disabled={code.length !== 6}
+              variant="primary"
+              type="submit"
+              loading={isPending}
+            >
+              {t(($) => $['account.changeEmail.continue'], { ns: 'accountSettings' })}
+            </Button>
+            <Button onClick={onClose} disabled={isPending}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+            <div className="flex items-center gap-1 system-xs-regular text-text-tertiary">
+              <span>{t(($) => $['account.changeEmail.resendTip'], { ns: 'accountSettings' })}</span>
+              {time > 0 && (
+                <span>
+                  {t(($) => $['account.changeEmail.resendCount'], {
                     ns: 'accountSettings',
-                    email: mail,
+                    count: time,
                   })}
-                </Button>
-                <Button onClick={onClose} disabled={isPending}>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </Button>
-                <div className="flex items-center gap-1 system-xs-regular text-text-tertiary">
-                  <span>
-                    {t(($) => $['account.changeEmail.resendTip'], { ns: 'accountSettings' })}
-                  </span>
-                  {time > 0 && (
-                    <span>
-                      {t(($) => $['account.changeEmail.resendCount'], {
-                        ns: 'accountSettings',
-                        count: time,
-                      })}
-                    </span>
-                  )}
-                  {!time && (
-                    <button
-                      type="button"
-                      onClick={() => runOperation('sendNew')}
-                      disabled={isPending}
-                      className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                    >
-                      {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
-                    </button>
-                  )}
-                </div>
-              </DialogFooter>
-            </>
-          )}
-        </form>
-      </DialogContent>
-    </Dialog>
+                </span>
+              )}
+              {!time && (
+                <button
+                  type="button"
+                  onClick={() => runOperation('sendOrigin')}
+                  disabled={isPending}
+                  className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                >
+                  {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
+                </button>
+              )}
+            </div>
+          </DialogFooter>
+        </>
+      )}
+      {step === STEP.newEmail && (
+        <>
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => $['account.changeEmail.newEmail'], { ns: 'accountSettings' })}
+            </DialogTitle>
+            <DialogHeaderCloseButton
+              disabled={isPending}
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            />
+          </DialogHeader>
+          <DialogBody>
+            <div className="space-y-0.5 pt-1 pb-2">
+              <div className="body-md-regular text-text-secondary">
+                {t(($) => $['account.changeEmail.content3'], { ns: 'accountSettings' })}
+              </div>
+            </div>
+            <Field name="email" invalid={!!emailError} className="pt-3">
+              <FieldLabel>
+                {t(($) => $['account.changeEmail.emailLabel'], { ns: 'accountSettings' })}
+              </FieldLabel>
+              <Input
+                className="w-full!"
+                placeholder={t(($) => $['account.changeEmail.emailPlaceholder'], {
+                  ns: 'accountSettings',
+                })}
+                value={mail}
+                onValueChange={(value) => handleNewEmailValueChange(value)}
+                type="email"
+                readOnly={isPending}
+                autoComplete="email"
+              />
+              {emailError && <FieldError match>{emailError}</FieldError>}
+            </Field>
+            {errorMessage && (
+              <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
+                {errorMessage}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter className="flex-col items-stretch">
+            <Button
+              disabled={isSendCodeDisabled}
+              variant="primary"
+              type="submit"
+              loading={isPending}
+            >
+              {t(($) => $['account.changeEmail.sendVerifyCode'], { ns: 'accountSettings' })}
+            </Button>
+            <Button onClick={onClose} disabled={isPending}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+          </DialogFooter>
+        </>
+      )}
+      {step === STEP.verifyNew && (
+        <>
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => $['account.changeEmail.verifyNew'], { ns: 'accountSettings' })}
+            </DialogTitle>
+            <DialogHeaderCloseButton
+              disabled={isPending}
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            />
+          </DialogHeader>
+          <DialogBody>
+            <div className="space-y-0.5 pt-1 pb-2">
+              <div className="body-md-regular text-text-secondary">
+                <Trans
+                  i18nKey={($) => $['account.changeEmail.content4']}
+                  ns="accountSettings"
+                  components={{
+                    email: <span className="body-md-medium text-text-primary"></span>,
+                  }}
+                  values={{ email: mail }}
+                />
+              </div>
+            </div>
+            <Field name="code" invalid={!!codeError} className="pt-3">
+              <FieldLabel>
+                {t(($) => $['account.changeEmail.codeLabel'], { ns: 'accountSettings' })}
+              </FieldLabel>
+              <Input
+                className="w-full!"
+                placeholder={t(($) => $['account.changeEmail.codePlaceholder'], {
+                  ns: 'accountSettings',
+                })}
+                value={code}
+                onValueChange={(value) => {
+                  setCode(value)
+                  verifiedNewTokenRef.current = null
+                  operation.reset()
+                }}
+                readOnly={isPending}
+                autoComplete="one-time-code"
+                maxLength={6}
+              />
+              {codeError && <FieldError match>{codeError}</FieldError>}
+            </Field>
+            {errorMessage && !codeError && (
+              <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
+                {errorMessage}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter className="flex-col items-stretch">
+            <Button
+              disabled={code.length !== 6}
+              variant="primary"
+              type="submit"
+              loading={isPending}
+            >
+              {t(($) => $['account.changeEmail.changeTo'], {
+                ns: 'accountSettings',
+                email: mail,
+              })}
+            </Button>
+            <Button onClick={onClose} disabled={isPending}>
+              {t(($) => $['operation.cancel'], { ns: 'common' })}
+            </Button>
+            <div className="flex items-center gap-1 system-xs-regular text-text-tertiary">
+              <span>{t(($) => $['account.changeEmail.resendTip'], { ns: 'accountSettings' })}</span>
+              {time > 0 && (
+                <span>
+                  {t(($) => $['account.changeEmail.resendCount'], {
+                    ns: 'accountSettings',
+                    count: time,
+                  })}
+                </span>
+              )}
+              {!time && (
+                <button
+                  type="button"
+                  onClick={() => runOperation('sendNew')}
+                  disabled={isPending}
+                  className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                >
+                  {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
+                </button>
+              )}
+            </div>
+          </DialogFooter>
+        </>
+      )}
+    </form>
   )
 }

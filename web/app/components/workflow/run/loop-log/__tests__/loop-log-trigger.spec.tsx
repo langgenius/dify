@@ -35,6 +35,7 @@ describe('LoopLogTrigger', () => {
       const loopVariableMap: LoopVariableMap = { 1: { item: 'alpha' } }
 
       render(
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Test-only ancestor observes click propagation without being a control.
         <div onClick={onParentClick}>
           <LoopLogTrigger
             nodeInfo={createNodeTracing({
@@ -53,8 +54,8 @@ describe('LoopLogTrigger', () => {
         </div>,
       )
 
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/))!.toBeInTheDocument()
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/))!.toBeInTheDocument()
+      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/)).toBeInTheDocument()
+      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/)).toBeInTheDocument()
 
       await user.click(screen.getByRole('button'))
 

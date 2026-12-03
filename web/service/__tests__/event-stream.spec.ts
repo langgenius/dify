@@ -115,7 +115,9 @@ describe('streamEvents', () => {
         onTTSChunk: (...args) => calls.push(`tts:${args.join(',')}`),
         onTTSEnd: () => calls.push('tts_end'),
         onMessageEnd: () => calls.push('message_end'),
-        onCompleted: () => calls.push('completed'),
+        onCompleted: () => {
+          calls.push('completed')
+        },
       },
     )
 
@@ -658,7 +660,11 @@ describe('generated client streams', () => {
               const timer = setTimeout(() => resolve(eventStreamResponse(chunks)), delay)
               signal.addEventListener('abort', () => {
                 clearTimeout(timer)
-                reject(signal.reason)
+                reject(
+                  signal.reason instanceof Error
+                    ? signal.reason
+                    : new DOMException('Aborted', 'AbortError'),
+                )
               })
             }),
         ),

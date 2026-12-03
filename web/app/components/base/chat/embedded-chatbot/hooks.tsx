@@ -1,6 +1,5 @@
 import type { ChatConfig, ChatItem, OnFeedback } from '../types'
 import type { InputValueTypes } from '@/app/components/share/text-generation/types'
-import type { Locale } from '@/i18n'
 import type { AppData } from '@/models/share'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
@@ -91,21 +90,33 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   }, [appInfo, isTryApp, tryAppId])
   const embeddedConversationId = useWebAppStore((s) => s.embeddedConversationId)
   const embeddedUserId = useWebAppStore((s) => s.embeddedUserId)
-  const [userId, setUserId] = useState<string>()
-  const [conversationId, setConversationId] = useState<string>()
+  const [userId, setUserId] = useState<string | undefined>(() => embeddedUserId || undefined)
+  const [prevEmbeddedUserId, setPrevEmbeddedUserId] = useState(embeddedUserId)
+  if (prevEmbeddedUserId !== embeddedUserId) {
+    setPrevEmbeddedUserId(embeddedUserId)
+    setUserId(embeddedUserId || undefined)
+  }
+  const [conversationId, setConversationId] = useState<string | undefined>(
+    () => embeddedConversationId || undefined,
+  )
+  const [prevEmbeddedConversationId, setPrevEmbeddedConversationId] =
+    useState(embeddedConversationId)
+  if (prevEmbeddedConversationId !== embeddedConversationId) {
+    setPrevEmbeddedConversationId(embeddedConversationId)
+    setConversationId(embeddedConversationId || undefined)
+  }
   useEffect(() => {
     if (isTryApp) return
+    let cancelled = false
     getProcessedSystemVariablesFromUrlParams().then(({ user_id, conversation_id }) => {
+      if (cancelled) return
       setUserId(user_id)
       setConversationId(conversation_id)
     })
+    return () => {
+      cancelled = true
+    }
   }, [isTryApp])
-  useEffect(() => {
-    setUserId(embeddedUserId || undefined)
-  }, [embeddedUserId])
-  useEffect(() => {
-    setConversationId(embeddedConversationId || undefined)
-  }, [embeddedConversationId])
   useEffect(() => {
     if (isTryApp) return
     const setLanguageFromParams = async () => {
@@ -117,7 +128,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       const localeFromSysVar = systemVariables.locale
       if (localeParam) {
         // If locale parameter exists in URL, use it instead of default
-        await changeLanguage(localeParam as Locale)
+        await changeLanguage(localeParam)
       } else if (localeFromSysVar) {
         // If locale is set as a system variable, use that
         await changeLanguage(localeFromSysVar)
@@ -315,7 +326,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   )
   useEffect(() => {
     if (currentConversationItem && !isTryApp)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
+      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Switching conversations syncs local form state with the selected conversation's latest inputs.
       setCurrentConversationInputs(currentConversationLatestInputs || {})
   }, [currentConversationItem, currentConversationLatestInputs, isTryApp])
   const checkInputsRequired = useCallback(

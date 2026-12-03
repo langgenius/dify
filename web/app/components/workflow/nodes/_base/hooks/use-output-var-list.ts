@@ -58,7 +58,7 @@ function useOutputVarList<T>({
           varKey === 'outputs'
         )
           draft.default_value = mergeDefaultValue(
-            draft as any,
+            draft,
             (inputs as CodeNodeType).default_value,
             renamedKey,
           )
@@ -122,10 +122,7 @@ function useOutputVarList<T>({
         (inputs as CodeNodeType).error_strategy === ErrorHandleTypeEnum.defaultValue &&
         varKey === 'outputs'
       )
-        draft.default_value = mergeDefaultValue(
-          draft as any,
-          (inputs as CodeNodeType).default_value,
-        )
+        draft.default_value = mergeDefaultValue(draft, (inputs as CodeNodeType).default_value)
     })
     setInputs(newInputs)
     onOutputKeyOrdersChange([...outputKeyOrders, newKey])
@@ -142,22 +139,19 @@ function useOutputVarList<T>({
       const newOutputKeyOrders = outputKeyOrders.filter((_, i) => i !== index)
       const newInputs = produce(inputs, (draft: any) => {
         // Only delete from outputs when no remaining entry shares this name
-        if (!newOutputKeyOrders.includes(key!)) delete draft[varKey][key!]
+        if (!newOutputKeyOrders.includes(key)) delete draft[varKey][key]
 
         if (
           (inputs as CodeNodeType).type === BlockEnum.Code &&
           (inputs as CodeNodeType).error_strategy === ErrorHandleTypeEnum.defaultValue &&
           varKey === 'outputs'
         )
-          draft.default_value = mergeDefaultValue(
-            draft as any,
-            (inputs as CodeNodeType).default_value,
-          )
+          draft.default_value = mergeDefaultValue(draft, (inputs as CodeNodeType).default_value)
       })
       setInputs(newInputs)
       onOutputKeyOrdersChange(newOutputKeyOrders)
 
-      if (!newOutputKeyOrders.includes(key!)) {
+      if (!newOutputKeyOrders.includes(key)) {
         const varId = nodesWithInspectVars
           .find((node) => node.nodeId === id)
           ?.vars.find((varItem) => {

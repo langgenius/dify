@@ -9,9 +9,9 @@ import type {
   NodeTracing,
 } from '@/types/workflow'
 import AgentResultPanel from './agent-log/agent-result-panel'
-import { IterationResultPanel } from './iteration-log'
-import { LoopResultPanel } from './loop-log'
-import { RetryResultPanel } from './retry-log'
+import IterationResultPanel from './iteration-log/iteration-result-panel'
+import LoopResultPanel from './loop-log/loop-result-panel'
+import RetryResultPanel from './retry-log/retry-result-panel'
 
 export type SpecialResultPanelProps = {
   showRetryDetail?: boolean
@@ -58,6 +58,7 @@ const SpecialResultPanel = ({
   renderTracingPanel,
 }: SpecialResultPanelProps) => {
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates retry/iteration detail panel clicks from enclosing tracing cards.
     <div
       onClick={(e) => {
         e.stopPropagation()
