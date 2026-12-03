@@ -15,6 +15,7 @@ import { ExternalAgentBadge } from './external-badge'
 export function ExternalAgentField({
   binding,
   overview,
+  matchingNodeCount,
   isChanging,
   hasError,
   readOnly,
@@ -24,24 +25,25 @@ export function ExternalAgentField({
 }: {
   binding?: ExternalAgentWorkflowBinding
   overview?: ExternalAgentOverview
+  matchingNodeCount: number
   isChanging: boolean
   hasError: boolean
   readOnly: boolean
-  onChange: (agent: ExternalAgentWorkflowPreviewAgent) => Promise<boolean>
+  onChange: (agent: ExternalAgentWorkflowPreviewAgent, includeMatching: boolean) => Promise<boolean>
   onSelectDify: (agent: AgentRosterNodeData) => void
   onStartFromScratch: () => void
 }) {
   const { t } = useTranslation(['workflow', 'workflowAgent', 'agentRoster'])
   const labelId = useId()
-  const pickerActions = useRef<PopoverActions>(null)
-  const originalName = binding?.original_reference?.display_name
+  const pickerActionsRef = useRef<PopoverActions>(null)
+  const originalDisplayName = binding?.original_reference?.display_name
+  const originalName = typeof originalDisplayName === 'string' ? originalDisplayName : undefined
   const name =
     overview?.agent.name ??
-    (typeof originalName === 'string'
-      ? originalName
-      : t(($) => $['external.workflow.unconnected'], { ns: 'agentRoster' }))
+    originalName ??
+    t(($) => $['external.workflow.unconnected'], { ns: 'agentRoster' })
   return (
-    <Popover actionsRef={pickerActions}>
+    <Popover actionsRef={pickerActionsRef}>
       <div role="group" aria-labelledby={labelId} className="px-4 pt-4 pb-2">
         <div className="mb-1 flex h-6 items-center justify-between gap-2">
           <span id={labelId} className="system-sm-semibold-uppercase text-text-secondary">
@@ -106,12 +108,20 @@ export function ExternalAgentField({
         </PopoverTitle>
         <WorkflowAgentSelectorContent
           onSelect={onSelectDify}
-          onSelectExternal={(agent) => {
-            pickerActions.current?.close()
-            return onChange(agent)
+          matchingExternalNodes={
+            matchingNodeCount > 0
+              ? {
+                  count: matchingNodeCount,
+                  previousAgentName: originalName,
+                }
+              : undefined
+          }
+          onSelectExternal={(agent, includeMatching = false) => {
+            pickerActionsRef.current?.close()
+            return onChange(agent, includeMatching)
           }}
           onStartFromScratch={onStartFromScratch}
-          onRequestClose={() => pickerActions.current?.close()}
+          onRequestClose={() => pickerActionsRef.current?.close()}
         />
       </PopoverContent>
     </Popover>
