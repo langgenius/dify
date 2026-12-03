@@ -1,26 +1,81 @@
 import { expect, it } from 'vite-plus/test'
 import {
   DIFF_SCOPES,
-  extractCommentSegments,
   findSuppressionsInSource,
   formatMarkdownSummary,
   formatNoticeAnnotation,
   parseDiffForSuppressions,
 } from './audit-inline-suppressions.ts'
 
-it('extracts comment segments while ignoring string literals', () => {
-  expect(extractCommentSegments("const text = '// oxlint-disable-next-line no-console'")).toEqual(
-    [],
-  )
-  expect(extractCommentSegments('const text = "/* @ts-expect-error ignored */"')).toEqual([])
-  expect(
-    extractCommentSegments("void save({ mode: 'fast' }) // oxlint-disable-line no-alert -- reason"),
-  ).toEqual([' oxlint-disable-line no-alert -- reason'])
-  expect(extractCommentSegments('  {/* @ts-expect-error invalid prop */}')).toEqual([
-    ' @ts-expect-error invalid prop ',
+it('ignores string literals while detecting real comments in TS/TSX and shell/YAML files', () => {
+  const tsSource = [
+    "const text = '// oxlint-disable-next-line no-console'",
+    'const block = "/* @ts-expect-error ignored */"',
+    "void save({ mode: 'fast' }) // oxlint-disable-line no-alert -- reason",
+    'const el = <div>{/* @ts-expect-error invalid prop */}</div>',
+  ].join('\n')
+
+  expect(findSuppressionsInSource(tsSource, 'web/app/example.tsx', new Set([1, 2, 3, 4]))).toEqual([
+    {
+      file: 'web/app/example.tsx',
+      line: 3,
+      kind: 'oxlint-disable',
+      text: "void save({ mode: 'fast' }) // oxlint-disable-line no-alert -- reason",
+    },
+    {
+      file: 'web/app/example.tsx',
+      line: 4,
+      kind: '@ts-expect-error',
+      text: 'const el = <div>{/* @ts-expect-error invalid prop */}</div>',
+    },
   ])
-  expect(extractCommentSegments('# eslint-disable-next-line rule', 'scripts/ci.yml')).toEqual([
-    ' eslint-disable-next-line rule',
+
+  expect(
+    findSuppressionsInSource('# eslint-disable-next-line rule', 'scripts/ci.yml', new Set([1])),
+  ).toEqual([
+    {
+      file: 'scripts/ci.yml',
+      line: 1,
+      kind: 'eslint-disable',
+      text: '# eslint-disable-next-line rule',
+    },
+  ])
+})
+
+it('recognizes regex literals with unmatched backticks and JSX apostrophes before suppression comments', () => {
+  const source = [
+    'const researchCodePattern = /`([^`]+)`/g',
+    'const unmatchedBacktickRegex = /`/',
+    '// oxlint-disable-next-line no-console -- after regex with backtick',
+    'console.log(researchCodePattern, unmatchedBacktickRegex)',
+    'export const View = () => (',
+    "  <p>Don't treat JSX apostrophes as string openers</p>",
+    ')',
+    '/*',
+    '  oxlint-disable-next-line no-alert -- after JSX apostrophe',
+    '*/',
+    'window.confirm("ok")',
+  ].join('\n')
+
+  expect(
+    findSuppressionsInSource(
+      source,
+      'web/features/new-rag/retrieval/results.tsx',
+      new Set([1, 2, 3, 6, 8, 9, 10]),
+    ),
+  ).toEqual([
+    {
+      file: 'web/features/new-rag/retrieval/results.tsx',
+      line: 3,
+      kind: 'oxlint-disable',
+      text: '// oxlint-disable-next-line no-console -- after regex with backtick',
+    },
+    {
+      file: 'web/features/new-rag/retrieval/results.tsx',
+      line: 9,
+      kind: 'oxlint-disable',
+      text: 'oxlint-disable-next-line no-alert -- after JSX apostrophe',
+    },
   ])
 })
 
@@ -144,7 +199,6 @@ it('preserves multiline block-comment context in both diff-only and full-source 
     },
   ])
 
-  // Also catches a directive line inserted inside an already-open block comment when reading the full file.
   const fullSource = [
     'const template = `',
     '/* oxlint-disable-next-line no-console -- inside template literal */',

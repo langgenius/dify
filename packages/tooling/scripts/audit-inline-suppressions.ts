@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse as parseTypeScript } from '@typescript-eslint/parser'
 
 export type SuppressionKind =
   | 'oxlint-disable'
@@ -38,6 +39,9 @@ const SUPPRESSION_DIRECTIVE_PATTERN =
 
 const TS_DIRECTIVE_PATTERN = /^(@ts-(?:expect-error|ignore|nocheck))\b/
 
+const JS_TS_FILE_PATTERN = /\.[cm]?[jt]sx?$/u
+const JSX_FILE_PATTERN = /\.(?:[jt]sx|js)$/u
+
 function isHashCommentFile(filePath: string) {
   return filePath.endsWith('.yml') || filePath.endsWith('.yaml') || filePath.endsWith('.sh')
 }
@@ -48,58 +52,44 @@ function classifyDirective(token: string): SuppressionKind {
   return token as '@ts-expect-error' | '@ts-ignore' | '@ts-nocheck'
 }
 
-export function extractCommentSegments(line: string, filePath = ''): string[] {
-  const comments: string[] = []
-  let quote: "'" | '"' | '`' | null = null
-
-  for (let index = 0; index < line.length; index++) {
-    const ch = line[index]!
-    if (quote !== null) {
-      if (ch === '\\') {
-        index++
-        continue
-      }
-      if (ch === quote) quote = null
-      continue
-    }
-
-    if (ch === "'" || ch === '"' || ch === '`') {
-      quote = ch
-      continue
-    }
-
-    if (line.startsWith('//', index)) {
-      comments.push(line.slice(index + 2))
-      break
-    }
-
-    if (line.startsWith('/*', index)) {
-      const closeIndex = line.indexOf('*/', index + 2)
-      if (closeIndex === -1) {
-        comments.push(line.slice(index + 2))
-        break
-      }
-      comments.push(line.slice(index + 2, closeIndex))
-      index = closeIndex + 1
-      continue
-    }
-
-    if (ch === '#' && isHashCommentFile(filePath)) {
-      comments.push(line.slice(index + 1))
-      break
-    }
-  }
-
-  return comments
-}
-
 type CommentSpan = {
   isBlock: boolean
   startLine: number
   body: string
 }
 
-function scanSourceComments(source: string, filePath: string): CommentSpan[] {
+function scanHashComments(source: string): CommentSpan[] {
+  const comments: CommentSpan[] = []
+  const lines = source.split(/\r?\n/u)
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex]!
+    let quote: "'" | '"' | null = null
+    for (let index = 0; index < line.length; index++) {
+      const ch = line[index]!
+      if (quote !== null) {
+        if (ch === '\\' && quote === '"') {
+          index++
+          continue
+        }
+        if (ch === quote) quote = null
+        continue
+      }
+      if (ch === "'" || ch === '"') {
+        quote = ch
+        continue
+      }
+      if (ch === '#') {
+        comments.push({ isBlock: false, startLine: lineIndex + 1, body: line.slice(index + 1) })
+        break
+      }
+    }
+  }
+
+  return comments
+}
+
+function scanFallbackComments(source: string): CommentSpan[] {
   const comments: CommentSpan[] = []
   let quote: "'" | '"' | '`' | null = null
   let line = 1
@@ -115,7 +105,6 @@ function scanSourceComments(source: string, filePath: string): CommentSpan[] {
       }
       if (ch === '\n') {
         line++
-        // Single- and double-quoted JS strings cannot span unescaped newlines.
         if (quote !== '`') quote = null
         continue
       }
@@ -154,20 +143,36 @@ function scanSourceComments(source: string, filePath: string): CommentSpan[] {
       }
       if (closeIndex === -1) break
       index = closeIndex + 1
-      continue
-    }
-
-    if (ch === '#' && isHashCommentFile(filePath)) {
-      const startLine = line
-      const endIndex = source.indexOf('\n', index + 1)
-      const body = endIndex === -1 ? source.slice(index + 1) : source.slice(index + 1, endIndex)
-      comments.push({ isBlock: false, startLine, body })
-      if (endIndex === -1) break
-      index = endIndex - 1
     }
   }
 
   return comments
+}
+
+function scanSourceComments(source: string, filePath: string): CommentSpan[] {
+  if (isHashCommentFile(filePath)) return scanHashComments(source)
+
+  if (!filePath || JS_TS_FILE_PATTERN.test(filePath)) {
+    try {
+      const ast = parseTypeScript(source, {
+        comment: true,
+        loc: true,
+        jsx: !filePath || JSX_FILE_PATTERN.test(filePath),
+        filePath: filePath || 'snippet.tsx',
+        sourceType: 'module',
+      })
+      return (ast.comments ?? []).map((comment) => ({
+        isBlock: comment.type === 'Block',
+        startLine: comment.loc.start.line,
+        body: comment.value,
+      }))
+    } catch {
+      // Partial diff chunks (e.g., JSX comment lines without enclosing tags) fall back to lexical scan.
+      return scanFallbackComments(source)
+    }
+  }
+
+  return scanFallbackComments(source)
 }
 
 function reportBlockCommentSuppressions(
