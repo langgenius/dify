@@ -377,7 +377,7 @@ class ComposerDraftResponse(ResponseModel):
     agent_soul: AgentSoulConfig
     config_revision: str = Field(default_factory=lambda: "0")
     candidate_operation: ComposerCandidateReceipt | None = None
-    invalid_call_agent_ids: list[str] = Field(default_factory=list, json_schema_extra={"readOnly": True})
+    invalid_call_agent_ids: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def mark_invalid_call_agents(self) -> "ComposerDraftResponse":

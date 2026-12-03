@@ -153,7 +153,7 @@ export type WorkflowAgentComposerResponse = {
   effective_declared_outputs?: Array<DeclaredOutputConfig>
   hidden_app_backed?: boolean
   impact_summary?: AgentComposerImpactResponse | null
-  readonly invalid_call_agent_ids?: Array<string>
+  invalid_call_agent_ids?: Array<string>
   node_id?: string | null
   node_job: WorkflowNodeJobConfig
   save_options: Array<ComposerSaveStrategy>
@@ -1255,6 +1255,7 @@ export type WorkflowAgentComposerResponseWritable = {
   effective_declared_outputs?: Array<DeclaredOutputConfig>
   hidden_app_backed?: boolean
   impact_summary?: AgentComposerImpactResponse | null
+  invalid_call_agent_ids?: Array<string>
   node_id?: string | null
   node_job: WorkflowNodeJobConfigWritable
   save_options: Array<ComposerSaveStrategy>

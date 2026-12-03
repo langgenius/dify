@@ -68,7 +68,7 @@ export type AgentAppComposerResponse = {
   config_revision?: string
   draft?: AgentConfigDraftSummaryResponse | null
   hidden_app_backed?: boolean
-  readonly invalid_call_agent_ids?: Array<string>
+  invalid_call_agent_ids?: Array<string>
   save_options: Array<ComposerSaveStrategy>
   validation?: ComposerValidationFindingsResponse | null
   variant: 'agent_app'
@@ -1498,23 +1498,6 @@ export type AgentKnowledgeMetadataCondition = {
   metadata_id?: string | null
   name: string
   value?: string | Array<string> | number | null
-}
-
-export type AgentAppComposerResponseWritable = {
-  active_config_is_published: boolean
-  active_config_snapshot?: AgentConfigSnapshotSummaryResponse | null
-  agent: AgentComposerAgentResponse
-  agent_soul: AgentSoulConfig
-  app_id?: string | null
-  backing_app_id?: string | null
-  candidate_operation?: ComposerCandidateReceipt | null
-  chat_endpoint?: string | null
-  config_revision?: string
-  draft?: AgentConfigDraftSummaryResponse | null
-  hidden_app_backed?: boolean
-  save_options: Array<ComposerSaveStrategy>
-  validation?: ComposerValidationFindingsResponse | null
-  variant: 'agent_app'
 }
 
 export type SiteWritable = {

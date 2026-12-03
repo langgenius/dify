@@ -4001,7 +4001,7 @@ export const zAgentAppComposerResponse = z.object({
   config_revision: z.string().optional(),
   draft: zAgentConfigDraftSummaryResponse.nullish(),
   hidden_app_backed: z.boolean().optional().default(false),
-  invalid_call_agent_ids: z.array(z.string()).readonly().optional(),
+  invalid_call_agent_ids: z.array(z.string()).optional(),
   save_options: z.array(zComposerSaveStrategy),
   validation: zComposerValidationFindingsResponse.nullish(),
   variant: z.literal('agent_app'),
@@ -4145,26 +4145,6 @@ export const zMessageInfiniteScrollPaginationResponse = z.object({
   data: z.array(zMessageDetailResponse),
   has_more: z.boolean(),
   limit: z.int(),
-})
-
-/**
- * AgentAppComposerResponse
- */
-export const zAgentAppComposerResponseWritable = z.object({
-  active_config_is_published: z.boolean(),
-  active_config_snapshot: zAgentConfigSnapshotSummaryResponse.nullish(),
-  agent: zAgentComposerAgentResponse,
-  agent_soul: zAgentSoulConfig,
-  app_id: z.string().nullish(),
-  backing_app_id: z.string().nullish(),
-  candidate_operation: zComposerCandidateReceipt.nullish(),
-  chat_endpoint: z.string().nullish(),
-  config_revision: z.string().optional(),
-  draft: zAgentConfigDraftSummaryResponse.nullish(),
-  hidden_app_backed: z.boolean().optional().default(false),
-  save_options: z.array(zComposerSaveStrategy),
-  validation: zComposerValidationFindingsResponse.nullish(),
-  variant: z.literal('agent_app'),
 })
 
 /**
