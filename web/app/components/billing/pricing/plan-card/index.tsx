@@ -138,7 +138,13 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         isPlanDisabled &&
           'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled',
       )}
-      onClick={needsEducationNotice || needsCycleNotice ? undefined : () => runPlanAction()}
+      onClick={
+        needsEducationNotice || needsCycleNotice
+          ? undefined
+          : () => {
+              void runPlanAction()
+            }
+      }
     >
       <span className="min-w-0">{buttonLabel}</span>
     </Button>
@@ -248,7 +254,9 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                   size="large"
                   variant="primary"
                   loading={pendingAction === 'plan'}
-                  onClick={confirmPlanAction}
+                  onClick={() => {
+                    void confirmPlanAction()
+                  }}
                 >
                   {t(($) => $['plansCommon.manageSubscription'], { ns: 'billing' })}
                 </Button>
@@ -257,7 +265,9 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
               <>
                 <Button
                   size="large"
-                  onClick={confirmPlanAction}
+                  onClick={() => {
+                    void confirmPlanAction()
+                  }}
                   disabled={pendingAction === 'education'}
                   loading={pendingAction === 'plan'}
                   className="h-auto min-h-9 w-full whitespace-normal sm:w-auto sm:min-w-38"
@@ -267,7 +277,9 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                 <Button
                   variant="primary"
                   size="large"
-                  onClick={() => runPlanAction('education')}
+                  onClick={() => {
+                    void runPlanAction('education')
+                  }}
                   disabled={pendingAction === 'plan'}
                   loading={pendingAction === 'education'}
                   className="h-auto min-h-9 w-full whitespace-normal sm:w-auto sm:min-w-61"

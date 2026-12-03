@@ -134,7 +134,7 @@ it('keeps a tapped explanation readable until an outside tap', async () => {
 
 it('lists every published entitlement per plan and explains only the marked ones', async () => {
   await openPricing()
-  const lists = await page.getByRole('list').all()
+  const lists = page.getByRole('list').all()
   const plans = lists.filter((list) => list.element().closest('[role="dialog"]'))
   const rendered = plans.map((list) =>
     [...list.element().querySelectorAll('li')].map(
