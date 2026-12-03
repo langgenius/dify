@@ -141,6 +141,15 @@ type ButtonProps = BaseButton.Props &
     loading?: boolean
   }
 
+/**
+ * A styled button that triggers an action.
+ * Renders a `<button>` element.
+ *
+ * Defaults to `type="button"`, `variant="secondary"`, and `size="medium"`. Setting `loading`
+ * disables activation and keeps the button focusable by default.
+ *
+ * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
+ */
 function Button({
   className,
   variant,

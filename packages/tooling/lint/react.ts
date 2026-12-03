@@ -1,24 +1,9 @@
 import type { OxlintConfig } from 'vite-plus/lint'
-import path from 'node:path'
 import tanstackQuery from '@tanstack/eslint-plugin-query'
-import storybook from 'eslint-plugin-storybook'
-import { repositoryRoot } from '../paths.ts'
-import { promotePresetWarnings } from './base.ts'
-import { storyStylingContractRules, stylingContractRules } from './styling-contracts.ts'
+import { stylingContractRules } from './styling-contracts.ts'
 
 type OxlintRules = NonNullable<OxlintConfig['rules']>
 type OxlintOverride = NonNullable<OxlintConfig['overrides']>[number]
-
-const difyUiPackageJson = path.resolve(repositoryRoot, 'packages/dify-ui/package.json')
-
-const storybookStoryRules = promotePresetWarnings(
-  Object.fromEntries(
-    storybook.configs['flat/recommended']
-      .filter((config) => config.name !== 'storybook:recommended:main-rules')
-      .flatMap((config) => Object.entries(config.rules ?? {}))
-      .filter(([name]) => name.startsWith('storybook/')),
-  ),
-) satisfies OxlintRules
 
 const tanstackQueryRules = {
   ...tanstackQuery.configs['flat/recommended'][0]!.rules,
@@ -211,25 +196,3 @@ export const difyUiComponentReactOverride = {
     'eslint-react/no-use-context': 'off',
   },
 } satisfies OxlintOverride
-
-/** Storybook lint overrides for `packages/dify-ui` stories and Storybook config files. */
-export const difyUiStorybookOverrides = [
-  {
-    files: ['packages/dify-ui/**/*.stories.{jsx,tsx}'],
-    rules: storyStylingContractRules,
-  },
-  {
-    files: ['packages/dify-ui/**/*.{stories,story}.{js,cjs,mjs,jsx,ts,tsx}'],
-    rules: {
-      ...storybookStoryRules,
-      'import/no-anonymous-default-export': 'off',
-      'react/rules-of-hooks': 'off',
-    },
-  },
-  {
-    files: ['packages/dify-ui/**/.storybook/main.{js,cjs,mjs,ts}'],
-    rules: {
-      'storybook/no-uninstalled-addons': ['error', { packageJsonLocation: difyUiPackageJson }],
-    },
-  },
-] satisfies OxlintOverride[]

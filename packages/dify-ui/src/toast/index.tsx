@@ -216,6 +216,15 @@ function ToastCards() {
   return toasts.map((item) => <ToastCard key={item.id} toast={item} />)
 }
 
+/**
+ * Provides the toast context, portaled viewport, and stacked notification cards.
+ * Renders a portaled `<div>` viewport.
+ *
+ * Pass a manager from `createToastManager()` and trigger notifications via `createToast(manager)`.
+ * Defaults to a 5000ms timeout, a stack limit of 3, and F6 focus navigation.
+ *
+ * Upstream: [Base UI Toast](https://base-ui.com/react/components/toast)
+ */
 function Toaster({ toastManager, timeout, limit, offset }: ToasterProps) {
   return (
     <BaseToast.Provider toastManager={toastManager} timeout={timeout} limit={limit}>

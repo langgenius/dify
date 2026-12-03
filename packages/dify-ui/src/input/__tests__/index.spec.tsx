@@ -1,7 +1,9 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { Field, FieldError, FieldLabel } from '../../field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Form } from '../../form'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import { Input } from '../index'
 
 describe('Input', () => {
@@ -53,5 +55,32 @@ describe('Input', () => {
       await expect.element(input).toHaveAttribute('data-invalid')
     })
     expect(onFormSubmit).not.toHaveBeenCalled()
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across filled, invalid, read-only, and disabled states in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="grid w-80 gap-3">
+          <Field name="workspaceName">
+            <FieldLabel>Workspace name</FieldLabel>
+            <Input defaultValue="Customer knowledge base" />
+            <FieldDescription>Visible to workspace members.</FieldDescription>
+          </Field>
+          <Field name="repositoryUrl" invalid>
+            <FieldLabel>Invalid</FieldLabel>
+            <Input defaultValue="github.com/langgenius" />
+            <FieldError match>Enter a full URL including https://.</FieldError>
+          </Field>
+          <Field name="readonlyEndpoint">
+            <FieldLabel>Read-only</FieldLabel>
+            <Input readOnly defaultValue="https://api.example.com" />
+          </Field>
+          <Field name="disabledEmail">
+            <FieldLabel>Disabled</FieldLabel>
+            <Input disabled defaultValue="name@example.com" />
+          </Field>
+        </div>
+      ))
+    })
   })
 })

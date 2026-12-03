@@ -5,7 +5,7 @@ type OxlintRules = NonNullable<OxlintConfig['rules']>
 type OxlintOverride = NonNullable<OxlintConfig['overrides']>[number]
 
 /** Promote preset `'warn'` severities to `'error'` so imported upstream presets match repo policy. */
-export const promotePresetWarnings = (rules: Record<string, unknown>): OxlintRules =>
+const promotePresetWarnings = (rules: Record<string, unknown>): OxlintRules =>
   Object.fromEntries(
     Object.entries(rules).flatMap(([name, entry]) => {
       if (entry === undefined) return []

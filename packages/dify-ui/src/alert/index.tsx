@@ -20,6 +20,13 @@ type AlertCloseProps = Omit<
   'aria-label': string
 }
 
+/**
+ * An in-page status message with a semantic icon and background halo.
+ * Renders a `<div>` element.
+ *
+ * Sets `role="alert"` when `type="error"` and `role="status"` otherwise; pass `role` explicitly
+ * when an error is already present on load.
+ */
 function Alert({ type, className, children, role, ...props }: AlertProps) {
   return (
     <div
@@ -93,6 +100,10 @@ function AlertActions({ className, ...props }: AlertActionsProps) {
   )
 }
 
+/**
+ * A stateless close button for dismissing an alert; callers own visibility state.
+ * Renders a `<button>` element.
+ */
 function AlertClose({ className, 'aria-label': ariaLabel, ...props }: AlertCloseProps) {
   return (
     <IconButton

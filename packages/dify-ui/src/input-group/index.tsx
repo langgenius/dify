@@ -13,6 +13,13 @@ const interactiveElementSelector =
 
 type InputGroupProps = React.ComponentProps<'div'>
 
+/**
+ * A compound text-input container for composing an input with prefix, suffix, or action add-ons.
+ * Renders a `<div>` element.
+ *
+ * Place the direct `InputGroupInput` before direct `InputGroupAddon` children in the DOM and use
+ * `align` for visual placement.
+ */
 function InputGroup({ className, onMouseDown, ...props }: InputGroupProps) {
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- The handler extends the native input's pointer target; keyboard users reach the input directly.

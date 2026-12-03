@@ -81,6 +81,13 @@ const defaultLabels: TimePickerLabels = {
   apply: 'OK',
 }
 
+/**
+ * Groups all parts of a wall-clock time picker storing a 24-hour `HH:mm` value.
+ * Doesn't render its own HTML element.
+ *
+ * Popup edits stay in a draft until confirmed with the apply button; `timeZone` affects only the
+ * "Now" shortcut and initial empty draft.
+ */
 function TimePicker({
   value: valueProp,
   defaultValue = null,

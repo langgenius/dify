@@ -23,6 +23,13 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a dropdown menu supporting items, submenus, checkboxes, radios, and
+ * filtering.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Menu](https://base-ui.com/react/components/menu)
+ */
 const Menu = BaseMenu.Root
 const MenuPortal = BaseMenu.Portal
 const MenuSubmenu = BaseMenu.SubmenuRoot
@@ -70,6 +77,11 @@ type MenuInputGroupProps = InputGroupProps
 // ring; this group withholds it while the focused input lacks Base UI's `data-highlighted`, so the
 // ring shows while the input holds the keyboard highlight and gives way to the item highlight once
 // the arrow keys move into the list.
+/**
+ * Wraps `MenuInput` and `MenuClear` on an `InputGroup` surface for filterable menus inside
+ * `MenuFilterProvider`.
+ * Renders a `<div>` element.
+ */
 function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
   return (
     <InputGroup
@@ -268,6 +280,10 @@ type MenuContentProps = Omit<MenuPopupProps, 'children'> &
     children: React.ReactNode
   }
 
+/**
+ * A styled menu popup bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function MenuContent({
   children,
   side,

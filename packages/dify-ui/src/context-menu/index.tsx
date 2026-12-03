@@ -19,6 +19,12 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a context menu opened by right-clicking or long-pressing a trigger area.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Context Menu](https://base-ui.com/react/components/context-menu)
+ */
 const ContextMenu = BaseContextMenu.Root
 const ContextMenuPortal = BaseContextMenu.Portal
 const ContextMenuTrigger = BaseContextMenu.Trigger
@@ -85,6 +91,10 @@ type ContextMenuContentProps = Omit<ContextMenuPopupProps, 'children'> &
     children: React.ReactNode
   }
 
+/**
+ * A styled context menu popup bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function ContextMenuContent({
   children,
   side,

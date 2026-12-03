@@ -16,7 +16,7 @@ use an existing utility entrypoint; otherwise import directly from `@base-ui/uti
 
 ## React imports
 
-Use React namespace imports throughout this package, including stories and tests. Use
+Use React namespace imports throughout this package, including tests. Use
 `import * as React from 'react'` when calling React runtime APIs, and
 `import type * as React from 'react'` when referencing only React types. A runtime namespace
 import also covers React types; do not add separate named type imports. JSX alone does not
@@ -28,7 +28,7 @@ Write grouping fragments as `<React.Fragment>` and remove unnecessary fragment w
 ## Component writing style
 
 Define named components with function declarations or function expressions. Arrow functions
-remain appropriate for event handlers, render props, and Storybook render callbacks. Name function
+remain appropriate for event handlers and render props. Name function
 expressions when JavaScript cannot infer their name. Use `event` or `error` instead of `e`.
 
 ## Subpaths and names

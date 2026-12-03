@@ -268,17 +268,6 @@ export const stylingContractRules = {
   ],
 } satisfies NonNullable<OxlintConfig['rules']>
 
-/** Styling contract rules applied to `packages/dify-ui` Storybook files importing relative component modules. */
-export const storyStylingContractRules = {
-  'shadcn/no-restyle': [
-    'error',
-    {
-      ...stylingContractRules['shadcn/no-restyle'][1],
-      componentImports: ['^@langgenius/dify-ui/', '^\\.{1,2}(?:/|$)'],
-    },
-  ],
-} satisfies NonNullable<OxlintConfig['rules']>
-
 const tailwindCanonicalClassesOverride = {
   files: [
     'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
