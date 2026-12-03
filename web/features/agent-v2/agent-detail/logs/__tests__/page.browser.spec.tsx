@@ -17,6 +17,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
 vi.unmock('react-i18next')
@@ -81,15 +82,18 @@ it('keeps log filters and pagination reachable at a 320 by 256 viewport', async 
   await page.viewport(320, 256)
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({ currentWorkspace: initialWorkspaceSummary })
+  const { wrapper: UrlState } = createNuqsTestWrapper()
 
   try {
     const screen = await render(
       <QueryClientTestProvider queryClient={queryClient}>
-        <I18nextProvider i18n={i18n}>
-          <div style={{ width: 224, height: 256 }}>
-            <AgentLogsPage agentId={TEST_AGENT_ID} />
-          </div>
-        </I18nextProvider>
+        <UrlState>
+          <I18nextProvider i18n={i18n}>
+            <div style={{ width: 224, height: 256 }}>
+              <AgentLogsPage agentId={TEST_AGENT_ID} />
+            </div>
+          </I18nextProvider>
+        </UrlState>
       </QueryClientTestProvider>,
     )
 
@@ -176,13 +180,16 @@ it('keeps identities selectable after narrowing the list and exports both select
     systemFeatures: { deployment_edition: 'COMMUNITY' },
     currentWorkspace: workspace,
   })
+  const { wrapper: UrlState } = createNuqsTestWrapper()
 
   try {
     const screen = await render(
       <QueryClientTestProvider queryClient={queryClient}>
-        <I18nextProvider i18n={i18n}>
-          <AgentLogsPage agentId={TEST_AGENT_ID} />
-        </I18nextProvider>
+        <UrlState>
+          <I18nextProvider i18n={i18n}>
+            <AgentLogsPage agentId={TEST_AGENT_ID} />
+          </I18nextProvider>
+        </UrlState>
       </QueryClientTestProvider>,
     )
     const exportButton = screen.getByRole('button', { name: 'Export logs' })
@@ -263,13 +270,16 @@ it('falls back to the default date preset when Cloud custom dates become unavail
     currentWorkspace: initialWorkspaceSummary,
     features: paidPlan,
   })
+  const { wrapper: UrlState } = createNuqsTestWrapper()
 
   try {
     const screen = await render(
       <QueryClientTestProvider queryClient={queryClient}>
-        <I18nextProvider i18n={i18n}>
-          <AgentLogsPage agentId={TEST_AGENT_ID} />
-        </I18nextProvider>
+        <UrlState>
+          <I18nextProvider i18n={i18n}>
+            <AgentLogsPage agentId={TEST_AGENT_ID} />
+          </I18nextProvider>
+        </UrlState>
       </QueryClientTestProvider>,
     )
     await screen.getByRole('combobox', { name: 'Last 7 days' }).click()

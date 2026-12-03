@@ -1,5 +1,8 @@
-import type { LogExportStatusApi, LogExportTaskStatus } from './types'
-import type { LogExportCancellation } from './use-log-export'
+import type {
+  LogExportCancellation,
+  LogExportEmailNotification,
+  LogExportTaskStatus,
+} from './types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
@@ -14,43 +17,44 @@ import {
 import {
   Progress,
   ProgressIndicator,
+  ProgressLabel,
   ProgressTrack,
   ProgressValue,
 } from '@langgenius/dify-ui/progress'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { getIntlLocale } from '@/hooks/use-timestamp'
 import { describeRequestError } from '@/service/request-error-message'
-import { toIntlLocale } from './types'
-import { useLogExportProgress } from './use-log-export'
 
-export function LogExportProgressContent<
-  TParams extends Record<string, string>,
-  TStatusError = Error,
->({
+export function LogExportProgressContent({
   appName,
-  byTaskId,
-  params,
-  initialTask,
+  task,
+  statusError,
   fileUrl,
+  emailNotification,
   cancellation,
+  onRetry,
 }: {
   appName: string
-  byTaskId: LogExportStatusApi<TParams, TStatusError>
-  params: TParams & { task_id: string }
-  initialTask: LogExportTaskStatus
-  fileUrl: string
+  task: LogExportTaskStatus | undefined
+  statusError: unknown
+  fileUrl?: string
+  emailNotification?: LogExportEmailNotification
   cancellation: LogExportCancellation
+  onRetry: () => void
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
-  const intlLocale = toIntlLocale(useLocale())
-  const { task, statusError, emailNotification, retry } = useLogExportProgress({
-    byTaskId,
-    params,
-    initialTask,
-  })
+  const intlLocale = getIntlLocale(useLocale())
+  const titleRef = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    titleRef.current?.focus()
+  }, [])
 
   const title = t(($) => $['export.progressTitle'], { ns: 'appLog' })
+  const progressBarLabel = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const hasStatusError = statusError != null
   const ready = task?.status === 'ready'
@@ -121,35 +125,36 @@ export function LogExportProgressContent<
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
+        <DialogTitle ref={titleRef} tabIndex={-1}>
+          {title}
+        </DialogTitle>
         <DialogDescription>{appName}</DialogDescription>
         <DialogHeaderCloseButton aria-label={closeLabel} />
       </DialogHeader>
       <DialogBody className="space-y-4">
         {active || ready ? (
-          <Progress
-            value={percentage ?? null}
-            min={0}
-            max={100}
-            aria-label={title}
-            getAriaValueText={(formattedValue) => rows ?? formattedValue}
-            className="space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2 system-sm-medium">
-              <p role="status" className="text-text-primary">
+          <div className="space-y-2">
+            {statusText && (
+              <p role="status" className="system-sm-medium text-text-primary">
                 {statusText}
               </p>
-              {percentage !== undefined && (
-                <ProgressValue aria-hidden>
-                  {() => (percentage / 100).toLocaleString(intlLocale, { style: 'percent' })}
-                </ProgressValue>
-              )}
-            </div>
-            <ProgressTrack>
-              <ProgressIndicator />
-            </ProgressTrack>
+            )}
+            <Progress
+              value={percentage ?? null}
+              locale={intlLocale}
+              getAriaValueText={rows ? () => rows : undefined}
+              className="space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <ProgressLabel>{progressBarLabel}</ProgressLabel>
+                <ProgressValue aria-hidden />
+              </div>
+              <ProgressTrack>
+                <ProgressIndicator />
+              </ProgressTrack>
+            </Progress>
             {rows && <p className="system-sm-regular text-text-secondary">{rows}</p>}
-          </Progress>
+          </div>
         ) : (
           statusText && (
             <p role="status" className="system-sm-medium text-text-primary">
@@ -198,18 +203,13 @@ export function LogExportProgressContent<
         <DialogClose render={<Button type="button" variant="secondary" />}>
           {closeLabel}
         </DialogClose>
-        {hasStatusError && !ready && (
-          <Button type="button" variant="primary" onClick={retry}>
+        {hasStatusError && (
+          <Button type="button" variant={ready ? 'secondary' : 'primary'} onClick={onRetry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         )}
-        {hasStatusError && ready && (
-          <Button type="button" variant="secondary" onClick={retry}>
-            {t(($) => $['operation.retry'], { ns: 'common' })}
-          </Button>
-        )}
-        {ready && (
-          <a href={fileUrl} download className={buttonVariants({ variant: 'primary' })}>
+        {ready && fileUrl && (
+          <a href={fileUrl} className={buttonVariants({ variant: 'primary' })}>
             {t(($) => $['operation.download'], { ns: 'common' })}
           </a>
         )}

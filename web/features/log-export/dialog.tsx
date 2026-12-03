@@ -1,12 +1,6 @@
 import type { ReactNode } from 'react'
-import type {
-  LastLogExportDetails,
-  LogExportApiNamespace,
-  LogExportCounts,
-  LogExportKind,
-  LogExportLatestTask,
-  LogExportTaskStatus,
-} from './types'
+import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
+import type { LogExportDialogState } from './use-log-export'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -22,18 +16,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { useMutation } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
-import { toast } from '@/app/notifications'
-import { currentWorkspaceIdAtom } from '@/context/workspace-state'
+import { getIntlLocale } from '@/hooks/use-timestamp'
 import { describeRequestError } from '@/service/request-error-message'
-import { LogExportProgressContent } from './progress-dialog'
-import { isLogExportActive, logExportDownloadHref, toIntlLocale } from './types'
-import { useLogExportFilters } from './use-log-export'
 
 function formatLocalizedDateTime(value: string, locale: string, timezone: string) {
   const date = new Date(value)
@@ -63,7 +51,7 @@ function LastLogExport({
   timezone,
 }: LastLogExportDetails & { timezone: string }) {
   const { t } = useTranslation(['appLog', 'common'])
-  const intlLocale = toIntlLocale(useLocale())
+  const intlLocale = getIntlLocale(useLocale())
   const headingId = useId()
   const title = t(($) => $['export.last'], { ns: 'appLog' })
   const startLabel = start ? formatLocalizedDateTime(start, intlLocale, timezone) : undefined
@@ -126,7 +114,7 @@ function LastLogExport({
         )}
         {status === 'processing' && (
           <p className="system-sm-regular text-text-secondary">
-            {t(($) => $['archives.downloadHint.preparing'], { ns: 'appLog' })}
+            {t(($) => $['export.progressPreparing'], { ns: 'appLog' })}
           </p>
         )}
         {status === 'failed' && (
@@ -140,10 +128,9 @@ function LastLogExport({
           </p>
         )}
       </div>
-      {status === 'ready' && (
+      {status === 'ready' && fileUrl && (
         <a
           href={fileUrl}
-          download
           className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'shrink-0')}
         >
           {t(($) => $['operation.download'], { ns: 'common' })}
@@ -164,82 +151,42 @@ function LastLogExport({
   )
 }
 
-function LogExportFiltersContent<
-  TParams extends Record<string, string>,
-  TPreviewQuery,
-  TPreviewData,
-  TLatestTask extends LogExportLatestTask,
-  TCreateBody,
-  TLatestError = Error,
-  TPreviewError = Error,
-  TCreateError = Error,
-  TStatusError = Error,
->({
+export function LogExportFiltersForm({
   appName,
   timezone,
-  exportsApi,
-  params,
-  query,
+  phase,
+  taskInProgress,
+  submitting,
+  pendingPreview,
+  counts,
   previewDescription,
-  mapCounts,
-  mapLastExport,
-  buildCreateBody,
-  renderFields,
-  onSubmittingChange,
-  onOpenProgress,
+  latestError,
+  createError,
+  lastExport,
+  onSubmit,
+  onRetryStatus,
+  children,
 }: {
   appName: string
   timezone: string
-  exportsApi: LogExportApiNamespace<
-    TParams,
-    TPreviewQuery,
-    TPreviewData,
-    TLatestTask,
-    TCreateBody,
-    TLatestError,
-    TPreviewError,
-    TCreateError,
-    TStatusError
-  >
-  params: TParams
-  query: TPreviewQuery
+  phase: LogExportPhase
+  taskInProgress: boolean
+  submitting: boolean
+  pendingPreview: boolean
+  counts: LogExportCounts | undefined
   previewDescription: string
-  mapCounts: (preview: TPreviewData | undefined) => LogExportCounts | undefined
-  mapLastExport: (task: TLatestTask, onViewProgress?: () => void) => LastLogExportDetails
-  buildCreateBody: (counts: LogExportCounts | undefined) => TCreateBody
-  renderFields: (disabled: boolean) => ReactNode
-  onSubmittingChange: (submitting: boolean) => void
-  onOpenProgress: (task: LogExportTaskStatus) => void
+  latestError: unknown
+  createError: unknown
+  lastExport: LastLogExportDetails | null
+  onSubmit: () => void
+  onRetryStatus: () => void
+  children: ReactNode
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
-  const intlLocale = toIntlLocale(useLocale())
+  const intlLocale = getIntlLocale(useLocale())
 
-  const {
-    phase,
-    task,
-    latestError,
-    submitting,
-    createError,
-    preview,
-    pendingPreview,
-    create,
-    retryStatus,
-  } = useLogExportFilters({
-    exportsApi,
-    params,
-    query,
-    onCreated: (created) => {
-      onSubmittingChange(false)
-      onOpenProgress(created)
-    },
-    onCreateSettled: () => onSubmittingChange(false),
-  })
-
-  const counts = mapCounts(preview)
   const retryMode = phase === 'retry-status'
-  const taskInProgress = isLogExportActive(task?.status)
-  const disabled = phase !== 'selecting'
   const noMatches = !pendingPreview && counts?.rows === 0
   const canExport = phase === 'selecting' && !pendingPreview && !noMatches
   const title = t(($) => $['export.title'], { ns: 'appLog' })
@@ -289,11 +236,6 @@ function LogExportFiltersContent<
     errorMessage = t(($) => $['export.noMatches'], { ns: 'appLog' })
   }
 
-  const lastExport =
-    task && phase !== 'checking'
-      ? mapLastExport(task, taskInProgress ? () => onOpenProgress(task) : undefined)
-      : null
-
   return (
     <>
       <DialogHeader>
@@ -305,16 +247,12 @@ function LogExportFiltersContent<
         className="contents"
         onSubmit={(event) => {
           event.preventDefault()
-          if (retryMode) {
-            retryStatus()
-          } else if (canExport) {
-            onSubmittingChange(true)
-            create(buildCreateBody(counts))
-          }
+          if (retryMode) onRetryStatus()
+          else if (canExport) onSubmit()
         }}
       >
         <DialogBody className="space-y-4">
-          <div className="min-w-0 space-y-4">{renderFields(disabled)}</div>
+          <div className="min-w-0 space-y-4">{children}</div>
           {!taskInProgress && !retryMode && (
             <div className="min-h-14 space-y-1 rounded-lg bg-background-section-burn px-3 py-2.5 system-sm-regular text-text-secondary">
               <p role="status">{summary}</p>
@@ -346,102 +284,32 @@ function LogExportFiltersContent<
   )
 }
 
-export function LogExportDialog<
-  TParams extends Record<string, string>,
-  TPreviewQuery,
-  TPreviewData,
-  TLatestTask extends LogExportLatestTask,
-  TCreateBody,
-  TLatestError = Error,
-  TPreviewError = Error,
-  TCreateError = Error,
-  TStatusError = Error,
->({
-  kind,
-  appId,
-  appName,
+export function LogExportDialogRoot({
+  state,
   planState,
-  timezone,
-  exportsApi,
-  params,
-  query,
-  previewDescription,
-  mapCounts,
-  mapLastExport,
-  buildCreateBody,
   onOpen,
-  renderFields,
+  filters,
+  progress,
 }: {
-  kind: LogExportKind
-  appId: string
-  appName: string
+  state: LogExportDialogState
   planState: CloudSandboxPlanState
-  timezone: string
-  exportsApi: LogExportApiNamespace<
-    TParams,
-    TPreviewQuery,
-    TPreviewData,
-    TLatestTask,
-    TCreateBody,
-    TLatestError,
-    TPreviewError,
-    TCreateError,
-    TStatusError
-  >
-  params: TParams
-  query: TPreviewQuery
-  previewDescription: string
-  mapCounts: (preview: TPreviewData | undefined) => LogExportCounts | undefined
-  mapLastExport: (
-    task: TLatestTask,
-    fileUrl: string,
-    onViewProgress?: () => void,
-  ) => LastLogExportDetails
-  buildCreateBody: (counts: LogExportCounts | undefined) => TCreateBody
-  onOpen: () => void
-  renderFields: (disabled: boolean) => ReactNode
+  onOpen?: () => void
+  filters: ReactNode
+  progress: ReactNode
 }) {
   const { t } = useTranslation(['appLog', 'common'])
-  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
-  const [open, setOpen] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const [progressTask, setProgressTask] = useState<LogExportTaskStatus | null>(null)
-
   const title = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const cancelLabel = t(($) => $['operation.cancel'], { ns: 'common' })
 
-  const fileUrlForTask = (taskId: string) =>
-    logExportDownloadHref({ workspaceId: workspaceId || undefined, kind, appId, taskId })
-
-  const cancelMutation = useMutation(
-    exportsApi.byTaskId.cancel.post.mutationOptions({
-      meta: { errorToast: false },
-      onSuccess: (_task, { params: cancelParams }) => {
-        if (progressTask?.task_id === cancelParams.task_id) {
-          setProgressTask(null)
-          setOpen(false)
-        }
-        toast.success(t(($) => $['export.canceled'], { ns: 'appLog' }))
-      },
-    }),
-  )
-
-  const handleOpenChange = (next: boolean) => {
-    if (!next && submitting) return
-    if (next) {
-      setProgressTask(null)
-      setSubmitting(false)
-      cancelMutation.reset()
-      onOpen()
-    } else {
-      setProgressTask(null)
-    }
-    setOpen(next)
-  }
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog
+      open={state.open}
+      onOpenChange={(next) => {
+        if (state.handleOpenChange(next) && next) onOpen?.()
+      }}
+      onOpenChangeComplete={state.handleOpenChangeComplete}
+    >
       <DialogTrigger render={<Button variant="secondary" disabled={planState === 'pending'} />}>
         <span className="i-ri-download-2-line size-4" aria-hidden />
         {title}
@@ -461,43 +329,10 @@ export function LogExportDialog<
               <UpgradeBtn isShort className="shrink-0" loc="logs-export" />
             </DialogFooter>
           </>
-        ) : open && progressTask ? (
-          <LogExportProgressContent
-            appName={appName}
-            byTaskId={exportsApi.byTaskId}
-            params={{ ...params, task_id: progressTask.task_id }}
-            initialTask={progressTask}
-            fileUrl={fileUrlForTask(progressTask.task_id)}
-            cancellation={{
-              pending:
-                cancelMutation.variables?.params.task_id === progressTask.task_id &&
-                cancelMutation.isPending,
-              error:
-                cancelMutation.variables?.params.task_id === progressTask.task_id &&
-                cancelMutation.isError
-                  ? cancelMutation.error
-                  : null,
-              onCancel: () =>
-                cancelMutation.mutate({ params: { ...params, task_id: progressTask.task_id } }),
-            }}
-          />
-        ) : open && planState === 'unrestricted' ? (
-          <LogExportFiltersContent
-            appName={appName}
-            timezone={timezone}
-            exportsApi={exportsApi}
-            params={params}
-            query={query}
-            previewDescription={previewDescription}
-            mapCounts={mapCounts}
-            mapLastExport={(task, onViewProgress) =>
-              mapLastExport(task, fileUrlForTask(task.task_id), onViewProgress)
-            }
-            buildCreateBody={buildCreateBody}
-            renderFields={renderFields}
-            onSubmittingChange={setSubmitting}
-            onOpenProgress={setProgressTask}
-          />
+        ) : state.progressTask ? (
+          progress
+        ) : planState === 'unrestricted' ? (
+          filters
         ) : null}
       </DialogContent>
     </Dialog>

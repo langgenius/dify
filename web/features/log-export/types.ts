@@ -1,37 +1,22 @@
-import type { ProcedureUtils } from '@orpc/tanstack-query'
-import type { ConsoleClientContext } from '@/service/console'
-import { API_PREFIX } from '@/config'
-import { basePath } from '@/utils/var'
+import type {
+  LogExportEmailState,
+  LogExportProgressResponse,
+  LogExportStatus,
+} from '@dify/contracts/api/console/apps/types.gen'
 
 export type LogExportKind = 'conversation' | 'workflow' | 'agent'
-export type LogExportStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'canceled'
-type LogExportStage = 'preparing' | 'writing' | 'uploading'
-export type LogExportEmailState = 'off' | 'waiting' | 'queued'
 
-type LogExportTaskProgress = {
-  stage: LogExportStage
-  rows_written: number
-}
-
-type LogExportCreatedTask = {
-  task_id: string
-  status: 'pending'
-  estimated_rows?: number | null
-}
+export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
 
 export type LogExportTaskStatus = {
   task_id: string
   status: LogExportStatus
-  progress?: LogExportTaskProgress | null
+  progress?: LogExportProgressResponse | null
   estimated_rows?: number | null
   email_notification?: LogExportEmailState | null
 }
 
-export type LogExportLatestTask = {
-  task_id: string
-  status: LogExportStatus
-  progress?: LogExportTaskProgress | null
-  estimated_rows?: number | null
+export type LogExportLatestTask = Omit<LogExportTaskStatus, 'email_notification'> & {
   expires_at?: string | null
 }
 
@@ -43,7 +28,7 @@ export type LogExportCounts = {
 
 export type LastLogExportDetails = {
   status: LogExportStatus
-  fileUrl: string
+  fileUrl?: string
   expiresAt?: string | null
   start?: string | null
   end?: string | null
@@ -54,86 +39,15 @@ export type LastLogExportDetails = {
   onViewProgress?: () => void
 }
 
-export type LogExportStatusApi<TParams extends Record<string, string>, TError = Error> = {
-  get: ProcedureUtils<
-    ConsoleClientContext,
-    { params: TParams & { task_id: string } },
-    LogExportTaskStatus,
-    TError
-  >
-  put: ProcedureUtils<
-    ConsoleClientContext,
-    { params: TParams & { task_id: string }; body: { enabled: boolean } },
-    { email_notification: LogExportEmailState },
-    TError
-  >
-  cancel: {
-    post: ProcedureUtils<
-      ConsoleClientContext,
-      { params: TParams & { task_id: string } },
-      LogExportTaskStatus,
-      TError
-    >
-  }
+export type LogExportCancellation = {
+  pending: boolean
+  error: unknown
+  onCancel: () => void
 }
 
-export type LogExportApiNamespace<
-  TParams extends Record<string, string>,
-  TPreviewQuery,
-  TPreviewData,
-  TLatestTask extends LogExportLatestTask,
-  TCreateBody,
-  TLatestError = Error,
-  TPreviewError = Error,
-  TCreateError = Error,
-  TStatusError = Error,
-> = {
-  latest: {
-    get: ProcedureUtils<
-      ConsoleClientContext,
-      { params: TParams },
-      { task: TLatestTask | null },
-      TLatestError
-    >
-  }
-  preview: {
-    get: ProcedureUtils<
-      ConsoleClientContext,
-      { params: TParams; query?: TPreviewQuery },
-      TPreviewData,
-      TPreviewError
-    >
-  }
-  post: ProcedureUtils<
-    ConsoleClientContext,
-    { params: TParams; body: TCreateBody },
-    LogExportCreatedTask,
-    TCreateError
-  >
-  byTaskId: LogExportStatusApi<TParams, TStatusError>
-}
-
-export function isLogExportActive(status: LogExportStatus | undefined) {
-  return status === 'pending' || status === 'processing'
-}
-
-export function logExportDownloadHref({
-  workspaceId,
-  kind,
-  appId,
-  taskId,
-}: {
-  workspaceId?: string
-  kind: LogExportKind
-  appId: string
-  taskId: string
-}) {
-  if (workspaceId) return `${basePath}/log-exports/${workspaceId}/${kind}/${appId}/${taskId}`
-  return kind === 'agent'
-    ? `${API_PREFIX}/agent/${appId}/log-exports/${taskId}/file`
-    : `${API_PREFIX}/apps/${appId}/${kind}-log-exports/${taskId}/file`
-}
-
-export function toIntlLocale(locale: string) {
-  return locale.replace('_', '-')
+export type LogExportEmailNotification = {
+  state: LogExportEmailState
+  pending: boolean
+  updateError: unknown
+  onChange: (enabled: boolean) => void
 }

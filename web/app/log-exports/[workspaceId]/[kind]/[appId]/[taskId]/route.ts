@@ -1,22 +1,22 @@
+import type { LogExportDownloadErrorCode } from '@/features/log-export/download-error'
 import { validate as isUuid } from 'uuid'
+import { LOG_EXPORT_DOWNLOAD_ERROR_PARAM } from '@/features/log-export/download-error'
 import { resolveServerConsoleApiUrl } from '@/service/console/server'
 import { basePath } from '@/utils/var'
 
 const noStore = { 'Cache-Control': 'no-store' }
 const authRetryParam = 'auth_retry'
 
-type DownloadErrorCode = 'expired' | 'forbidden' | 'not_ready' | 'failed'
-
 function logsPagePath(
   kind: 'conversation' | 'workflow' | 'agent',
   app: string,
-  error?: DownloadErrorCode,
+  error?: LogExportDownloadErrorCode,
 ) {
   const path = kind === 'agent' ? `${basePath}/agents/${app}/logs` : `${basePath}/app/${app}/logs`
-  return error ? `${path}?export_download_error=${error}` : path
+  return error ? `${path}?${LOG_EXPORT_DOWNLOAD_ERROR_PARAM}=${error}` : path
 }
 
-function downloadErrorForStatus(status: number): DownloadErrorCode {
+function downloadErrorForStatus(status: number): LogExportDownloadErrorCode {
   if (status === 404) return 'expired'
   if (status === 409) return 'not_ready'
   if (status === 403) return 'forbidden'

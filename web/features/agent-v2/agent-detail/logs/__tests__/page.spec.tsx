@@ -11,6 +11,7 @@ import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/hooks/use-timestamp', () => ({
+  getIntlLocale: (locale: string) => locale.replace('_', '-'),
   default: () => ({
     formatTime: (value: number) => `formatted-${value}`,
   }),
@@ -210,9 +212,13 @@ const renderPage = () => {
   seedAccountProfileQuery(queryClient, { timezone: 'UTC' })
   queryClient.setQueryDefaults(consoleQuery.account.profile.get.queryKey(), { staleTime: Infinity })
 
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+
   render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <AgentLogsPage agentId="agent-1" />
+      <UrlState>
+        <AgentLogsPage agentId="agent-1" />
+      </UrlState>
     </QueryClientTestProvider>,
   )
 

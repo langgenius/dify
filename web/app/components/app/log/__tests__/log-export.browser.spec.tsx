@@ -326,7 +326,7 @@ it('previews CSV rows and submits a Completion export with the list identities',
   await expect
     .element(progressDownload)
     .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`)
-  await expect.element(progressDownload).toHaveAttribute('download', '')
+  await expect.element(progressDownload).not.toHaveAttribute('download')
   expect(conversationLogExports.post.mock.calls.map(([{ body }]) => body)).toEqual([
     expect.objectContaining({
       estimated_rows: 4,

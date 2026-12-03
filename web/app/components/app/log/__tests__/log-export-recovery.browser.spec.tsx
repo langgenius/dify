@@ -2,7 +2,8 @@ import type {
   ConversationLogExportLatestTaskResponse,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
-import { page } from 'vite-plus/test/browser'
+import { focusManager } from '@tanstack/react-query'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -138,11 +139,14 @@ const fake = setupFakeApi(() => {
   }
 })
 
-async function renderLogs({ timezone = 'UTC' }: { timezone?: string } = {}) {
+async function renderLogs({
+  timezone = 'UTC',
+  isEmailSetup = false,
+}: { timezone?: string; isEmailSetup?: boolean } = {}) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { timezone },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY' },
+    systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: isEmailSetup },
   })
   const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
   const screen = await render(
@@ -180,7 +184,7 @@ it('keeps the previous export and Download link available while editing the form
     .toBeVisible()
   const nextPoll = hold(conversationLogExports.latest.get)
   await expect.element(submit).toBeDisabled()
-  await expect.element(lastExport.getByText('appLog.archives.downloadHint.preparing')).toBeVisible()
+  await expect.element(lastExport.getByText('appLog.export.progressPreparing')).toBeVisible()
   await expect.element(lastExport.getByRole('status')).not.toBeInTheDocument()
   await expect.element(lastExport.getByText(/^Expires /)).not.toBeInTheDocument()
 
@@ -263,9 +267,7 @@ it.each(['response-lost', 'active-export'] as const)(
       })
     })
     await submit.click()
-    await expect
-      .element(lastExport.getByText('appLog.archives.downloadHint.preparing'))
-      .toBeVisible()
+    await expect.element(lastExport.getByText('appLog.export.progressPreparing')).toBeVisible()
     const nextPoll = hold(conversationLogExports.latest.get)
     await expect.element(submit).toBeDisabled()
     await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
@@ -326,17 +328,45 @@ it('lets the user retry when checking the latest export status fails', async () 
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
 })
 
+it('waits for status refresh instead of showing stale active progress on reopen', async () => {
+  latestTask = createLatestTask({ status: 'processing' })
+  const { trigger, dialog, lastExport } = await renderLogs()
+  const { conversationLogExports } = fake.console.apps.byAppId
+
+  await trigger.click()
+  const viewProgress = lastExport.getByRole('button', { name: 'appLog.export.viewProgress' })
+  await expect.element(viewProgress).toBeVisible()
+  await dialog.getByRole('button', { name: 'common.operation.close' }).last().click()
+  await expect.element(dialog).not.toBeInTheDocument()
+
+  latestTask = createLatestTask({ status: 'ready' })
+  const refreshHold = hold(conversationLogExports.latest.get)
+  await trigger.click()
+  await refreshHold.arrived
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('appLog.export.loading')
+  await expect.element(viewProgress).not.toBeInTheDocument()
+
+  refreshHold.release()
+  await expect
+    .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
+    .toBeVisible()
+  await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
+})
+
 it('does not disable the open form or refetch latest on window focus', async () => {
+  onTestFinished(() => focusManager.setFocused(undefined))
   const { trigger, dialog } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
   await trigger.click()
   const period = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
-  ;(period.element() as HTMLElement).focus()
+  await period.click()
+  await userEvent.keyboard('{Escape}')
   await expect.element(period).toHaveFocus()
 
   const callsBefore = conversationLogExports.latest.get.mock.calls.length
-  window.dispatchEvent(new Event('focus'))
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
   await expect.element(period).toBeEnabled()
   await expect.element(period).toHaveFocus()
   expect(conversationLogExports.latest.get).toHaveBeenCalledTimes(callsBefore)
@@ -387,4 +417,30 @@ it('can export the same filters again after a CSV is ready', async () => {
       'href',
       `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${secondTaskId}`,
     )
+})
+
+it('keeps Download available when a follow-up email status poll fails after ready', async () => {
+  const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
+  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
+  byTaskId.get
+    .mockImplementationOnce(({ params }) => ({
+      task_id: params.task_id,
+      status: 'ready',
+      estimated_rows: 4,
+      email_notification: 'waiting',
+    }))
+    .mockImplementation(() => {
+      throw apiError({ status: 500, message: 'Internal error' })
+    })
+
+  await trigger.click()
+  await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
+  const progress = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
+  const progressDownload = progress.getByRole('link', { name: 'common.operation.download' })
+  await expect.element(progressDownload).toBeVisible()
+  await expect.element(progress.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
+  await expect.element(progressDownload).toBeVisible()
+  await expect
+    .element(progress.getByRole('button', { name: 'common.operation.retry' }))
+    .toBeVisible()
 })
