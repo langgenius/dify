@@ -8,7 +8,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInputClear } from '@/app/components/base/search-input'
@@ -38,7 +38,7 @@ export function WorkflowAgentSelectorContent({
 }: WorkflowAgentSelectorContentProps) {
   const { t } = useTranslation(['agentRoster', 'workflow', 'common'])
   const appId = useAtomValue(editorAppIdAtom)
-  const [selectedSource, setSource] = useState<AgentSource>('all')
+  const [selectedSource, setSelectedSource] = useState<AgentSource>('all')
   const [search, setSearch] = useState('')
   const [hasSearched, setHasSearched] = useState(false)
   const { inputProps, canClear, clearProps } = useSearchInput({
@@ -56,12 +56,15 @@ export function WorkflowAgentSelectorContent({
       enabled: selectedTagIds.length > 0,
     }),
   )
-  const tagIds = useMemo(() => {
-    if (!tagCatalog.isSuccess || tagCatalog.isFetching) return selectedTagIds
+  let tagIds = selectedTagIds
+  if (selectedTagIds.length > 0 && tagCatalog.isSuccess && !tagCatalog.isFetching) {
     const available = new Set(tagCatalog.data.map((tag) => tag.id))
     const validTagIds = selectedTagIds.filter((id) => available.has(id))
-    return validTagIds.length === selectedTagIds.length ? selectedTagIds : validTagIds
-  }, [selectedTagIds, tagCatalog.data, tagCatalog.isFetching, tagCatalog.isSuccess])
+    if (validTagIds.length !== selectedTagIds.length) {
+      tagIds = validTagIds
+      setSelectedTagIds(validTagIds)
+    }
+  }
   const tagPortalRef = useRef<HTMLDivElement>(null)
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
@@ -225,7 +228,8 @@ export function WorkflowAgentSelectorContent({
         <Tabs
           value={source}
           onValueChange={(value) => {
-            if (value === 'all' || value === 'dify' || value === 'external') setSource(value)
+            if (value === 'all' || value === 'dify' || value === 'external')
+              setSelectedSource(value)
           }}
         >
           <TabsList
