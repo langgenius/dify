@@ -289,6 +289,8 @@ def _log_api_rejection(error: WeChatClientException, operation: str) -> None:
         logger,
         IMProvider.WE_COM,
         operation,
+        reason="WeCom API rejected the request.",
+        error=error,
         provider_error_code=code if type(code) is int else None,
         http_status=upstream.status_code if isinstance(upstream, (RequestsResponse, httpx.Response)) else None,
     )
@@ -302,10 +304,19 @@ def _try_get_access_token(token_provider: AccessTokenProvider) -> str | None:
         _log_api_rejection(error, "get_access_token")
         return None
     except httpx.HTTPStatusError as error:
-        log_provider_failure(logger, IMProvider.WE_COM, "get_access_token", http_status=error.response.status_code)
+        log_provider_failure(
+            logger,
+            IMProvider.WE_COM,
+            "get_access_token",
+            reason="WeCom token endpoint returned an HTTP error.",
+            error=error,
+            http_status=error.response.status_code,
+        )
         return None
-    except (httpx.RequestError, RequestsRequestError, JSONDecodeError, ValidationError):
-        log_provider_failure(logger, IMProvider.WE_COM, "get_access_token")
+    except (httpx.RequestError, RequestsRequestError, JSONDecodeError, ValidationError) as error:
+        log_provider_failure(
+            logger, IMProvider.WE_COM, "get_access_token", reason="WeCom token acquisition failed.", error=error
+        )
         return None
 
 
@@ -329,8 +340,10 @@ class _WeComDirectory(IMDirectory):
         except WeChatClientException as error:
             _log_api_rejection(error, "read_directory")
             return DirectoryReadFailure(_DIRECTORY_READ_FAILED)
-        except (RequestsRequestError, ValidationError, _DirectoryBoundaryError, AvatarReadError):
-            log_provider_failure(logger, IMProvider.WE_COM, "read_directory")
+        except (RequestsRequestError, ValidationError, _DirectoryBoundaryError, AvatarReadError) as error:
+            log_provider_failure(
+                logger, IMProvider.WE_COM, "read_directory", reason=_DIRECTORY_READ_FAILED, error=error
+            )
             return DirectoryReadFailure(_DIRECTORY_READ_FAILED)
 
     def _read_complete_directory(self, access_token: str) -> Directory:
@@ -417,14 +430,16 @@ class _WeComMessaging(IMMessaging):
         except WeChatClientException as error:
             _log_api_rejection(error, "send_text")
             return failure
-        except (RequestsRequestError, ValidationError):
-            log_provider_failure(logger, IMProvider.WE_COM, "send_text")
+        except (RequestsRequestError, ValidationError) as error:
+            log_provider_failure(logger, IMProvider.WE_COM, "send_text", reason=failure.reason, error=error)
             return failure
         if not response.msgid.strip() or any(
             _optional_non_blank(invalid_target) is not None
             for invalid_target in (response.invaliduser, response.invalidparty, response.invalidtag)
         ):
-            log_provider_failure(logger, IMProvider.WE_COM, "send_text")
+            log_provider_failure(
+                logger, IMProvider.WE_COM, "send_text", reason="WeCom returned an incomplete message acceptance."
+            )
             return failure
         return MessageAccepted(
             MessageLocator(

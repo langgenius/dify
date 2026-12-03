@@ -959,6 +959,8 @@ def test_text_send_requires_typed_exact_provider_acceptance(
 
     stage = "send_to_conversation" if expected_send_count else "create_conversation"
     assert caplog.text.count(f"operation=send_text.{stage} provider_error_code=None http_status=None") == 1
+    assert "Stack (most recent call last)" in caplog.text
+    assert result.reason in caplog.text
 
 
 def test_card_assessment_accepts_complete_adaptive_card_intent_without_provider_io(mocker: MockerFixture) -> None:

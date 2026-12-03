@@ -100,9 +100,6 @@ from core.human_input_v2.resolved_form import (
 )
 
 logger = logging.getLogger(__name__)
-# The Web SDK can log raw response bodies, including on JSON decoding errors.
-_WEB_SDK_LOGGER = logging.Logger(f"{__name__}.web_sdk", level=logging.CRITICAL + 1)
-_SDK_NON_JSON_ERROR_PREFIX = "Received a response in a non-JSON format: "
 
 
 def _log_safe_error(message: str, *, extra: Mapping[str, JsonValue] | None = None) -> None:
@@ -740,20 +737,24 @@ class _SlackDirectory(IMDirectory):
                     response = self._client.users_list(limit=self._PAGE_SIZE, cursor=cursor)
                 members = response.get("members") if isinstance(response.data, Mapping) else None
                 if not isinstance(members, Sequence) or isinstance(members, (str, bytes, bytearray)):
-                    _log_api_failure("read_directory", response)
-                    return DirectoryReadFailure("Slack returned an incomplete directory response.")
+                    failure = DirectoryReadFailure("Slack returned an incomplete directory response.")
+                    _log_api_failure("read_directory", failure.reason, response=response)
+                    return failure
                 try:
                     page_entries = self._directory_entries(members)
-                except ValidationError:
-                    _log_api_failure("read_directory", response)
-                    return DirectoryReadFailure("Slack returned an invalid directory entry.")
+                except ValidationError as error:
+                    failure = DirectoryReadFailure("Slack returned an invalid directory entry.")
+                    _log_api_failure("read_directory", failure.reason, response=response, error=error)
+                    return failure
                 if page_entries is None:
-                    _log_api_failure("read_directory", response)
-                    return DirectoryReadFailure("Slack returned an invalid directory entry.")
+                    failure = DirectoryReadFailure("Slack returned an invalid directory entry.")
+                    _log_api_failure("read_directory", failure.reason, response=response)
+                    return failure
                 pagination = self._pagination(response.get("response_metadata"))
                 if pagination is None or pagination.next_cursor in seen_cursors:
-                    _log_api_failure("read_directory", response)
-                    return DirectoryReadFailure("Slack returned invalid directory pagination.")
+                    failure = DirectoryReadFailure("Slack returned invalid directory pagination.")
+                    _log_api_failure("read_directory", failure.reason, response=response)
+                    return failure
                 next_cursor = pagination.next_cursor
                 entries.extend(page_entries)
                 if next_cursor is None:
@@ -761,8 +762,9 @@ class _SlackDirectory(IMDirectory):
                 seen_cursors.add(next_cursor)
                 cursor = next_cursor
         except (SlackClientError, AvatarReadError) as error:
-            _log_api_failure("read_directory", error.response if isinstance(error, SlackApiError) else None)
-            return DirectoryReadFailure("Slack directory could not be read completely.")
+            failure = DirectoryReadFailure("Slack directory could not be read completely.")
+            _log_api_failure("read_directory", failure.reason, error=error)
+            return failure
 
     @staticmethod
     def _directory_entries(members: Sequence[JsonValue]) -> tuple[DirectoryEntry, ...] | None:
@@ -803,17 +805,20 @@ class _SlackDirectory(IMDirectory):
         return _SlackDirectoryPagination(next_cursor or None)
 
 
-def _log_api_failure(operation: str, response: SlackResponse | None) -> None:
-    """Log a Slack directory or send failure with any available response diagnostics."""
-    code = _slack_error_code(response) if response is not None else None
-    # On JSON decode failure the SDK substitutes its own message containing the raw body.
-    if code is not None and code.startswith(_SDK_NON_JSON_ERROR_PREFIX):
-        code = None
+def _log_api_failure(
+    operation: str, reason: str, *, response: SlackResponse | None = None, error: Exception | None = None
+) -> None:
+    """Log the failure with the exact error code supplied by the Slack SDK."""
+    if isinstance(error, SlackApiError):
+        response = error.response
+        reason = "Slack API rejected the request."
     log_provider_failure(
         logger,
         IMProvider.SLACK,
         operation,
-        provider_error_code=code,
+        reason=reason,
+        error=error,
+        provider_error_code=_slack_error_code(response) if response is not None else None,
         http_status=response.status_code if response is not None else None,
     )
 
@@ -842,8 +847,9 @@ class _SlackMessaging(IMMessaging):
                     channel=str(provider_user_id), text=f"{subject}\n\n{body}", blocks=blocks
                 )
         except SlackClientError as error:
-            _log_api_failure("send_text", error.response if isinstance(error, SlackApiError) else None)
-            return MessageSendingError("Slack message acceptance could not be confirmed.")
+            failure = MessageSendingError("Slack message acceptance could not be confirmed.")
+            _log_api_failure("send_text", failure.reason, error=error)
+            return failure
         return _accepted_message(response, operation="send_text")
 
 
@@ -887,8 +893,9 @@ class _SlackDynamicCardMessaging(IMDynamicCardMessaging):
                 blocks=blocks,
             )
         except SlackClientError as error:
-            _log_api_failure("send_card", error.response if isinstance(error, SlackApiError) else None)
-            return MessageSendingError("Slack card acceptance could not be confirmed.")
+            failure = MessageSendingError("Slack card acceptance could not be confirmed.")
+            _log_api_failure("send_card", failure.reason, error=error)
+            return failure
         return _accepted_message(response, operation="send_card")
 
     @override
@@ -1167,7 +1174,7 @@ class SlackIMProviderAdapter:
         if not isinstance(credentials, SlackCredentials):
             raise TypeError("Slack adapter requires resolved Slack credentials")
         self._credentials = credentials
-        self._client = WebClient(token=credentials.bot_token, retry_handlers=[], logger=_WEB_SDK_LOGGER)
+        self._client = WebClient(token=credentials.bot_token, retry_handlers=[])
         self._directory = _SlackDirectory(self._client)
         self._messaging = _SlackMessaging(self._client)
         self._dynamic_card_messaging = _SlackDynamicCardMessaging(self._client, _SlackCardCodec())
@@ -1278,8 +1285,9 @@ def _optional_non_empty_string(value: JsonValue) -> str | None:
 def _accepted_message(response: SlackResponse, *, operation: str) -> MessageSendingResult:
     """Decode an accepted message locator or log the missing acceptance evidence."""
     if not isinstance(response.data, Mapping) or response.get("ok") is not True:
-        _log_api_failure(operation, response)
-        return MessageSendingError("Slack message acceptance could not be confirmed.")
+        failure = MessageSendingError("Slack message acceptance could not be confirmed.")
+        _log_api_failure(operation, failure.reason, response=response)
+        return failure
     channel_id = response.get("channel")
     message_ts = response.get("ts")
     if (
@@ -1288,8 +1296,9 @@ def _accepted_message(response: SlackResponse, *, operation: str) -> MessageSend
         or not isinstance(message_ts, str)
         or _SlackLocatorPayload._TIMESTAMP_PATTERN.fullmatch(message_ts) is None
     ):
-        _log_api_failure(operation, response)
-        return MessageSendingError("Slack returned no exact message reference.")
+        failure = MessageSendingError("Slack returned no exact message reference.")
+        _log_api_failure(operation, failure.reason, response=response)
+        return failure
     return MessageAccepted(
         MessageLocator(
             _SlackLocatorPayload(

@@ -491,6 +491,9 @@ def test_public_messaging_logs_safe_send_rejection_without_replay(
     assert result == MessageSendingError("DingTalk message acceptance could not be confirmed.")
     assert len(provider.calls) == 1
     assert len(robot.calls) == 1
+    assert "Traceback (most recent call last)" in caplog.text
+    assert "TeaException" in caplog.text
+    assert "DingTalk SDK request failed." in caplog.text
     assert "im_provider=ding_talk" in caplog.text
     assert "operation=send_text" in caplog.text
     assert f"provider_error_code={logged_code!r}" in caplog.text

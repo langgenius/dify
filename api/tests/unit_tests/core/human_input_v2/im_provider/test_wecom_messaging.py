@@ -233,6 +233,9 @@ def test_messaging_logs_safe_send_rejection_without_replay(
     assert result == MessageSendingError("WeCom message acceptance could not be confirmed.")
     assert token_client.fetch_calls == 1
     assert len(messaging_client.message.calls) == 1
+    assert "Traceback (most recent call last)" in caplog.text
+    assert "WeChatClientException" in caplog.text
+    assert "WeCom API rejected the request." in caplog.text
     assert "im_provider=we_com" in caplog.text
     assert "operation=send_text" in caplog.text
     assert f"provider_error_code={logged_code}" in caplog.text

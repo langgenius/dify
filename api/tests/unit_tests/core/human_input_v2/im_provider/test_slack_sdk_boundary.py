@@ -279,28 +279,38 @@ def test_real_web_client_logs_safe_send_rejection_without_replay(
 
     assert result == MessageSendingError(f"Slack {kind} acceptance could not be confirmed.")
     assert len(state.requests_for("chat.postMessage")) == 1
-    assert "im_provider=slack" in caplog.text
-    assert f"operation={operation}" in caplog.text
-    assert f"provider_error_code={logged_code!r}" in caplog.text
-    assert f"http_status={http_status}" in caplog.text
-    assert "private" not in caplog.text
-    assert "xoxb-sanitized-placeholder" not in caplog.text
+    assert any(record.name.startswith("slack_sdk.") and record.levelno == logging.DEBUG for record in caplog.records)
+    record = next(record for record in caplog.records if record.name == slack_adapter_module.__name__)
+    log_text = logging.Formatter().format(record)
+    assert "im_provider=slack" in log_text
+    assert f"operation={operation}" in log_text
+    assert f"provider_error_code={logged_code!r}" in log_text
+    assert f"http_status={http_status}" in log_text
+    assert "Slack API rejected the request." in log_text
+    assert "Traceback (most recent call last)" in log_text
+    assert "SlackApiError" in log_text
+    assert "private" not in log_text
+    assert "xoxb-sanitized-placeholder" not in log_text
 
 
-def test_real_web_client_logs_only_status_for_non_json_send_rejection(
+def test_real_web_client_preserves_sdk_error_for_non_json_send_rejection(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    slack_api_server.state.enqueue("chat.postMessage", b"<html>private provider response</html>", status=502)
+    slack_api_server.state.enqueue("chat.postMessage", b"<html>Bad gateway</html>", status=502)
     adapter, _ = _adapter(monkeypatch, slack_api_server)
 
     result = adapter.messaging.send_text(ProviderUserId("private-recipient"), "private request body")
 
     assert result == MessageSendingError("Slack message acceptance could not be confirmed.")
     assert len(slack_api_server.state.requests_for("chat.postMessage")) == 1
-    assert "provider_error_code=None http_status=502" in caplog.text
-    assert "private" not in caplog.text
+    record = next(record for record in caplog.records if record.name == slack_adapter_module.__name__)
+    assert (
+        "provider_error_code='Received a response in a non-JSON format: <html>Bad gateway</html>' http_status=502"
+        in record.getMessage()
+    )
+    assert "Traceback (most recent call last)" in logging.Formatter().format(record)
 
 
 @pytest.mark.parametrize(

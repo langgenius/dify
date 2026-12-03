@@ -579,6 +579,8 @@ class _MSTeamsDirectory(IMDirectory):
                 logger,
                 IMProvider.MS_TEAMS,
                 "get_access_token",
+                reason="Microsoft Graph token acquisition failed.",
+                error=error,
                 http_status=error.status_code if isinstance(error, ClientAuthenticationError) else None,
             )
             return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
@@ -586,9 +588,22 @@ class _MSTeamsDirectory(IMDirectory):
         try:
             return self._read_all_pages(access_token)
         except httpx.HTTPStatusError as error:
-            log_provider_failure(logger, IMProvider.MS_TEAMS, "read_directory", http_status=error.response.status_code)
-        except (AvatarReadError, httpx.RequestError):
-            log_provider_failure(logger, IMProvider.MS_TEAMS, "read_directory")
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                "read_directory",
+                reason="Microsoft Graph directory HTTP request failed.",
+                error=error,
+                http_status=error.response.status_code,
+            )
+        except (AvatarReadError, httpx.RequestError) as error:
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                "read_directory",
+                reason="Microsoft Teams directory could not be read completely.",
+                error=error,
+            )
         return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
 
     def _read_all_pages(self, access_token: str) -> Directory | DirectoryReadFailure:
@@ -612,8 +627,15 @@ class _MSTeamsDirectory(IMDirectory):
             response.raise_for_status()
             try:
                 page = _GraphUsersPage.model_validate(response.json())
-            except (json.JSONDecodeError, ValidationError):
-                log_provider_failure(logger, IMProvider.MS_TEAMS, "read_directory", http_status=response.status_code)
+            except (json.JSONDecodeError, ValidationError) as error:
+                log_provider_failure(
+                    logger,
+                    IMProvider.MS_TEAMS,
+                    "read_directory",
+                    reason="Microsoft Graph returned an invalid directory page.",
+                    error=error,
+                    http_status=response.status_code,
+                )
                 return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
             avatars = read_avatars(
                 [f"{_GRAPH_USERS_URL}/{quote(user.id, safe='')}/photo/$value" for user in page.users],
@@ -633,11 +655,24 @@ class _MSTeamsDirectory(IMDirectory):
                 return Directory(tuple(entries))
             try:
                 trusted_next_page = _trusted_graph_users_url(next_url)
-            except ValueError:
-                log_provider_failure(logger, IMProvider.MS_TEAMS, "read_directory", http_status=response.status_code)
+            except ValueError as error:
+                log_provider_failure(
+                    logger,
+                    IMProvider.MS_TEAMS,
+                    "read_directory",
+                    reason="Microsoft Graph returned a malformed pagination URL.",
+                    error=error,
+                    http_status=response.status_code,
+                )
                 return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
             if not trusted_next_page or next_url in seen_urls:
-                log_provider_failure(logger, IMProvider.MS_TEAMS, "read_directory", http_status=response.status_code)
+                log_provider_failure(
+                    logger,
+                    IMProvider.MS_TEAMS,
+                    "read_directory",
+                    reason="Microsoft Graph returned an untrusted or repeated pagination URL.",
+                    http_status=response.status_code,
+                )
                 return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
             seen_urls.add(next_url)
 
@@ -691,16 +726,18 @@ class _MSTeamsMessaging(IMMessaging):
                 or not _non_empty_string(conversation.id)
                 or not _trusted_teams_service_url(conversation.service_url or _PUBLIC_TEAMS_SERVICE_URL)
             ):
-                log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}")
-                return MessageSendingError("Microsoft Teams returned no usable personal conversation reference.")
+                rejection = MessageSendingError("Microsoft Teams returned no usable personal conversation reference.")
+                log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}", reason=rejection.reason)
+                return rejection
             conversation_id = conversation.id
             service_url = conversation.service_url or _PUBLIC_TEAMS_SERVICE_URL
             stage = "send_to_conversation"
             message_client = _mutation_connector(self._credentials, service_url)
             response = message_client.conversations.send_to_conversation(conversation_id, activity)
             if not isinstance(response, ResourceResponse) or not _non_empty_string(response.id):
-                log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}")
-                return MessageSendingError("Microsoft Teams returned no exact message reference.")
+                rejection = MessageSendingError("Microsoft Teams returned no exact message reference.")
+                log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}", reason=rejection.reason)
+                return rejection
             activity_id = response.id
             return MessageAccepted(
                 MessageLocator(
@@ -721,6 +758,8 @@ class _MSTeamsMessaging(IMMessaging):
                 logger,
                 IMProvider.MS_TEAMS,
                 f"{operation}.{stage}",
+                reason="Bot Framework Connector rejected the request.",
+                error=error,
                 provider_error_code=detail.code if isinstance(detail, BotFrameworkError) else None,
                 http_status=response.status_code if isinstance(response, RequestsResponse) else None,
             )
@@ -728,10 +767,22 @@ class _MSTeamsMessaging(IMMessaging):
         except PermissionError as error:
             if not str(error).startswith(_BOT_TOKEN_REJECTION_PREFIX):
                 raise
-            log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}")
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                f"{operation}.{stage}",
+                reason="Bot Framework Connector credentials were rejected.",
+                error=error,
+            )
             return failure
-        except (ClientRequestError, RequestsRequestError, TokenExpiredError, DeserializationError):
-            log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}")
+        except (ClientRequestError, RequestsRequestError, TokenExpiredError, DeserializationError) as error:
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                f"{operation}.{stage}",
+                reason="Bot Framework Connector request failed.",
+                error=error,
+            )
             return failure
 
 

@@ -321,6 +321,8 @@ def _log_expected_sdk_failure(error: TeaException, operation: str) -> bool:
         logger,
         IMProvider.DING_TALK,
         operation,
+        reason="DingTalk SDK request failed.",
+        error=error,
         provider_error_code=code if isinstance(code, str) or type(code) is int else None,
         http_status=http_status if type(http_status) is int else None,
     )
@@ -335,8 +337,10 @@ def _try_get_access_token(token_provider: AccessTokenProvider) -> str | None:
         if not _log_expected_sdk_failure(error, "get_access_token"):
             raise
         return None
-    except (IMProviderError, RequestsRequestError):
-        log_provider_failure(logger, IMProvider.DING_TALK, "get_access_token")
+    except (IMProviderError, RequestsRequestError) as error:
+        log_provider_failure(
+            logger, IMProvider.DING_TALK, "get_access_token", reason="DingTalk token acquisition failed.", error=error
+        )
         return None
 
 
@@ -358,13 +362,24 @@ class _DingTalkDirectory(IMDirectory):
                 logger,
                 IMProvider.DING_TALK,
                 "read_directory",
+                reason="DingTalk rejected the directory request.",
+                error=error,
                 provider_error_code=error.provider_error_code,
                 http_status=error.http_status,
             )
         except urllib_error.HTTPError as error:
-            log_provider_failure(logger, IMProvider.DING_TALK, "read_directory", http_status=error.code)
-        except (_DirectoryHTTPError, IMProviderError, OSError, ValidationError, AvatarReadError):
-            log_provider_failure(logger, IMProvider.DING_TALK, "read_directory")
+            log_provider_failure(
+                logger,
+                IMProvider.DING_TALK,
+                "read_directory",
+                reason="DingTalk directory HTTP request failed.",
+                error=error,
+                http_status=error.code,
+            )
+        except (_DirectoryHTTPError, IMProviderError, OSError, ValidationError, AvatarReadError) as error:
+            log_provider_failure(
+                logger, IMProvider.DING_TALK, "read_directory", reason=_DIRECTORY_READ_FAILED, error=error
+            )
         return DirectoryReadFailure(_DIRECTORY_READ_FAILED)
 
     def _read_complete_directory(self, access_token: str) -> Directory:
@@ -456,15 +471,22 @@ class _DingTalkMessaging(IMMessaging):
             if not _log_expected_sdk_failure(error, "send_text"):
                 raise
             return failure
-        except RequestsRequestError:
-            log_provider_failure(logger, IMProvider.DING_TALK, "send_text")
+        except RequestsRequestError as error:
+            log_provider_failure(
+                logger, IMProvider.DING_TALK, "send_text", reason="DingTalk send request failed.", error=error
+            )
             return failure
         try:
             accepted_response = _MessageSendResponse.model_validate(response)
-        except ValidationError:
+        except ValidationError as error:
             http_status = response.status_code if isinstance(response, BatchSendOTOResponse) else None
             log_provider_failure(
-                logger, IMProvider.DING_TALK, "send_text", http_status=http_status if type(http_status) is int else None
+                logger,
+                IMProvider.DING_TALK,
+                "send_text",
+                reason="DingTalk returned an invalid message response.",
+                error=error,
+                http_status=http_status if type(http_status) is int else None,
             )
             return failure
         return MessageAccepted(

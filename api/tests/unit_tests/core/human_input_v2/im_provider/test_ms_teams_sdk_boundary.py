@@ -601,6 +601,9 @@ def test_real_connector_logs_safe_send_rejection_without_replay(
     assert len(state.requests_for("create")) == 1
     assert len(state.requests_for("send")) == (1 if stage == "send" else 0)
     provider_operation = "send_to_conversation" if stage == "send" else "create_conversation"
+    assert "Traceback (most recent call last)" in caplog.text
+    assert "ErrorResponseException" in caplog.text
+    assert "Bot Framework Connector rejected the request." in caplog.text
     assert "im_provider=ms_teams" in caplog.text
     assert f"operation={operation}.{provider_operation}" in caplog.text
     assert f"provider_error_code={logged_code!r}" in caplog.text
