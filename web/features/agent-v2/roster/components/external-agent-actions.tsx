@@ -53,8 +53,20 @@ export type ExternalAgentConfirmationRequest = ExternalAgentEditRequest & {
   kind: 'toggle' | 'delete'
 }
 
-type AgentInfo = Pick<ExternalAgentAssetResponse, 'name' | 'role' | 'description'> &
-  Pick<ExternalAgentListItem, 'icon'>
+type AgentInfoFields = Pick<ExternalAgentAssetResponse, 'name' | 'role' | 'description'>
+type AgentInfoChanges = ExternalAgentInfoPayload['changes']
+
+function getAgentInfoTextChanges(base: AgentInfoFields, fields: AgentInfoFields): AgentInfoChanges {
+  const changes: AgentInfoChanges = {}
+  const name = fields.name.trim()
+  const role = fields.role.trim()
+  if (name !== base.name.trim()) changes.name = name
+  if (role !== base.role.trim()) changes.role = role
+  // The textarea normalizes line endings when displaying the saved description.
+  if (fields.description !== base.description.replace(/\r\n?/g, '\n'))
+    changes.description = fields.description
+  return changes
+}
 
 function getPickerIcon(icon: ExternalAgentListItem['icon']): IconPickerInputValue | undefined {
   if (!icon) return undefined
@@ -80,23 +92,46 @@ function EditAgentInfo({
   asset: ExternalAgentAssetResponse
   pending: boolean
   error: unknown
-  onSubmit: (base: ExternalAgentAssetResponse, fields: AgentInfo) => void
+  onSubmit: (base: ExternalAgentAssetResponse, changes: AgentInfoChanges) => void
   onReload: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const [base] = useState(asset)
-  const [icon, setIcon] = useState(() => toExternalAgentListItem(base).icon)
+  const [{ base, initialIcon }] = useState(() => ({
+    base: asset,
+    initialIcon: toExternalAgentListItem(asset).icon,
+  }))
+  const [selectedIcon, setSelectedIcon] = useState<ExternalAgentListItem['icon']>()
+  const [hasTextChanges, setHasTextChanges] = useState(false)
+  const icon = selectedIcon ?? initialIcon
+  const iconChanges: AgentInfoChanges = {}
+  if (selectedIcon) {
+    for (const key of ['icon_type', 'icon', 'icon_background'] as const) {
+      const value = selectedIcon[key] ?? null
+      if (value !== base[key]) iconChanges[key] = value
+    }
+  }
+  const hasChanges = hasTextChanges || Object.keys(iconChanges).length > 0
+
   return (
-    <Form<Pick<AgentInfo, 'name' | 'role' | 'description'>>
+    <Form<AgentInfoFields>
       className="contents"
+      onChange={(event) => {
+        const fields = new FormData(event.currentTarget)
+        const readField = (key: keyof AgentInfoFields) => {
+          const value = fields.get(key)
+          return typeof value === 'string' ? value : ''
+        }
+        const changes = getAgentInfoTextChanges(base, {
+          name: readField('name'),
+          role: readField('role'),
+          description: readField('description'),
+        })
+        setHasTextChanges(Object.keys(changes).length > 0)
+      }}
       onFormSubmit={(fields) => {
-        if (!pending)
-          onSubmit(base, {
-            name: fields.name.trim(),
-            role: fields.role.trim(),
-            description: fields.description,
-            icon,
-          })
+        if (pending) return
+        const changes = { ...getAgentInfoTextChanges(base, fields), ...iconChanges }
+        if (Object.keys(changes).length > 0) onSubmit(base, changes)
       }}
     >
       <DialogBody className="space-y-4">
@@ -104,7 +139,7 @@ function EditAgentInfo({
           <IconPicker
             value={getPickerIcon(icon)}
             onValueChange={(selection) =>
-              setIcon(
+              setSelectedIcon(
                 selection.type === 'emoji'
                   ? {
                       icon_type: 'emoji',
@@ -193,7 +228,7 @@ function EditAgentInfo({
         <DialogClose disabled={pending} render={<Button variant="secondary" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
-        <Button type="submit" variant="primary" loading={pending}>
+        <Button type="submit" variant="primary" disabled={!hasChanges} loading={pending}>
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
       </DialogFooter>
@@ -211,7 +246,7 @@ function EditAgentInfoLoader({
   agentId: string
   pending: boolean
   error: unknown
-  onSubmit: (base: ExternalAgentAssetResponse, fields: AgentInfo) => void
+  onSubmit: (base: ExternalAgentAssetResponse, changes: AgentInfoChanges) => void
   onReset: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
@@ -301,14 +336,7 @@ export function ExternalAgentEditDialogContent({
         pending={pending}
         error={error}
         onReset={onReset}
-        onSubmit={(base, fields) => {
-          const changes: ExternalAgentInfoPayload['changes'] = {}
-          for (const key of ['name', 'role', 'description'] as const)
-            if (fields[key] !== base[key]) changes[key] = fields[key]
-          for (const key of ['icon_type', 'icon', 'icon_background'] as const) {
-            const value = fields.icon?.[key] ?? null
-            if (value !== base[key]) changes[key] = value
-          }
+        onSubmit={(base, changes) => {
           onSubmit({
             params: { agent_id: base.id },
             body: { expected_revision: base.metadata_revision, changes },
