@@ -729,7 +729,6 @@ const testAllowedInlineDisableRules = [
   ...allowedInlineDisableRules,
   'typescript/prefer-promise-reject-errors',
   'unicorn/error-message',
-  'vitest/valid-expect',
 ]
 
 const restrictedDisableHints: Record<string, string> = {
@@ -751,6 +750,10 @@ const restrictedDisableHints: Record<string, string> = {
     'Wrap async event handlers or return void explicitly instead of suppressing inline.',
   'typescript/ban-ts-comment':
     'Production code forbids @ts-expect-error/@ts-ignore; fix the underlying type or add a runtime type guard.',
+  'vitest/no-conditional-expect':
+    'Split conditional assertions into dedicated test cases, assert preconditions unconditionally before narrowing, or use expect(...).rejects / toThrow instead of try/catch expect blocks.',
+  'vitest/valid-expect':
+    'Attach a synchronous rejection handler (for example, void promise.catch(() => {})) before advancing timers or triggering cleanup, then directly await expect(promise).rejects.',
 }
 
 const productionBanTsCommentRule = [
