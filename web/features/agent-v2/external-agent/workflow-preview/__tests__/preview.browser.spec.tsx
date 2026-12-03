@@ -63,7 +63,13 @@ it('shows the external badge and updates the canvas agent through the change pic
     .toHaveAttribute('aria-selected', 'true')
   await expect.element(panel.getByRole('button', { name: /Run this step/i })).toBeEnabled()
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
-  await page.getByRole('button', { name: /Document Review Agent/ }).click()
+  const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
+  const replacement = picker.getByRole('button', { name: /Document Review Agent/ })
+  await expect.element(replacement).toBeVisible()
+  await expect
+    .element(picker.getByRole('checkbox', { name: /Also connect/ }))
+    .not.toBeInTheDocument()
+  await replacement.click()
   const changedPanel = page.getByRole('region', {
     name: 'Document Review Agent Node configuration panel',
     exact: true,
@@ -78,7 +84,7 @@ it('shows the external badge and updates the canvas agent through the change pic
     body: {
       target_agent_id: '44444444-4444-4444-8444-444444444444',
       expected_hash: 'saved-1',
-      include_matching: true,
+      include_matching: false,
     },
   })
   expect(draftApi.save.mock.invocationCallOrder[0]).toBeLessThan(
