@@ -149,12 +149,42 @@ const serviceRelativeRestrictedImports: RestrictedImportOptions = {
   ],
 }
 
+const distRestrictedImportPattern: RestrictedImportPattern = {
+  // Match `dist`, `dist/*`, `./**/dist`, `./**/dist/*`, `../**/dist`, `../**/dist/*`
+  // without blocking third-party package subpaths such as `reactflow/dist/style.css`.
+  group: ['dist', 'dist/**', './**/dist', './**/dist/**', '../**/dist', '../**/dist/**'],
+  message: 'Do not import local `dist` build artifacts directly.',
+}
+
+const nodeModulesRestrictedImportPattern: RestrictedImportPattern = {
+  group: ['**/node_modules', '**/node_modules/**'],
+  message: 'Do not import modules from `node_modules` by path.',
+}
+
+const defaultRestrictedImportPatterns: RestrictedImportPattern[] = [
+  distRestrictedImportPattern,
+  nodeModulesRestrictedImportPattern,
+]
+
+const cliRelativeRestrictedImports: RestrictedImportOptions = {
+  patterns: [
+    {
+      group: ['../**', './*/**', '..'],
+      message:
+        'Use the @/ (or @test/) alias for parent-directory or nested relative imports; keep ./ only for same-folder siblings.',
+    },
+  ],
+}
+
 const restrictImports = (...configs: readonly RestrictedImportOptions[]) =>
   [
     'error',
     {
       paths: configs.flatMap((config) => config.paths ?? []),
-      patterns: configs.flatMap((config) => config.patterns ?? []),
+      patterns: [
+        ...defaultRestrictedImportPatterns,
+        ...configs.flatMap((config) => config.patterns ?? []),
+      ],
     },
   ] satisfies RuleEntry
 
@@ -626,18 +656,32 @@ export const jsxA11yRules = {
   ],
 } satisfies NonNullable<OxlintConfig['rules']>
 
-const regexpRules = Object.fromEntries(
-  Object.entries(regexp.configs['flat/recommended'].rules).filter(([name]) =>
-    name.startsWith('regexp/'),
+const promotePresetWarnings = (rules: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(rules).flatMap(([name, entry]) => {
+      if (entry === undefined) return []
+      if (entry === 'warn') return [[name, 'error']]
+      if (Array.isArray(entry) && entry[0] === 'warn') return [[name, ['error', ...entry.slice(1)]]]
+      return [[name, entry]]
+    }),
+  ) as NonNullable<OxlintConfig['rules']>
+
+const regexpRules = promotePresetWarnings(
+  Object.fromEntries(
+    Object.entries(regexp.configs['flat/recommended'].rules).filter(([name]) =>
+      name.startsWith('regexp/'),
+    ),
   ),
 ) satisfies NonNullable<OxlintConfig['rules']>
 
-const storybookStoryRules = Object.fromEntries(
-  storybook.configs['flat/recommended']
-    .filter((config) => config.name !== 'storybook:recommended:main-rules')
-    .flatMap((config) => Object.entries(config.rules ?? {}))
-    .filter(([name]) => name.startsWith('storybook/')),
-) as NonNullable<OxlintConfig['rules']>
+const storybookStoryRules = promotePresetWarnings(
+  Object.fromEntries(
+    storybook.configs['flat/recommended']
+      .filter((config) => config.name !== 'storybook:recommended:main-rules')
+      .flatMap((config) => Object.entries(config.rules ?? {}))
+      .filter(([name]) => name.startsWith('storybook/')),
+  ),
+) satisfies NonNullable<OxlintConfig['rules']>
 
 const tanstackQueryRules = {
   ...tanstackQuery.configs['flat/recommended'][0]!.rules,
@@ -646,7 +690,6 @@ const tanstackQueryRules = {
 } satisfies NonNullable<OxlintConfig['rules']>
 
 const allowedInlineDisableRules = [
-  'antfu/no-top-level-await',
   'better-tailwindcss/enforce-logical-properties',
   'dify/no-always-open-overlay',
   'dify/no-query-data-type-parameters',
@@ -665,6 +708,7 @@ const allowedInlineDisableRules = [
   'no-restricted-imports',
   'no-restricted-properties',
   'no-template-curly-in-string',
+  'node/no-top-level-await',
   'react/no-array-index-key',
   'react/no-clone-element',
   'shadcn/no-restyle',
@@ -751,7 +795,6 @@ export const lintConfig = {
   jsPlugins: [
     '@shadcn/lint',
     '@tanstack/eslint-plugin-query',
-    'eslint-plugin-antfu',
     'eslint-plugin-better-tailwindcss',
     {
       name: 'dify',
@@ -760,10 +803,6 @@ export const lintConfig = {
     {
       name: 'eslint-react',
       specifier: '@eslint-react/eslint-plugin',
-    },
-    {
-      name: 'jsdoc-js',
-      specifier: 'eslint-plugin-jsdoc',
     },
     'eslint-plugin-no-barrel-files',
     {
@@ -802,7 +841,6 @@ export const lintConfig = {
         setWithoutGet: true,
       },
     ],
-    'antfu/no-top-level-await': 'error',
     'array-callback-return': 'error',
     'block-scoped-var': 'error',
     'default-case-last': 'error',
@@ -856,6 +894,7 @@ export const lintConfig = {
     ],
     'no-regex-spaces': 'error',
     'no-restricted-globals': restrictGlobals(),
+    'no-restricted-imports': restrictImports(),
     'no-restricted-properties': restrictProperties(),
     'no-self-assign': [
       'error',
@@ -1006,9 +1045,6 @@ export const lintConfig = {
         type: 'natural',
       },
     ],
-    'antfu/import-dedupe': 'error',
-    'antfu/no-import-dist': 'error',
-    'antfu/no-import-node-modules-by-path': 'error',
     'import/consistent-type-specifier-style': ['error', 'prefer-top-level'],
     // TypeScript validates default and namespace exports with full module resolution.
     'import/default': 'off',
@@ -1021,28 +1057,24 @@ export const lintConfig = {
     'node/no-exports-assign': 'error',
     'node/no-new-require': 'error',
     'node/no-path-concat': 'error',
+    'node/no-top-level-await': 'error',
     'node-js/no-deprecated-api': 'error',
     'node-js/prefer-global/buffer': ['error', 'never'],
     'node-js/process-exit-as-throw': 'error',
-    'jsdoc/check-access': 'warn',
-    'jsdoc/check-property-names': 'warn',
+    'jsdoc/check-access': 'error',
+    'jsdoc/check-property-names': 'error',
     // Files use tool tags such as `@vitest-environment` and `@fileoverview`.
     'jsdoc/check-tag-names': 'off',
-    'jsdoc/empty-tags': 'warn',
-    'jsdoc/implements-on-classes': 'warn',
-    'jsdoc/no-defaults': 'warn',
-    'jsdoc/require-param-name': 'warn',
-    'jsdoc/require-property': 'warn',
-    'jsdoc/require-property-description': 'warn',
-    'jsdoc/require-property-name': 'warn',
-    'jsdoc/require-returns-description': 'warn',
+    'jsdoc/empty-tags': 'error',
+    'jsdoc/implements-on-classes': 'error',
+    'jsdoc/no-defaults': 'error',
+    'jsdoc/require-param-name': 'error',
+    'jsdoc/require-property': 'error',
+    'jsdoc/require-property-description': 'error',
+    'jsdoc/require-property-name': 'error',
+    'jsdoc/require-returns-description': 'error',
     // TypeScript return types already document yielded generator values.
     'jsdoc/require-yields': 'off',
-    'jsdoc-js/check-param-names': 'warn',
-    'jsdoc-js/check-types': 'warn',
-    'jsdoc-js/no-multi-asterisks': 'warn',
-    'jsdoc-js/require-returns-check': 'warn',
-    'jsdoc-js/require-yields-check': 'warn',
     // React Compiler rules are not adopted yet.
     'react/globals': 'off',
     'react/immutability': 'off',
@@ -1204,8 +1236,8 @@ export const lintConfig = {
             maxArgs: 2,
           },
         ],
-        'antfu/no-top-level-await': 'off',
         'no-unused-expressions': 'off',
+        'node/no-top-level-await': 'off',
       },
     },
     {
@@ -1215,8 +1247,8 @@ export const lintConfig = {
         '**/*.config.*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       ],
       rules: {
-        'antfu/no-top-level-await': 'off',
         'no-console': 'off',
+        'node/no-top-level-await': 'off',
       },
     },
     {
@@ -1225,8 +1257,8 @@ export const lintConfig = {
         '**/cli.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       ],
       rules: {
-        'antfu/no-top-level-await': 'off',
         'no-console': 'off',
+        'node/no-top-level-await': 'off',
       },
       excludeFiles: ['cli/**'],
     },
@@ -1244,33 +1276,26 @@ export const lintConfig = {
       // under Node's built-in `node:test` runner rather than Vitest or source files.
       files: ['packages/openapi-content-mapper/{test,integration}/**/*.mjs'],
       rules: {
-        'antfu/no-import-dist': 'off',
+        'no-restricted-imports': [
+          'error',
+          {
+            patterns: [nodeModulesRestrictedImportPattern],
+          },
+        ],
         'vitest/no-import-node-test': 'off',
       },
     },
     {
       files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
       rules: {
-        'antfu/no-import-dist': 'off',
-        'antfu/no-import-node-modules-by-path': 'off',
-        'antfu/no-top-level-await': 'off',
+        'no-restricted-imports': 'off',
+        'node/no-top-level-await': 'off',
       },
     },
     {
       files: ['cli/src/**/*.ts'],
       rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            patterns: [
-              {
-                group: ['../**', './*/**', '..'],
-                message:
-                  'Use the @/ (or @test/) alias for parent-directory or nested relative imports; keep ./ only for same-folder siblings.',
-              },
-            ],
-          },
-        ],
+        'no-restricted-imports': restrictImports(cliRelativeRestrictedImports),
       },
     },
     {
@@ -1283,28 +1308,28 @@ export const lintConfig = {
         'react/no-array-index-key': 'warn',
         'react/no-clone-element': 'warn',
         'react/rules-of-hooks': 'error',
-        'eslint-react/no-children-count': 'warn',
-        'eslint-react/no-children-for-each': 'warn',
-        'eslint-react/no-children-map': 'warn',
-        'eslint-react/no-children-only': 'warn',
-        'eslint-react/no-children-to-array': 'warn',
+        'eslint-react/no-children-count': 'error',
+        'eslint-react/no-children-for-each': 'error',
+        'eslint-react/no-children-map': 'error',
+        'eslint-react/no-children-only': 'error',
+        'eslint-react/no-children-to-array': 'error',
         'eslint-react/no-component-will-mount': 'error',
         'eslint-react/no-component-will-receive-props': 'error',
         'eslint-react/no-component-will-update': 'error',
         'eslint-react/no-context-provider': 'warn',
         'eslint-react/no-create-ref': 'error',
-        'eslint-react/no-forward-ref': 'warn',
+        'eslint-react/no-forward-ref': 'error',
         'eslint-react/no-missing-key': 'error',
         'eslint-react/no-nested-component-definitions': 'error',
         'eslint-react/no-nested-lazy-component-declarations': 'error',
-        'eslint-react/no-set-state-in-component-did-mount': 'warn',
-        'eslint-react/no-set-state-in-component-did-update': 'warn',
-        'eslint-react/no-set-state-in-component-will-update': 'warn',
+        'eslint-react/no-set-state-in-component-did-mount': 'error',
+        'eslint-react/no-set-state-in-component-did-update': 'error',
+        'eslint-react/no-set-state-in-component-will-update': 'error',
         'eslint-react/no-unnecessary-use-prefix': 'error',
-        'eslint-react/no-unsafe-component-will-mount': 'warn',
-        'eslint-react/no-unsafe-component-will-receive-props': 'warn',
-        'eslint-react/no-unsafe-component-will-update': 'warn',
-        'eslint-react/no-unused-class-component-members': 'warn',
+        'eslint-react/no-unsafe-component-will-mount': 'error',
+        'eslint-react/no-unsafe-component-will-receive-props': 'error',
+        'eslint-react/no-unsafe-component-will-update': 'error',
+        'eslint-react/no-unused-class-component-members': 'error',
         'eslint-react/no-use-context': 'warn',
         'eslint-react/use-state': 'warn',
         'eslint-react/jsx-no-children-prop': 'warn',
@@ -1331,8 +1356,8 @@ export const lintConfig = {
         'eslint-react/web-api-no-leaked-interval': 'error',
         'eslint-react/web-api-no-leaked-resize-observer': 'error',
         'eslint-react/web-api-no-leaked-timeout': 'error',
-        'eslint-react/naming-convention-context-name': 'warn',
-        'eslint-react/naming-convention-id-name': 'warn',
+        'eslint-react/naming-convention-context-name': 'error',
+        'eslint-react/naming-convention-id-name': 'error',
         'eslint-react/naming-convention-ref-name': 'warn',
         'eslint-react/error-boundaries': 'error',
         'eslint-react/no-access-state-in-setstate': 'error',
