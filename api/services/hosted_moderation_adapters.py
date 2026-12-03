@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextvars import copy_context
 from functools import partial
 from itertools import batched
+from time import monotonic
 from typing import TYPE_CHECKING
 
 import gevent
@@ -66,6 +67,7 @@ class OpenAIHostedModerationClient:
         self,
         *,
         http_client: SSRFProxy,
+        request_timeout_ms: int,
         acquire_slot_ms: Callable[[], int],
         api_key: str,
         base_url: str | None,
@@ -75,6 +77,7 @@ class OpenAIHostedModerationClient:
         if not api_key.strip():
             raise ValueError("A platform OpenAI key is required.")
         self._http_client = http_client
+        self._request_timeout = request_timeout_ms / 1000
         self._acquire_slot_ms = acquire_slot_ms
         base = (base_url or _DEFAULT_OPENAI_BASE).rstrip("/")
         api_base = base if base.endswith("/v1") else f"{base}/v1"
@@ -145,14 +148,30 @@ class OpenAIHostedModerationClient:
                         )
                     gevent.sleep(delay)
 
-                send = partial(self._send, str(endpoint), texts, time_left, deadline.record_batch_start)
-                verdicts = (
-                    send()
-                    if cooperative or in_batch_worker
-                    else _in_hub_thread(hub, send, "Hosted moderation transport unavailable.")
-                )
-                time_left()
-                return verdicts
+                request_end = monotonic() + self._request_timeout
+
+                def request_time_left() -> float:
+                    check_remaining = time_left()
+                    remaining = request_end - monotonic()
+                    if remaining <= 0:
+                        raise HostedModerationUnavailableError("Hosted moderation request timed out.")
+                    return min(check_remaining, remaining)
+
+                send = partial(self._send, str(endpoint), texts, request_time_left, deadline.record_batch_start)
+                request_timer = gevent.Timeout(self._request_timeout if self._request_timeout < time_left() else None)
+                try:
+                    with request_timer:
+                        verdicts = (
+                            send()
+                            if cooperative or in_batch_worker
+                            else _in_hub_thread(hub, send, "Hosted moderation transport unavailable.")
+                        )
+                        request_time_left()
+                        return verdicts
+                except gevent.Timeout as error:
+                    if error is request_timer:
+                        raise HostedModerationUnavailableError("Hosted moderation request timed out.") from None
+                    raise
         except gevent.Timeout as error:
             if error is timer:
                 raise HostedModerationCheckTimeoutError() from None

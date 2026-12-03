@@ -66,6 +66,7 @@ only misses. API and worker processes accept these positive integer settings:
 | `HOSTED_MODERATION_BATCH_MAX_ITEMS` | 32 | Segments per platform moderation request. |
 | `HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES` | 131072 (128 KiB) | Combined UTF-8 text bytes per platform batch, excluding JSON overhead. |
 | `HOSTED_MODERATION_BATCH_CONCURRENCY` | 1 (serial) | Maximum in-flight batches per check and shared fan-out workers per API/worker process (1–16). |
+| `HOSTED_MODERATION_REQUEST_TIMEOUT_MS` | 5000 | Maximum time (1–120000 ms) for one admitted batch POST, including transport dispatch and reading its response body. |
 | `HOSTED_MODERATION_CHECK_TIMEOUT_MS` | 15000 | One remote-check deadline (1–120000 ms) shared by all miss batches, including queueing, RPM admission, HTTP and reading the response bodies. |
 
 These are local limits, not OpenAI limits. Batching never cuts a segment again:
@@ -124,8 +125,10 @@ If admission fails or the check budget expires, Dify skips
 unchecked platform moderation without sending an unmetered request or caching an approval.
 The guard logs the reason. A stalled Redis operation can conservatively consume an unused
 slot after timeout, but it cannot send a late POST. Admission never adds a fresh HTTP budget:
-HTTP pool, connect, write and read use only the time left when sending the request. The check
-clock starts after verdict-cache lookup; cache I/O keeps its own Redis timeouts. Each streaming
+HTTP pool, connect, write and read use the smaller of the remaining check budget and the per-request budget.
+The request budget starts after RPM admission. A timeout makes the batch unavailable; no retry or
+approval is cached. Native fan-out workers may remain blocked until their current I/O returns,
+but they discard late verdicts. The check clock starts after verdict-cache lookup; cache I/O keeps its own Redis timeouts. Each streaming
 buffer gets a separate check, not a new deadline for each batch within that check.
 
 ### Platform backend unavailability
