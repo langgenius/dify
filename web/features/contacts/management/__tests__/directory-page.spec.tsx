@@ -113,22 +113,29 @@ it('names the table, exposes contact emails and channel names, and omits a neste
   expect(screen.queryByRole('link', { name: /learnMore/ })).not.toBeInTheDocument()
 })
 
-it.each([false, true])(
-  'moves focus into details and returns to the row when centralized=%s',
-  async (centrallyManaged) => {
-    const user = userEvent.setup()
-    setup({ ...managerContext, imCentrallyManaged: centrallyManaged })
-    const trigger = await screen.findByRole('button', { name: /Alice alice@example.com/ })
-    await user.click(trigger)
-    const heading = await screen.findByRole('heading', { name: 'Alice' })
-    await waitFor(() => expect(heading).toHaveFocus())
-    expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    const panel = screen.getByRole('region', { name: 'Alice' })
-    await user.click(within(panel).getByRole('button', { name: 'contacts.action.close' }))
-    await waitFor(() => expect(trigger).toHaveFocus())
-    if (centrallyManaged) expect(api.channels).not.toHaveBeenCalled()
-  },
-)
+async function verifyFocusRoundtripForDetails(centrallyManaged: boolean) {
+  const user = userEvent.setup()
+  setup({ ...managerContext, imCentrallyManaged: centrallyManaged })
+  const trigger = await screen.findByRole('button', { name: /Alice alice@example.com/ })
+  await user.click(trigger)
+  const heading = await screen.findByRole('heading', { name: 'Alice' })
+  await waitFor(() => expect(heading).toHaveFocus())
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  const panel = screen.getByRole('region', { name: 'Alice' })
+  await user.click(within(panel).getByRole('button', { name: 'contacts.action.close' }))
+  await waitFor(() => expect(trigger).toHaveFocus())
+  return trigger
+}
+
+it('moves focus into details and returns to the row when centralized=false', async () => {
+  const trigger = await verifyFocusRoundtripForDetails(false)
+  expect(trigger).toHaveFocus()
+})
+
+it('moves focus into details and returns to the row without fetching channels when centralized=true', async () => {
+  await verifyFocusRoundtripForDetails(true)
+  expect(api.channels).not.toHaveBeenCalled()
+})
 
 it('returns focus to search when closing a deep-linked contact without an opening row', async () => {
   const user = userEvent.setup()

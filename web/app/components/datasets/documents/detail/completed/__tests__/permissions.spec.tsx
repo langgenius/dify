@@ -224,34 +224,52 @@ describe('Chunk permissions', () => {
     ).not.toBeInTheDocument()
   })
 
-  it.each([ChunkingMode.text, ChunkingMode.qa, ChunkingMode.parentChild])(
+  async function openReadOnlyChunkDialog(
+    user: ReturnType<typeof userEvent.setup>,
+    docForm: ChunkingMode,
+  ) {
+    await renderChunks(false, docForm)
+    await user.click(screen.getByText('Chunk content'))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('datasetDocuments.segment.chunkDetail')).toBeInTheDocument()
+    return dialog
+  }
+
+  async function expectReadOnlyDialogControls(
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: HTMLElement,
+  ) {
+    for (const input of within(dialog).queryAllByRole('textbox')) expect(input).toBeDisabled()
+    expect(
+      within(dialog).queryByRole('button', { name: /common.operation.save/ }),
+    ).not.toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.zoomIn' }))
+    expect(
+      within(dialog).queryByRole('button', { name: /common.operation.save/ }),
+    ).not.toBeInTheDocument()
+    await user.keyboard('{Control>}s{/Control}{Meta>}s{/Meta}')
+    expect(api.update).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  }
+
+  it.each([ChunkingMode.text, ChunkingMode.parentChild])(
     'should open %s chunk content in read-only mode without edit permission',
     async (docForm) => {
       const user = userEvent.setup()
-      await renderChunks(false, docForm)
-      await user.click(screen.getByText('Chunk content'))
-
-      const dialog = await screen.findByRole('dialog')
-      expect(within(dialog).getByText('datasetDocuments.segment.chunkDetail')).toBeInTheDocument()
-      if (docForm === ChunkingMode.qa)
-        expect(within(dialog).getByDisplayValue('Chunk content')).toBeDisabled()
-      else expect(within(dialog).getByText('Chunk content')).toBeInTheDocument()
-
-      for (const input of within(dialog).queryAllByRole('textbox')) expect(input).toBeDisabled()
-      expect(
-        within(dialog).queryByRole('button', { name: /common.operation.save/ }),
-      ).not.toBeInTheDocument()
-
-      await user.click(within(dialog).getByRole('button', { name: 'common.operation.zoomIn' }))
-      expect(
-        within(dialog).queryByRole('button', { name: /common.operation.save/ }),
-      ).not.toBeInTheDocument()
-      await user.keyboard('{Control>}s{/Control}{Meta>}s{/Meta}')
-      expect(api.update).not.toHaveBeenCalled()
-      await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      const dialog = await openReadOnlyChunkDialog(user, docForm)
+      expect(within(dialog).getByText('Chunk content')).toBeInTheDocument()
+      await expectReadOnlyDialogControls(user, dialog)
     },
   )
+
+  it('should open qa chunk content in read-only mode without edit permission', async () => {
+    const user = userEvent.setup()
+    const dialog = await openReadOnlyChunkDialog(user, ChunkingMode.qa)
+    expect(within(dialog).getByDisplayValue('Chunk content')).toBeDisabled()
+    await expectReadOnlyDialogControls(user, dialog)
+  })
 
   it('should allow editing chunk content with edit permission', async () => {
     const user = userEvent.setup()

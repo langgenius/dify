@@ -153,7 +153,8 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
         </FormattedText>
       )
     }
-    if (inputValue !== '') {
+    // An empty result kept from the previous search says nothing about the next one.
+    if (inputValue !== '' && !isPlaceholderData) {
       return (
         <div className="size-full">
           <Empty onClearFilter={onClearFilter!} />

@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Nie znaleziono {{content}}",
   "operation.ok": "OK",
   "operation.openInNewTab": "Otwórz w nowej karcie",
+  "operation.opensInNewTab": "(otwiera się w nowej karcie)",
   "operation.params": "Parametry",
   "operation.pause": "Pauza",
   "operation.play": "Odtwórz",

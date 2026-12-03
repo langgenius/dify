@@ -286,40 +286,45 @@ describe('Agent conversation history', () => {
     },
   )
 
-  it.each([false, true])(
-    'uses the configured show thoughts setting (%s) in preview',
-    async (enabled) => {
-      messages.set('conversation-1', [
-        createMessage({
-          agent_thoughts: [
-            {
-              id: 'thought-setting',
-              tool_labels: {},
-              files: [],
-              message_id: 'message-0',
-              thought: 'Model reasoning from history',
-              answer: 'Public progress',
-              tool: '',
-              tool_input: '',
-              observation: '',
-              position: 1,
-            },
-          ],
-        }),
-      ])
-      renderChat({
-        conversationId: 'conversation-1',
-        agentSoulConfig: { schema_version: 1, app_features: { show_thoughts: { enabled } } },
-      })
-      const toggle = await screen.findByRole('button', {
-        name: new RegExp(`${prefix}.answer.thinking`),
-      })
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
-      await userEvent.setup().click(toggle)
-      if (enabled) expect(await screen.findByText('Model reasoning from history')).toBeVisible()
-      else expect(screen.queryByText('Model reasoning from history')).not.toBeInTheDocument()
-    },
-  )
+  async function openHistoryThoughts(enabled: boolean) {
+    messages.set('conversation-1', [
+      createMessage({
+        agent_thoughts: [
+          {
+            id: 'thought-setting',
+            tool_labels: {},
+            files: [],
+            message_id: 'message-0',
+            thought: 'Model reasoning from history',
+            answer: 'Public progress',
+            tool: '',
+            tool_input: '',
+            observation: '',
+            position: 1,
+          },
+        ],
+      }),
+    ])
+    renderChat({
+      conversationId: 'conversation-1',
+      agentSoulConfig: { schema_version: 1, app_features: { show_thoughts: { enabled } } },
+    })
+    const toggle = await screen.findByRole('button', {
+      name: new RegExp(`${prefix}.answer.thinking`),
+    })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.setup().click(toggle)
+  }
+
+  it('shows historical reasoning when show thoughts is enabled in preview', async () => {
+    await openHistoryThoughts(true)
+    expect(await screen.findByText('Model reasoning from history')).toBeVisible()
+  })
+
+  it('hides historical reasoning when show thoughts is disabled in preview', async () => {
+    await openHistoryThoughts(false)
+    expect(screen.queryByText('Model reasoning from history')).not.toBeInTheDocument()
+  })
 
   it('shows historical thought answers and localized tool activity', async () => {
     const user = userEvent.setup()
@@ -516,7 +521,11 @@ describe('Agent sends and interruptions', () => {
       expect.objectContaining({ timeout: 0 }),
     )
     render(<>{api.error.mock.calls[0]?.[1]?.description}</>)
-    expect(screen.getByRole('link', { name: `${prefix}.rightPanel.learnMore` })).toHaveAttribute(
+    expect(
+      screen.getByRole('link', {
+        name: `${prefix}.rightPanel.learnMore common.operation.opensInNewTab`,
+      }),
+    ).toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/build#publish',
     )
@@ -602,20 +611,27 @@ describe('Agent attachments and notices', () => {
     })
   })
 
-  it.each(['COMMUNITY', 'CLOUD'] as const)(
-    'shows the sandbox notice in %s until sending, with extra information only in Community',
-    async (edition) => {
-      const user = userEvent.setup()
-      renderChat({ edition })
-      expect(screen.getByText(`${prefix}.preview.sandboxNotice`)).toBeVisible()
-      const info = screen.queryByRole('button', { name: `${prefix}.preview.sandboxNotice` })
-      if (edition === 'COMMUNITY') expect(info).toBeVisible()
-      else expect(info).not.toBeInTheDocument()
-      await send(user)
-      await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
-      expect(screen.queryByText(`${prefix}.preview.sandboxNotice`)).not.toBeInTheDocument()
-    },
-  )
+  it('shows the sandbox notice with extra info in COMMUNITY until sending', async () => {
+    const user = userEvent.setup()
+    renderChat({ edition: 'COMMUNITY' })
+    expect(screen.getByText(`${prefix}.preview.sandboxNotice`)).toBeVisible()
+    expect(screen.getByRole('button', { name: `${prefix}.preview.sandboxNotice` })).toBeVisible()
+    await send(user)
+    await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+    expect(screen.queryByText(`${prefix}.preview.sandboxNotice`)).not.toBeInTheDocument()
+  })
+
+  it('shows the sandbox notice without extra info in CLOUD until sending', async () => {
+    const user = userEvent.setup()
+    renderChat({ edition: 'CLOUD' })
+    expect(screen.getByText(`${prefix}.preview.sandboxNotice`)).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: `${prefix}.preview.sandboxNotice` }),
+    ).not.toBeInTheDocument()
+    await send(user)
+    await waitFor(() => expect(ssePost).toHaveBeenCalledOnce())
+    expect(screen.queryByText(`${prefix}.preview.sandboxNotice`)).not.toBeInTheDocument()
+  })
 
   it.each(['preview', 'build'] as const)('warns about an unconfigured agent in %s', (mode) => {
     renderChat({ mode, draft: { prompt: '' } })
@@ -722,82 +738,99 @@ describe('Agent stop and failure ownership', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it.each(['', 'Partial answer'])(
-    'retains a safe error alongside %s through history reload',
-    async (answer) => {
-      const user = userEvent.setup()
-      const view = renderChat()
-      await send(user)
-      await receive(0, answer)
-      messages.set('conversation-1', [
-        createMessage({ answer, status: 'error', error: 'SECRET provider detail' }),
-      ])
-      await act(async () => {
-        stream().onError?.('SECRET provider detail')
-        await stream().onCompleted?.(true)
-      })
-      expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
-      expect(screen.queryByText('SECRET provider detail')).not.toBeInTheDocument()
-      if (answer) expect(await screen.findByText(answer)).toBeInTheDocument()
-      view.unmount()
-      renderChat({ conversationId: 'conversation-1' })
-      expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
-      expect(screen.queryByText('SECRET provider detail')).not.toBeInTheDocument()
-    },
+  async function triggerSafeErrorAndPrepareReload(answer: string) {
+    const user = userEvent.setup()
+    const view = renderChat()
+    await send(user)
+    await receive(0, answer)
+    messages.set('conversation-1', [
+      createMessage({ answer, status: 'error', error: 'SECRET provider detail' }),
+    ])
+    await act(async () => {
+      stream().onError?.('SECRET provider detail')
+      await stream().onCompleted?.(true)
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(screen.queryByText('SECRET provider detail')).not.toBeInTheDocument()
+    return view
+  }
+
+  async function expectSafeErrorPersistsAfterReload(view: ReturnType<typeof renderChat>) {
+    view.unmount()
+    renderChat({ conversationId: 'conversation-1' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(screen.queryByText('SECRET provider detail')).not.toBeInTheDocument()
+  }
+
+  it('retains a safe error without partial output through history reload', async () => {
+    const view = await triggerSafeErrorAndPrepareReload('')
+    await expectSafeErrorPersistsAfterReload(view)
+  })
+
+  it('retains a safe error alongside partial output through history reload', async () => {
+    const view = await triggerSafeErrorAndPrepareReload('Partial answer')
+    expect(await screen.findByText('Partial answer')).toBeInTheDocument()
+    await expectSafeErrorPersistsAfterReload(view)
+  })
+})
+
+async function runRealTransportErrorTest(response: Response) {
+  // Send the recorded agent chat through the real stream adapter and generated client.
+  const { streamEvents } =
+    await vi.importActual<typeof import('@/service/event-stream')>('@/service/event-stream')
+  const { agentChatMessagesSender } = await vi.importActual<
+    typeof import('@/service/console-chat-messages')
+  >('@/service/console-chat-messages')
+  ssePost.mockImplementation((url, { body = {} }, callbacks) => {
+    const agentId = /^agent\/([^/]+)\/chat-messages$/.exec(url)![1]!
+    streamEvents((options) => agentChatMessagesSender(agentId)(body, options), callbacks)
+  })
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
+  try {
+    const user = userEvent.setup()
+    renderChat()
+    await send(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(screen.queryByText('SECRET provider details')).not.toBeInTheDocument()
+    expect(api.error).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('button', { name: 'appDebug.operation.stopResponding' }),
+    ).not.toBeInTheDocument()
+  } finally {
+    fetch.mockRestore()
+  }
+}
+
+const realTransportErrorPayload = {
+  event: 'error',
+  message: 'SECRET provider details',
+  code: 'agent_run_failed',
+  conversation_id: 'conversation-1',
+  message_id: 'message-0',
+}
+
+it('renders a persistent safe error from the real sse transport', async () => {
+  await runRealTransportErrorTest(
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(`data: ${JSON.stringify(realTransportErrorPayload)}\n\n`),
+          )
+          controller.close()
+        },
+      }),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    ),
+  )
+  await waitFor(() =>
+    expect(api.history).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { conversation_id: 'conversation-1' } }),
+    ),
   )
 })
 
-it.each(['sse', 'http'])(
-  'renders a persistent safe error from the real %s transport',
-  async (transport) => {
-    // Send the recorded agent chat through the real stream adapter and generated client.
-    const { streamEvents } =
-      await vi.importActual<typeof import('@/service/event-stream')>('@/service/event-stream')
-    const { agentChatMessagesSender } = await vi.importActual<
-      typeof import('@/service/console-chat-messages')
-    >('@/service/console-chat-messages')
-    ssePost.mockImplementation((url, { body = {} }, callbacks) => {
-      const agentId = /^agent\/([^/]+)\/chat-messages$/.exec(url)![1]!
-      streamEvents((options) => agentChatMessagesSender(agentId)(body, options), callbacks)
-    })
-    const payload = {
-      event: 'error',
-      message: 'SECRET provider details',
-      code: 'agent_run_failed',
-      conversation_id: 'conversation-1',
-      message_id: 'message-0',
-    }
-    const response =
-      transport === 'http'
-        ? Response.json(payload, { status: 500 })
-        : new Response(
-            new ReadableStream({
-              start(controller) {
-                controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\n\n`))
-                controller.close()
-              },
-            }),
-            { headers: { 'Content-Type': 'text/event-stream' } },
-          )
-    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
-    try {
-      const user = userEvent.setup()
-      renderChat()
-      await send(user)
-      expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
-      expect(screen.queryByText('SECRET provider details')).not.toBeInTheDocument()
-      expect(api.error).not.toHaveBeenCalled()
-      expect(
-        screen.queryByRole('button', { name: 'appDebug.operation.stopResponding' }),
-      ).not.toBeInTheDocument()
-      if (transport === 'sse')
-        await waitFor(() =>
-          expect(api.history).toHaveBeenCalledWith(
-            expect.objectContaining({ query: { conversation_id: 'conversation-1' } }),
-          ),
-        )
-    } finally {
-      fetch.mockRestore()
-    }
-  },
-)
+it('renders a persistent safe error from the real http transport', async () => {
+  await runRealTransportErrorTest(Response.json(realTransportErrorPayload, { status: 500 }))
+  expect(api.history).not.toHaveBeenCalled()
+})

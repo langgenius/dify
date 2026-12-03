@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { TracingConfiguration } from '@/app/components/app/tracing/configuration'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import {
   currentWorkspaceAtom,
@@ -81,15 +82,9 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
         </h1>
         <p className="mt-1 system-sm-regular text-text-tertiary">
           {t(($) => $['external.monitoring.description'])}{' '}
-          <a
-            href={docLink('/use-dify/monitor/analysis')}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 rounded-sm text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
-          >
+          <TextLink href={docLink('/use-dify/monitor/analysis')} target="_blank">
             {t(($) => $['operation.learnMore'], { ns: 'common' })}
-            <span aria-hidden className="i-ri-arrow-right-up-line size-3" />
-          </a>
+          </TextLink>
         </p>
       </header>
       <div className="flex flex-col gap-8 px-6 pt-6 pb-12">

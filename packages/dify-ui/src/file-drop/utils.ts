@@ -16,6 +16,29 @@ export function matchesAccept(file: File, accept: string | undefined) {
   })
 }
 
+/** Extracts dropped files without descending into folders, skipping dropped directories. */
+export function extractDroppedFiles(dataTransfer: DataTransfer): File[] {
+  const items = dataTransfer.items
+  if (!items?.length) return Array.from(dataTransfer.files)
+  const fileItems = Array.from(items).filter((item) => item.kind === 'file')
+  if (!fileItems.length) return Array.from(dataTransfer.files)
+  const hasEntryCheck = fileItems.some((item) => typeof item.webkitGetAsEntry === 'function')
+  if (!hasEntryCheck) return Array.from(dataTransfer.files)
+  const files: File[] = []
+  let skippedDirectory = false
+  for (const item of fileItems) {
+    const entry = item.webkitGetAsEntry?.()
+    if (entry?.isDirectory) {
+      skippedDirectory = true
+      continue
+    }
+    const file = item.getAsFile?.()
+    if (file) files.push(file)
+  }
+  if (!files.length && !skippedDirectory) return Array.from(dataTransfer.files)
+  return files
+}
+
 function readDirectory(directory: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> {
   const reader = directory.createReader()
   const entries: FileSystemEntry[] = []

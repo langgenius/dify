@@ -1379,12 +1379,22 @@ describe('useWorkflowRunValidation', () => {
 
 describe('HITL release gate in workflow validation', () => {
   it.each([
-    { version: '1', enabled: false, allowed: true },
-    { version: '2', enabled: false, allowed: false },
-    { version: '2', enabled: true, allowed: true },
+    { version: '1', enabled: false, allowed: true, expectedWarningNodes: [] },
+    {
+      version: '2',
+      enabled: false,
+      allowed: false,
+      expectedWarningNodes: [
+        expect.objectContaining({
+          id: 'review',
+          errorMessages: ['workflow.nodes.humanInputV2.disabled'],
+        }),
+      ],
+    },
+    { version: '2', enabled: true, allowed: true, expectedWarningNodes: [] },
   ])(
     'validates V$version with enabled=$enabled before running and publishing',
-    async ({ version, enabled, allowed }) => {
+    async ({ version, enabled, allowed, expectedWarningNodes }) => {
       mockHitlIm.enabled = enabled
       const start = createInputNode()
       const humanInput = createNode({
@@ -1420,14 +1430,7 @@ describe('HITL release gate in workflow validation', () => {
       )
 
       expect(result.current.run.hasValidationErrors).toBe(!allowed)
-      if (!allowed) {
-        expect(result.current.run.warningNodes).toEqual([
-          expect.objectContaining({
-            id: 'review',
-            errorMessages: ['workflow.nodes.humanInputV2.disabled'],
-          }),
-        ])
-      }
+      expect(result.current.run.warningNodes).toEqual(expectedWarningNodes)
       act(() => {
         expect(result.current.run.validateBeforeRun()).toBe(allowed)
       })

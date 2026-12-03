@@ -362,10 +362,7 @@ it('blocks installation when the workspace scope disallows the plugin', async ()
   expect(install).not.toHaveBeenCalled()
 })
 
-it.each([
-  ['2.0.0', true],
-  ['0.9.0', false],
-])('compares Dify 1.0.0 against the minimum version %s', async (minimumVersion, warns) => {
+const renderWithMinimumVersion = async (minimumVersion: string) => {
   const response = {
     manifest: createPluginDeclarationFixture({
       meta: { version: '1.0.0', minimum_dify_version: minimumVersion },
@@ -382,8 +379,16 @@ it.each([
       ),
     ).toEqual(response),
   )
-  if (warns) expect(await screen.findByText(/plugin.difyVersionNotCompatible/)).toBeInTheDocument()
-  else expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
+}
+
+it('warns when Dify 1.0.0 is older than the minimum version 2.0.0', async () => {
+  await renderWithMinimumVersion('2.0.0')
+  expect(await screen.findByText(/plugin.difyVersionNotCompatible/)).toBeInTheDocument()
+})
+
+it('does not warn when Dify 1.0.0 satisfies the minimum version 0.9.0', async () => {
+  await renderWithMinimumVersion('0.9.0')
+  expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
 })
 
 it('keeps a bundled package’s marketplace artwork through preview, task and result in dark mode', async ({

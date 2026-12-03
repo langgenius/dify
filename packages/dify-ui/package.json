@@ -113,6 +113,10 @@
       "types": "./src/fieldset/index.tsx",
       "import": "./src/fieldset/index.tsx"
     },
+    "./file-drop": {
+      "types": "./src/file-drop/index.tsx",
+      "import": "./src/file-drop/index.tsx"
+    },
     "./file-tree": {
       "types": "./src/file-tree/index.tsx",
       "import": "./src/file-tree/index.tsx"

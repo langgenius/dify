@@ -612,9 +612,13 @@ it.each([false, true])(
   },
 )
 
-it.each(['succeeded', 'failed', 'stopped'] as const)(
-  'reports an external wait ending as %s through reads without starting another run',
-  async (status) => {
+it.each([
+  { status: 'succeeded' as const, expectedResultText: 'Remote finished' },
+  { status: 'failed' as const, expectedResultText: '' },
+  { status: 'stopped' as const, expectedResultText: '' },
+])(
+  'reports an external wait ending as $status through reads without starting another run',
+  async ({ status, expectedResultText }) => {
     const { result, store } = await setup()
     const onSnapshot = vi.fn()
     const onCompleted = vi.fn()
@@ -668,8 +672,7 @@ it.each(['succeeded', 'failed', 'stopped'] as const)(
       await vi.advanceTimersByTimeAsync(1500)
     })
     expect(store.getState().workflowRunningData?.result.status).toBe(status)
-    if (status === 'succeeded')
-      expect(store.getState().workflowRunningData?.resultText).toBe('Remote finished')
+    expect(store.getState().workflowRunningData?.resultText).toBe(expectedResultText)
     expect(onSnapshot).toHaveBeenCalledTimes(2)
     expect(onCompleted).toHaveBeenCalledExactlyOnceWith(status !== 'succeeded', error)
     expect(api.run).toHaveBeenCalledOnce()

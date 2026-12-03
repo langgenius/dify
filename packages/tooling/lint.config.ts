@@ -290,9 +290,21 @@ export const stylingContractRules = {
   'shadcn/no-restyle': [
     'error',
     {
-      componentImports: ['^@langgenius/dify-ui/'],
+      componentImports: ['^@langgenius/dify-ui/', '^@/app/components/base/text-link$'],
       allow: ['*'],
       contracts: [
+        {
+          pattern: '^TextLink$',
+          allow: ['layout', 'spacing', 'typography', 'system-*'],
+          deny: [
+            'text-decoration',
+            'text-decoration-style',
+            'text-decoration-thickness',
+            'underline-offset',
+          ],
+          message:
+            '"{{className}}" changes the shared text link. TextLink owns its color, underline, focus ring, and new-tab arrow; callers may place it and set its type.',
+        },
         {
           pattern: '^SegmentedControl$',
           allow: [
@@ -729,7 +741,6 @@ const testAllowedInlineDisableRules = [
   ...allowedInlineDisableRules,
   'typescript/prefer-promise-reject-errors',
   'unicorn/error-message',
-  'vitest/valid-expect',
 ]
 
 const restrictedDisableHints: Record<string, string> = {
@@ -751,6 +762,10 @@ const restrictedDisableHints: Record<string, string> = {
     'Wrap async event handlers or return void explicitly instead of suppressing inline.',
   'typescript/ban-ts-comment':
     'Production code forbids @ts-expect-error/@ts-ignore; fix the underlying type or add a runtime type guard.',
+  'vitest/no-conditional-expect':
+    'Split conditional assertions into dedicated test cases, assert preconditions unconditionally before narrowing, or use expect(...).rejects / toThrow instead of try/catch expect blocks.',
+  'vitest/valid-expect':
+    'Attach a synchronous rejection handler (for example, void promise.catch(() => {})) before advancing timers or triggering cleanup, then directly await expect(promise).rejects.',
 }
 
 const productionBanTsCommentRule = [
@@ -2182,6 +2197,7 @@ export const lintConfig = {
       rules: {
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+        'dify/prefer-text-link': 'error',
       },
     },
     {

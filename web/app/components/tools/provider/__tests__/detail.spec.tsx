@@ -341,11 +341,25 @@ it('updates a workflow tool only after confirmation and reloads the saved config
 })
 
 it.each([
-  { collection: custom, title: 'tools.createTool.editTitle', kind: 'custom' },
-  { collection: workflow, title: 'navigation.common.workflowAsTool', kind: 'workflow' },
+  {
+    collection: custom,
+    title: 'tools.createTool.editTitle',
+    kind: 'custom',
+    getRemoveApi: () => api.customRemove,
+    getOtherApi: () => api.workflowRemove,
+    expectedPayload: { body: { provider: 'Search API' } },
+  },
+  {
+    collection: workflow,
+    title: 'navigation.common.workflowAsTool',
+    kind: 'workflow',
+    getRemoveApi: () => api.workflowRemove,
+    getOtherApi: () => api.customRemove,
+    expectedPayload: { body: { workflow_tool_id: 'workflow-id' } },
+  },
 ])(
   'confirms deletion of a $kind tool and refreshes its owner',
-  async ({ collection, title, kind }) => {
+  async ({ collection, title, getRemoveApi, getOtherApi, expectedPayload }) => {
     const user = userEvent.setup()
     const { onRefreshData } = renderDetail(collection)
     await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
@@ -364,10 +378,8 @@ it.each([
     })
     await user.click(within(confirm).getByRole('button', { name: 'common.operation.confirm' }))
     await waitFor(() => expect(onRefreshData).toHaveBeenCalledOnce())
-    if (kind === 'custom')
-      expect(api.customRemove).toHaveBeenCalledWith({ body: { provider: 'Search API' } })
-    else
-      expect(api.workflowRemove).toHaveBeenCalledWith({ body: { workflow_tool_id: 'workflow-id' } })
+    expect(getRemoveApi()).toHaveBeenCalledWith(expectedPayload)
+    expect(getOtherApi()).not.toHaveBeenCalled()
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument(),
     )

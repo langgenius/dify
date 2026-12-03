@@ -275,23 +275,32 @@ describe('useOneStepRun single-run input vars', () => {
     )
   })
 
-  it.each([BlockEnum.TriggerSchedule, BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
+  async function runTriggerNode(type: BlockEnum) {
+    const run = vi.mocked(
+      consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post,
+    )
+    run.mockResolvedValueOnce({ id: 'execution-1', status: 'succeeded' })
+    const { result } = renderUseOneStepRun(type)
+    await act(async () => {
+      await result.current.handleRun({})
+    })
+    expect(run.mock.calls[0]?.[0]).toEqual({
+      params: { app_id: 'app-id', node_id: 'if-else-node' },
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    return run
+  }
+
+  it('runs TriggerSchedule with the app identity', async () => {
+    const run = await runTriggerNode(BlockEnum.TriggerSchedule)
+    expect(run.mock.calls[0]?.[1]?.signal).toBeUndefined()
+  })
+
+  it.each([BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
     'runs %s with the app identity and supports aborting polling requests',
     async (type) => {
-      const run = vi.mocked(
-        consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post,
-      )
-      run.mockResolvedValueOnce({ id: 'execution-1', status: 'succeeded' })
-      const { result } = renderUseOneStepRun(type)
-      await act(async () => {
-        await result.current.handleRun({})
-      })
-      expect(run.mock.calls[0]?.[0]).toEqual({
-        params: { app_id: 'app-id', node_id: 'if-else-node' },
-      })
-      if (type !== BlockEnum.TriggerSchedule)
-        expect(run.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      const run = await runTriggerNode(type)
+      expect(run.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
     },
   )
 
