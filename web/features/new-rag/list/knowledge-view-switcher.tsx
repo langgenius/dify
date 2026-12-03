@@ -47,13 +47,13 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
         onValueChange={(value) => onChange(value)}
       >
         <SegmentedControlItem
-          className="h-5.5 rounded-md px-1 py-px system-xs-medium focus-visible:ring-inset"
+          className="h-5.5 rounded-md px-1 py-px system-xs-medium focus-visible:-outline-offset-2"
           value="classic"
         >
           {t(($) => $['view.classic'])}
         </SegmentedControlItem>
         <SegmentedControlItem
-          className="h-5.5 rounded-md py-px ps-1 pe-5 system-xs-medium focus-visible:ring-inset"
+          className="h-5.5 rounded-md py-px ps-1 pe-5 system-xs-medium focus-visible:-outline-offset-2"
           value="agent"
         >
           {t(($) => $['view.agent'])}

@@ -1138,7 +1138,7 @@ export function SkillFileTree({
                 <button
                   type="button"
                   aria-label={t(($) => $['skillManagement.detail.expandSidebar'])}
-                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={() => onCollapsedChange(false)}
                 >
                   <span
@@ -1280,7 +1280,7 @@ export function SkillFileTree({
                   <button
                     type="button"
                     aria-label={t(($) => $['skillManagement.detail.collapseSidebar'])}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     onClick={() => {
                       if (collapsed) {
                         setSidebarFloating(false)

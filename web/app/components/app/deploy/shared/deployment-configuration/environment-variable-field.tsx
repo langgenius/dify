@@ -207,7 +207,7 @@ export const EnvironmentVariableField = memo(
             aria-describedby={[slot.description && descriptionId, errorId]
               .filter(Boolean)
               .join(' ')}
-            className="flex w-full min-w-0 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex w-full min-w-0 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <LLMEnvironmentVariableValueField
               disabled={!editable}

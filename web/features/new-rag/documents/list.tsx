@@ -117,7 +117,7 @@ function DocumentStatus({
             aria-label={`${statusLabel}: ${failureReason}`}
             className={cn(
               className,
-              'rounded-sm text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+              'rounded-sm text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             )}
           >
             {content}
@@ -239,7 +239,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
         <span aria-hidden className="i-ri-file-text-line size-4.5 shrink-0 text-text-tertiary" />
         <Link
           id={`new-document-${document.id}`}
-          className="truncate rounded text-[13px] leading-4.25 font-medium text-text-primary hover:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="truncate rounded text-[13px] leading-4.25 font-medium text-text-primary hover:text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           href={documentHref}
         >
           {document.title}
@@ -564,7 +564,7 @@ function DocumentsTable({
           sourcesPending ||
           documentSnapshotPending
         }
-        className="mt-3 overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="mt-3 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         role="region"
         tabIndex={-1}
       >

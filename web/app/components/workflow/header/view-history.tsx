@@ -137,7 +137,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                     type="button"
                     key={item.id}
                     className={cn(
-                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                       item.id === historyWorkflowData?.id &&
                         'bg-state-accent-hover hover:bg-state-accent-hover',
                     )}

@@ -127,7 +127,7 @@ export function ToolCallLimit({
             >
               <NumberFieldGroup
                 // oxlint-disable-next-line shadcn/no-restyle -- The call-limit error design recolors the existing group focus ring without removing its indicator.
-                className="w-20 group-data-invalid/field:border-components-input-border-destructive group-data-invalid/field:bg-components-input-bg-destructive group-data-invalid/field:has-[input:focus]:ring-components-input-border-destructive"
+                className="w-20 group-data-invalid/field:border-components-input-border-destructive group-data-invalid/field:bg-components-input-bg-destructive group-data-invalid/field:has-[input:focus]:outline-components-input-border-destructive"
               >
                 <NumberFieldInput
                   onKeyDown={(event) => {

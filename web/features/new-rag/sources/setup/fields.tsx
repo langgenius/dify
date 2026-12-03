@@ -59,7 +59,7 @@ export function SourceTypeSelector({
             className={cn(
               'relative flex items-center justify-center gap-1.5 rounded-md system-xs-medium text-text-tertiary outline-hidden data-disabled:cursor-not-allowed',
               appearance === 'embedded' ? 'min-h-7 px-2' : 'h-7',
-              'hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+              'hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               appearance === 'embedded'
                 ? 'data-checked:bg-components-option-card-option-selected-bg data-checked:text-text-primary data-checked:shadow-xs data-disabled:opacity-60'
                 : 'data-checked:bg-background-default data-checked:text-text-primary data-checked:shadow-xs',
@@ -114,7 +114,7 @@ export function SourceProviderRadioGroup<T extends string>({
             'relative flex items-center justify-center gap-1.5 rounded-lg border border-divider-subtle system-xs-medium text-text-secondary outline-hidden',
             size === 'medium' ? 'h-8.5 px-2.5' : 'h-7.5 px-3',
             surface === 'default' && 'bg-background-default',
-            'hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            'hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             'data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:text-text-primary',
             'data-disabled:cursor-not-allowed data-disabled:opacity-60',
           )}

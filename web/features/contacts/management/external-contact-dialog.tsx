@@ -191,7 +191,7 @@ function ExternalContactForm({
             type="button"
             aria-label={t(($) => $['avatar.editAction'], { ns: 'common' })}
             aria-describedby={avatarError ? avatarErrorId : undefined}
-            className="relative size-24 rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-components-input-border-hover disabled:cursor-wait"
+            className="relative size-24 rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid disabled:cursor-wait"
             disabled={busy}
             onClick={() => avatarInputRef.current?.click()}
           >

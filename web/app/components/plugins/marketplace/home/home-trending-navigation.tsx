@@ -246,7 +246,7 @@ function TrendingNavigation({
                 clearImplicitPauseReasons()
               }}
               className={cn(
-                'absolute inset-s-0 top-0 z-2 h-1.5 overflow-hidden rounded-full outline-hidden transition-[transform,width,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] after:absolute after:-inset-2 hover:bg-state-base-handle-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid motion-reduce:transition-none',
+                'absolute inset-s-0 top-0 z-2 h-1.5 overflow-hidden rounded-full outline-hidden transition-[transform,width,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] after:absolute after:-inset-2 hover:bg-state-base-handle-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid motion-reduce:transition-none',
                 isCurrent ? 'bg-transparent' : 'bg-state-base-handle',
               )}
               style={{
@@ -269,7 +269,7 @@ function TrendingNavigation({
             ],
         )}
         onClick={toggleAutoplay}
-        className="flex size-4 shrink-0 items-center justify-center rounded-full bg-state-base-active text-text-primary outline-hidden hover:bg-state-base-handle-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="flex size-4 shrink-0 items-center justify-center rounded-full bg-state-base-active text-text-primary outline-hidden hover:bg-state-base-handle-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         {isExplicitlyPaused ? (
           <span aria-hidden className="i-ri-play-large-fill size-2 opacity-30" />

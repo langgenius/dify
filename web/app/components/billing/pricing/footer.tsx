@@ -31,7 +31,7 @@ export function PricingFooter({ category }: { category: 'cloud' | 'self-hosted' 
         <span className="flex h-fit min-w-0 items-center gap-x-1 text-saas-dify-blue-accessible xl:shrink-0">
           <Link
             href={pricingPageURL}
-            className="rounded-xs system-md-regular hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-xs system-md-regular hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             target="_blank"
             rel="noopener noreferrer"
           >

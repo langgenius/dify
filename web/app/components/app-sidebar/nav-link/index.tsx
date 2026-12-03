@@ -65,7 +65,7 @@ const NavLink = ({
       ? 'flex size-8 items-center justify-center p-1.5'
       : 'flex h-8 items-center rounded-lg ps-3 pe-1',
     'rounded-lg',
-    'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
   )
 
   const renderIcon = () => (
