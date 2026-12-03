@@ -7,7 +7,7 @@ import type {
 import type { WorkflowToolOutputVariable } from '@/app/components/tools/types'
 import type { EndNodeType } from '@/app/components/workflow/nodes/end/types'
 import type { StartNodeType } from '@/app/components/workflow/nodes/start/types'
-import type { CommonEdgeType, Node } from '@/app/components/workflow/types'
+import type { Node } from '@/app/components/workflow/types'
 import type { WorkflowKind } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { isDefinedError } from '@orpc/client'
@@ -15,7 +15,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges } from 'reactflow'
 import { AppPublisher } from '@/app/components/app/app-publisher'
 import { appPublisherOpenAtom } from '@/app/components/app/app-publisher/state'
 import { useFeatures } from '@/app/components/base/features/hooks'
@@ -28,6 +27,7 @@ import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import {
   useChecklist,
   useChecklistBeforePublish,
+  useWorkflowConnections,
 } from '@/app/components/workflow/hooks/use-checklist'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useNodesReadOnly } from '@/app/components/workflow/hooks/use-workflow'
@@ -67,6 +67,7 @@ const FeaturesTrigger = () => {
   const lastPublishedHasUserInput = useStore((s) => s.lastPublishedHasUserInput)
 
   const nodes = useNodes()
+  const connections = useWorkflowConnections()
   const hasWorkflowNodes = nodes.length > 0
   // An ordinary publish keeps the active workflow's kind.
   const canPublishWorkflow =
@@ -75,7 +76,6 @@ const FeaturesTrigger = () => {
     (appDetail?.workflow_kind !== 'evaluation' || evaluationEnabled)
   const startNode = nodes.find((node) => node.data.type === BlockEnum.Start)
   const startVariables = (startNode as Node<StartNodeType>)?.data?.variables
-  const edges = useEdges<CommonEdgeType>()
 
   const fileSettings = useFeatures((s) => s.features.file)
   const variables = useMemo(() => {
@@ -116,10 +116,10 @@ const FeaturesTrigger = () => {
     () => nodes.filter((node) => node.data.type === BlockEnum.Start).map((node) => node.id),
     [nodes],
   )
-  const hasUserInputNode = useMemo(() => {
-    if (!startNodeIds.length) return false
-    return edges.some((edge) => startNodeIds.includes(edge.source))
-  }, [edges, startNodeIds])
+  const hasUserInputNode = useMemo(
+    () => startNodeIds.length > 0 && connections.some((edge) => startNodeIds.includes(edge.source)),
+    [connections, startNodeIds],
+  )
   // Track trigger presence so the publisher can adjust UI (e.g. hide missing start section).
   const hasTriggerNode = useMemo(() => nodes.some((node) => isTriggerNode(node.data.type)), [nodes])
 
@@ -151,7 +151,7 @@ const FeaturesTrigger = () => {
   const { isPending: workflowKindChangePending, mutateAsync: convertWorkflowKind } = useMutation(
     consoleQuery.apps.byAppId.workflows.convertType.post.mutationOptions(),
   )
-  const needWarningNodes = useChecklist(nodes, edges)
+  const { needWarningNodes } = useChecklist(nodes, connections)
   const openDepthChecklist = useCallback(() => {
     setPublisherOpen(false)
     workflowStore.getState().setChecklistOpen(true)

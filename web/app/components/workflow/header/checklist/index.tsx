@@ -1,5 +1,4 @@
 import type { ChecklistItem } from '../../hooks/use-checklist'
-import type { CommonEdgeType } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -15,15 +14,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges } from 'reactflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleQuery } from '@/service/console'
-import { CUSTOM_NODE } from '../../constants'
 import { editorResourceKindAtom } from '../../editor-resource/state'
-import { useChecklist } from '../../hooks/use-checklist'
+import { useChecklist, useWorkflowConnections } from '../../hooks/use-checklist'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
 import { useStore } from '../../store/workflow'
-import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../../utils/workflow'
+import { getWorkflowPathDepthIssue } from '../../utils/workflow'
 import { ChecklistNodeGroup } from './node-group'
 import { ChecklistPluginGroup } from './plugin-group'
 
@@ -38,9 +35,9 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
   const triggerId = useId()
   const open = useStore((state) => state.checklistOpen)
   const setOpen = useStore((state) => state.setChecklistOpen)
-  const edges = useEdges<CommonEdgeType>()
   const nodes = useNodes()
-  const needWarningNodes = useChecklist(nodes, edges)
+  const connections = useWorkflowConnections()
+  const { needWarningNodes, maxDepth } = useChecklist(nodes, connections)
   const isApp = useAtomValue(editorResourceKindAtom) === 'app'
   const { data: depthEntitlement } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -51,15 +48,9 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
       }),
     }),
   )
-  const depthLimit = depthEntitlement?.limit
-  const depthIssue = useMemo(() => {
-    if (!isApp || depthLimit == null) return
-    const { maxDepth } = getValidTreeNodes(
-      nodes.filter((node) => node.type === CUSTOM_NODE),
-      edges,
-    )
-    return getWorkflowPathDepthIssue(maxDepth, depthLimit)
-  }, [depthLimit, edges, isApp, nodes])
+  const depthIssue = isApp
+    ? getWorkflowPathDepthIssue(maxDepth, depthEntitlement?.limit)
+    : undefined
   const issueCount = needWarningNodes.length + (depthIssue ? 1 : 0)
   const { handleNodeSelect } = useNodesInteractions()
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)

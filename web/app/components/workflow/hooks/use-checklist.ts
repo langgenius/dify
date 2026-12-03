@@ -7,14 +7,7 @@ import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/ty
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
-import type {
-  CommonEdgeType,
-  CommonNodeType,
-  Edge,
-  EnvironmentVariable,
-  Node,
-  ValueSelector,
-} from '../types'
+import type { CommonNodeType, Edge, EnvironmentVariable, Node, ValueSelector } from '../types'
 import type { ToolIconSources } from './use-tool-icon'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
@@ -24,7 +17,7 @@ import isDeepEqual from 'fast-deep-equal'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges, useStoreApi } from 'reactflow'
+import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -225,7 +218,28 @@ const getDuplicateEndOutputMessages = (
   return nodeMessages
 }
 
-export const useChecklist = (nodes: Node[], edges: Edge[]) => {
+// Hover and selection update edge objects without changing which nodes are connected.
+export const useWorkflowConnections = () =>
+  useReactFlowStore(
+    (state): readonly Pick<Edge, 'source' | 'target'>[] => state.edges,
+    (previous, current) =>
+      previous === current ||
+      (previous.length === current.length &&
+        previous.every(
+          (edge, index) =>
+            edge.source === current[index]!.source && edge.target === current[index]!.target,
+        )),
+  )
+
+export const useChecklist = (
+  nodes: Node[],
+  connections: ReturnType<typeof useWorkflowConnections>,
+) => {
+  const filteredNodes = useMemo(() => nodes.filter((node) => node.type === CUSTOM_NODE), [nodes])
+  const { validNodeIds, maxDepth } = useMemo(() => {
+    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, connections)
+    return { validNodeIds: new Set(validNodes.map((node) => node.id)), maxDepth }
+  }, [filteredNodes, connections])
   const { t } = useTranslation([
     'agentV2',
     'common',
@@ -497,10 +511,8 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
   const needWarningNodes = useMemo<ChecklistItem[]>(() => {
     const list: ChecklistItem[] = []
-    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
-    const { validNodes } = getValidTreeNodes(filteredNodes, edges)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
 
     for (let i = 0; i < filteredNodes.length; i++) {
@@ -516,7 +528,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           agent?.detailFailed,
         )
         const errorMessages = getExternalAgentValidationMessages({ issues, variableIssues }, t)
-        const unConnected = shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)
+        const unConnected = shouldCheckStartNode && !validNodeIds.has(node.id)
         if (errorMessages.length || unConnected)
           list.push({
             id: node.id,
@@ -702,7 +714,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           ? isStartNodeMeta || isStartPlaceholderNode
           : true
 
-        const isUnconnected = !validNodes.some((n) => n.id === node!.id)
+        const isUnconnected = !validNodeIds.has(node!.id)
         const shouldShowError =
           errorMessages.length > 0 || (isUnconnected && !canSkipConnectionCheck)
 
@@ -771,7 +783,8 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     return list
   }, [
     nodes,
-    edges,
+    filteredNodes,
+    validNodeIds,
     shouldCheckStartNode,
     nodesExtraData,
     buildInTools,
@@ -804,7 +817,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  return needWarningNodes
+  return { needWarningNodes, maxDepth }
 }
 
 type PublishChecklistOptions = {
@@ -1288,8 +1301,8 @@ export const useChecklistBeforePublish = ({
 export const useWorkflowRunValidation = () => {
   const { t } = useTranslation(['workflow'] as const)
   const nodes = useNodes()
-  const edges = useEdges<CommonEdgeType>()
-  const needWarningNodes = useChecklist(nodes, edges)
+  const connections = useWorkflowConnections()
+  const { needWarningNodes } = useChecklist(nodes, connections)
 
   const validateBeforeRun = useCallback(() => {
     if (needWarningNodes.length > 0) {

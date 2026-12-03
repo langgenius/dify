@@ -109,7 +109,10 @@ export const getNodesConnectedSourceOrTargetHandleIdsMap = (
   return nodesConnectedSourceOrTargetHandleIdsMap
 }
 
-export const getValidTreeNodes = (nodes: Node[], edges: Edge[]) => {
+export const getValidTreeNodes = (
+  nodes: Node[],
+  edges: readonly Pick<Edge, 'source' | 'target'>[],
+) => {
   const targets = new Map(nodes.map(({ id }) => [id, [] as string[]]))
   for (const { source, target } of edges) {
     if (targets.has(target)) targets.get(source)?.push(target)

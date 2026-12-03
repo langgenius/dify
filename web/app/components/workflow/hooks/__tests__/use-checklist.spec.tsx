@@ -11,18 +11,12 @@ import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import type { CodeNodeType } from '../../nodes/code/types'
 import type { HumanInputV2Recipient } from '../../nodes/human-input-v2/types'
 import type { ToolNodeType } from '../../nodes/tool/types'
-import type { CommonEdgeType, CommonNodeType, Edge, Node } from '../../types'
+import type { CommonNodeType, Edge, Node } from '../../types'
 import type { ChecklistItem } from '../use-checklist'
 import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { createRef, useImperativeHandle, useState } from 'react'
-import ReactFlow, {
-  ReactFlowProvider,
-  useEdges,
-  useNodes,
-  useNodesState,
-  useReactFlow,
-} from 'reactflow'
+import ReactFlow, { ReactFlowProvider, useNodes, useNodesState, useReactFlow } from 'reactflow'
 import { createAppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import { CollectionType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
@@ -62,8 +56,15 @@ import llmDefault from '../../nodes/llm/default'
 import { CUSTOM_NOTE_NODE } from '../../note-node/constants'
 import { useStore, WorkflowContext } from '../../store/workflow'
 import { BlockEnum, PromptRole, VarType } from '../../types'
+import * as workflowUtils from '../../utils/workflow'
 import { initialNodes } from '../../utils/workflow-init'
-import { useChecklist, useChecklistBeforePublish, useWorkflowRunValidation } from '../use-checklist'
+import {
+  useChecklist,
+  useChecklistBeforePublish,
+  useWorkflowConnections,
+  useWorkflowRunValidation,
+} from '../use-checklist'
+import { updateEdgeHoverState } from '../use-edges-interactions.helpers'
 
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
 const resolveContacts = vi.hoisted(() => vi.fn<() => Promise<BatchGetContactOptionsResponse>>())
@@ -147,7 +148,7 @@ function CatalogProvider({ children }: { children: ReactNode }) {
 
 function ControlledGraph({ nodes, edges }: Graph) {
   const [graphNodes, , onNodesChange] = useNodesState(nodes)
-  return <ReactFlow nodes={graphNodes} edges={edges} onNodesChange={onNodesChange} />
+  return <ReactFlow nodes={graphNodes} defaultEdges={edges} onNodesChange={onNodesChange} />
 }
 
 function GraphApi({ graphRef }: { graphRef: RefObject<ReactFlowInstance | null> }) {
@@ -200,8 +201,8 @@ function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions
     ...renderHook(
       () => {
         const graphNodes = useNodes<CommonNodeType>()
-        const graphEdges = useEdges<CommonEdgeType>()
-        return useChecklist(graphNodes, graphEdges)
+        const connections = useWorkflowConnections()
+        return useChecklist(graphNodes, connections).needWarningNodes
       },
       { wrapper },
     ),
@@ -508,6 +509,24 @@ function buildReusableToolGraph(requiredForm?: 'llm' | 'form') {
 }
 
 describe('useChecklist', () => {
+  it('recalculates reachability when connections change but skips hover updates', () => {
+    const getValidTreeNodes = vi.spyOn(workflowUtils, 'getValidTreeNodes')
+    onTestFinished(() => {
+      getValidTreeNodes.mockRestore()
+    })
+    const { nodes, edges } = buildConnectedGraph()
+    const { graph, result } = renderChecklist(nodes, edges)
+    getValidTreeNodes.mockClear()
+
+    act(() => graph.current!.setEdges(updateEdgeHoverState(edges, edges[0]!.id, true)))
+
+    expect(getValidTreeNodes).not.toHaveBeenCalled()
+
+    act(() => graph.current!.setEdges(edges.slice(0, -1)))
+
+    expect(result.current).toContainEqual(expect.objectContaining({ id: 'end', unConnected: true }))
+  })
+
   it.each([BlockEnum.TriggerSchedule, BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
     'reports the App user authorization conflict on its Tool node with a %s trigger',
     (triggerType) => {
@@ -759,9 +778,9 @@ describe('useChecklist', () => {
 
     function ChecklistOutput() {
       const nodes = useNodes<CommonNodeType>()
-      const edges = useEdges<CommonEdgeType>()
-      const checklist = useChecklist(nodes, edges)
-      const warning = checklist.find((item) => item.id === 'external-agent')
+      const connections = useWorkflowConnections()
+      const { needWarningNodes } = useChecklist(nodes, connections)
+      const warning = needWarningNodes.find((item) => item.id === 'external-agent')
       return (
         <output aria-label="External Agent checklist">
           {JSON.stringify(warning?.errorMessages)}
@@ -1139,7 +1158,7 @@ describe('useChecklist', () => {
       )
     }
     function WorkflowChecklist() {
-      useChecklist(nodes, [])
+      useChecklist(nodes, useWorkflowConnections())
       return null
     }
     const { wrapper } = createChecklistWrapper({ nodes, edges: [] })
@@ -1282,7 +1301,9 @@ describe('useChecklistBeforePublish', () => {
     const { wrapper, graph } = createChecklistWrapper({ nodes, edges }, options)
     const { result } = renderHook(
       () => {
-        const warnings = useChecklist(useNodes<CommonNodeType>(), useEdges<CommonEdgeType>())
+        const nodes = useNodes<CommonNodeType>()
+        const connections = useWorkflowConnections()
+        const { needWarningNodes: warnings } = useChecklist(nodes, connections)
         return { warnings, ...useChecklistBeforePublish() }
       },
       { wrapper },
