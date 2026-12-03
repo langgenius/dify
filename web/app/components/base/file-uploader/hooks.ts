@@ -186,7 +186,7 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
         })
         setFiles(newFiles)
         const uploadParams: Parameters<typeof fileUpload>[0] = {
-          file: uploadingFile!.originalFile!,
+          file: uploadingFile.originalFile!,
           onProgressCallback: (progress) => {
             handleUpdateFile({ ...uploadingFile, progress })
           },
@@ -329,9 +329,9 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
     ],
   )
 
-  const handleLoadFileFromLinkSuccess = useCallback(noop, [])
+  const handleLoadFileFromLinkSuccess = noop
 
-  const handleLoadFileFromLinkError = useCallback(noop, [])
+  const handleLoadFileFromLinkError = noop
 
   const handleClearFiles = useCallback(() => {
     const { setFiles } = fileStore.getState()

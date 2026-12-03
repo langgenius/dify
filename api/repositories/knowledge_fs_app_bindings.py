@@ -9,6 +9,14 @@ from sqlalchemy.orm import Session
 from models.knowledge_fs import AppKnowledgeFSSpaceJoin, KnowledgeFSAppSpaceJoinType
 
 
+class StageAgentPublicationBindings(Protocol):
+    def __call__(
+        self, session: Session, *, tenant_id: str, account_id: str, app_id: str, control_space_ids: list[str]
+    ) -> None:
+        """Stage previously authorized KnowledgeFS bindings in the same publication transaction."""
+        ...
+
+
 class KnowledgeFSAgentBindingStager(Protocol):
     def stage_authorized_agent_bindings(
         self,

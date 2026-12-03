@@ -845,49 +845,64 @@ describe('Webapp connection actions', () => {
     }
   }
 
-  it.each(['API key', 'OAuth'] as const)(
-    'keeps a created %s available when selection saving fails and retries selection without creating again',
-    async (method) => {
-      const user = userEvent.setup()
-      const isOAuth = method === 'OAuth'
-      const original = connection({ credential_type: isOAuth ? 'oauth2' : 'api-key' })
-      const newConnection = connection({ ...created, credential_type: original.credential_type })
-      const { backend, requests } = installBackend({
-        records: [original],
-        configuration: {
-          reauthorization_required: false,
-          connections: { 'source-a': original, 'source-b': original },
-        },
-        saveSelection: () => Response.json({ message: 'Save failed' }, { status: 500 }),
-      })
-      backend.write = () => {
-        backend.records = [original, newConnection]
-        return isOAuth
-          ? Response.json({ authorization_url: 'https://github.example/authorize' })
-          : Response.json(newConnection, { status: 201 })
-      }
-      const popup = isOAuth ? openAuthorizationPopup() : null
-      render(tree({ address, conversationId, entry: isOAuth ? oauthEntry() : entry() }))
-      await ready()
-      await user.click(
-        screen.getByRole('button', { name: isOAuth ? 'Connect OAuth' : 'Add connection' }),
-      )
-      if (popup) {
-        await waitFor(() => expect(popup.child.location.replace).toHaveBeenCalledOnce())
-        await act(async () => popup.complete(createdId))
-      }
-      await waitFor(() => expect(screen.getByLabelText('Action result')).toHaveTextContent('saved'))
-      expect(toast.error).toHaveBeenCalledExactlyOnceWith('common.api.actionFailed')
-      expect(selections()).toEqual({ 'source-a': existingId, 'source-b': existingId })
-      expect(available()).toContainEqual(expect.objectContaining({ id: createdId }))
+  function setupFailedSelectionSave(credentialType: 'api-key' | 'oauth2') {
+    const original = connection({ credential_type: credentialType })
+    const newConnection = connection({ ...created, credential_type: credentialType })
+    const { backend, requests } = installBackend({
+      records: [original],
+      configuration: {
+        reauthorization_required: false,
+        connections: { 'source-a': original, 'source-b': original },
+      },
+      saveSelection: () => Response.json({ message: 'Save failed' }, { status: 500 }),
+    })
+    backend.write = () => {
+      backend.records = [original, newConnection]
+      return credentialType === 'oauth2'
+        ? Response.json({ authorization_url: 'https://github.example/authorize' })
+        : Response.json(newConnection, { status: 201 })
+    }
+    return { backend, requests }
+  }
 
-      backend.saveSelection = undefined
-      await user.click(screen.getByRole('button', { name: 'Choose created connection' }))
-      await waitFor(() => expect(selections()['source-a']).toBe(createdId))
-      expect(requests.filter((item) => item.method === 'POST')).toHaveLength(1)
-      expect(requests.filter((item) => item.method === 'PUT')).toHaveLength(2)
-    },
-  )
+  async function verifyRetrySelectionAfterFailedSave(
+    user: ReturnType<typeof userEvent.setup>,
+    backend: ReturnType<typeof installBackend>['backend'],
+    requests: ReturnType<typeof installBackend>['requests'],
+  ) {
+    await waitFor(() => expect(screen.getByLabelText('Action result')).toHaveTextContent('saved'))
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('common.api.actionFailed')
+    expect(selections()).toEqual({ 'source-a': existingId, 'source-b': existingId })
+    expect(available()).toContainEqual(expect.objectContaining({ id: createdId }))
+
+    backend.saveSelection = undefined
+    await user.click(screen.getByRole('button', { name: 'Choose created connection' }))
+    await waitFor(() => expect(selections()['source-a']).toBe(createdId))
+    expect(requests.filter((item) => item.method === 'POST')).toHaveLength(1)
+    expect(requests.filter((item) => item.method === 'PUT')).toHaveLength(2)
+  }
+
+  it('keeps a created API key available when selection saving fails and retries selection without creating again', async () => {
+    const user = userEvent.setup()
+    const { backend, requests } = setupFailedSelectionSave('api-key')
+    render(tree({ address, conversationId, entry: entry() }))
+    await ready()
+    await user.click(screen.getByRole('button', { name: 'Add connection' }))
+    await verifyRetrySelectionAfterFailedSave(user, backend, requests)
+    expect(selections()['source-a']).toBe(createdId)
+  })
+
+  it('keeps a created OAuth connection available when selection saving fails and retries selection without creating again', async () => {
+    const user = userEvent.setup()
+    const { backend, requests } = setupFailedSelectionSave('oauth2')
+    const popup = openAuthorizationPopup()
+    render(tree({ address, conversationId, entry: oauthEntry() }))
+    await ready()
+    await user.click(screen.getByRole('button', { name: 'Connect OAuth' }))
+    await waitFor(() => expect(popup.child.location.replace).toHaveBeenCalledOnce())
+    await act(async () => popup.complete(createdId))
+    await verifyRetrySelectionAfterFailedSave(user, backend, requests)
+  })
 
   it('selects the OAuth callback connection only for the source that initiated authorization', async () => {
     const user = userEvent.setup()

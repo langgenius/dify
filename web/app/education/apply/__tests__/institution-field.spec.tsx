@@ -80,9 +80,9 @@ describe('InstitutionField', () => {
     const user = userEvent.setup()
     render(<ControlledInstitutionField />)
 
-    const input = screen.getByPlaceholderText(
+    const input = screen.getByPlaceholderText<HTMLInputElement>(
       /(?:^|\.)form\.schoolName\.placeholder(?=$|:)/,
-    ) as HTMLInputElement
+    )
     expect(input.type).toBe('text')
     expect(input).toHaveAccessibleName('education.form.schoolName.title')
 

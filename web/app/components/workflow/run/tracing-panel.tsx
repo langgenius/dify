@@ -81,6 +81,7 @@ const TracingPanel: FC<TracingPanelProps> = ({
       />
     ) : (
       <div
+        role="presentation"
         className={cn('py-2', className)}
         onClick={(e) => {
           e.stopPropagation()

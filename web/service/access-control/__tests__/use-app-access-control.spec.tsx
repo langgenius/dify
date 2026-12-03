@@ -1,5 +1,4 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { request } from '@/service/base'
 import { getUserCanAccess } from '@/service/share'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import {
@@ -11,12 +10,9 @@ import {
 const mockSystemFeatures = vi.hoisted(() => ({
   webappAuthEnabled: false,
 }))
-const { mockGetWebAppWhitelistSubjects } = vi.hoisted(() => ({
+const { mockGetWebAppWhitelistSubjects, mockSearchForWhiteListCandidates } = vi.hoisted(() => ({
   mockGetWebAppWhitelistSubjects: vi.fn(),
-}))
-
-vi.mock('@/service/base', () => ({
-  request: vi.fn(),
+  mockSearchForWhiteListCandidates: vi.fn(),
 }))
 
 vi.mock('@/service/share', () => ({
@@ -30,6 +26,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'enterprise.webAppAuth.getWebAppWhitelistSubjects': mockGetWebAppWhitelistSubjects,
+      'enterprise.webAppAuth.searchForWhilteListCandidates': mockSearchForWhiteListCandidates,
     }),
   }
 })
@@ -47,7 +44,7 @@ describe('use-app-access-control', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSystemFeatures.webappAuthEnabled = false
-    vi.mocked(request).mockReset()
+    mockSearchForWhiteListCandidates.mockReset()
     mockGetWebAppWhitelistSubjects.mockResolvedValue({ groups: [], members: [] })
     vi.mocked(getUserCanAccess).mockResolvedValue({ result: true })
   })
@@ -90,9 +87,9 @@ describe('use-app-access-control', () => {
     })
 
     it('searches and paginates candidates with generated query parameters', async () => {
-      vi.mocked(request)
-        .mockResolvedValueOnce(Response.json({ subjects: [], hasMore: true }))
-        .mockResolvedValueOnce(Response.json({ subjects: [], currPage: 2, hasMore: false }))
+      mockSearchForWhiteListCandidates
+        .mockResolvedValueOnce({ subjects: [], hasMore: true })
+        .mockResolvedValueOnce({ subjects: [], currPage: 2, hasMore: false })
       const { result } = renderHook(
         () =>
           useSearchForWhiteListCandidates(
@@ -113,42 +110,48 @@ describe('use-app-access-control', () => {
         expect(next.data?.pages).toHaveLength(2)
       })
       await waitFor(() => expect(result.current.data?.pages).toHaveLength(2))
-      const urls = vi.mocked(request).mock.calls.map(([url]) => new URL(url))
-      expect(urls.map((url) => url.searchParams.get('pageNumber'))).toEqual(['1', '2'])
-      for (const url of urls) {
-        expect(url.pathname).toContain('/enterprise/webapp/app/subject/search')
-        expect(url.searchParams.get('keyword')).toBe('team one')
-        expect(url.searchParams.get('groupId')).toBe('group-1')
-        expect(url.searchParams.get('resultsPerPage')).toBe('20')
-      }
+      expect(mockSearchForWhiteListCandidates).toHaveBeenNthCalledWith(1, {
+        query: {
+          keyword: 'team one',
+          groupId: 'group-1',
+          resultsPerPage: 20,
+          pageNumber: 1,
+        },
+      })
+      expect(mockSearchForWhiteListCandidates).toHaveBeenNthCalledWith(2, {
+        query: {
+          keyword: 'team one',
+          groupId: 'group-1',
+          resultsPerPage: 20,
+          pageNumber: 2,
+        },
+      })
       expect(result.current.hasNextPage).toBe(false)
     })
 
     it('selects usable members and groups without inventing missing identities', async () => {
-      vi.mocked(request).mockResolvedValue(
-        Response.json({
-          subjects: [
-            {
-              subjectId: 'member-1',
-              subjectType: 'account',
-              accountData: {
-                id: 'member-1',
-                name: 'Ada',
-                email: 'ada@example.com',
-                avatar: 'avatar-url',
-              },
+      mockSearchForWhiteListCandidates.mockResolvedValue({
+        subjects: [
+          {
+            subjectId: 'member-1',
+            subjectType: 'account',
+            accountData: {
+              id: 'member-1',
+              name: 'Ada',
+              email: 'ada@example.com',
+              avatar: 'avatar-url',
             },
-            {
-              subjectId: 'group-1',
-              subjectType: 'group',
-              groupData: { id: 'group-1', name: 'Engineering' },
-            },
-            { subjectId: 'missing-data', subjectType: 'account' },
-            { subjectId: 'unknown-type', subjectType: 'other' },
-            { subjectType: 'group', groupData: { id: 'missing-subject', name: 'Other' } },
-          ],
-        }),
-      )
+          },
+          {
+            subjectId: 'group-1',
+            subjectType: 'group',
+            groupData: { id: 'group-1', name: 'Engineering' },
+          },
+          { subjectId: 'missing-data', subjectType: 'account' },
+          { subjectId: 'unknown-type', subjectType: 'other' },
+          { subjectType: 'group', groupData: { id: 'missing-subject', name: 'Other' } },
+        ],
+      })
       const { result } = renderHook(() => useSearchForWhiteListCandidates({}, true), {
         wrapper: createWrapper(),
       })
@@ -174,9 +177,11 @@ describe('use-app-access-control', () => {
     })
 
     it('does not request candidates while disabled and separates search caches', async () => {
-      vi.mocked(request).mockImplementation(async () =>
-        Response.json({ subjects: [], currPage: 1, hasMore: false }),
-      )
+      mockSearchForWhiteListCandidates.mockResolvedValue({
+        subjects: [],
+        currPage: 1,
+        hasMore: false,
+      })
       const { result, rerender } = renderHook(
         ({ enabled, keyword }) => useSearchForWhiteListCandidates({ keyword }, enabled),
         {
@@ -184,13 +189,13 @@ describe('use-app-access-control', () => {
           wrapper: createWrapper(),
         },
       )
-      expect(request).not.toHaveBeenCalled()
+      expect(mockSearchForWhiteListCandidates).not.toHaveBeenCalled()
       rerender({ enabled: true, keyword: 'first' })
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
       rerender({ enabled: true, keyword: 'second' })
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
       expect(
-        vi.mocked(request).mock.calls.map(([url]) => new URL(url).searchParams.get('keyword')),
+        mockSearchForWhiteListCandidates.mock.calls.map(([input]) => input.query.keyword),
       ).toEqual(['first', 'second'])
     })
 

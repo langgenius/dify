@@ -1,3 +1,4 @@
+import type { Shape } from '../store/workflow'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -18,15 +19,30 @@ import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interaction
 import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { WorkflowRunningStatus } from '../types'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { formatWorkflowRunIdentifier } from '../utils/common'
 import HumanInputFilledFormList from './human-input-filled-form-list'
 import HumanInputFormList from './human-input-form-list'
 import InputsPanel from './inputs-panel'
 import { getPreviewPanelMaxWidth } from './panel-width'
 import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
+
+type WorkflowRunningData = Shape['workflowRunningData']
+
+function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) {
+  if (!workflowRunningData) return undefined
+  const status = workflowRunningData.result.status
+  if (
+    (status === WorkflowRunningStatus.Succeeded || status === WorkflowRunningStatus.Failed) &&
+    !workflowRunningData.resultText &&
+    !workflowRunningData.result.files?.length
+  )
+    return 'DETAIL'
+  if (status === WorkflowRunningStatus.Paused) return 'RESULT'
+  return undefined
+}
 
 const WorkflowPreview = () => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
@@ -50,32 +66,36 @@ const WorkflowPreview = () => {
   const humanInputFilledFormDataList = useStore(
     (s) => s.workflowRunningData?.humanInputFilledFormDataList,
   )
-  const [currentTab, setCurrentTab] = useState<string>(showInputsPanel ? 'INPUT' : 'TRACING')
+  const showInputTrigger = Boolean(showDebugAndPreviewPanel && showInputsPanel)
+  const [currentTab, setCurrentTab] = useState<string>(() => {
+    let initial = showInputsPanel ? 'INPUT' : 'TRACING'
+    if (showInputTrigger) initial = 'INPUT'
+    if (isListening) initial = 'DETAIL'
+    return resolveAutoTabForRunningData(workflowRunningData) ?? initial
+  })
+  const [prevTabTriggers, setPrevTabTriggers] = useState({
+    showInputTrigger,
+    isListening,
+    workflowRunningData,
+  })
 
-  const switchTab = async (tab: string) => {
-    setCurrentTab(tab)
+  if (
+    prevTabTriggers.showInputTrigger !== showInputTrigger ||
+    prevTabTriggers.isListening !== isListening ||
+    !Object.is(prevTabTriggers.workflowRunningData, workflowRunningData)
+  ) {
+    let nextTab: string | undefined
+    if (showInputTrigger && prevTabTriggers.showInputTrigger !== showInputTrigger) nextTab = 'INPUT'
+    if (isListening && prevTabTriggers.isListening !== isListening) nextTab = 'DETAIL'
+    if (!Object.is(prevTabTriggers.workflowRunningData, workflowRunningData))
+      nextTab = resolveAutoTabForRunningData(workflowRunningData) ?? nextTab
+    setPrevTabTriggers({ showInputTrigger, isListening, workflowRunningData })
+    if (nextTab) setCurrentTab(nextTab)
   }
 
-  useEffect(() => {
-    if (showDebugAndPreviewPanel && showInputsPanel) switchTab('INPUT')
-  }, [showDebugAndPreviewPanel, showInputsPanel])
-
-  useEffect(() => {
-    if (isListening) switchTab('DETAIL')
-  }, [isListening])
-
-  useEffect(() => {
-    const status = workflowRunningData?.result.status
-    if (!workflowRunningData) return
-
-    if (
-      (status === WorkflowRunningStatus.Succeeded || status === WorkflowRunningStatus.Failed) &&
-      !workflowRunningData.resultText &&
-      !workflowRunningData.result.files?.length
-    )
-      switchTab('DETAIL')
-    if (status === WorkflowRunningStatus.Paused) switchTab('RESULT')
-  }, [workflowRunningData])
+  const switchTab = (tab: string) => {
+    setCurrentTab(tab)
+  }
 
   const [isResizing, setIsResizing] = useState(false)
 

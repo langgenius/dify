@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import useTimestamp from '@/hooks/use-timestamp'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { WorkflowVersion } from '../types'
 
 const RestoringTitle = () => {

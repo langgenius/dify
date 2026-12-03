@@ -3,6 +3,7 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
@@ -42,7 +43,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.tasks.byTaskId.get': checkTask,
-      'workspaces.current.plugin.upload.github.post': uploadGithub,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
@@ -104,7 +104,7 @@ const renderInstall = (
 ) => {
   const onInstalled = vi.fn()
   const onClose = vi.fn()
-  renderWithConsoleQuery(
+  const { queryClient } = renderWithConsoleQuery(
     <InstallBundle
       fromDSLPayload={fromDSLPayload}
       onInstallComplete={onInstalled}
@@ -123,7 +123,7 @@ const renderInstall = (
       ...options,
     },
   )
-  return { onInstalled, onClose }
+  return { onInstalled, onClose, queryClient }
 }
 
 it('waits for marketplace metadata before rendering imported plugin icons', async () => {
@@ -131,13 +131,71 @@ it('waits for marketplace metadata before rendering imported plugin icons', asyn
   marketplace.mockReturnValue(metadata.promise)
   renderInstall([dependencies[0]!])
 
-  expect(screen.queryByRole('presentation')).not.toBeInTheDocument()
+  expect(screen.queryByAltText('')).not.toBeInTheDocument()
 
   metadata.resolve({ data: { list: [{ plugin: plugins[0]! }] } })
 
-  const icon = await screen.findByRole('presentation')
+  const icon = await screen.findByAltText('')
   expect(icon).toHaveAttribute('src', `${MARKETPLACE_API_PREFIX}/plugins/test/finished/icon`)
   expect(icon).toBeVisible()
+})
+
+it('keeps a pinned bundle task classified without borrowing artwork from the latest release', async () => {
+  const user = userEvent.setup()
+  const selected = plugins[0]!
+  const identifier = `${selected.latest_package_identifier}@old`
+  const newerIdentifier = 'test/finished:2.0.0@new'
+  marketplace.mockResolvedValue({
+    data: {
+      list: [
+        {
+          plugin: {
+            ...selected,
+            latest_package_identifier: newerIdentifier,
+            icon_dark: '_assets/night.svg',
+          },
+          version: { unique_identifier: identifier },
+        },
+      ],
+    },
+  })
+  installRequest.mockResolvedValue({ all_installed: false, task_id: 'pinned-task' })
+  checkTask.mockResolvedValue({
+    task: {
+      plugins: [
+        {
+          plugin_unique_identifier: identifier,
+          status: TaskStatus.success,
+        },
+      ],
+    },
+  })
+  const { onInstalled, queryClient } = renderInstall([dependencies[0]!])
+  const button = await screen.findByRole('button', { name: 'plugin.installModal.install' })
+  await waitFor(() => expect(button).toBeEnabled())
+  expect(screen.queryByAltText('')).not.toBeInTheDocument()
+  await user.click(button)
+  expect(installRequest).toHaveBeenCalledWith({ body: { plugin_unique_identifiers: [identifier] } })
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryData(startedTaskIconOptions('pinned-task', identifier).queryKey),
+    ).toMatchObject({
+      category: 'tool',
+      icon: '',
+      icon_dark: undefined,
+    }),
+  )
+  expect(
+    queryClient.getQueryData(startedTaskIconOptions('pinned-task', newerIdentifier).queryKey),
+  ).toBeUndefined()
+  await waitFor(() =>
+    expect(onInstalled).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ success: true, isFromMarketPlace: true }],
+      expect.anything(),
+    ),
+  )
+  expect(screen.queryByAltText('')).not.toBeInTheDocument()
 })
 
 it('aggregates finished, failed and running installs and polls only the unfinished task', async () => {
@@ -161,7 +219,7 @@ it('aggregates finished, failed and running installs and polls only the unfinish
       ],
     },
   })
-  const { onInstalled, onClose } = renderInstall()
+  const { onInstalled, onClose, queryClient } = renderInstall()
   const button = await screen.findByRole('button', { name: 'plugin.installModal.install' })
   await waitFor(() => expect(button).toBeEnabled())
   await user.click(button)
@@ -178,6 +236,11 @@ it('aggregates finished, failed and running installs and polls only the unfinish
   ).toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   expect(checkTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'running-task' } })
+  expect(
+    queryClient.getQueryData(
+      startedTaskIconOptions('running-task', plugins[2]!.latest_package_identifier).queryKey,
+    ),
+  ).toMatchObject({ category: plugins[2]!.category })
   expect(onInstalled).toHaveBeenCalledWith(
     expect.arrayContaining(plugins.map(({ plugin_id }) => expect.objectContaining({ plugin_id }))),
     [

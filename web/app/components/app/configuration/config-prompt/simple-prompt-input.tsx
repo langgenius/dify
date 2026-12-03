@@ -130,7 +130,7 @@ const Prompt: FC<ISimplePromptInput> = ({
     eventEmitter?.emit({
       type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
       payload: res.modified,
-    } as any)
+    })
     const newModelConfig = produce(modelConfig, (draft) => {
       draft.configs.prompt_template = res.modified
       draft.configs.prompt_variables = (res.variables || []).map((key) => ({

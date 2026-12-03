@@ -7,10 +7,11 @@ import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import RetrievalSettings from '@/app/components/datasets/external-knowledge-base/create/RetrievalSettings'
+import { IndexingType } from '@/models/datasets'
 
 type RetrievalTranslate = TFunction<['datasetSettings']>
 
@@ -131,14 +132,12 @@ const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
           {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
         </div>
         <div className="text-xs leading-4.5 font-normal text-text-tertiary">
-          <a
+          <TextLink
             target="_blank"
-            rel="noopener noreferrer"
             href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-            className="text-text-accent"
           >
             {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-          </a>
+          </TextLink>
           {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
         </div>
       </div>

@@ -12,7 +12,7 @@ import {
   editorResourceKindAtom,
   isChatflowAtom,
 } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from './hooks-store'
+import { useHooksStore } from './hooks-store/store'
 import { useDSL } from './hooks/use-DSL'
 import { useNodesInteractions } from './hooks/use-nodes-interactions'
 import { useWorkflowMoveMode } from './hooks/use-workflow-panel-interactions'
@@ -22,7 +22,7 @@ import AddBlock from './operator/add-block'
 import { useOperator } from './operator/hooks'
 import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
-import { useStore } from './store'
+import { useStore } from './store/workflow'
 import { WorkflowRunningStatus } from './types'
 
 export function PanelContextmenu({ onClose }: { onClose: () => void }) {
@@ -97,8 +97,11 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
             renderTrigger={addBlockTrigger}
             // The menu row owns the focus treatment, so the trigger adds no ring.
             triggerClassName="focus-visible:ring-0"
-            onClose={onClose}
+            onClose={(details) => {
+              if (details?.reason !== 'outside-press') onClose()
+            }}
             isolateKeyboardEvents
+            modal={false}
             sideOffset={-36}
             alignOffset={-4}
           />

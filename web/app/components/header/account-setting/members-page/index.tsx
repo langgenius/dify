@@ -15,7 +15,9 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -340,7 +342,10 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     {canManageMembers && <td />}
                   </tr>
                 </thead>
-                <tbody aria-busy={isPaging || undefined}>
+                <tbody
+                  aria-busy={isPaging || undefined}
+                  className={cn(isPaging && 'opacity-60 transition-opacity')}
+                >
                   {joinedAccounts.map((account) => (
                     <MemberRow
                       key={account.id}
@@ -625,14 +630,14 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   )
                 }}
               >
-                <fieldset className="contents" disabled={roleUpdate.isPending}>
+                <Fieldset className="contents" disabled={roleUpdate.isPending}>
                   <MemberDetailsContent
                     member={member}
                     canAssignRoles={canAssignRoles(member)}
                     saving={roleUpdate.isPending}
                     allowMultipleRoles={systemFeatures.rbac_enabled}
                   />
-                </fieldset>
+                </Fieldset>
                 {roleUpdate.isError && (
                   <p role="alert">
                     {describeRequestError(

@@ -749,8 +749,9 @@ class TestRagPipelineServiceCases:
     # --- run_datasource_workflow_node ---
 
     @staticmethod
+    @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
     def test_run_datasource_workflow_node_website_crawl(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
     ) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
@@ -767,7 +768,7 @@ class TestRagPipelineServiceCases:
                             "plugin_id": "p-1",
                             "provider_name": "firecrawl",
                             "datasource_name": "website_crawl",
-                            "datasource_parameters": {"url": {"value": "{{#start.url#}}"}},
+                            "datasource_parameters": {"url": {"value": f"{{{{#{source_node_id}.url#}}}}"}},
                         },
                     }
                 ]
@@ -819,6 +820,9 @@ class TestRagPipelineServiceCases:
 
         # 6. Assertions
         assert len(events) == 2
+        assert mock_runtime.get_website_crawl.call_args.kwargs["datasource_parameters"] == {
+            "url": "https://example.com"
+        }
         assert events[0]["total"] == 10
         assert events[0]["completed"] == 2
         assert events[1]["data"] == [{"title": "test"}]
@@ -953,16 +957,27 @@ class TestRagPipelineServiceCases:
     # --- get_first_step_parameters / get_second_step_parameters ---
 
     @staticmethod
+    @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
     def test_get_first_step_parameters_success(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
     ) -> None:
         # 1. Setup mock workflow
         pipeline = _make_pipeline()
         workflow = _make_workflow(
             graph={
-                "nodes": [{"id": "node-1", "data": {"datasource_parameters": {"url": {"value": "{{#start.url#}}"}}}}]
+                "nodes": [
+                    {
+                        "id": "node-1",
+                        "data": {
+                            "datasource_parameters": {
+                                "url": {"value": f"{{{{#{source_node_id}.url#}}}}"},
+                                "label": {"value": "title"},
+                            }
+                        },
+                    }
+                ]
             },
-            rag_pipeline_variables=[_rag_variable("url")],
+            rag_pipeline_variables=[_rag_variable("url"), _rag_variable("title")],
         )
         mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
@@ -1566,8 +1581,9 @@ class TestRagPipelineServiceCases:
             rag_pipeline_service.service.get_first_step_parameters(_make_pipeline(), "missing-node")
 
     @staticmethod
+    @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
     def test_get_second_step_parameters_handles_string_and_list_variable_references(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
     ) -> None:
         workflow = _make_workflow(
             rag_pipeline_variables=[
@@ -1581,8 +1597,9 @@ class TestRagPipelineServiceCases:
                         "id": "node-1",
                         "data": {
                             "datasource_parameters": {
-                                "u": {"value": "{{#start.url#}}"},
+                                "u": {"value": f"{{{{#{source_node_id}.url#}}}}"},
                                 "b": {"value": ["start", "bucket"]},
+                                "label": {"value": "keep"},
                             }
                         },
                     }
@@ -2681,8 +2698,9 @@ class TestRagPipelineServiceCases:
         assert len(result) == 1
 
     @staticmethod
+    @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
     def test_get_datasource_plugins_extracts_user_inputs_and_credentials(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
     ) -> None:
         dataset = _make_dataset()
         pipeline = _make_pipeline(workflow_id="wf-1")
@@ -2698,8 +2716,9 @@ class TestRagPipelineServiceCases:
                             "provider_type": "online_document",
                             "title": "Datasource",
                             "datasource_parameters": {
-                                "a": {"value": "{{#start.v1#}}"},
+                                "a": {"value": f"{{{{#{source_node_id}.v1#}}}}"},
                                 "b": {"value": ["x", "v2"]},
+                                "label": {"value": "v3"},
                             },
                         },
                     }
@@ -2728,7 +2747,7 @@ class TestRagPipelineServiceCases:
         )
 
         assert len(result) == 1
-        assert len(result[0]["user_input_variables"]) == 2
+        assert [field["variable"] for field in result[0]["user_input_variables"]] == ["v1", "v2"]
         assert result[0]["credentials"][0]["id"] == "c1"
 
     @staticmethod

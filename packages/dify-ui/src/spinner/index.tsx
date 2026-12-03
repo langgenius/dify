@@ -17,7 +17,14 @@ const spinnerVariants = cva('inline-flex shrink-0 text-[#1c64f2]', {
 })
 
 type SpinnerAppearanceProps = {
+  /**
+   * The size of the spinner.
+   * @default 'medium'
+   */
   size?: 'small' | 'medium' | 'large'
+  /**
+   * CSS class applied to the element.
+   */
   className?: string
 }
 
@@ -26,10 +33,28 @@ type SpinnerIconProps = SpinnerAppearanceProps
 type SpinnerProps = SpinnerAppearanceProps &
   Pick<React.ComponentProps<'div'>, 'id' | 'aria-describedby'> &
   (
-    | { 'aria-label': string; 'aria-labelledby'?: never }
-    | { 'aria-label'?: never; 'aria-labelledby': string }
+    | {
+        /**
+         * Names the spinner for assistive technology.
+         * Pass either this or `aria-labelledby`.
+         */
+        'aria-label': string
+        'aria-labelledby'?: never
+      }
+    | {
+        'aria-label'?: never
+        /**
+         * Identifies the element that names the spinner.
+         * Pass either this or `aria-label`.
+         */
+        'aria-labelledby': string
+      }
   )
 
+/**
+ * A decorative loading spinner graphic hidden from assistive technology.
+ * Renders an `<svg>` element.
+ */
 function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
   return (
     <svg
@@ -48,6 +73,12 @@ function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
   )
 }
 
+/**
+ * An indeterminate loading indicator; requires `aria-label` or `aria-labelledby`.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Progress](https://base-ui.com/react/components/progress)
+ */
 function Spinner({ size = 'medium', className, ...props }: SpinnerProps) {
   return (
     <BaseProgress.Root

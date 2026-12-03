@@ -124,6 +124,7 @@ jobs:
             e2e:
               - 'api/**'
               - 'e2e/**'
+              - 'openspec/specs/*/spec.md'
               - 'web/**'
               - 'packages/**'
               - 'package.json'
@@ -293,6 +294,7 @@ jobs:
               - 'web/**'
               - 'cli/**'
               - 'skills/**'
+              - 'connectors/**'
               - 'e2e/**'
               - 'sdks/nodejs-client/**'
               - 'packages/**'
@@ -305,7 +307,6 @@ jobs:
               - 'eslint.config.mjs'
               - 'knip.config.ts'
               - 'oxlint-suppressions.json'
-              - 'eslint-suppressions.json'
               - '.vscode/**'
               - '.github/**'
             superlinter:

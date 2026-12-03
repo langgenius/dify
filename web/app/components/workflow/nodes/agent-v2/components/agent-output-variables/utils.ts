@@ -43,9 +43,10 @@ export type EditingState = {
 export type AgentOutputVariablesProps = {
   outputs: DeclaredOutputConfig[]
   onChange: (outputs: DeclaredOutputConfig[]) => void
+  isOutputDefaultValid?: (output: DeclaredOutputConfig) => boolean
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
-  compact?: boolean
+  disabled?: boolean
   reservedOutputNames?: ReadonlySet<string>
 }
 
@@ -246,7 +247,10 @@ export function deleteOutputChildAtPath(output: DeclaredOutputConfig, childPath:
   )
 }
 
-export function getDefaultValueErrorKey(draft: OutputDraft) {
+export function getDefaultValueErrorKey(
+  draft: OutputDraft,
+  isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid'],
+) {
   const trimmed = draft.defaultValue.trim()
   if (!trimmed) return null
 
@@ -276,6 +280,9 @@ export function getDefaultValueErrorKey(draft: OutputDraft) {
         : 'nodes.agent.outputVars.defaultValueArrayInvalid'
     }
   }
+
+  if (isOutputDefaultValid && !isOutputDefaultValid(createOutputFromDraft(draft)))
+    return 'nodes.agent.outputVars.defaultValueTypeMismatch'
 
   return null
 }

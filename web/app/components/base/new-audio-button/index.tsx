@@ -19,7 +19,7 @@ const AudioBtn = ({ id, voice, value }: AudioBtnProps) => {
   const { t } = useTranslation(['appApi'])
   const [audioState, setAudioState] = useState<AudioState>('initial')
 
-  const params = useParams()
+  const params = useParams<{ appId?: string; token?: string }>()
   const pathname = usePathname()
   const audio_finished_call = (event: string): void => {
     switch (event) {

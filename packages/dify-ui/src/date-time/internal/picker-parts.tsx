@@ -46,16 +46,57 @@ import { arePickerValuesEqual } from './use-picker-value'
 type PickerOpenChangeDetails = Omit<PopoverChangeEventDetails, 'preventUnmountOnClose'>
 
 type PickerFieldProps = Pick<PopoverProps, 'open' | 'defaultOpen'> & {
+  /**
+   * The text shown in the trigger when no value is selected.
+   */
   placeholder?: string
+  /**
+   * Whether the component should ignore user interaction.
+   * @default false
+   */
   disabled?: boolean
+  /**
+   * Whether the user should be unable to change the value.
+   * @default false
+   */
   readOnly?: boolean
+  /**
+   * Whether the user must choose a value before submitting a form.
+   * @default false
+   */
   required?: boolean
+  /**
+   * Visually hidden text that announces the field as required.
+   * @default 'Required'
+   */
   requiredLabel?: string
+  /**
+   * Whether to mark the value as invalid regardless of native validation.
+   * @default false
+   */
   invalid?: boolean
+  /**
+   * Identifies the field when a form is submitted.
+   */
   name?: string
+  /**
+   * Identifies the form that owns the hidden input.
+   * Useful when the picker is rendered outside the form.
+   */
   form?: string
+  /**
+   * The error message reported when `invalid` is set or a required value is missing.
+   * Falls back to `'Choose a valid value.'` and `'Choose a value.'` respectively; an unavailable
+   * value reports `labels.unavailable` instead.
+   */
   validationMessage?: string
+  /**
+   * Event handler called when the popup is opened or closed.
+   */
   onOpenChange?: (open: boolean, details: PickerOpenChangeDetails) => void
+  /**
+   * The picker parts.
+   */
   children: React.ReactNode
 }
 
@@ -190,7 +231,7 @@ function PickerRoot({
     // restore an obsolete picker message. Previously validated fields need a fresh verdict.
     if (resetVersion !== handledResetVersionRef.current) return
     if (field.validityData.state.valid !== null || field.shouldValidateOnChange()) {
-      field.validation.commit(value)
+      void field.validation.commit(value)
       // Barred inputs hide validationMessage, so Field restores its displaced message regardless
       // of ownership. Retire that stale constraint after its synchronous cleanup as well.
       const input = inputRef.current
@@ -242,7 +283,7 @@ function PickerRoot({
         return
       releaseFocus()
       field.setTouched(true)
-      if (field.validationMode === 'onBlur') field.validation.commit(value)
+      if (field.validationMode === 'onBlur') void field.validation.commit(value)
     })
   })
   React.useLayoutEffect(() => {
@@ -486,6 +527,8 @@ function PickerTrigger({
   children,
   className,
   disabled,
+  onFocus,
+  onBlur,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
   'aria-describedby': ariaDescribedBy,
@@ -513,17 +556,21 @@ function PickerTrigger({
       data-readonly={field.readOnly || undefined}
       data-required={field.required || undefined}
       aria-invalid={field.invalid || undefined}
-      {...mergeProps(
-        baseField.validation.getValidationProps(Boolean(field.disabled), {
-          'aria-describedby':
-            [ariaDescribedBy, field.required ? field.requiredId : undefined, field.errorId]
-              .filter(Boolean)
-              .join(' ') || undefined,
-          onFocus: (event) => field.focus(event.currentTarget),
-          onBlur: (event) => field.blur(event.relatedTarget),
-        }),
-        props,
-      )}
+      {...baseField.validation.getValidationProps(Boolean(field.disabled), {
+        'aria-describedby':
+          [ariaDescribedBy, field.required ? field.requiredId : undefined, field.errorId]
+            .filter(Boolean)
+            .join(' ') || undefined,
+      })}
+      {...props}
+      onFocus={
+        mergeProps<'button'>({ onFocus: (event) => field.focus(event.currentTarget) }, { onFocus })
+          .onFocus
+      }
+      onBlur={
+        mergeProps<'button'>({ onBlur: (event) => field.blur(event.relatedTarget) }, { onBlur })
+          .onBlur
+      }
       ref={mergedRef}
       disabled={field.disabled || disabled}
       className={(state) =>
@@ -571,7 +618,7 @@ type PickerClearProps = DistributiveOmit<
 > & {
   ref?: React.Ref<HTMLButtonElement>
 }
-function PickerClear({ onClick, disabled, ref, ...props }: PickerClearProps) {
+function PickerClear({ onClick, onFocus, onBlur, disabled, ref, ...props }: PickerClearProps) {
   const field = usePickerContext()
   const focusRef = usePickerFocusRef(field.clearRef, Boolean(field.disabled || disabled))
   const mergedRef = useMergedRefs(field.clearRef, ref, focusRef)
@@ -580,21 +627,12 @@ function PickerClear({ onClick, disabled, ref, ...props }: PickerClearProps) {
     <IconButton
       {...props}
       onFocus={
-        mergeProps(
-          {
-            onFocus: (event: React.FocusEvent<HTMLButtonElement>) =>
-              field.focus(event.currentTarget),
-          },
-          props,
-        ).onFocus
+        mergeProps<'button'>({ onFocus: (event) => field.focus(event.currentTarget) }, { onFocus })
+          .onFocus
       }
       onBlur={
-        mergeProps(
-          {
-            onBlur: (event: React.FocusEvent<HTMLButtonElement>) => field.blur(event.relatedTarget),
-          },
-          props,
-        ).onBlur
+        mergeProps<'button'>({ onBlur: (event) => field.blur(event.relatedTarget) }, { onBlur })
+          .onBlur
       }
       ref={mergedRef}
       size="lg"
@@ -612,7 +650,16 @@ function PickerClear({ onClick, disabled, ref, ...props }: PickerClearProps) {
   )
 }
 
-type PickerContentProps = Omit<PopoverContentProps, 'children' | 'initialFocus' | 'render'>
+type PickerContentProps = Omit<
+  PopoverContentProps,
+  'align' | 'children' | 'initialFocus' | 'render'
+> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: PopoverContentProps['align']
+}
 function PickerContent({
   children,
   closeLabel,

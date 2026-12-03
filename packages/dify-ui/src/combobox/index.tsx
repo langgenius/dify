@@ -30,6 +30,15 @@ type ComboboxOpenChangeEventDetails = BaseCombobox.Root.OpenChangeEventDetails
 type ComboboxHighlightEventReason = BaseCombobox.Root.HighlightEventReason
 type ComboboxHighlightEventDetails = BaseCombobox.Root.HighlightEventDetails
 
+/**
+ * Groups all parts of a filterable combobox for selecting one or multiple predefined options.
+ * Doesn't render its own HTML element.
+ *
+ * Supports inline input triggers, popup search inputs via `ComboboxTrigger`, and external surfaces
+ * via `inline`.
+ *
+ * Upstream: [Base UI Combobox](https://base-ui.com/react/components/combobox)
+ */
 function Combobox<Value, Multiple extends boolean | undefined = false, Item = Value>(
   props: ComboboxProps<Value, Multiple, Item>,
 ): React.JSX.Element {
@@ -49,6 +58,10 @@ type ComboboxValueProps<Value = unknown, Multiple extends boolean | undefined = 
   BaseCombobox.Value.Props,
   'children'
 > & {
+  /**
+   * The content to show, or a function that formats the selected value.
+   * In `multiple` mode the function receives the selected values as an array.
+   */
   children?:
     | React.ReactNode
     | ((selectedValue: ComboboxSelectedValue<Value, Multiple>) => React.ReactNode)
@@ -61,6 +74,10 @@ function ComboboxValue(props: BaseCombobox.Value.Props): React.JSX.Element {
 }
 
 type ComboboxGroupProps<Item = unknown> = Omit<BaseCombobox.Group.Props, 'items'> & {
+  /**
+   * The items rendered within this group.
+   * Child `ComboboxCollection` components use these items.
+   */
   items?: readonly Item[]
 }
 
@@ -69,6 +86,9 @@ function ComboboxGroup<Item = unknown>(props: ComboboxGroupProps<Item>) {
 }
 
 type ComboboxCollectionProps<Item = unknown> = Omit<BaseCombobox.Collection.Props, 'children'> & {
+  /**
+   * Renders each item of the surrounding group or list.
+   */
   children: (item: Item, index: number) => React.ReactNode
 }
 
@@ -101,7 +121,11 @@ const comboboxItemClassName = [
 
 type ComboboxTriggerProps = BaseCombobox.Trigger.Props
 
-// Owns the focus indicator only. The caller owns the appearance, directly or through `render`.
+/**
+ * Opens the combobox popup; carries only focus-ring styles so callers own its appearance directly
+ * or via `render`.
+ * Renders a `<button>` element.
+ */
 function ComboboxTrigger({ className, type = 'button', ...props }: ComboboxTriggerProps) {
   return (
     <BaseCombobox.Trigger
@@ -126,6 +150,11 @@ const comboboxInputGroupVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The height, padding, and corner radius of the group.
+       * Pass the same size to the input and controls inside it.
+       * @default 'medium'
+       */
       size: {
         small: 'min-h-6 rounded-md px-1',
         medium: 'min-h-8 rounded-lg px-2',
@@ -162,6 +191,11 @@ const comboboxInputVariants = cva(
   {
     variants: {
       // Vertical padding fills the group's min height exactly, so the group never grows past it.
+      /**
+       * The vertical padding and type scale of the input.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
         small: 'py-0.75 system-xs-regular',
         medium: 'py-1.75 system-sm-regular',
@@ -203,6 +237,11 @@ const comboboxControlVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The size of the button.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
         small: 'size-4',
         medium: 'size-5',
@@ -288,7 +327,19 @@ function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
 const ComboboxPortal = BaseCombobox.Portal
 type ComboboxPortalProps = BaseCombobox.Portal.Props
 
-type ComboboxPositionerProps = BaseCombobox.Positioner.Props
+type ComboboxPositionerProps = Omit<BaseCombobox.Positioner.Props, 'align' | 'sideOffset'> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: BaseCombobox.Positioner.Props['align']
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 4
+   */
+  sideOffset?: BaseCombobox.Positioner.Props['sideOffset']
+}
 
 function ComboboxPositioner({
   className,
@@ -325,6 +376,9 @@ function ComboboxPopup({ className, ...props }: ComboboxPopupProps) {
 }
 
 type ComboboxListProps<Item = unknown> = Omit<BaseCombobox.List.Props, 'children'> & {
+  /**
+   * The list content, or a function that renders each item.
+   */
   children?: React.ReactNode | ((item: Item, index: number) => React.ReactNode)
 }
 
@@ -338,6 +392,9 @@ function ComboboxList<Item = unknown>({ className, ...props }: ComboboxListProps
 }
 
 type ComboboxItemProps<Value = unknown> = Omit<BaseCombobox.Item.Props, 'value'> & {
+  /**
+   * A unique value that identifies this item.
+   */
   value?: Value
 }
 
@@ -368,6 +425,9 @@ function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIn
 }
 
 type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'> & {
+  /**
+   * The indicator content. Renders a check icon when omitted.
+   */
   children?: React.ReactNode
 }
 

@@ -77,20 +77,29 @@ it('adds available knowledge through the real selector and leaves unavailable en
     .toHaveTextContent('Available')
 })
 
-it.each([true, false])(
-  'offers dataset creation only with permission when the result is empty (%s)',
-  async (canCreate) => {
-    const screen = await setup({ canCreate })
-    const dialog = screen.getByRole('dialog')
-    await expect.element(dialog.getByText('appDebug.feature.dataSet.noDataSet')).toBeVisible()
-    const create = dialog.getByRole('link', { name: 'appDebug.feature.dataSet.toCreate' })
-    if (canCreate) await expect.element(create).toHaveAttribute('href', '/datasets/create')
-    else await expect.element(create).not.toBeInTheDocument()
-    await expect
-      .element(dialog.getByRole('button', { name: 'common.operation.add', exact: true }))
-      .toBeDisabled()
-  },
-)
+it('offers dataset creation when the result is empty and the user has permission', async () => {
+  const screen = await setup({ canCreate: true })
+  const dialog = screen.getByRole('dialog')
+  await expect.element(dialog.getByText('appDebug.feature.dataSet.noDataSet')).toBeVisible()
+  await expect
+    .element(dialog.getByRole('link', { name: 'appDebug.feature.dataSet.toCreate' }))
+    .toHaveAttribute('href', '/datasets/create')
+  await expect
+    .element(dialog.getByRole('button', { name: 'common.operation.add', exact: true }))
+    .toBeDisabled()
+})
+
+it('hides dataset creation when the result is empty and the user lacks permission', async () => {
+  const screen = await setup({ canCreate: false })
+  const dialog = screen.getByRole('dialog')
+  await expect.element(dialog.getByText('appDebug.feature.dataSet.noDataSet')).toBeVisible()
+  await expect
+    .element(dialog.getByRole('link', { name: 'appDebug.feature.dataSet.toCreate' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('button', { name: 'common.operation.add', exact: true }))
+    .toBeDisabled()
+})
 
 it('initializes selection from the caller and cancels an unconfirmed deselection', async () => {
   fake.console.datasets.get.mockResolvedValue(response([dataset('Existing')]))

@@ -257,6 +257,6 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
     }
   } catch (error) {
     console.error(error)
-    return Promise.reject(error)
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)))
   }
 }

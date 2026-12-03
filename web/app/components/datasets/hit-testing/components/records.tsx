@@ -13,10 +13,11 @@ import ImageList from '../../common/image-list'
 
 type RecordsProps = {
   records: DatasetQueryDetailResponse[]
+  isPlaceholderData?: boolean
   onClickRecord: (record: DatasetQueryDetailResponse) => void
 }
 
-const Records = ({ records, onClickRecord }: RecordsProps) => {
+const Records = ({ records, isPlaceholderData, onClickRecord }: RecordsProps) => {
   const { t } = useTranslation(['datasetHitTesting'])
   const { formatTime } = useTimestamp()
 
@@ -75,7 +76,10 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody
+          aria-busy={isPlaceholderData || undefined}
+          className={cn(isPlaceholderData && 'opacity-60 transition-opacity')}
+        >
           {sortedRecords.map((record) => {
             const { id, source, created_at, queries } = record
             const SourceIcon = record.source === 'app' ? RiApps2Line : RiFocus2Line

@@ -1,8 +1,12 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Button } from '../../button'
-import { Field, FieldLabel } from '../../field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
+import { IconButton } from '../../icon-button'
+import { expectA11yThemes } from '../../internal/a11y-test'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../menu'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../index'
 
@@ -190,4 +194,137 @@ describe('Invalid focus colors', () => {
       }
     },
   )
+})
+
+describe('InputGroup interactive flows', () => {
+  it('supports a trailing copy action on a read-only input', async () => {
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    function CopyInputGroup() {
+      const [copied, setCopied] = React.useState(false)
+      const handleCopy = async () => {
+        await navigator.clipboard.writeText('sk-test')
+        setCopied(true)
+      }
+      return (
+        <Field name="apiKey" className="w-80">
+          <FieldLabel>API key</FieldLabel>
+          <InputGroup>
+            <InputGroupInput value="sk-test" readOnly />
+            <InputGroupAddon align="inline-end">
+              <Button
+                type="button"
+                size="small"
+                variant="tertiary"
+                onClick={() => void handleCopy()}
+              >
+                <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
+        </Field>
+      )
+    }
+
+    try {
+      const screen = await render(<CopyInputGroup />)
+      const input = screen.getByRole('textbox', { name: 'API key' })
+      await expect.element(input).toHaveValue('sk-test')
+      await expect.element(input).toHaveAttribute('readonly')
+      expect(input.element().getBoundingClientRect().width).toBeGreaterThan(0)
+
+      await screen.getByRole('button', { name: 'Copy' }).click()
+      expect(writeText).toHaveBeenCalledWith('sk-test')
+      await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
+    } finally {
+      writeText.mockRestore()
+    }
+  })
+
+  it('closes a trailing dropdown menu on selection and restores focus to its trigger', async () => {
+    const screen = await render(
+      <Field name="fileName" className="w-80">
+        <FieldLabel>File name</FieldLabel>
+        <InputGroup>
+          <InputGroupInput defaultValue="report.md" />
+          <InputGroupAddon align="inline-end">
+            <Menu>
+              <MenuTrigger
+                render={
+                  <IconButton size="md" aria-label="File actions">
+                    <span aria-hidden="true" className="i-ri-more-fill size-4" />
+                  </IconButton>
+                }
+              />
+              <MenuContent side="bottom" align="end" sideOffset={8}>
+                <MenuItem>Settings</MenuItem>
+                <MenuItem>Copy path</MenuItem>
+              </MenuContent>
+            </Menu>
+          </InputGroupAddon>
+        </InputGroup>
+      </Field>,
+    )
+
+    const trigger = screen.getByRole('button', { name: 'File actions' })
+    await trigger.click()
+    await screen.getByRole('menuitem', { name: 'Settings' }).click()
+
+    await expect.element(screen.getByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument()
+    await expect.element(trigger).toHaveFocus()
+  })
+
+  it('associates FieldError as the accessible description when invalid', async () => {
+    const screen = await render(
+      <Field invalid className="w-80">
+        <FieldLabel>Repository URL</FieldLabel>
+        <InputGroup>
+          <InputGroupInput defaultValue="invalid repository" />
+          <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+        </InputGroup>
+        <FieldError match>Please enter a valid repository URL.</FieldError>
+      </Field>,
+    )
+
+    const input = screen.getByRole('textbox', { name: 'Repository URL' })
+    await input.click()
+    await expect.element(input).toHaveFocus()
+    await expect.element(input).toHaveAttribute('aria-invalid', 'true')
+    await expect.element(input).toHaveAccessibleDescription('Please enter a valid repository URL.')
+  })
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across prefix, action, and invalid states in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="grid w-80 gap-4">
+        <Field name="repositoryUrl">
+          <FieldLabel>Repository URL</FieldLabel>
+          <InputGroup>
+            <InputGroupInput placeholder="github.com/langgenius/dify" />
+            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+          </InputGroup>
+          <FieldDescription>Fixed prefix is not part of the input value.</FieldDescription>
+        </Field>
+        <Field name="apiKey">
+          <FieldLabel>API key</FieldLabel>
+          <InputGroup>
+            <InputGroupInput value="sk-test" readOnly />
+            <InputGroupAddon align="inline-end">
+              <Button type="button" size="small" variant="tertiary">
+                Copy
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
+        </Field>
+        <Field name="invalidUrl" invalid>
+          <FieldLabel>Invalid URL</FieldLabel>
+          <InputGroup>
+            <InputGroupInput defaultValue="invalid repository" />
+            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+          </InputGroup>
+          <FieldError match>Please enter a valid repository URL.</FieldError>
+        </Field>
+      </div>
+    ))
+  })
 })

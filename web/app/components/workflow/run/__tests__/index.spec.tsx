@@ -139,7 +139,7 @@ describe('RunPanel', () => {
       expect(mockFetchRunDetail).toHaveBeenCalledWith(runOwner, 'run-1')
       expect(mockFetchTracingList).toHaveBeenCalledWith(runOwner, 'run-1')
       expect(handleResult).toHaveBeenCalledWith(runDetail)
-      expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
         'workflow output',
       )
     })
@@ -193,7 +193,7 @@ describe('RunPanel', () => {
 
     await waitFor(() => {
       expect(mockFetchRunDetail).toHaveBeenCalledTimes(2)
-      expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
         'workflow output',
       )
     })
@@ -275,34 +275,44 @@ describe('RunPanel', () => {
     })
   })
 
-  it.each(['RESULT', 'DETAIL', 'TRACING'] as const)(
-    'refreshes data when the already selected %s tab is clicked',
-    async (activeTab) => {
-      const user = userEvent.setup()
-      renderWorkflowComponent(<RunPanel activeTab={activeTab} runOwner={runOwner} runId="run-1" />)
+  async function refreshAlreadySelectedTab(
+    activeTab: 'RESULT' | 'DETAIL' | 'TRACING',
+    expectedDetailCalls: number,
+  ) {
+    const user = userEvent.setup()
+    renderWorkflowComponent(<RunPanel activeTab={activeTab} runOwner={runOwner} runId="run-1" />)
 
-      await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(1))
-      mockFetchRunDetail.mockResolvedValue(createRunDetail({ outputs: 'Refreshed output' }))
-      mockFetchTracingList.mockResolvedValue({
-        data: [createTracingNode({ title: 'Refreshed trace' })],
-      })
-      await user.click(screen.getByRole('tab', { name: `runLog.${activeTab.toLowerCase()}` }))
+    await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(1))
+    mockFetchRunDetail.mockResolvedValue(createRunDetail({ outputs: 'Refreshed output' }))
+    mockFetchTracingList.mockResolvedValue({
+      data: [createTracingNode({ title: 'Refreshed trace' })],
+    })
+    await user.click(screen.getByRole('tab', { name: `runLog.${activeTab.toLowerCase()}` }))
 
-      await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(2))
-      expect(mockFetchRunDetail).toHaveBeenCalledTimes(activeTab === 'RESULT' ? 2 : 1)
-      if (activeTab === 'RESULT') {
-        await waitFor(() =>
-          expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
-            'Refreshed output',
-          ),
-        )
-      } else {
-        if (activeTab === 'DETAIL')
-          await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
-        expect(await screen.findByText('Refreshed trace')).toBeInTheDocument()
-      }
-    },
-  )
+    await waitFor(() => expect(mockFetchTracingList).toHaveBeenCalledTimes(2))
+    expect(mockFetchRunDetail).toHaveBeenCalledTimes(expectedDetailCalls)
+    return user
+  }
+
+  it('refreshes data when the already selected RESULT tab is clicked', async () => {
+    await refreshAlreadySelectedTab('RESULT', 2)
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
+        'Refreshed output',
+      ),
+    )
+  })
+
+  it('refreshes data when the already selected DETAIL tab is clicked', async () => {
+    const user = await refreshAlreadySelectedTab('DETAIL', 1)
+    await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
+    expect(await screen.findByText('Refreshed trace')).toBeInTheDocument()
+  })
+
+  it('refreshes data when the already selected TRACING tab is clicked', async () => {
+    await refreshAlreadySelectedTab('TRACING', 1)
+    expect(await screen.findByText('Refreshed trace')).toBeInTheDocument()
+  })
   it('keeps the new record and selected tab when an old detail response arrives late', async () => {
     const user = userEvent.setup()
     const handleResult = vi.fn()
@@ -330,7 +340,7 @@ describe('RunPanel', () => {
     expect(handleResult).toHaveBeenCalledTimes(1)
     expect(handleResult).toHaveBeenCalledWith(expect.objectContaining({ id: 'new-run' }))
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
-    expect(((await screen.findByTestId('monaco-editor')) as HTMLTextAreaElement).value).toContain(
+    expect((await screen.findByTestId<HTMLTextAreaElement>('monaco-editor')).value).toContain(
       'New result',
     )
   })
@@ -355,9 +365,7 @@ describe('RunPanel', () => {
       rejectRefresh(new Error('Old refresh failed'))
     })
     expect(mockToastError).not.toHaveBeenCalled()
-    expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
-      'Next result',
-    )
+    expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain('Next result')
   })
 
   it('ignores tracing that completes after its record has been replaced', async () => {
@@ -411,14 +419,14 @@ describe('RunPanel', () => {
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
     await waitFor(() =>
-      expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+      expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
         'Latest result',
       ),
     )
     await act(async () => {
       resolveEarlierRefresh(createRunDetail({ outputs: 'Outdated result' }))
     })
-    expect((screen.getByTestId('monaco-editor') as HTMLTextAreaElement).value).toContain(
+    expect(screen.getByTestId<HTMLTextAreaElement>('monaco-editor').value).toContain(
       'Latest result',
     )
   })
@@ -462,9 +470,26 @@ describe('RunPanel', () => {
     renderWorkflowComponent(<RunPanel runOwner={runOwner} runId="current" />)
     expect(screen.getByRole('progressbar')).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'runLog.result' }))
-    expect(((await screen.findByTestId('monaco-editor')) as HTMLTextAreaElement).value).toContain(
+    expect((await screen.findByTestId<HTMLTextAreaElement>('monaco-editor')).value).toContain(
       'Refreshed result',
     )
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('does not refetch detail or tracing when rerendered with a new inline runOwner object for the same run', async () => {
+    const { rerender } = renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />,
+    )
+
+    await screen.findByTestId('monaco-editor')
+    expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+    expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+
+    rerender(<RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />)
+
+    await waitFor(() => {
+      expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+      expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+    })
   })
 })

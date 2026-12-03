@@ -2,7 +2,7 @@
 import type { WorkflowGeneratorMode } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSessionStorageState } from 'ahooks'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
 
@@ -30,7 +30,7 @@ const SKELETONS = [
  * returns an empty list and we silently fall back to a curated static list, so
  * the row is never empty. Create-only — the parent hides it in refine mode.
  */
-const ExamplePrompts = ({ mode, onSelect }: Props) => {
+const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
   const { t, i18n } = useTranslation(['workflow', 'workflowGenerator'])
 
   // Curated fallback, shown until AI suggestions arrive and whenever generation
@@ -51,19 +51,18 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
     ]
   }, [mode, t])
 
-  // Session-cached AI suggestions, keyed per mode so Workflow / Chatflow don't
-  // clobber each other and a reopen within the same session skips the refetch.
+  // Cached AI suggestions keyed per mode so Workflow / Chatflow don't clobber each
+  // other and reopening with the same mode skips the refetch.
   const [cached, setCached] = useSessionStorageState<string[]>(`workflow-gen-suggestions-${mode}`, {
     defaultValue: [],
   })
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(() => !cached || cached.length === 0)
   const abortRef = useRef<AbortController | null>(null)
   const requestIdRef = useRef(0)
 
-  const fetchSuggestions = useCallback(async () => {
+  const runFetch = useCallback(async () => {
     const requestId = ++requestIdRef.current
     abortRef.current?.abort()
-    setIsLoading(true)
     try {
       const res = await fetchWorkflowInstructionSuggestions(
         { mode, language: i18n.language, count: SUGGESTION_COUNT },
@@ -87,18 +86,24 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
     }
   }, [mode, i18n.language, setCached])
 
-  // Auto-fetch once on open when nothing is cached for this mode yet. ``mode``
-  // is fixed per open (the modal remounts each time), so a mount-only effect is
-  // correct here.
+  const fetchSuggestions = useCallback(() => {
+    setIsLoading(true)
+    void runFetch()
+  }, [runFetch])
+
+  const autoFetchIfUncached = useEffectEvent(() => {
+    if (!cached || cached.length === 0) void runFetch()
+  })
+
+  // Auto-fetch once on open when nothing is cached for this mode yet.
   useEffect(() => {
-    if (!cached || cached.length === 0) void fetchSuggestions()
+    autoFetchIfUncached()
     return () => {
       requestIdRef.current += 1
       abortRef.current?.abort()
       abortRef.current = null
     }
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [mode])
+  }, [])
 
   const aiPrompts = cached ?? []
   const prompts = aiPrompts.length ? aiPrompts : staticPrompts
@@ -116,9 +121,7 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
           })}
           title={t(($) => $['workflowGenerator.examples.refresh'], { ns: 'workflowGenerator' })}
           className="flex size-4 items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
-          onClick={() => {
-            void fetchSuggestions()
-          }}
+          onClick={fetchSuggestions}
           disabled={isLoading}
         >
           <span
@@ -150,5 +153,9 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
     </div>
   )
 }
+
+const ExamplePrompts = ({ mode, onSelect }: Props) => (
+  <ExamplePromptsContent key={mode} mode={mode} onSelect={onSelect} />
+)
 
 export default memo(ExamplePrompts)

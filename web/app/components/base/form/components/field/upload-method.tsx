@@ -62,7 +62,7 @@ const UploadMethodField = ({ label, labelOptions, className }: UploadMethodField
         }
       >
         <div className="flex h-6 items-center">
-          <FieldsetLegend id={labelId} className={cn('mb-0 py-0', labelOptions?.className)}>
+          <FieldsetLegend id={labelId} className={labelOptions?.className}>
             {label}
           </FieldsetLegend>
           {!labelOptions?.isRequired && labelOptions?.showOptional && (

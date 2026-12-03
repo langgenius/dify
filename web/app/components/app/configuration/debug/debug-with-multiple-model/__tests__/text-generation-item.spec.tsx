@@ -150,7 +150,7 @@ function renderItem({
 
 function streamCallbacks() {
   expect(requests.stream).toHaveBeenCalledTimes(1)
-  return requests.stream.mock.calls[0]![2]!
+  return requests.stream.mock.calls[0]![2]
 }
 
 function requestBody() {
@@ -179,7 +179,9 @@ describe('TextGenerationItem', () => {
 
     expect(await screen.findByText('Generated text')).toBeVisible()
     expect(screen.queryByLabelText('common.loading')).not.toBeInTheDocument()
-    act(() => stream.onCompleted?.())
+    act(() => {
+      void stream.onCompleted?.()
+    })
     await user.click(screen.getByRole('button', { name: 'common.operation.log' }))
 
     await waitFor(() =>

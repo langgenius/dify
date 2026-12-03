@@ -219,59 +219,73 @@ describe('AccountPage', () => {
     expect(screen.getAllByText('Alice Cooper')[0]).toBeInTheDocument()
   })
 
-  it.each([false, true])(
-    'starts a fresh password session when isPasswordSet=%s',
-    async (isPasswordSet) => {
-      const user = userEvent.setup()
-      renderPage({ isPasswordSet })
-      const triggerName = isPasswordSet
-        ? 'accountSettings.account.resetPassword'
-        : 'accountSettings.account.setPassword'
-      const passwordName = isPasswordSet
-        ? 'accountSettings.account.newPassword'
-        : 'accountSettings.account.password'
-      await user.click(screen.getByRole('button', { name: triggerName }))
+  async function expectFreshPasswordSession({
+    triggerName,
+    passwordName,
+    prepareCurrentPassword,
+  }: {
+    triggerName: string
+    passwordName: string
+    prepareCurrentPassword: (user: ReturnType<typeof userEvent.setup>) => Promise<void>
+  }) {
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: triggerName }))
+    await prepareCurrentPassword(user)
 
-      if (isPasswordSet) {
-        const current = screen.getByLabelText('accountSettings.account.currentPassword')
-        expect(current).toHaveAttribute('autocomplete', 'current-password')
-        await user.type(current, 'Current123')
-      } else {
+    const password = screen.getByLabelText(passwordName)
+    const confirm = screen.getByLabelText('accountSettings.account.confirmPassword')
+    expect(password).toHaveAttribute('autocomplete', 'new-password')
+    expect(confirm).toHaveAttribute('autocomplete', 'new-password')
+    await user.type(password, 'NewPassword123')
+    await user.type(confirm, 'NewPassword123')
+    for (const toggle of screen.getAllByRole('button', { name: 'login.showPassword' })) {
+      await user.click(toggle)
+    }
+    expect(password).toHaveAttribute('type', 'text')
+    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: triggerName }))
+
+    expect(screen.getByLabelText(passwordName)).toHaveValue('')
+    expect(screen.getByLabelText(passwordName)).toHaveAttribute('type', 'password')
+    expect(screen.getByLabelText('accountSettings.account.confirmPassword')).toHaveValue('')
+    expect(screen.getByLabelText('accountSettings.account.confirmPassword')).toHaveAttribute(
+      'type',
+      'password',
+    )
+    expect(mocks.request).not.toHaveBeenCalled()
+  }
+
+  it('starts a fresh password session when isPasswordSet=false', async () => {
+    renderPage({ isPasswordSet: false })
+    await expectFreshPasswordSession({
+      triggerName: 'accountSettings.account.setPassword',
+      passwordName: 'accountSettings.account.password',
+      prepareCurrentPassword: async () => {
         expect(
           screen.queryByLabelText('accountSettings.account.currentPassword'),
         ).not.toBeInTheDocument()
-      }
-      const password = screen.getByLabelText(passwordName)
-      const confirm = screen.getByLabelText('accountSettings.account.confirmPassword')
-      expect(password).toHaveAttribute('autocomplete', 'new-password')
-      expect(confirm).toHaveAttribute('autocomplete', 'new-password')
-      await user.type(password, 'NewPassword123')
-      await user.type(confirm, 'NewPassword123')
-      for (const toggle of screen.getAllByRole('button', { name: 'login.showPassword' })) {
-        await user.click(toggle)
-      }
-      expect(password).toHaveAttribute('type', 'text')
-      await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      await user.click(screen.getByRole('button', { name: triggerName }))
+      },
+    })
+  })
 
-      expect(screen.getByLabelText(passwordName)).toHaveValue('')
-      expect(screen.getByLabelText(passwordName)).toHaveAttribute('type', 'password')
-      expect(screen.getByLabelText('accountSettings.account.confirmPassword')).toHaveValue('')
-      expect(screen.getByLabelText('accountSettings.account.confirmPassword')).toHaveAttribute(
-        'type',
-        'password',
-      )
-      if (isPasswordSet) {
-        expect(screen.getByLabelText('accountSettings.account.currentPassword')).toHaveValue('')
-        expect(screen.getByLabelText('accountSettings.account.currentPassword')).toHaveAttribute(
-          'type',
-          'password',
-        )
-      }
-      expect(mocks.request).not.toHaveBeenCalled()
-    },
-  )
+  it('starts a fresh password session when isPasswordSet=true', async () => {
+    renderPage({ isPasswordSet: true })
+    await expectFreshPasswordSession({
+      triggerName: 'accountSettings.account.resetPassword',
+      passwordName: 'accountSettings.account.newPassword',
+      prepareCurrentPassword: async (user) => {
+        const current = screen.getByLabelText('accountSettings.account.currentPassword')
+        expect(current).toHaveAttribute('autocomplete', 'current-password')
+        await user.type(current, 'Current123')
+      },
+    })
+    expect(screen.getByLabelText('accountSettings.account.currentPassword')).toHaveValue('')
+    expect(screen.getByLabelText('accountSettings.account.currentPassword')).toHaveAttribute(
+      'type',
+      'password',
+    )
+  })
 
   it('keeps all password values after a failed reset and retries the generated endpoint', async () => {
     const user = userEvent.setup()

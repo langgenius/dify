@@ -19,6 +19,12 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a context menu opened by right-clicking or long-pressing a trigger area.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Context Menu](https://base-ui.com/react/components/context-menu)
+ */
 const ContextMenu = BaseContextMenu.Root
 const ContextMenuPortal = BaseContextMenu.Portal
 const ContextMenuTrigger = BaseContextMenu.Trigger
@@ -39,8 +45,21 @@ type ContextMenuRadioGroupProps<Value = unknown> = Omit<
   BaseContextMenu.RadioGroup.Props,
   'defaultValue' | 'onValueChange' | 'value'
 > & {
+  /**
+   * The uncontrolled value of the radio item that should be initially selected.
+   *
+   * To render a controlled radio group, use the `value` prop instead.
+   */
   defaultValue?: Value
+  /**
+   * Callback fired when the selected value changes.
+   */
   onValueChange?: (value: Value, eventDetails: ContextMenuRadioGroupChangeEventDetails) => void
+  /**
+   * The controlled value of the radio item that should be currently selected.
+   *
+   * To render an uncontrolled radio group, use the `defaultValue` prop instead.
+   */
   value?: Value
 }
 type ContextMenuItemVariant = MenuItemVariant
@@ -81,10 +100,29 @@ function ContextMenuPopup({ className, ...props }: ContextMenuPopupProps) {
 }
 
 type ContextMenuContentProps = Omit<ContextMenuPopupProps, 'children'> &
-  Pick<ContextMenuPositionerProps, 'side' | 'align' | 'sideOffset' | 'alignOffset'> & {
+  Pick<ContextMenuPositionerProps, 'side' | 'align'> & {
+    /**
+     * Distance between the anchor and the popup in pixels.
+     * Also accepts a function that returns the distance.
+     * @default 4
+     */
+    sideOffset?: ContextMenuPositionerProps['sideOffset']
+    /**
+     * Additional offset along the alignment axis in pixels.
+     * Also accepts a function that returns the offset.
+     * @default 0
+     */
+    alignOffset?: ContextMenuPositionerProps['alignOffset']
+    /**
+     * The menu items, rendered inside the popup.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled context menu popup bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function ContextMenuContent({
   children,
   side,
@@ -114,6 +152,10 @@ function ContextMenuContent({
 }
 
 type ContextMenuItemProps = BaseContextMenu.Item.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
 }
 
@@ -129,8 +171,17 @@ function ContextMenuItem({ className, variant = 'default', ...props }: ContextMe
   )
 }
 
-type ContextMenuLinkItemProps = BaseContextMenu.LinkItem.Props & {
+type ContextMenuLinkItemProps = Omit<BaseContextMenu.LinkItem.Props, 'closeOnClick'> & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
+  /**
+   * Whether to close the menu when the item is clicked.
+   * @default true
+   */
+  closeOnClick?: BaseContextMenu.LinkItem.Props['closeOnClick']
 }
 
 function ContextMenuLinkItem({
@@ -152,6 +203,9 @@ function ContextMenuLinkItem({
 }
 
 type ContextMenuRadioItemProps<Value = unknown> = Omit<BaseContextMenu.RadioItem.Props, 'value'> & {
+  /**
+   * The value set on the surrounding radio group when this item is selected.
+   */
   value: Value
 }
 
@@ -216,6 +270,10 @@ function ContextMenuRadioItemIndicator({
 type ContextMenuRadioItemIndicatorProps = Omit<BaseContextMenu.RadioItemIndicator.Props, 'children'>
 
 type ContextMenuSubmenuTriggerProps = BaseContextMenu.SubmenuTrigger.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
 }
 

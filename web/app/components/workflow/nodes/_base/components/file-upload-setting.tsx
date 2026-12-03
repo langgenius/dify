@@ -182,7 +182,7 @@ const FileUploadSetting: FC<Props> = ({
             />
           }
         >
-          <FieldsetLegend className="mb-0 py-0 system-sm-semibold leading-8!">
+          <FieldsetLegend className="system-sm-semibold leading-8">
             {t(($) => $['variableConfig.uploadFileTypes'], { ns: 'appDebug' })}
           </FieldsetLegend>
           <div className="grid grid-cols-3 gap-2">
@@ -205,7 +205,7 @@ const FileUploadSetting: FC<Props> = ({
         </Fieldset>
       </Field>
       {isMultiple && (
-        <ConfigField title={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })!}>
+        <ConfigField title={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })}>
           <div>
             <div className="mb-1.5 body-xs-regular text-text-tertiary">
               {t(($) => $['variableConfig.maxNumberTip'], {
@@ -218,7 +218,7 @@ const FileUploadSetting: FC<Props> = ({
             </div>
 
             <InputNumberWithSlider
-              label={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })!}
+              label={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })}
               value={max_length}
               defaultValue={1}
               min={1}

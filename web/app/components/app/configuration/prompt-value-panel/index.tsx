@@ -37,6 +37,12 @@ export type IPromptValuePanelProps = {
   onVisionFilesChange: (files: VisionFile[]) => void
 }
 
+function formatPromptInputValue(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return ''
+}
+
 const PromptValuePanel: FC<IPromptValuePanelProps> = ({
   appType,
   onSend,
@@ -179,7 +185,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                     {type === 'string' && (
                       <Input
                         aria-labelledby={`${baseId}-${key}-label`}
-                        value={inputs[key] ? `${inputs[key]}` : ''}
+                        value={inputs[key] ? formatPromptInputValue(inputs[key]) : ''}
                         onValueChange={(value) => handleInputValueChange(key, value)}
                         placeholder={name}
                         maxLength={max_length}
@@ -191,7 +197,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                         aria-labelledby={`${baseId}-${key}-label`}
                         className="h-30 grow"
                         placeholder={name}
-                        value={inputs[key] ? `${inputs[key]}` : ''}
+                        value={inputs[key] ? formatPromptInputValue(inputs[key]) : ''}
                         onValueChange={(value) => {
                           handleInputValueChange(key, value)
                         }}
@@ -211,7 +217,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       >
                         <SelectTrigger
                           aria-labelledby={`${baseId}-${key}-label`}
-                          className="w-full bg-gray-50"
+                          className="w-full"
                         >
                           <SelectValue
                             placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
@@ -231,7 +237,11 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       <Input
                         aria-labelledby={`${baseId}-${key}-label`}
                         type="number"
-                        value={inputs[key] || inputs[key] === 0 ? `${inputs[key]}` : ''}
+                        value={
+                          inputs[key] || inputs[key] === 0
+                            ? formatPromptInputValue(inputs[key])
+                            : ''
+                        }
                         onValueChange={(value) => handleInputValueChange(key, value)}
                         placeholder={name}
                         maxLength={max_length}
