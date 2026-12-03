@@ -69,6 +69,7 @@
   "export.expiresAt": "समाप्ति का समय {{date}}",
   "export.failed": "निर्यात विफल रहा। फिर से कोशिश करें।",
   "export.identitiesAll": "सभी",
+  "export.identitiesLimitReached": "आप अधिकतम {{limit}} अंतिम उपयोगकर्ता और {{limit}} खाते चुन सकते हैं।",
   "export.last": "पिछला निर्यात",
   "export.lastFailed": "पिछला निर्यात विफल रहा।",
   "export.lastFrom": "{{start}} से",

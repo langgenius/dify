@@ -69,6 +69,7 @@
   "export.expiresAt": "Läuft am {{date}} ab",
   "export.failed": "Export fehlgeschlagen. Bitte erneut versuchen.",
   "export.identitiesAll": "Alle",
+  "export.identitiesLimitReached": "Sie können bis zu {{limit}} Endbenutzer und {{limit}} Konten auswählen.",
   "export.last": "Letzter Export",
   "export.lastFailed": "Letzter Export fehlgeschlagen.",
   "export.lastFrom": "Ab {{start}}",

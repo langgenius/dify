@@ -69,6 +69,7 @@
   "export.expiresAt": "Срок действия до {{date}}",
   "export.failed": "Не удалось экспортировать. Попробуйте снова.",
   "export.identitiesAll": "Все",
+  "export.identitiesLimitReached": "Можно выбрать не более {{limit}} конечных пользователей и {{limit}} учётных записей.",
   "export.last": "Последний экспорт",
   "export.lastFailed": "Последний экспорт не удался.",
   "export.lastFrom": "С {{start}}",

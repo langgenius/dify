@@ -69,6 +69,7 @@
   "export.expiresAt": "تاریخ انقضا {{date}}",
   "export.failed": "خروجی گرفتن ناموفق بود. دوباره تلاش کنید.",
   "export.identitiesAll": "همه",
+  "export.identitiesLimitReached": "می‌توانید حداکثر {{limit}} کاربر نهایی و {{limit}} حساب انتخاب کنید.",
   "export.last": "آخرین خروجی",
   "export.lastFailed": "آخرین خروجی ناموفق بود.",
   "export.lastFrom": "از {{start}}",

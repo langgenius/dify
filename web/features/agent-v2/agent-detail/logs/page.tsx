@@ -29,7 +29,7 @@ import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { getBrowserTimezone, userTimezoneQueryOptions } from '@/features/account-profile/client'
+import { useAccountTimezone } from '@/features/account-profile/client'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
@@ -56,8 +56,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const { data: accountTimezone, isError: isTimezoneError } = useQuery(userTimezoneQueryOptions())
-  const timezone = accountTimezone ?? (isTimezoneError ? getBrowserTimezone() : undefined)
+  const timezone = useAccountTimezone()
   const planState = useCloudSandboxPlanStatus()
   const allowCustom = !isLogTimePeriodRestricted(planState)
   const [filters, setFilters] = useState(defaultAgentLogFilters)
@@ -168,18 +167,20 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </div>
 
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
-          <LogTimeRangePicker
-            variant="toolbar"
-            value={effectiveFilters}
-            options={periodItems}
-            timezone={timezone ?? getBrowserTimezone()}
-            clearedPeriod="allTime"
-            allowCustom={allowCustom}
-            onChange={({ period, customRange }) => {
-              setPage(1)
-              setFilters((previous) => ({ ...previous, period, customRange }))
-            }}
-          />
+          {timezone && (
+            <LogTimeRangePicker
+              variant="toolbar"
+              value={effectiveFilters}
+              options={periodItems}
+              timezone={timezone}
+              clearedPeriod="allTime"
+              allowCustom={allowCustom}
+              onChange={({ period, customRange }) => {
+                setPage(1)
+                setFilters((previous) => ({ ...previous, period, customRange }))
+              }}
+            />
+          )}
 
           <AgentLogSourcePicker
             {...sourcePicker}

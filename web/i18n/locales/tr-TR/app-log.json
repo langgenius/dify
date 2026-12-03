@@ -69,6 +69,7 @@
   "export.expiresAt": "{{date}} tarihinde sona erer",
   "export.failed": "Dışa aktarma başarısız oldu. Tekrar deneyin.",
   "export.identitiesAll": "Tümü",
+  "export.identitiesLimitReached": "En fazla {{limit}} son kullanıcı ve {{limit}} hesap seçebilirsiniz.",
   "export.last": "Son dışa aktarma",
   "export.lastFailed": "Son dışa aktarma başarısız oldu.",
   "export.lastFrom": "{{start}} başlangıçlı",

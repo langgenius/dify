@@ -69,6 +69,7 @@
   "export.expiresAt": "到期時間 {{date}}",
   "export.failed": "匯出失敗，請再試一次。",
   "export.identitiesAll": "全部",
+  "export.identitiesLimitReached": "最多可選擇 {{limit}} 個終端使用者與 {{limit}} 個帳號。",
   "export.last": "上一次匯出",
   "export.lastFailed": "上次匯出失敗。",
   "export.lastFrom": "自 {{start}} 起",

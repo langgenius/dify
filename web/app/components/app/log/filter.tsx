@@ -7,7 +7,6 @@ import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
-import { getBrowserTimezone } from '@/features/account-profile/client'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
@@ -21,7 +20,7 @@ type IFilterProps = {
   queryParams: QueryParam
   setQueryParams: (v: QueryParam) => void
   identityOptions?: LogIdentity[]
-  timezone?: string
+  timezone: string
 }
 
 const Filter: FC<IFilterProps> = ({
@@ -42,7 +41,7 @@ const Filter: FC<IFilterProps> = ({
         value={queryParams}
         options={periods}
         onChange={(timeRange) => setQueryParams({ ...queryParams, ...timeRange })}
-        timezone={timezone ?? getBrowserTimezone()}
+        timezone={timezone}
         allowCustom={allowCustom}
         clearedPeriod={clearedPeriod}
       />

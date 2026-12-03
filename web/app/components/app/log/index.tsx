@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { getBrowserTimezone, userTimezoneQueryOptions } from '@/features/account-profile/client'
+import { useAccountTimezone } from '@/features/account-profile/client'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
@@ -41,8 +41,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const page = Math.max(pageParam ?? 1, 1)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const filterOptions = useLogFilterOptions(appDetail.id, cloudSandboxPlanState)
-  const { data: accountTimezone, isError: isTimezoneError } = useQuery(userTimezoneQueryOptions())
-  const timezone = accountTimezone ?? (isTimezoneError ? getBrowserTimezone() : undefined)
+  const timezone = useAccountTimezone()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const cachedState = logsStateCache.get(appDetail.id)
   const [queryParams, setQueryParams] = useState<QueryParam>(
@@ -151,15 +150,17 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
       />
       <div className="flex min-h-0 flex-1 grow flex-col py-4">
         <div className="mb-2 flex flex-row flex-wrap items-center gap-2">
-          <Filter
-            isChatMode={isChatMode}
-            appId={appDetail.id}
-            filterOptions={filterOptions}
-            queryParams={effectiveQueryParams}
-            timezone={timezone}
-            setQueryParams={handleQueryParamsChange}
-            identityOptions={identityOptions}
-          />
+          {timezone && (
+            <Filter
+              isChatMode={isChatMode}
+              appId={appDetail.id}
+              filterOptions={filterOptions}
+              queryParams={effectiveQueryParams}
+              timezone={timezone}
+              setQueryParams={handleQueryParamsChange}
+              identityOptions={identityOptions}
+            />
+          )}
           {canExportLogs && timezone && (
             <div className="ms-auto shrink-0">
               <ConversationLogExportDialog

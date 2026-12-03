@@ -69,6 +69,7 @@
   "export.expiresAt": "تنتهي الصلاحية في {{date}}",
   "export.failed": "فشل التصدير. حاول مجددًا.",
   "export.identitiesAll": "الكل",
+  "export.identitiesLimitReached": "يمكنك تحديد ما يصل إلى {{limit}} مستخدم نهائي و{{limit}} حساب.",
   "export.last": "آخر تصدير",
   "export.lastFailed": "فشل التصدير الأخير.",
   "export.lastFrom": "من {{start}}",

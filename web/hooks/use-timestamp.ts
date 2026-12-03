@@ -1,11 +1,10 @@
 'use client'
-import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import { useCallback } from 'react'
 import { useLocale } from '#i18n'
-import { getBrowserTimezone, userProfileQueryOptions } from '@/features/account-profile/client'
+import { getBrowserTimezone, useAccountTimezone } from '@/features/account-profile/client'
 import { formatToLocalTime } from '@/utils/format'
 
 dayjs.extend(utc)
@@ -15,15 +14,11 @@ type UseTimestampOptions = {
   timezone?: string
 }
 
-const getIntlLocale = (locale: string) => locale.replace('_', '-')
+export const getIntlLocale = (locale: string) => locale.replace('_', '-')
 
 const useTimestamp = ({ timezone: timezoneOverride }: UseTimestampOptions = {}) => {
   const locale = useLocale()
-  const { data: accountTimezone } = useQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.timezone ?? undefined,
-    enabled: timezoneOverride === undefined,
-  })
+  const accountTimezone = useAccountTimezone({ enabled: timezoneOverride === undefined })
   const resolvedTimezone = timezoneOverride ?? accountTimezone ?? getBrowserTimezone()
 
   const formatTime = useCallback(

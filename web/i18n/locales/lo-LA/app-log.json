@@ -69,6 +69,7 @@
   "export.expiresAt": "ໝົດອາຍຸໃນວັນທີ {{date}}",
   "export.failed": "ສົ່ງອອກບໍ່ສໍາເລັດ. ກະລຸນາລອງອີກຄັ້ງ.",
   "export.identitiesAll": "ທັງໝົດ",
+  "export.identitiesLimitReached": "ທ່ານສາມາດເລືອກຜູ້ໃຊ້ສຸດທ້າຍໄດ້ສູງສຸດ {{limit}} ຄົນ ແລະ ບັນຊີໄດ້ສູງສຸດ {{limit}} ບັນຊີ.",
   "export.last": "ການສົ່ງອອກຄັ້ງຫຼ້າສຸດ",
   "export.lastFailed": "ການສົ່ງອອກຄັ້ງຫຼ້າສຸດລົ້ມເຫຼວ.",
   "export.lastFrom": "ຈາກ {{start}}",

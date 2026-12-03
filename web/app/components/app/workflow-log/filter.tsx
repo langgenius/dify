@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
-import { getBrowserTimezone } from '@/features/account-profile/client'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
@@ -19,7 +18,7 @@ type IFilterProps = {
   setQueryParams: (value: WorkflowLogQuery) => void
   filterOptions: WorkflowLogFilterOptions
   identityOptions: LogIdentity[]
-  timezone?: string
+  timezone: string
 }
 
 export default function Filter({
@@ -51,7 +50,7 @@ export default function Filter({
         value={queryParams}
         options={filterOptions.periods}
         clearedPeriod={filterOptions.clearedPeriod}
-        timezone={timezone ?? getBrowserTimezone()}
+        timezone={timezone}
         allowCustom={filterOptions.allowCustom}
         onChange={({ period, customRange }) =>
           setQueryParams({ ...queryParams, period, customRange })

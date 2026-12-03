@@ -69,6 +69,7 @@
   "export.expiresAt": "Kedaluwarsa pada {{date}}",
   "export.failed": "Ekspor gagal. Coba lagi.",
   "export.identitiesAll": "Semua",
+  "export.identitiesLimitReached": "Anda dapat memilih hingga {{limit}} pengguna akhir dan {{limit}} akun.",
   "export.last": "Ekspor terakhir",
   "export.lastFailed": "Ekspor terakhir gagal.",
   "export.lastFrom": "Dari {{start}}",

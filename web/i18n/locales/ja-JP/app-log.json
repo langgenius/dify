@@ -69,6 +69,7 @@
   "export.expiresAt": "有効期限 {{date}}",
   "export.failed": "エクスポートに失敗しました。再試行してください。",
   "export.identitiesAll": "すべて",
+  "export.identitiesLimitReached": "エンドユーザーは最大 {{limit}} 件、アカウントは最大 {{limit}} 件まで選択できます。",
   "export.last": "前回のエクスポート",
   "export.lastFailed": "前回のエクスポートに失敗しました。",
   "export.lastFrom": "{{start}}以降",

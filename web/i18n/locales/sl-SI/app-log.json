@@ -69,6 +69,7 @@
   "export.expiresAt": "Poteče {{date}}",
   "export.failed": "Izvoz ni uspel. Poskusite znova.",
   "export.identitiesAll": "Vse",
+  "export.identitiesLimitReached": "Izberete lahko največ {{limit}} končnih uporabnikov in {{limit}} računov.",
   "export.last": "Zadnji izvoz",
   "export.lastFailed": "Zadnji izvoz ni uspel.",
   "export.lastFrom": "Od {{start}}",

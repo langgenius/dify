@@ -110,4 +110,15 @@ describe('useTimestamp', () => {
     expect(queryClient.isFetching({ queryKey: userProfileQueryOptions().queryKey })).toBe(0)
     expect(queryClient.getQueryState(userProfileQueryOptions().queryKey)?.fetchStatus).toBe('idle')
   })
+
+  it('should fall back to the browser timezone when account profile timezone is empty', () => {
+    const { result } = renderHook(() => useTimestamp(), {
+      wrapper: createAccountProfileQueryWrapper({ timezone: '' }),
+    })
+
+    expect(() => result.current.formatTime(1704132000, 'YYYY-MM-DD HH:mm')).not.toThrow()
+    expect(result.current.formatDate('2024-01-01T12:00:00Z', 'YYYY-MM-DD')).toMatch(
+      /^\d{4}-\d{2}-\d{2}$/,
+    )
+  })
 })

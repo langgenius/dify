@@ -69,6 +69,7 @@
   "export.expiresAt": "만료 시간 {{date}}",
   "export.failed": "내보내지 못했습니다. 다시 시도해 주세요.",
   "export.identitiesAll": "전체",
+  "export.identitiesLimitReached": "최종 사용자는 최대 {{limit}}개, 계정은 최대 {{limit}}개까지 선택할 수 있습니다.",
   "export.last": "마지막 내보내기",
   "export.lastFailed": "이전 내보내기에 실패했습니다.",
   "export.lastFrom": "{{start}}부터",

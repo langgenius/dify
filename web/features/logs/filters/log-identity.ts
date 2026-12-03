@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+export const MAX_LOG_IDENTITIES_PER_SOURCE = 100
+
 export type LogIdentity = {
   id: string
   label: string
@@ -40,19 +42,20 @@ export function useLogIdentityOptions({
   isPlaceholderData?: boolean
   initialSnapshot?: LogIdentity[]
 }) {
-  const [snapshot, setSnapshot] = useState<LogIdentity[]>(initialSnapshot)
-  const options =
-    hasSelectedIdentities || (isPlaceholderData && snapshot.length > 0)
-      ? snapshot
-      : listedIdentities
+  const [snapshot, setSnapshot] = useState<LogIdentity[]>(
+    hasSelectedIdentities ? initialSnapshot : [],
+  )
+  const options = hasSelectedIdentities ? snapshot : listedIdentities
 
   const captureSnapshotIfUnfiltered = (nextHasSelection: boolean) => {
-    if (nextHasSelection && !hasSelectedIdentities) setSnapshot(options)
+    if (nextHasSelection && !hasSelectedIdentities) {
+      setSnapshot(isPlaceholderData ? [] : listedIdentities)
+    }
   }
 
   return {
     options,
-    snapshot,
+    snapshot: hasSelectedIdentities ? snapshot : [],
     captureSnapshotIfUnfiltered,
   }
 }

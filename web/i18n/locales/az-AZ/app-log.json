@@ -69,6 +69,7 @@
   "export.expiresAt": "{{date}} tarixində bitir",
   "export.failed": "İxrac alınmadı. Yenidən cəhd edin.",
   "export.identitiesAll": "Hamısı",
+  "export.identitiesLimitReached": "Ən çox {{limit}} son istifadəçi və {{limit}} hesab seçə bilərsiniz.",
   "export.last": "Son ixrac",
   "export.lastFailed": "Son ixrac uğursuz oldu.",
   "export.lastFrom": "{{start}} tarixindən",

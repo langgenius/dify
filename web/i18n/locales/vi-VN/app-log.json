@@ -69,6 +69,7 @@
   "export.expiresAt": "Hết hạn vào {{date}}",
   "export.failed": "Xuất không thành công. Vui lòng thử lại.",
   "export.identitiesAll": "Tất cả",
+  "export.identitiesLimitReached": "Bạn có thể chọn tối đa {{limit}} người dùng cuối và {{limit}} tài khoản.",
   "export.last": "Lần xuất gần nhất",
   "export.lastFailed": "Lần xuất trước đã thất bại.",
   "export.lastFrom": "Từ {{start}}",

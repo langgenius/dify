@@ -14,7 +14,7 @@ import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { APP_PAGE_LIMIT } from '@/config'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { getBrowserTimezone, userTimezoneQueryOptions } from '@/features/account-profile/client'
+import { useAccountTimezone } from '@/features/account-profile/client'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
@@ -42,8 +42,7 @@ export type ILogsProps = {
 const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const { t } = useTranslation(['appLog', 'common'])
   useLogExportDownloadErrorNotice()
-  const { data: accountTimezone, isError: isTimezoneError } = useQuery(userTimezoneQueryOptions())
-  const timezone = accountTimezone ?? (isTimezoneError ? getBrowserTimezone() : undefined)
+  const timezone = useAccountTimezone()
   const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
   const [currPage, setCurrPage] = React.useState<number>(0)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
@@ -118,14 +117,16 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
       />
       <div className="flex max-h-[calc(100%-16px)] flex-1 flex-col py-4">
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          <Filter
-            appId={appDetail.id}
-            queryParams={effectiveQueryParams}
-            setQueryParams={handleQueryParamsChange}
-            filterOptions={filterOptions}
-            identityOptions={identityOptions}
-            timezone={timezone}
-          />
+          {timezone && (
+            <Filter
+              appId={appDetail.id}
+              queryParams={effectiveQueryParams}
+              setQueryParams={handleQueryParamsChange}
+              filterOptions={filterOptions}
+              identityOptions={identityOptions}
+              timezone={timezone}
+            />
+          )}
           {canExportLogs && timezone && (
             <div className="ms-auto shrink-0">
               <WorkflowLogExportDialog

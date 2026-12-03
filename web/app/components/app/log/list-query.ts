@@ -31,12 +31,8 @@ export function buildAppLogQuery({
   timezone: string
   isChatMode?: boolean
 }) {
-  const filters = toLogFilters(
-    isChatMode ? requestQueryParams : { ...requestQueryParams, sort_by: undefined },
-    planState,
-    timezone,
-  )
-  if (!isChatMode) delete filters.sort_by
+  const { sort_by: _ignored, ...rest } = requestQueryParams
+  const filters = toLogFilters(isChatMode ? requestQueryParams : rest, planState, timezone)
   return { ...filters, page, limit }
 }
 

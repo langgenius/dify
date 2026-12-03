@@ -33,6 +33,7 @@ async function setup({
         setQueryParams={setParams}
         filterOptions={filterOptions}
         identityOptions={[]}
+        timezone="UTC"
       />
     )
   }

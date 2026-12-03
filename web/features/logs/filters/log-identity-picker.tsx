@@ -24,7 +24,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { identityKey } from './log-identity'
+import { identityKey, MAX_LOG_IDENTITIES_PER_SOURCE } from './log-identity'
 
 type IdentitySearchProcedure<
   TParams extends Record<string, string>,
@@ -35,8 +35,6 @@ type IdentitySearchProcedure<
   { data: LogIdentity[] },
   TError
 >
-
-const MAX_LOG_IDENTITIES_PER_SOURCE = 100
 
 function deduplicateIdentities(items: LogIdentity[]) {
   return [...new Map(items.map((item) => [identityKey(item), item])).values()]
@@ -102,6 +100,9 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   const selectedKeys = new Set(value.map(identityKey))
   const selectedBySource: Record<LogIdentity['source'], number> = { 'end-user': 0, account: 0 }
   for (const item of value) selectedBySource[item.source] += 1
+  const limitReached =
+    selectedBySource['end-user'] >= MAX_LOG_IDENTITIES_PER_SOURCE ||
+    selectedBySource.account >= MAX_LOG_IDENTITIES_PER_SOURCE
   const label = t(($) => $['table.header.endUser'], { ns: 'appLog' })
   const allLabel = t(($) => $[isField ? 'export.identitiesAll' : 'status.all'], { ns: 'appLog' })
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
@@ -114,6 +115,18 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
       : value.length === 1
         ? value[0]!.label
         : t(($) => $['dynamicSelect.selected'], { ns: 'common', count: value.length })
+
+  let statusMessage: string | undefined
+  if (searching) {
+    statusMessage = t(($) => $['dynamicSelect.loading'], { ns: 'common' })
+  } else if (searchQuery.isError) {
+    statusMessage = t(($) => $['dynamicSelect.error'], { ns: 'common' })
+  } else if (limitReached) {
+    statusMessage = t(($) => $['export.identitiesLimitReached'], {
+      ns: 'appLog',
+      limit: MAX_LOG_IDENTITIES_PER_SOURCE,
+    })
+  }
 
   return (
     <Combobox<LogIdentity, true>
@@ -130,7 +143,17 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
       }}
       value={value}
       onValueChange={(next) => onChange(clampIdentitiesPerSource(next))}
-      onOpenChange={(open) => {
+      onOpenChange={(open, eventDetails) => {
+        // Keep the search popup open when Enter is pressed with no highlighted item.
+        if (
+          !open &&
+          eventDetails.reason === 'none' &&
+          eventDetails.event instanceof KeyboardEvent &&
+          eventDetails.event.key === 'Enter'
+        ) {
+          eventDetails.cancel()
+          return
+        }
         if (!open) setSearch('')
       }}
       itemToStringLabel={(item) => item.label}
@@ -144,14 +167,28 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         )}
       >
         {isField && <ComboboxLabel>{label}</ComboboxLabel>}
-        <div className="relative">
+        <div
+          className={cn(
+            'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg',
+            isField
+              ? 'bg-components-input-bg-normal text-components-input-text-filled hover:bg-state-base-hover-alt has-data-popup-open:bg-state-base-hover-alt'
+              : 'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg text-text-secondary shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover has-data-popup-open:border-components-button-secondary-border-hover has-data-popup-open:bg-components-button-secondary-bg-hover',
+            hasSelection && (isField ? 'pe-2' : 'pe-1.5'),
+            disabled &&
+              'cursor-not-allowed bg-components-input-bg-disabled text-components-input-text-disabled hover:bg-components-input-bg-disabled',
+          )}
+        >
           <ComboboxTrigger
             aria-label={isField ? undefined : label}
             className={cn(
-              'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg text-start system-sm-regular disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-disabled',
+              'flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg text-start system-sm-regular disabled:cursor-not-allowed',
               isField
-                ? 'bg-components-input-bg-normal ps-3 pe-2 text-components-input-text-filled hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt'
-                : 'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 text-text-secondary shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover data-popup-open:border-components-button-secondary-border-hover data-popup-open:bg-components-button-secondary-bg-hover',
+                ? hasSelection
+                  ? 'ps-3 pe-1'
+                  : 'ps-3 pe-2'
+                : hasSelection
+                  ? 'ps-2 pe-0.5'
+                  : 'px-2',
             )}
           >
             {!isField && (
@@ -166,15 +203,10 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
             {!isField && !hasSelection && (
               <span className="shrink-0 system-sm-medium whitespace-nowrap">{allLabel}</span>
             )}
-            {hasSelection && <span className="size-5 shrink-0" aria-hidden />}
-            {(isField || !hasSelection) && <ComboboxIcon />}
+            {!hasSelection && <ComboboxIcon />}
           </ComboboxTrigger>
           {hasSelection && (
             <ComboboxClear
-              className={cn(
-                'absolute top-1/2 -translate-y-1/2',
-                isField ? 'inset-e-7' : 'inset-e-1.5',
-              )}
               aria-label={t(($) => $['export.clearIdentities'], { ns: 'appLog', label })}
             />
           )}
@@ -189,24 +221,10 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                 aria-label={searchLabel}
                 placeholder={searchLabel}
                 enterKeyHint="search"
-                onKeyDown={(event) => {
-                  if (
-                    event.key === 'Enter' &&
-                    !event.currentTarget.getAttribute('aria-activedescendant')
-                  ) {
-                    event.preventDefault()
-                    event.preventBaseUIHandler()
-                  }
-                }}
               />
             </ComboboxInputGroup>
-            {searching || searchQuery.isError ? (
-              <ComboboxStatus>
-                {t(($) => $[searching ? 'dynamicSelect.loading' : 'dynamicSelect.error'], {
-                  ns: 'common',
-                })}
-              </ComboboxStatus>
-            ) : (
+            {statusMessage ? <ComboboxStatus>{statusMessage}</ComboboxStatus> : null}
+            {!searching && !searchQuery.isError && (
               <ComboboxEmpty>{t(($) => $['export.noIdentities'], { ns: 'appLog' })}</ComboboxEmpty>
             )}
             <ComboboxList<LogIdentity> className="max-h-48">

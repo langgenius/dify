@@ -69,6 +69,7 @@
   "export.expiresAt": "Verloopt op {{date}}",
   "export.failed": "Exporteren mislukt. Probeer het opnieuw.",
   "export.identitiesAll": "Alle",
+  "export.identitiesLimitReached": "U kunt maximaal {{limit}} eindgebruikers en {{limit}} accounts selecteren.",
   "export.last": "Laatste export",
   "export.lastFailed": "Laatste export is mislukt.",
   "export.lastFrom": "Vanaf {{start}}",

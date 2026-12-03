@@ -394,7 +394,9 @@ describe('Logs Container', () => {
       renderWithQueryClient(<Logs {...defaultProps} />)
       expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
 
-      await user.click(screen.getByText('appLog.status.all'))
+      await user.click(
+        screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
+      )
       await user.click(await screen.findByText('appLog.status.succeeded'))
       await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
 

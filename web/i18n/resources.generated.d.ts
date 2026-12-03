@@ -1774,6 +1774,7 @@ export default interface Resources {
     'export.expiresAt': 'Expires {{date}}'
     'export.failed': 'Export failed. Please try again.'
     'export.identitiesAll': 'All'
+    'export.identitiesLimitReached': 'You can select up to {{limit}} end users and {{limit}} accounts.'
     'export.last': 'Last export'
     'export.lastFailed': 'Last export failed.'
     'export.lastFrom': 'From {{start}}'

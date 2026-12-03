@@ -69,6 +69,7 @@
   "export.expiresAt": "หมดอายุวันที่ {{date}}",
   "export.failed": "ส่งออกไม่สำเร็จ โปรดลองอีกครั้ง",
   "export.identitiesAll": "ทั้งหมด",
+  "export.identitiesLimitReached": "คุณสามารถเลือกผู้ใช้ปลายทางได้สูงสุด {{limit}} รายและบัญชีได้สูงสุด {{limit}} บัญชี",
   "export.last": "การส่งออกครั้งล่าสุด",
   "export.lastFailed": "การส่งออกครั้งล่าสุดล้มเหลว",
   "export.lastFrom": "ตั้งแต่ {{start}}",

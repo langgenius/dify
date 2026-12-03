@@ -67,6 +67,7 @@ function ControlledFilter({ isChatMode = true }: { isChatMode?: boolean }) {
       isChatMode={isChatMode}
       filterOptions={filterOptions}
       queryParams={queryParams}
+      timezone="UTC"
       setQueryParams={(value) => {
         onChange(value)
         setQueryParams(value)

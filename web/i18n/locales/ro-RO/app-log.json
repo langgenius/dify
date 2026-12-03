@@ -69,6 +69,7 @@
   "export.expiresAt": "Expiră la {{date}}",
   "export.failed": "Exportul a eșuat. Încearcă din nou.",
   "export.identitiesAll": "Toate",
+  "export.identitiesLimitReached": "Poți selecta până la {{limit}} utilizatori finali și {{limit}} conturi.",
   "export.last": "Ultimul export",
   "export.lastFailed": "Ultimul export a eșuat.",
   "export.lastFrom": "De la {{start}}",
