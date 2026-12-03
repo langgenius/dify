@@ -166,17 +166,15 @@ the visible trigger. It is not a second editable input or an autofill interface.
 
 See [Forms] for the surrounding form boundary.
 
-## Examples and verification
+## Verification
 
-The colocated stories own documented configurations and primary interaction flows. Docs leave
-popups closed; explicit open previews exercise calendar, month/year and time content with the
-configured axe checks. Use the Storybook theme toolbar for light/dark inspection.
-
-Browser unit tests own regressions: label composition, controlled sessions, date constraints,
-scroll interruption, sizing, localized input and daylight-saving conversion. The shared
-`__tests__/types.tsx` fixture checks public imports, inferred values, nullable callbacks and rejected
-configurations during type checking; it is not a runtime test. See [Testing] for commands and
-ownership. Automated axe and Chromium tests do not replace physical touch and screen-reader checks.
+Colocated browser unit tests own primary interaction flows, open-popup light/dark `axe-core` checks
+for calendar, month/year, and time content, and regressions: label composition, controlled sessions,
+date constraints, scroll interruption, sizing, localized input, and daylight-saving conversion. The
+shared `__tests__/types.tsx` fixture checks public imports, inferred values, nullable callbacks, and
+rejected configurations during type checking; it is not a runtime test. See [Testing] for commands
+and ownership. Automated axe and Chromium tests do not replace physical touch and screen-reader
+checks.
 
 [Forms]: ../../docs/forms.md
 [Testing]: ../../docs/testing.md

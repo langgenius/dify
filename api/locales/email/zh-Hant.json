@@ -150,6 +150,14 @@
     "mention": "{commenter_name} 在 {app_name} 中提及了您。",
     "reply": "請[link]開啟 {application_title}[/link] 以回覆這則留言。"
   },
+  "log_export_ready": {
+    "subject": "日誌匯出已完成",
+    "logo_alt": "Dify 標誌",
+    "ready": "日誌已匯出為 CSV，可供下載。",
+    "app_ready": "應用程式「{app_name}」的日誌已匯出為 CSV，可供下載。",
+    "button": "下載 CSV",
+    "expiration": "有效期限為 {expires_at}。"
+  },
   "document_clean_notify": {
     "subject": "Dify 知識庫文件自動停用通知",
     "logo_alt": "Dify 標誌",

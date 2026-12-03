@@ -6,6 +6,15 @@ import { resolveClassName } from '../internal/resolve-class-name'
 
 type ScrollAreaProps = BaseScrollArea.Root.Props
 
+/**
+ * Groups a scrollable viewport with custom overlay scrollbars.
+ * Renders a `<div>` element.
+ *
+ * `ScrollAreaViewport` owns scroll refs, events, and focus; use inline `style` to override Base
+ * UI's inline `overflow` on Viewport or `minWidth` on Content.
+ *
+ * Upstream: [Base UI Scroll Area](https://base-ui.com/react/components/scroll-area)
+ */
 function ScrollArea({ className, ...props }: ScrollAreaProps) {
   return (
     <BaseScrollArea.Root

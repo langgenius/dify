@@ -27,8 +27,6 @@ const config: KnipConfig = {
         '**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,css,mdx}!',
         '!**/__mocks__/**!',
         '!**/__tests__/**!',
-        '!**/*.stories.{js,jsx,ts,tsx,mdx}!',
-        '!.storybook/**!',
         '!plugins/**!',
         '!test/**!',
         '!vitest.browser.setup.ts!',
@@ -36,7 +34,7 @@ const config: KnipConfig = {
       ],
       ignore: ['public/**'],
       ignoreFiles: ['i18n/locale-resources/*.ts'],
-      ignoreDependencies: ['@iconify-json/*', '@storybook/addon-onboarding'],
+      ignoreDependencies: ['@iconify-json/*'],
     },
     'packages/dev-proxy': {
       // Paired with `vite-plus` (`vp pack` / `vp test`) via catalog override.
@@ -78,15 +76,10 @@ const config: KnipConfig = {
       // Loaded dynamically via `.map(import.meta.resolve)` in `lint.config.ts#jsPlugins`.
       ignoreDependencies: [
         '@eslint-react/eslint-plugin',
-        '@tanstack/eslint-plugin-query',
-        'eslint-plugin-antfu',
         'eslint-plugin-better-tailwindcss',
-        'eslint-plugin-jsdoc',
         'eslint-plugin-n',
         'eslint-plugin-no-barrel-files',
         'eslint-plugin-perfectionist',
-        'eslint-plugin-regexp',
-        'eslint-plugin-storybook',
       ],
     },
   },

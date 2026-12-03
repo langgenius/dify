@@ -28,6 +28,12 @@ type SelectProps<Value, Multiple extends boolean | undefined = false> = BaseSele
 > &
   ([Multiple] extends [true] ? { multiple: true } : unknown)
 
+/**
+ * Groups all parts of a single- or multiple-value select dropdown.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Select](https://base-ui.com/react/components/select)
+ */
 function Select<Value, Multiple extends boolean | undefined = false>(
   props: SelectProps<Value, Multiple>,
 ): React.JSX.Element {
@@ -211,6 +217,10 @@ type SelectContentProps = Omit<SelectPopupProps, 'children'> &
     children: React.ReactNode
   }
 
+/**
+ * A styled select popup bundled with a portal, positioner, and scrollable list.
+ * Renders a `<div>` element.
+ */
 function SelectContent({
   children,
   side,

@@ -187,9 +187,14 @@ function RecentActivity({ onOpenAll }: { onOpenAll: () => void }) {
   const members =
     useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} })).data
       ?.accounts ?? []
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const formatWhen = (value: string) => {
     const timestamp = new Date(value)
-    const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp.getTime()) / 60_000))
+    const elapsedMinutes = Math.max(0, Math.floor((now - timestamp.getTime()) / 60_000))
     const relativeTime = new Intl.RelativeTimeFormat(i18n.language, { numeric: 'auto' })
     if (elapsedMinutes < 60) return relativeTime.format(-elapsedMinutes, 'minute')
     const elapsedHours = Math.floor(elapsedMinutes / 60)

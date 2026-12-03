@@ -69,6 +69,13 @@ const defaultLabels: DatePickerLabels = {
   unavailable: 'This date is unavailable.',
 }
 
+/**
+ * Groups all parts of a calendar date picker storing a Gregorian `YYYY-MM-DD` value.
+ * Doesn't render its own HTML element.
+ *
+ * Commits changes on day selection, clearing, or form reset; integrates with `Field` and native
+ * form validation.
+ */
 function DatePicker({
   value: valueProp,
   defaultValue = null,

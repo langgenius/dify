@@ -51,8 +51,8 @@ const rule: TSESLint.RuleModule<'alwaysOpenOverlay', []> = {
         'Do not render <{{component}}> unconditionally open (`open` / `open={true}`). Conditionally mounting an always-open overlay root bypasses its close transition, focus restoration, and dismissal lifecycle. Keep <{{component}}> mounted and control it with `open={isOpen}`, a Trigger, or a shared handle.',
     },
     schema: [],
+    defaultOptions: [],
   },
-  defaultOptions: [],
   create(context) {
     const rootNames = new Map<string, string>()
     const namespaceNames = new Map<string, ReadonlySet<string>>()

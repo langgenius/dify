@@ -69,6 +69,13 @@ type StatusDotSkeletonProps = DecorativeSpanProps & {
   size?: StatusDotSize
 }
 
+/**
+ * A decorative status dot hidden from assistive technology.
+ * Renders a `<span>` element.
+ *
+ * Defaults to `status="success"` and `size="medium"`. Always pair with visible status text owned
+ * by the surrounding component.
+ */
 function StatusDot({ className, status = 'success', size = 'medium', ...props }: StatusDotProps) {
   return (
     <span

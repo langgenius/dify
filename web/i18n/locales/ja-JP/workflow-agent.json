@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "有効な数値を入力してください。",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "JSON オブジェクトを入力してください。",
   "nodes.agent.outputVars.defaultValuePlaceholder": "既定値",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "宣言された型に合うデフォルト値を入力してください。",
   "nodes.agent.outputVars.delete": "{{name}} を削除",
   "nodes.agent.outputVars.descriptionLabel": "説明",
   "nodes.agent.outputVars.descriptionPlaceholder": "説明を追加",

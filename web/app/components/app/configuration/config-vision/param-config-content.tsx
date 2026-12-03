@@ -71,7 +71,7 @@ const ParamConfigContent: FC = () => {
           <div className="mb-2 flex items-center space-x-1">
             <FieldsetLegend
               id={resolutionLabelId}
-              className="m-0 py-0 text-[13px] leading-4.5 font-semibold text-text-secondary"
+              className="text-[13px] leading-4.5 font-semibold text-text-secondary"
             >
               {t(($) => $['vision.visionSettings.resolution'], { ns: 'fileUpload' })}
             </FieldsetLegend>
@@ -129,7 +129,7 @@ const ParamConfigContent: FC = () => {
             />
           }
         >
-          <FieldsetLegend className="mb-2 py-0 text-[13px] leading-4.5 font-semibold text-text-secondary">
+          <FieldsetLegend className="mb-2 text-[13px] leading-4.5 font-semibold text-text-secondary">
             {t(($) => $['vision.visionSettings.uploadMethod'], { ns: 'fileUpload' })}
           </FieldsetLegend>
           <div className="flex items-center gap-1">

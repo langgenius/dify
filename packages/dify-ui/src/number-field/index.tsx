@@ -9,6 +9,12 @@ import { insetFocusRingClassName } from '../internal/focus'
 import { textControlGroupClassName } from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a numeric input with increment and decrement controls.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Number Field](https://base-ui.com/react/components/number-field)
+ */
 const NumberField = BaseNumberField.Root
 type NumberFieldProps = BaseNumberField.Root.Props
 type NumberFieldChangeEventReason = BaseNumberField.Root.ChangeEventReason

@@ -181,6 +181,7 @@ def billing(sqlite_engine: Engine) -> Iterator[_Billing]:
                     "model_load_balancing_enabled": False,
                     "knowledge_pipeline_publish_enabled": False,
                     "next_credit_reset_date": 0,
+                    "workflow_max_tree_depth": 30,
                 }
             )
 

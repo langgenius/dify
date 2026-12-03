@@ -311,7 +311,7 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
               <Separator />
               <Fieldset className="flex items-center space-x-3">
                 <div className="flex-1">
-                  <FieldsetLegend className="flex h-6 items-center py-0 system-sm-semibold">
+                  <FieldsetLegend className="mb-1 flex h-6 items-center system-sm-semibold">
                     {t(($) => $['newApp.captionName'], { ns: 'app' })}
                   </FieldsetLegend>
                   <Field name="name">

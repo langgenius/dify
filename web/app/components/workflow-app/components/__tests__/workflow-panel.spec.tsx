@@ -291,10 +291,11 @@ it('reopens a closed message log on its default detail tab', async () => {
     'true',
   )
   expect(api.run).toHaveBeenCalledWith({ kind: 'app', appId: 'app-123' }, 'run-1')
-  expect(await screen.findByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveAttribute(
-    'href',
-    'https://cloud.langfuse.com/trace/run-1',
-  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', 'https://cloud.langfuse.com/trace/run-1')
   expect(api.externalTrace).toHaveBeenCalledWith({
     params: { app_id: 'app-123', source_kind: 'workflow', source_id: 'run-1' },
   })

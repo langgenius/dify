@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vite-plus/test'
-import { storyStylingContractRules, stylingContractRules } from '../../lint.config'
+import { stylingContractRules } from '../../lint.config'
 
 function lintFixture(source: string, rules = stylingContractRules) {
   const require = createRequire(import.meta.url)
@@ -348,23 +348,6 @@ it('rejects nested focus variants while keeping relative feature imports outside
       <Input className="focus:ring-0" />
     </>
   `)
-  expect(diagnostics).toHaveLength(3)
-})
-
-it('enforces the same contracts for relative imports in design system stories', () => {
-  const diagnostics = lintFixture(
-    `
-    import { Button as Action } from '.'
-    import { Input } from '../input'
-    import { ScrollAreaViewport } from '../scroll-area'
-    const examples = <>
-      <Action className="focus-visible:ring-0" />
-      <Input className="focus:outline-hidden" />
-      <ScrollAreaViewport className="focus-visible:ring-2" />
-    </>
-  `,
-    storyStylingContractRules,
-  )
   expect(diagnostics).toHaveLength(3)
 })
 

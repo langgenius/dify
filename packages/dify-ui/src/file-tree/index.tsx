@@ -37,6 +37,13 @@ function fileTreeRowClassName({ className }: { className?: string }) {
 
 type FileTreeProps = useRender.ComponentProps<'section'>
 
+/**
+ * A composable hierarchical file list built with Base UI Collapsible.
+ * Renders a `<section>` element.
+ *
+ * Folders are disclosure buttons and files are preview buttons; feature code owns data loading,
+ * routing, and item actions.
+ */
 function FileTree({ render, className, children, ...props }: FileTreeProps) {
   const defaultProps: useRender.ElementProps<'section'> = {
     className: cn('flex min-w-0 flex-col gap-px p-1', className),

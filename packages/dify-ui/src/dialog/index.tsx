@@ -14,6 +14,12 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a modal dialog.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Dialog](https://base-ui.com/react/components/dialog)
+ */
 const Dialog = BaseDialog.Root
 const DialogPortal = BaseDialog.Portal
 const DialogClose = BaseDialog.Close
@@ -104,6 +110,10 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
   backdropProps?: DialogBackdropProps
 }
 
+/**
+ * A centered modal dialog surface bundled with a portal and backdrop.
+ * Renders a `<div>` element.
+ */
 function DialogContent({ children, className, backdropProps, ...props }: DialogContentProps) {
   return (
     <DialogPortal>
@@ -143,6 +153,11 @@ type DialogHeaderCloseButtonProps = Omit<DialogCloseProps, 'render' | 'children'
   'aria-label': string
 }
 
+/**
+ * An icon close button positioned in the corner of `DialogHeader`, which reserves space for it
+ * automatically.
+ * Renders a `<button>` element.
+ */
 function DialogHeaderCloseButton({
   'aria-label': ariaLabel,
   ...props

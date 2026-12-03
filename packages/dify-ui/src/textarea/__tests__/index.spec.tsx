@@ -1,8 +1,10 @@
 import type * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Form } from '../../form'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import { Textarea } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
@@ -200,5 +202,39 @@ describe('Textarea', () => {
     })
     expect(onFormSubmit.mock.calls[0]?.[0]).not.toHaveProperty('ignoredControlName')
     expect(onFormSubmit.mock.calls[0]?.[0]).not.toHaveProperty('disabledNote')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across sizes, invalid, read-only, and disabled states in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="grid w-80 gap-3">
+          <Field name="filledState">
+            <FieldLabel>Filled</FieldLabel>
+            <Textarea
+              defaultValue="Use this dataset for support articles and product FAQs."
+              rows={3}
+            />
+            <FieldDescription>Shown to teammates when choosing a source.</FieldDescription>
+          </Field>
+          <Field name="invalidState" invalid>
+            <FieldLabel>Invalid</FieldLabel>
+            <Textarea defaultValue="Too short" rows={3} />
+            <FieldError match>Use at least 20 characters.</FieldError>
+          </Field>
+          <Field name="readonlyState">
+            <FieldLabel>Read-only</FieldLabel>
+            <Textarea
+              readOnly
+              defaultValue="Generated from the published workflow configuration."
+              rows={3}
+            />
+          </Field>
+          <Field name="disabledState">
+            <FieldLabel>Disabled</FieldLabel>
+            <Textarea disabled placeholder="Editing is unavailable..." rows={3} />
+          </Field>
+        </div>
+      ))
+    })
   })
 })
