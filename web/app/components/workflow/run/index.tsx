@@ -103,7 +103,21 @@ function RunSession({
     return 'N/A'
   }, [runDetail])
 
-  // RunSession is keyed by the owner and run, so both stay the same for its lifetime.
+  // RunSession is keyed by the owner and run; reconstruct the owner from primitive identity fields
+  // so inline runOwner objects passed on parent rerenders do not invalidate active request lifetimes.
+  const ownerKind = runOwner.kind
+  const ownerId = getRunOwnerId(runOwner)
+  const stableRunOwner = useMemo<WorkflowRunOwner>(() => {
+    switch (ownerKind) {
+      case 'app':
+        return { kind: 'app', appId: ownerId }
+      case 'knowledge-pipeline':
+        return { kind: 'knowledge-pipeline', pipelineId: ownerId }
+      case 'snippet':
+        return { kind: 'snippet', snippetId: ownerId }
+    }
+  }, [ownerKind, ownerId])
+
   const runDetailRequest = useCallback(
     (
       lifetime: RequestLifetime,
@@ -111,7 +125,7 @@ function RunSession({
       onDetail?: (result: WorkflowRunDetailResponse) => void,
     ) => {
       const request = ++lifetime.detailRequest
-      return fetchRunDetail(runOwner, id)
+      return fetchRunDetail(stableRunOwner, id)
         .then((res) => {
           if (!lifetime.active || request !== lifetime.detailRequest) return
           setRunDetail(res)
@@ -128,13 +142,13 @@ function RunSession({
           }
         })
     },
-    [runOwner],
+    [stableRunOwner],
   )
 
   const runTracingRequest = useCallback(
     (lifetime: RequestLifetime, id: string) => {
       const request = ++lifetime.tracingRequest
-      return fetchTracingList(runOwner, id)
+      return fetchTracingList(stableRunOwner, id)
         .then(({ data: nodeList }) => {
           if (lifetime.active && request === lifetime.tracingRequest) setList(nodeList)
         })
@@ -149,7 +163,7 @@ function RunSession({
           }
         })
     },
-    [runOwner],
+    [stableRunOwner],
   )
 
   const notifyResult = useEffectEvent((result: WorkflowRunDetailResponse) => {

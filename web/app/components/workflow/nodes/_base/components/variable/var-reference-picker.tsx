@@ -340,7 +340,6 @@ const VarReferencePicker: FC<Props> = ({
             },
           }
         : skipToken,
-      meta: { errorToast: false },
       select: selectDynamicOptions,
     }),
   )

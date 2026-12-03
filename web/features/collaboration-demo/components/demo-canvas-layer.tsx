@@ -131,7 +131,7 @@ export function DemoCanvasLayer({
       list.scrollTo({ top: list.scrollHeight, behavior: reducedMotion ? 'instant' : 'smooth' })
   }, [reducedMotion, visibleMessages])
 
-  // Measure the thread popup whenever its element or the canvas layer resizes so cursors track the reply box.
+  // Measure the thread popup whenever its size, position, or the canvas viewport changes so cursors track the reply box.
   useEffect(() => {
     if (!popup || !layer) return
     const measureThread = () => {
@@ -148,11 +148,22 @@ export function DemoCanvasLayer({
           : { box, layer, popup },
       )
     }
-    const observer = new ResizeObserver(measureThread)
-    observer.observe(popup)
-    observer.observe(layer)
-    return () => observer.disconnect()
-  }, [layer, popup])
+    const frameId = requestAnimationFrame(measureThread)
+    const resizeObserver = new ResizeObserver(measureThread)
+    resizeObserver.observe(popup)
+    resizeObserver.observe(layer)
+    const positionObserver = new MutationObserver(measureThread)
+    const positionTarget = popup.parentElement ?? popup
+    positionObserver.observe(positionTarget, {
+      attributes: true,
+      attributeFilter: ['style', 'data-side', 'data-align'],
+    })
+    return () => {
+      cancelAnimationFrame(frameId)
+      resizeObserver.disconnect()
+      positionObserver.disconnect()
+    }
+  }, [layer, popup, vx, vy, zoom])
 
   const toScreen = ({ x, y }: Point) => ({ x: x * zoom + vx, y: y * zoom + vy })
   const pin = toScreen(demoCommentPosition)

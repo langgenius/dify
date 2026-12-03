@@ -101,7 +101,11 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
   const fileUploadConfig = useStore((s) => s.fileUploadConfig)
 
   const [draft, setDraft] = useState<DraftState>(() => createDraft(currentVar))
-  const activeDraft = isSameDraftSource(draft.source, currentVar) ? draft : createDraft(currentVar)
+  let activeDraft = draft
+  if (!isSameDraftSource(draft.source, currentVar)) {
+    activeDraft = createDraft(currentVar)
+    setDraft(activeDraft)
+  }
   const { value, json, parseError, validationError, fileValue } = activeDraft
 
   const updateDraft = (patch: Partial<Omit<DraftState, 'source'>>) => {
