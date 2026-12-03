@@ -99,8 +99,8 @@ function ContextMenuContent({
   children,
   side,
   align,
-  sideOffset = 4,
-  alignOffset = 0,
+  sideOffset,
+  alignOffset,
   className,
   ...props
 }: ContextMenuContentProps) {
