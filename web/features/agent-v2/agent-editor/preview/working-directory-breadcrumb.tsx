@@ -19,7 +19,7 @@ export type AgentWorkingDirectoryRootPath =
   | typeof AGENT_SAVED_FILES_ROOT_PATH
   | typeof AGENT_TEMPORARY_FILES_ROOT_PATH
 
-export type AgentWorkingDirectoryPath = AgentWorkingDirectoryRootPath | string
+export type AgentWorkingDirectoryPath = string
 
 type AgentWorkingDirectoryBreadcrumbItemData = {
   iconClassName: string

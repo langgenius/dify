@@ -1,8 +1,9 @@
-import type { TestRunMenuRef, TriggerOption } from '../test-run-menu'
+import type { TestRunMenuRef, TriggerOption } from '../test-run-menu.types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
-import TestRunMenu, { TriggerType } from '../test-run-menu'
+import TestRunMenu from '../test-run-menu'
+import { TriggerType } from '../test-run-menu.types'
 
 const createOption = (overrides: Partial<TriggerOption> = {}): TriggerOption => ({
   id: 'user-input',

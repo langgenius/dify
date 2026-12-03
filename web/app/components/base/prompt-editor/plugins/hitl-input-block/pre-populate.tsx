@@ -4,7 +4,7 @@ import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarType } from '@/app/components/workflow/types'
@@ -85,6 +85,7 @@ const PrePopulate: FC<Props> = ({
   )
 
   const [isFocus, setIsFocus] = useState(false)
+  const staticTextareaRef = useRef<HTMLTextAreaElement>(null)
 
   const varPickerProps = {
     nodeId,
@@ -99,6 +100,10 @@ const PrePopulate: FC<Props> = ({
 
   const isShowPlaceholder =
     !onPlaceholderClicked && (isVariable ? !valueSelector || valueSelector.length === 0 : !value)
+
+  useEffect(() => {
+    if (!isShowPlaceholder && !isVariable) staticTextareaRef.current?.focus()
+  }, [isShowPlaceholder, isVariable])
 
   if (isShowPlaceholder)
     return <Placeholder varPickerProps={varPickerProps} onTypeClick={handleTypeChange} />
@@ -123,6 +128,7 @@ const PrePopulate: FC<Props> = ({
       )}
     >
       <Textarea
+        ref={staticTextareaRef}
         aria-label={t(($) => $[`${i18nPrefix}.staticContent`], { ns: 'workflowHumanInput' })}
         value={value || ''}
         // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus ring around the textarea and type switch.
@@ -133,7 +139,6 @@ const PrePopulate: FC<Props> = ({
           setIsFocus(true)
         }}
         onBlur={() => setIsFocus(false)}
-        autoFocus
       />
       <TypeSwitch
         className="absolute inset-s-1.5 bottom-1"

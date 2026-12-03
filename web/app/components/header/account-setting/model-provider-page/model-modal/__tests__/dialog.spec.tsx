@@ -12,7 +12,7 @@ let mockDeleteCredentialId: string | null = null
 const mockCloseConfirmDelete = vi.fn()
 const mockHandleConfirmDelete = vi.fn()
 
-vi.mock('../../model-auth/hooks', () => ({
+vi.mock('../../model-auth/hooks/use-credential-data', () => ({
   useCredentialData: () => ({
     isLoading: false,
     credentialData: {
@@ -20,6 +20,9 @@ vi.mock('../../model-auth/hooks', () => ({
       available_credentials: mockAvailableCredentials,
     },
   }),
+}))
+
+vi.mock('../../model-auth/hooks/use-auth', () => ({
   useAuth: () => ({
     handleSaveCredential: vi.fn(),
     handleConfirmDelete: mockHandleConfirmDelete,
@@ -30,6 +33,9 @@ vi.mock('../../model-auth/hooks', () => ({
     doingActionRef: { current: false },
     handleActiveCredential: vi.fn(),
   }),
+}))
+
+vi.mock('../../model-auth/hooks/use-model-form-schemas', () => ({
   useModelFormSchemas: () => ({
     formSchemas: [],
     formValues: {},

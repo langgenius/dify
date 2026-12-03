@@ -14,6 +14,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import {
   MARKETPLACE_PANEL_CACHE_OPTIONS,
   useMarketplacePlugins,
@@ -110,9 +111,7 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
   const selectedProvider = providers.data?.find(
     (provider) => provider.declaration.identity.name === value?.agent_strategy_provider_name,
   )
-  const icon = selectedProvider?.declaration.identity.icon
-    ? getIconUrl(selectedProvider.declaration.identity.icon)
-    : undefined
+  const identity = selectedProvider?.declaration.identity
   const { t } = useTranslation(['workflowAgent'])
 
   const wrapElemRef = useRef<HTMLDivElement>(null)
@@ -145,14 +144,13 @@ export const AgentStrategySelector = memo((props: AgentStrategySelectorProps) =>
       <PopoverTrigger
         render={
           <div className="flex h-8 w-full items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 select-none hover:bg-state-base-hover-alt">
-            {icon && (
+            {value && (
               <div className="flex size-6 items-center justify-center">
-                <img
-                  src={icon}
-                  width={20}
-                  height={20}
-                  className="rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge"
-                  alt=""
+                <PluginIdentityIcon
+                  size={20}
+                  src={identity?.icon ? getIconUrl(identity.icon) : undefined}
+                  darkSrc={identity?.icon_dark ? getIconUrl(identity.icon_dark) : undefined}
+                  category="agent-strategy"
                 />
               </div>
             )}

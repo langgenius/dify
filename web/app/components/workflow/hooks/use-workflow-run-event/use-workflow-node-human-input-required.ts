@@ -3,7 +3,7 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { updatePendingHumanInputForm } from '@/app/components/base/chat/chat/answer/human-input-content/form-state'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 

@@ -60,7 +60,7 @@ const createAgentLog = (label: string): AgentLogItemWithChildren => ({
 })
 
 describe('ResultPanel', () => {
-  it('should render status, editors, alerts, error strategy tip, and metadata', () => {
+  it('should render status, editors, alerts, error strategy tip, and metadata', async () => {
     render(
       <ResultPanel
         nodeInfo={createNodeInfo()}
@@ -89,7 +89,7 @@ describe('ResultPanel', () => {
     expect(screen.getByText('WORKFLOW.COMMON.INPUT')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.PROCESSDATA')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.OUTPUT')).toBeInTheDocument()
-    const editors = screen.getAllByRole('textbox') as HTMLTextAreaElement[]
+    const editors = await screen.findAllByRole<HTMLTextAreaElement>('textbox')
     const values = editors.map((editor) => {
       const value = JSON.parse(editor.value)
       // Accept either serialized JSON inputs or already-decoded data.

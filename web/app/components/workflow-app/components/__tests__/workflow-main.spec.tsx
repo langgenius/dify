@@ -1,5 +1,5 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Node } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
@@ -7,8 +7,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
@@ -389,7 +388,7 @@ it('shows synchronization status until the collaborative graph is ready', async 
 // These are incoming collaboration-service events, not callbacks captured from UI components.
 function updateVars(syncWorkflowDraft = false) {
   return Promise.all(
-    [...events.vars].map((handler) =>
+    [...events.vars].map(async (handler) =>
       handler({
         type: 'vars_and_features_update',
         userId: 'peer',
@@ -401,7 +400,7 @@ function updateVars(syncWorkflowDraft = false) {
 }
 function updateWorkflow() {
   return Promise.all(
-    [...events.workflow].map((handler) => handler({ appId: 'app-1', timestamp: 1 })),
+    [...events.workflow].map(async (handler) => handler({ appId: 'app-1', timestamp: 1 })),
   )
 }
 const modelSnapshot = (name: string) =>
@@ -419,7 +418,7 @@ const modelSnapshot = (name: string) =>
   })
 const graphRequest = { generation: 2, token: 1, attempt: 0 }
 function reloadGraph() {
-  return Promise.all([...events.reload].map((handler) => handler(graphRequest)))
+  return Promise.all([...events.reload].map(async (handler) => handler(graphRequest)))
 }
 
 it('does not connect collaboration for a view-only app', async () => {

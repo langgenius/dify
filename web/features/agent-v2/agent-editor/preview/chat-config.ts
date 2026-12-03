@@ -205,7 +205,12 @@ export const buildChatConfig = ({
     completion_prompt_config: DEFAULT_COMPLETION_PROMPT_CONFIG,
     user_input_form: (agentSoulConfig?.app_variables ?? []).map((variable) => ({
       'text-input': {
-        default: String(variable.default ?? ''),
+        default:
+          typeof variable.default === 'string' ||
+          typeof variable.default === 'number' ||
+          typeof variable.default === 'boolean'
+            ? String(variable.default)
+            : '',
         label: variable.name,
         variable: variable.name,
         required: variable.required ?? true,
@@ -216,11 +221,9 @@ export const buildChatConfig = ({
     dataset_query_variable: '',
     opening_statement: appFeatures.opening_statement ?? '',
     suggested_questions: appFeatures.suggested_questions ?? [],
-    suggested_questions_after_answer: toEnabledConfig(
-      appFeatures.suggested_questions_after_answer,
-    ) as ChatConfig['suggested_questions_after_answer'],
+    suggested_questions_after_answer: toEnabledConfig(appFeatures.suggested_questions_after_answer),
     more_like_this: { enabled: false },
-    text_to_speech: toEnabledConfig(appFeatures.text_to_speech) as ChatConfig['text_to_speech'],
+    text_to_speech: toEnabledConfig(appFeatures.text_to_speech),
     speech_to_text: toEnabledConfig(appFeatures.speech_to_text),
     show_thoughts: toEnabledConfig(appFeatures.show_thoughts),
     retriever_resource: toEnabledConfig(appFeatures.retriever_resource),

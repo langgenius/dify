@@ -79,7 +79,7 @@ const createPlugin = (overrides: Partial<PluginStatus> = {}): PluginStatus => ({
   status: TaskStatus.failed,
   message: '',
   icon: 'icon.png',
-  labels: { en_US: 'Test Plugin' } as PluginStatus['labels'],
+  labels: { en_US: 'Test Plugin' },
   taskId: 'task-1',
   ...overrides,
 })

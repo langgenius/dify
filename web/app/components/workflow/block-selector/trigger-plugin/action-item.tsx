@@ -121,6 +121,7 @@ export function TriggerPluginActionPreviewCard({ payload }: TriggerPluginActionP
         className="mb-2"
         type={BlockEnum.TriggerPlugin}
         toolIcon={payload.provider.icon}
+        toolIconDark={payload.provider.icon_dark}
       />
       <div className="mb-1 text-sm/5 text-text-primary">
         {payload.payload.label[payload.language]}

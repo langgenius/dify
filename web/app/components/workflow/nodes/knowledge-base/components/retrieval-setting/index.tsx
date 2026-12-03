@@ -1,17 +1,17 @@
-import type {
-  HybridSearchModeEnum,
-  IndexMethodEnum,
-  RetrievalSearchMethodEnum,
-  WeightedScore,
-} from '../../types'
+import type { WeightedScore } from '../../types'
 import type { RerankingModelSelectorProps } from './reranking-model-selector'
 import type { TopKFieldProps, VisibleScoreThresholdFieldProps } from './top-k-and-score-threshold'
+import type {
+  RerankingModeEnum as HybridSearchModeEnum,
+  IndexingType as IndexMethodEnum,
+} from '@/models/datasets'
+import type { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import { Field } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Field as WorkflowField } from '@/app/components/workflow/nodes/_base/components/layout'
+import { Field as WorkflowField } from '@/app/components/workflow/nodes/_base/components/layout/field'
 import { useDocLink } from '@/context/i18n'
 import { useRetrievalSetting } from './hooks'
 import { SearchMethodOption } from './search-method-option'

@@ -195,7 +195,7 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
       </div>
       <EmailConfigureModal
         open={showEmailModal}
-        config={method.config as EmailConfig}
+        config={method.config}
         nodesOutputVars={nodesOutputVars}
         availableNodes={availableNodes}
         onOpenChange={setShowEmailModal}
@@ -208,7 +208,7 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
         nodeId={nodeId}
         deliveryId={method.id}
         open={showTestEmailModal}
-        config={method.config as EmailConfig}
+        config={method.config}
         formContent={formContent}
         formInputs={formInputs}
         nodesOutputVars={nodesOutputVars}

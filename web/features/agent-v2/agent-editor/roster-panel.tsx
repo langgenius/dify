@@ -1,9 +1,6 @@
 'use client'
 
-import type {
-  AgentConfigSnapshotSummaryResponse,
-  AgentSoulConfig,
-} from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
@@ -36,10 +33,7 @@ export function AgentRosterConfigurationPanel(props: AgentRosterConfigurationPan
   const agentSoulConfig = composerState?.agent_soul
   const activeConfigSnapshot =
     'active_config_snapshot' in (composerState ?? {})
-      ? (composerState?.active_config_snapshot as
-          | AgentConfigSnapshotSummaryResponse
-          | null
-          | undefined)
+      ? composerState?.active_config_snapshot
       : undefined
 
   if (!agentId || !agentSoulConfig) {

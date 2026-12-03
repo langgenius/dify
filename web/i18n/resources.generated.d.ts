@@ -2005,6 +2005,8 @@ export default interface Resources {
     'plansCommon.month': 'month'
     'plansCommon.mostPopular': 'Popular'
     'plansCommon.originalAnnualPrice': 'Original annual price: '
+    'plansCommon.planUpdateNotice.cta': 'See what’s changing'
+    'plansCommon.planUpdateNotice.message': 'We’re updating Dify Cloud plan features and limits starting December 14.'
     'plansCommon.priceTip': 'per workspace/'
     'plansCommon.priority.priority': 'Priority'
     'plansCommon.priority.standard': 'Standard'
@@ -2312,6 +2314,7 @@ export default interface Resources {
     'operation.params': 'Params'
     'operation.pause': 'Pause'
     'operation.play': 'Play'
+    'operation.playbackProgress': 'Playback progress'
     'operation.refresh': 'Restart'
     'operation.regenerate': 'Regenerate'
     'operation.remove': 'Remove'
@@ -2337,6 +2340,7 @@ export default interface Resources {
     'operation.view': 'View'
     'operation.viewDetails': 'View Details'
     'operation.viewMore': 'VIEW MORE'
+    'operation.volume': 'Volume'
     'operation.zoomIn': 'Zoom In'
     'operation.zoomOut': 'Zoom Out'
     pageUnavailable: 'Page not available'
@@ -8344,7 +8348,7 @@ export default interface Resources {
     'members.transferModal.verifyContent2': "We'll send a temporary verification code to this email for re-authentication."
     'members.transferModal.verifyEmail': 'Verify your current email'
     'members.transferModal.warning': "You're about to transfer ownership of “{{workspace}}”. This takes effect immediately and can't be undone."
-    'members.transferModal.warningTip': "You'll become an admin member, and the new owner will have full control."
+    'members.transferModal.warningTip': 'After the transfer, you will lose owner privileges for this workspace. The recipient will become the new owner.'
     'members.transferOwnership': 'Transfer Ownership'
     'members.you': '(You)'
   }

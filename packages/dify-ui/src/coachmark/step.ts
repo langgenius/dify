@@ -202,11 +202,11 @@ function scheduler(run: () => void, fallbackTimeoutMs = 0) {
   }
   return {
     cancel,
-    run() {
+    run: () => {
       cancel()
       run()
     },
-    schedule() {
+    schedule: () => {
       if (frame || timeout) return
       frame = window.requestAnimationFrame(() => {
         cancel()

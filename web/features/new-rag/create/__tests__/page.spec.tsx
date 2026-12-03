@@ -49,13 +49,13 @@ const serviceMock = vi.hoisted(() => ({
 const datasourceQueryMock = vi.hoisted(() => ({
   auth: {
     data: { result: [] as Array<Record<string, unknown>> },
-    error: null as unknown,
+    error: null as Error | null,
     isPending: false,
     refetch: vi.fn(),
   },
   plugins: {
     data: [] as Array<Record<string, unknown>>,
-    error: null as unknown,
+    error: null as Error | null,
     isPending: false,
     refetch: vi.fn(),
   },
@@ -140,7 +140,12 @@ vi.mock('@/service/console', async (importOriginal) => {
       server.inflight -= 1
     }
   }
-  type Resource = { data: unknown; error: unknown; isPending: boolean; refetch: () => unknown }
+  type Resource = {
+    data: unknown
+    error: Error | null | undefined
+    isPending: boolean
+    refetch: () => unknown
+  }
   const datasource = (name: string, state: Resource) => () =>
     state.isPending
       ? new Promise<never>(() => {})

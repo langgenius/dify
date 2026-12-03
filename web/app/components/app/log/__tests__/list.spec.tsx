@@ -782,3 +782,49 @@ it('keeps desktop details open while interacting outside and switching to anothe
   expect(screen.queryByText('Assistant reply message-1')).not.toBeInTheDocument()
   expect(onRefresh).not.toHaveBeenCalled()
 })
+
+describe('Intent prefetching', () => {
+  it.each(['chat', 'completion'] as const)(
+    'does not prefetch %s conversation detail on hover or focus so unread logs stay unread until opened',
+    async (mode) => {
+      const isChatMode = mode === 'chat'
+      renderConversationList({
+        appDetail: createAppDetailFixture({ id: 'app-1', mode }),
+        logs: isChatMode ? createLogs() : createCompletionLogs(),
+        searchParams: '',
+      })
+      const row = screen.getByRole('row', { name: isChatMode ? /hello world/ : /Question/ })
+      const triggerButton = within(row).getByRole('button')
+
+      vi.useFakeTimers()
+      try {
+        fireEvent.pointerEnter(row)
+        fireEvent.focus(triggerButton)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200)
+        })
+
+        expect(api.chatDetail).not.toHaveBeenCalled()
+        expect(api.completionDetail).not.toHaveBeenCalled()
+        expect(api.messages).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+
+      const user = userEvent.setup()
+      await user.click(triggerButton)
+      if (isChatMode) {
+        expect(
+          await screen.findByRole('dialog', { name: 'appLog.detail.conversationId' }),
+        ).toBeVisible()
+        expect(await screen.findByText('Assistant reply message-1')).toBeVisible()
+        expect(api.chatDetail).toHaveBeenCalledTimes(1)
+        expect(api.messages).toHaveBeenCalledTimes(1)
+      } else {
+        expect(await screen.findByRole('dialog', { name: 'appLog.detail.time' })).toBeVisible()
+        expect(await screen.findByText('Generated output')).toBeVisible()
+        expect(api.completionDetail).toHaveBeenCalledTimes(1)
+      }
+    },
+  )
+})

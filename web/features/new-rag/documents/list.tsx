@@ -500,8 +500,13 @@ function DocumentsTable({
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
-  const { documents, resultsIncomplete, sourcesPending, documentSnapshotPending } =
-    useAtomValueRawSync(documentTableContentFactsAtom)
+  const {
+    documents,
+    isPlaceholderData,
+    resultsIncomplete,
+    sourcesPending,
+    documentSnapshotPending,
+  } = useAtomValueRawSync(documentTableContentFactsAtom)
   const renderWindowKey = useAtomValueRawSync(documentRenderWindowIdentityAtom)
   const {
     completingResults,
@@ -553,7 +558,11 @@ function DocumentsTable({
         ref={resultsContainerRef}
         aria-labelledby="new-knowledge-documents-title"
         aria-busy={
-          completingResults || isFetchingNextPage || sourcesPending || documentSnapshotPending
+          isPlaceholderData ||
+          completingResults ||
+          isFetchingNextPage ||
+          sourcesPending ||
+          documentSnapshotPending
         }
         className="mt-3 overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
         role="region"
@@ -561,7 +570,7 @@ function DocumentsTable({
       >
         <table className="w-full table-fixed border-collapse lg:table-auto">
           <DocumentsTableHeader />
-          <tbody>
+          <tbody className={cn(isPlaceholderData && 'opacity-60 transition-opacity')}>
             {visibleDocuments.map((document) => (
               <DocumentRow
                 key={document.id}
@@ -571,15 +580,19 @@ function DocumentsTable({
             ))}
           </tbody>
         </table>
-        {!documents.length && !completingResults && !isFetchNextPageError && !resultsIncomplete && (
-          <p
-            aria-live="polite"
-            className="py-16 text-center body-sm-regular text-text-tertiary"
-            role="status"
-          >
-            {t(($) => $.noMatchingDocuments, { ns: 'knowledgeDocuments' })}
-          </p>
-        )}
+        {!documents.length &&
+          !completingResults &&
+          !isFetchNextPageError &&
+          !resultsIncomplete &&
+          !isPlaceholderData && (
+            <p
+              aria-live="polite"
+              className="py-16 text-center body-sm-regular text-text-tertiary"
+              role="status"
+            >
+              {t(($) => $.noMatchingDocuments, { ns: 'knowledgeDocuments' })}
+            </p>
+          )}
         {resultsIncomplete && (
           <p
             id={PARTIAL_RESULTS_DESCRIPTION_ID}

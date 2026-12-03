@@ -74,7 +74,7 @@ function InputGroupActionDemo() {
       <InputGroup>
         <InputGroupInput value={apiKey} readOnly />
         <InputGroupAddon align="inline-end">
-          <Button type="button" size="small" variant="tertiary" onClick={handleCopy}>
+          <Button type="button" size="small" variant="tertiary" onClick={() => void handleCopy()}>
             <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
           </Button>
         </InputGroupAddon>
@@ -148,7 +148,7 @@ export const WithAction: Story = {
 
     await expect(input).toHaveValue('sk-test')
     await expect(input).toHaveAttribute('readonly')
-    expect(input.getBoundingClientRect().width).toBeGreaterThan(0)
+    await expect(input.getBoundingClientRect().width).toBeGreaterThan(0)
 
     await userEvent.click(copyButton)
     await expect(writeText).toHaveBeenCalledWith('sk-test')

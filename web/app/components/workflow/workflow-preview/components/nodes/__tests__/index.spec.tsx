@@ -14,6 +14,27 @@ vi.mock('react-i18next', async () => {
 })
 
 describe('workflow preview custom node', () => {
+  it('displays saved tool artwork and keeps the tool placeholder for a missing icon', () => {
+    const props: React.ComponentProps<typeof CustomNode> = {
+      id: 'tool-1',
+      type: 'custom-node',
+      selected: false,
+      zIndex: 1,
+      isConnectable: true,
+      dragging: false,
+      xPos: 0,
+      yPos: 0,
+      data: { type: BlockEnum.Tool, title: 'Search', desc: '', provider_icon: '/search.svg' },
+    }
+    const { container, rerender } = render(<CustomNode {...props} />, {
+      wrapper: ReactFlowProvider,
+    })
+    expect(container.querySelector('img')).toHaveAttribute('src', '/search.svg')
+
+    rerender(<CustomNode {...props} data={{ ...props.data, provider_icon: undefined }} />)
+    expect(container.querySelector('[data-category="tool"]')).toBeVisible()
+  })
+
   it('renders the mapped node component inside the shared base card', () => {
     const props: React.ComponentProps<typeof CustomNode> = {
       id: 'classifier-1',

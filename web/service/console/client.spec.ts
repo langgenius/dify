@@ -268,7 +268,7 @@ describe('consoleQuery transport context', () => {
       mutation.mutate({
         params: { agent_id: 'agent-1' },
         body: { file, page_session_id: 'page-1' },
-      } as Parameters<typeof mutation.mutate>[0]),
+      }),
     ).resolves.toEqual(response)
     const outgoing = request.mock.calls[0]?.[2]?.request as Request
     expect(outgoing.url).toContain('/external-agents/agent-1/test-files')

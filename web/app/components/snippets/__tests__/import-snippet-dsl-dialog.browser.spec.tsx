@@ -32,7 +32,7 @@ async function setup({ permissions = ['snippets.create_and_modify'], direct = fa
   )
   if (!direct) {
     await page.getByRole('button', { name: 'snippet.create', exact: true }).click()
-    await page.getByRole('button', { name: 'snippet.importDSLFile' }).click()
+    await page.getByRole('menuitem', { name: 'snippet.importDSLFile' }).click()
   }
   const dialog = page.getByRole('dialog', { name: 'snippet.importDialogTitle' })
   await expect.element(dialog).toBeVisible()
@@ -161,4 +161,44 @@ it('disables a direct import without create permission even with a URL entered',
     .element(dialog.getByRole('button', { name: 'common.operation.create' }))
     .toBeDisabled()
   expect(imports.post).not.toHaveBeenCalled()
+})
+
+it('ignores late pending import responses after the dialog is dismissed or reopened', async () => {
+  let resolveFirstImport!: (value: ReturnType<typeof createSnippetImportResponseFixture>) => void
+  imports.post.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveFirstImport = resolve
+      }),
+  )
+
+  const dialog = await setup()
+  await upload(dialog)
+  await dialog.getByRole('button', { name: 'common.operation.create' }).click()
+  await expect.poll(() => imports.post.mock.calls.length).toBe(1)
+
+  await dialog.getByRole('button', { name: 'common.operation.close' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+
+  // Reopen the importer as a fresh session before the dismissed request settles
+  await page.getByRole('button', { name: 'snippet.create', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'snippet.importDSLFile' }).click()
+  const reopenedDialog = page.getByRole('dialog', { name: 'snippet.importDialogTitle' })
+  await expect.element(reopenedDialog).toBeVisible()
+
+  resolveFirstImport(
+    createSnippetImportResponseFixture({
+      id: 'stale-import',
+      status: 'pending',
+      snippet_id: null,
+      imported_dsl_version: '0.8.0',
+    }),
+  )
+
+  await Promise.resolve()
+  await Promise.resolve()
+  await expect
+    .element(page.getByRole('alertdialog', { name: 'snippet.dslVersionMismatchTitle' }))
+    .not.toBeInTheDocument()
+  expect(navigation.router.push).not.toHaveBeenCalled()
 })
