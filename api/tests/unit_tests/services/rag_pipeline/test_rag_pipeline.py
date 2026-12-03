@@ -4,6 +4,7 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
+from typing import Never, Self, cast
 from unittest import mock
 from unittest.mock import create_autospec
 
@@ -13,6 +14,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.datasource.entities.datasource_entities import (
+    OnlineDriveBrowseFilesResponse,
+    OnlineDriveFileBucket,
+    WebsiteCrawlMessage,
+    WebSiteInfo,
+    WebSiteInfoDetail,
+)
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from extensions.application_services.rag_pipeline import build_pipeline_node_engine, build_rag_pipeline_service
 from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent
@@ -234,7 +242,7 @@ def _make_customized_template() -> PipelineCustomizedTemplate:
 class TestRagPipelineServiceCases:
     @staticmethod
     @pytest.fixture
-    def pipeline_generator(mocker: MockerFixture):
+    def pipeline_generator(mocker: MockerFixture) -> PipelineGenerator:
         return mocker.create_autospec(PipelineGenerator, instance=True, spec_set=True)
 
     @staticmethod
@@ -259,7 +267,8 @@ class TestRagPipelineServiceCases:
         session = sqlite_session
 
         remote_retrieval = mocker.Mock()
-        remote_retrieval.get_pipeline_templates.return_value = {"pipeline_templates": []}
+        empty_catalog: dict[str, list[object]] = {"pipeline_templates": []}
+        remote_retrieval.get_pipeline_templates.return_value = empty_catalog
 
         factory_mock = mocker.patch("services.rag_pipeline.rag_pipeline.PipelineTemplateRetrievalFactory")
         factory_mock.get_pipeline_template_factory.return_value.return_value = remote_retrieval
@@ -375,14 +384,11 @@ class TestRagPipelineServiceCases:
         mock_runtime = mocker.Mock()
         mock_runtime.datasource_provider_type.return_value = DatasourceProviderType.WEBSITE_CRAWL
 
-        # Mock the generator result for website crawl
-        def mock_crawl_gen(**kwargs):
-            yield mocker.Mock(result=mocker.Mock(status="processing", total=10, completed=2))
-            yield mocker.Mock(
-                result=mocker.Mock(status="completed", total=10, completed=10, web_info_list=[{"title": "test"}])
-            )
-
-        mock_runtime.get_website_crawl.side_effect = mock_crawl_gen
+        page = WebSiteInfoDetail(title="test", source_url="https://example.com", content="article", description="")
+        mock_runtime.get_website_crawl.return_value = [
+            WebsiteCrawlMessage(result=WebSiteInfo(status="processing", total=10, completed=2)),
+            WebsiteCrawlMessage(result=WebSiteInfo(status="completed", total=10, completed=10, web_info_list=[page])),
+        ]
 
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
@@ -415,7 +421,7 @@ class TestRagPipelineServiceCases:
         assert len(events) == 2
         assert events[0]["total"] == 10
         assert events[0]["completed"] == 2
-        assert events[1]["data"] == [{"title": "test"}]
+        assert events[1]["data"] == [page.model_dump()]
         assert events[1]["total"] == 10
         assert events[1]["completed"] == 10
 
@@ -437,7 +443,7 @@ class TestRagPipelineServiceCases:
             metadata={WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 10},
         )
 
-        def mock_getter():
+        def mock_getter() -> Generator[NodeRunSucceededEvent]:
             event = NodeRunSucceededEvent(
                 id="event-1",
                 start_at=time.time(),
@@ -514,7 +520,7 @@ class TestRagPipelineServiceCases:
 
     @staticmethod
     def test_retry_error_document_success(
-        rag_pipeline_service: RagPipelineServiceTestContext, pipeline_generator
+        rag_pipeline_service: RagPipelineServiceTestContext, pipeline_generator: PipelineGenerator
     ) -> None:
         dataset = _make_dataset(pipeline_id="p-1", tenant_id="tenant-id")
         document = _make_document(tenant_id="tenant-id")
@@ -539,7 +545,7 @@ class TestRagPipelineServiceCases:
 
         user = _make_account(account_id="account-id", tenant_id=dataset.tenant_id)
         rag_pipeline_service.service.retry_error_document(dataset, document, user, generator=pipeline_generator)
-        call = pipeline_generator.generate.call_args.kwargs
+        call = cast(mock.Mock, pipeline_generator.generate).call_args.kwargs
         assert call["credential_actor_id"] == user.id
         assert call["args"]["datasource_info_list"] == [{"credential_id": "notion-private"}]
 
@@ -903,7 +909,7 @@ class TestRagPipelineServiceCases:
             inputs={"x": 1},
         )
 
-        def _events():
+        def _events() -> Generator[NodeRunFailedEvent]:
             yield NodeRunFailedEvent(
                 id="e-1",
                 node_id="node-1",
@@ -983,10 +989,10 @@ class TestRagPipelineServiceCases:
         runtime = mocker.Mock()
 
         class _FailingIterator:
-            def __iter__(self):
+            def __iter__(self) -> Self:
                 return self
 
-            def __next__(self):
+            def __next__(self) -> Never:
                 raise RuntimeError("doc failed")
 
         runtime.get_online_document_pages.return_value = _FailingIterator()
@@ -1019,7 +1025,7 @@ class TestRagPipelineServiceCases:
     @staticmethod
     def test_retry_error_document_raises_when_execution_log_not_found(
         rag_pipeline_service: RagPipelineServiceTestContext,
-        pipeline_generator,
+        pipeline_generator: PipelineGenerator,
     ) -> None:
         with pytest.raises(ValueError, match="Document pipeline execution log not found"):
             rag_pipeline_service.service.retry_error_document(
@@ -1126,7 +1132,8 @@ class TestRagPipelineServiceCases:
         config_overrides(HOSTED_FETCH_PIPELINE_TEMPLATES_MODE="remote")
         session = sqlite_session
         retrieval = mocker.Mock()
-        retrieval.get_pipeline_templates.return_value = {"pipeline_templates": []}
+        empty_catalog: dict[str, list[object]] = {"pipeline_templates": []}
+        retrieval.get_pipeline_templates.return_value = empty_catalog
         factory = mocker.patch("services.rag_pipeline.rag_pipeline.PipelineTemplateRetrievalFactory")
         factory.get_pipeline_template_factory.return_value.return_value = retrieval
         builtin = factory.get_built_in_pipeline_template_retrieval.return_value
@@ -1181,10 +1188,9 @@ class TestRagPipelineServiceCases:
         mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
         runtime = mocker.Mock()
 
-        def crawl_gen(**kwargs):
-            yield SimpleNamespace(result=SimpleNamespace(status="completed", total=1, completed=1, web_info_list=[]))
-
-        runtime.get_website_crawl.side_effect = crawl_gen
+        runtime.get_website_crawl.return_value = [
+            WebsiteCrawlMessage(result=WebSiteInfo(status="completed", total=1, completed=1, web_info_list=[]))
+        ]
         runtime.datasource_provider_type.return_value = DatasourceProviderType.WEBSITE_CRAWL
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", return_value=runtime
@@ -1233,10 +1239,8 @@ class TestRagPipelineServiceCases:
         mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
         runtime = mocker.Mock()
 
-        def drive_gen(**kwargs):
-            yield SimpleNamespace(result={"items": [1]})
-
-        runtime.online_drive_browse_files.side_effect = drive_gen
+        bucket = OnlineDriveFileBucket(bucket="docs", files=[])
+        runtime.online_drive_browse_files.return_value = [OnlineDriveBrowseFilesResponse(result=[bucket])]
         runtime.datasource_provider_type.return_value = DatasourceProviderType.ONLINE_DRIVE
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", return_value=runtime
@@ -1259,7 +1263,7 @@ class TestRagPipelineServiceCases:
         )
 
         assert len(events) == 2
-        assert events[1]["data"] == {"items": [1]}
+        assert events[1]["data"] == [bucket.model_dump()]
 
     @staticmethod
     def test_pipeline_retrieve_dataset_rejects_unowned_dataset(
@@ -1274,7 +1278,7 @@ class TestRagPipelineServiceCases:
     @staticmethod
     def test_retry_error_document_raises_when_pipeline_missing(
         rag_pipeline_service: RagPipelineServiceTestContext,
-        pipeline_generator,
+        pipeline_generator: PipelineGenerator,
     ) -> None:
         exec_log = DocumentPipelineExecutionLog(
             pipeline_id="p1",
@@ -1295,7 +1299,7 @@ class TestRagPipelineServiceCases:
     @staticmethod
     def test_retry_error_document_raises_when_workflow_missing(
         rag_pipeline_service: RagPipelineServiceTestContext,
-        pipeline_generator,
+        pipeline_generator: PipelineGenerator,
     ) -> None:
         exec_log = DocumentPipelineExecutionLog(
             pipeline_id="p1",
