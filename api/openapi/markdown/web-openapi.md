@@ -849,11 +849,19 @@ Submit a form with inputs, an action, and email verification proof.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /form/human-input/v2/public/{form_token}/access-request
+**Issue email proof in the page's language, or English when the locale is omitted**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | form_token | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  No | **application/json**: [FormAccessRequestPayload](#formaccessrequestpayload)<br> |
 
 #### Responses
 
@@ -862,6 +870,7 @@ Submit a form with inputs, an action, and email verification proof.
 | 200 | Success | **application/json**: [FormAccessRequestResponse](#formaccessrequestresponse)<br> |
 | 404 | Not Found | **application/json**: [HumanInputFormNotFoundError](#humaninputformnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 412 | Precondition Failed | **application/json**: [HumanInputFormExpiredError](#humaninputformexpirederror)<br>[HumanInputFormSubmittedError](#humaninputformsubmittederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid request body | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [HumanInputAccessRateLimitExceededError](#humaninputaccessratelimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 503 | Service Unavailable | **application/json**: [HumanInputAccessDeliveryFailedError](#humaninputaccessdeliveryfailederror)<br>[HumanInputV2UnavailableError](#humaninputv2unavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -2800,6 +2809,14 @@ The specified filename does not exist.
 | ---- | ---- | ----------- | -------- |
 | email | string |  | Yes |
 | language | string |  | No |
+
+#### FormAccessRequestPayload
+
+Optional approval-page preference for the verification email.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| language | string | Locale selected by the page. When omitted, use English. | No |
 
 #### FormAccessRequestResponse
 

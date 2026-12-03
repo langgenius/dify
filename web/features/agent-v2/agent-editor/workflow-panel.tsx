@@ -80,13 +80,10 @@ export function WorkflowInlineAgentEditor(props: WorkflowInlineAgentEditorProps)
   const { metadataFilter, ...editorProps } = props
   const { agentId, inlineComposerState, nodeId } = editorProps
   const composerState = inlineComposerState
-  const agentSoulConfig = composerState?.agent_soul as AgentSoulConfig | undefined
+  const agentSoulConfig = composerState?.agent_soul
   const activeConfigSnapshot =
     'active_config_snapshot' in (composerState ?? {})
-      ? (composerState?.active_config_snapshot as
-          | AgentConfigSnapshotSummaryResponse
-          | null
-          | undefined)
+      ? composerState?.active_config_snapshot
       : undefined
 
   if (!agentId) {

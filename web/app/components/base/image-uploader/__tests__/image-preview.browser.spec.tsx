@@ -5,6 +5,44 @@ import ImagePreview from '../image-preview'
 
 const imageUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="teal" /></svg>')}`
 
+function srgbToLinear(channel: number) {
+  const value = channel / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]) {
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b)
+}
+
+function measureContrastOverWhite(button: HTMLElement) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1
+  canvas.height = 1
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, 1, 1)
+  ctx.fillStyle = getComputedStyle(button).backgroundColor
+  ctx.fillRect(0, 0, 1, 1)
+  const bgData = ctx.getImageData(0, 0, 1, 1).data
+  const bg: [number, number, number] = [bgData[0]!, bgData[1]!, bgData[2]!]
+
+  const icon = button.querySelector('span')!
+  ctx.fillStyle = `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`
+  ctx.fillRect(0, 0, 1, 1)
+  ctx.fillStyle = getComputedStyle(icon).color
+  ctx.fillRect(0, 0, 1, 1)
+  const fgData = ctx.getImageData(0, 0, 1, 1).data
+  const fg: [number, number, number] = [fgData[0]!, fgData[1]!, fgData[2]!]
+
+  const l1 = relativeLuminance(fg)
+  const l2 = relativeLuminance(bg)
+  return {
+    bg,
+    fg,
+    contrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
+  }
+}
+
 it('keeps the portalled preview fullscreen and owns arrows only while open', async () => {
   // Real layout and native initial focus prove the popup/content split retains the preview boundary.
 
@@ -106,3 +144,62 @@ it('zooms and pans without exposing blank edges, then recenters when zoomed out'
   await expect.poll(() => image.element().getBoundingClientRect().left).toBeCloseTo(initial.left)
   await expect.poll(() => image.element().getBoundingClientRect().width).toBeCloseTo(initial.width)
 })
+
+it.each(['light', 'dark'] as const)(
+  'keeps action and close controls high-contrast over an enlarged white image in %s mode',
+  async (theme) => {
+    onTestFinished(() => {
+      document.documentElement.dataset.theme = 'light'
+    })
+    document.documentElement.dataset.theme = theme
+
+    await page.viewport(960, 640)
+    const whiteImage = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#ffffff" /></svg>')}`
+    const screen = await render(
+      <ImagePreview url={whiteImage} title="White image" onCancel={() => {}} />,
+    )
+
+    const dialog = screen.getByRole('dialog', { name: 'White image' })
+    const image = dialog.getByRole('img', { name: 'White image' })
+    await expect.element(image).toBeVisible()
+    await (image.element() as HTMLImageElement).decode()
+
+    const zoomIn = dialog.getByRole('button', { name: 'common.operation.zoomIn' })
+    await zoomIn.click()
+    await zoomIn.click()
+    await expect.poll(() => image.element().getBoundingClientRect().right).toBeGreaterThan(960)
+    await expect.poll(() => image.element().getBoundingClientRect().top).toBeLessThanOrEqual(0)
+
+    const controlNames = [
+      'common.operation.copyImage',
+      'common.operation.zoomOut',
+      'common.operation.zoomIn',
+      'common.operation.download',
+      'common.operation.openInNewTab',
+      'common.operation.cancel',
+    ]
+
+    for (const name of controlNames) {
+      const control = dialog.getByRole('button', { name }).element() as HTMLElement
+      const rect = control.getBoundingClientRect()
+      const stack = document.elementsFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+      )
+      expect(stack[0] === control || control.contains(stack[0]!)).toBe(true)
+      expect(stack).toContain(image.element())
+
+      const { bg, contrast } = measureContrastOverWhite(control)
+      expect(bg[0]).toBeLessThan(100)
+      expect(bg[1]).toBeLessThan(100)
+      expect(bg[2]).toBeLessThan(100)
+      expect(contrast).toBeGreaterThanOrEqual(4.5)
+    }
+
+    await userEvent.keyboard('{Tab}')
+    const focused = document.activeElement as HTMLElement | null
+    expect(focused?.tagName).toBe('BUTTON')
+    expect(focused?.matches(':focus-visible')).toBe(true)
+    expect(getComputedStyle(focused!).boxShadow).not.toBe('none')
+  },
+)

@@ -125,7 +125,9 @@ class AccountDeletionVerificationGateway(Protocol):
 
 
 class AccountDeletionVerificationNotifier(Protocol):
-    def send(self, *, email: str, code: str) -> None: ...
+    def send(self, *, email: str, code: str, language: str) -> None:
+        """Enqueue the verification code with the recipient's selected locale."""
+        ...
 
 
 class AccountDeletionSyncGateway(Protocol):

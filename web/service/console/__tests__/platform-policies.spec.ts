@@ -319,7 +319,7 @@ describe('policy writes over a read already in flight', () => {
     [
       'member list after a removal',
       () => workspace.members.byMemberId.delete.mutationOptions().onSuccess,
-      workspace.members.get.queryKey({ input: {} } as never),
+      workspace.members.get.queryKey({ input: {} }),
       { accounts: [{ id: 'member-1' }, { id: 'member-2' }] },
       undefined,
       { params: { member_id: 'member-1' } },
@@ -333,6 +333,53 @@ describe('policy writes over a read already in flight', () => {
       { task: { id: 'task-2' } },
       { body: {} },
       { tasks: [{ id: 'task-2' }, { id: 'task-1' }] },
+    ],
+    [
+      'plugin permissions after a change',
+      () => workspace.plugin.permission.change.post.mutationOptions().onSuccess,
+      workspace.plugin.permission.fetch.get.queryKey(),
+      { install_permission: 'admins', debug_permission: 'admins' },
+      { result: 'success' },
+      { body: { install_permission: 'everyone', debug_permission: 'everyone' } },
+      { install_permission: 'everyone', debug_permission: 'everyone' },
+    ],
+    [
+      'plugin auto-upgrade settings after a change',
+      () => workspace.plugin.autoUpgrade.change.post.mutationOptions().onSuccess,
+      workspace.plugin.autoUpgrade.fetch.get.queryKey({ input: { query: { category: 'tool' } } }),
+      {
+        category: 'tool',
+        auto_upgrade: {
+          strategy_setting: 'latest',
+          upgrade_mode: 'exclude',
+          upgrade_time_of_day: 0,
+          exclude_plugins: [],
+          include_plugins: [],
+        },
+      },
+      { success: true },
+      {
+        body: {
+          category: 'tool',
+          auto_upgrade: {
+            strategy_setting: 'fix_only',
+            upgrade_mode: 'all',
+            upgrade_time_of_day: 3600,
+            exclude_plugins: ['a'],
+            include_plugins: ['b'],
+          },
+        },
+      },
+      {
+        category: 'tool',
+        auto_upgrade: {
+          strategy_setting: 'fix_only',
+          upgrade_mode: 'all',
+          upgrade_time_of_day: 3600,
+          exclude_plugins: ['a'],
+          include_plugins: ['b'],
+        },
+      },
     ],
   ])(
     'the %s is not overwritten by the earlier read',
@@ -349,4 +396,107 @@ describe('policy writes over a read already in flight', () => {
       expect(client.getQueryData(key)).toEqual(written)
     },
   )
+})
+
+describe('plugin policies', () => {
+  const { plugin } = consoleQuery.workspaces.current
+
+  it('merges partial permission updates with the cached setting and skips incomplete initial writes', async () => {
+    const permissionKey = plugin.permission.fetch.get.queryKey()
+    const { client, context } = setup()
+    const { onSuccess } = plugin.permission.change.post.mutationOptions()
+
+    await (onSuccess as Callback)(
+      {},
+      { body: { install_permission: 'everyone' } },
+      undefined,
+      context,
+    )
+    expect(client.getQueryData(permissionKey)).toBeUndefined()
+
+    client.setQueryData(permissionKey, { install_permission: 'admins', debug_permission: 'noone' })
+    await (onSuccess as Callback)(
+      {},
+      { body: { install_permission: 'everyone' } },
+      undefined,
+      context,
+    )
+    expect(client.getQueryData(permissionKey)).toEqual({
+      install_permission: 'everyone',
+      debug_permission: 'noone',
+    })
+  })
+
+  it('updates only the saved category auto-upgrade setting in cache', async () => {
+    const toolKey = plugin.autoUpgrade.fetch.get.queryKey({
+      input: { query: { category: 'tool' } },
+    })
+    const modelKey = plugin.autoUpgrade.fetch.get.queryKey({
+      input: { query: { category: 'model' } },
+    })
+    const initialModel = {
+      category: 'model' as const,
+      auto_upgrade: {
+        strategy_setting: 'latest' as const,
+        upgrade_mode: 'all' as const,
+        upgrade_time_of_day: 0,
+        exclude_plugins: [],
+        include_plugins: [],
+      },
+    }
+    const { client, context } = setup()
+    client.setQueryData(modelKey, initialModel)
+
+    const { onSuccess } = plugin.autoUpgrade.change.post.mutationOptions()
+    await (onSuccess as Callback)(
+      { success: true },
+      {
+        body: {
+          category: 'tool',
+          auto_upgrade: {
+            strategy_setting: 'disabled',
+            upgrade_mode: 'partial',
+            upgrade_time_of_day: 7200,
+            exclude_plugins: [],
+            include_plugins: ['tool-1'],
+          },
+        },
+      },
+      undefined,
+      context,
+    )
+
+    expect(client.getQueryData(toolKey)).toEqual({
+      category: 'tool',
+      auto_upgrade: {
+        strategy_setting: 'disabled',
+        upgrade_mode: 'partial',
+        upgrade_time_of_day: 7200,
+        exclude_plugins: [],
+        include_plugins: ['tool-1'],
+      },
+    })
+    expect(client.getQueryData(modelKey)).toEqual(initialModel)
+  })
+
+  it('invalidates the task list after clearing a plugin task item', async () => {
+    const { client, context } = setup()
+    const invalidated = vi.spyOn(client, 'invalidateQueries')
+
+    await (plugin.tasks.byTaskId.delete.byIdentifier.post.mutationOptions().onSuccess as Callback)(
+      { success: true },
+      { params: { task_id: 'task-1', identifier: 'plugin-1' } },
+      undefined,
+      context,
+    )
+
+    expect(invalidated).toHaveBeenCalledWith({
+      queryKey: plugin.tasks.get.queryKey({ input: pluginTaskListInput }),
+      exact: true,
+    })
+  })
+
+  it('opts github upload staging out of fallback invalidation', () => {
+    expect(plugin.upload.github.post.mutationOptions().meta?.invalidate).toBe(false)
+  })
 })

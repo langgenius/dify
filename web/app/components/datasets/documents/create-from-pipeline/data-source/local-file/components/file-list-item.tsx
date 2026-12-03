@@ -39,30 +39,37 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
 
   return (
     <div
-      onClick={handleClick}
       className={cn(
         'flex h-12 items-center rounded-lg border border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs shadow-shadow-shadow-4',
         isError && 'border-state-destructive-border bg-state-destructive-hover',
       )}
     >
-      <div className="flex w-12 shrink-0 items-center justify-center">
-        <DocumentFileIcon
-          size="lg"
-          className="shrink-0"
-          name={fileItem.file.name}
-          extension={getFileType(fileItem.file)}
-        />
-      </div>
-      <div className="flex shrink grow flex-col gap-0.5">
-        <div className="flex w-full">
-          <div className="w-0 grow truncate text-xs text-text-secondary">{fileItem.file.name}</div>
-        </div>
-        <div className="w-full truncate text-2xs/3 text-text-tertiary">
-          <span className="uppercase">{getFileType(fileItem.file)}</span>
-          <span className="px-1 text-text-quaternary">·</span>
-          <span>{formatFileSize(fileItem.file.size)}</span>
-        </div>
-      </div>
+      <button
+        type="button"
+        onClick={handleClick}
+        className="flex min-w-0 grow items-center rounded-s-lg border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      >
+        <span className="flex w-12 shrink-0 items-center justify-center">
+          <DocumentFileIcon
+            size="lg"
+            className="shrink-0"
+            name={fileItem.file.name}
+            extension={getFileType(fileItem.file)}
+          />
+        </span>
+        <span className="flex shrink grow flex-col gap-0.5">
+          <span className="flex w-full">
+            <span className="w-0 grow truncate text-xs text-text-secondary">
+              {fileItem.file.name}
+            </span>
+          </span>
+          <span className="w-full truncate text-2xs/3 text-text-tertiary">
+            <span className="uppercase">{getFileType(fileItem.file)}</span>
+            <span className="px-1 text-text-quaternary">·</span>
+            <span>{formatFileSize(fileItem.file.size)}</span>
+          </span>
+        </span>
+      </button>
       <div className="flex w-16 shrink-0 items-center justify-end gap-1 pe-3">
         {isUploading && (
           <SimplePieChart

@@ -12,7 +12,7 @@ import ProviderCard from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import Link from '@/next/link'
-import { useMarketplaceAllPlugins } from './hooks'
+import { useMarketplaceAllPlugins } from './hooks/use-marketplace-all-plugins'
 
 type InstallFromMarketplaceProps = {
   marketplace: MarketplaceLinks

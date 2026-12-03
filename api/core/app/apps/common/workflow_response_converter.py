@@ -60,7 +60,7 @@ from core.workflow.human_input_policy import (
     enrich_human_input_pause_reasons,
     resolve_variable_select_input_options,
 )
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, serialize_workflow_pause_reason
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, system_variables_to_mapping
@@ -402,7 +402,7 @@ class WorkflowResponseConverter:
         # order, including scheduling reasons interleaved with approval forms.
         for reason in event.reasons:
             if not isinstance(reason, HumanInputRequired):
-                pause_reasons.append(reason.model_dump(mode="json"))
+                pause_reasons.append(serialize_workflow_pause_reason(reason))
                 continue
             match reason.form_version:
                 case "1":

@@ -20,6 +20,7 @@ import DatasetCardHeader from '@/app/components/datasets/list/dataset-card/compo
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { newKnowledgeOverviewPath } from '../routes'
 
 const UPGRADE_POLL_INTERVAL = 2_000
@@ -72,10 +73,10 @@ export function KnowledgeUpgradeCard({
 
     resetRetryMutation()
     onSettled?.({ canRetry: job.status === 'failed', dataset, job })
-    void queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-    void queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.knowledgeFsUpgradeJobs.get.key(),
-    })
+    const keysToInvalidate = [
+      consoleQuery.datasets.get.key(),
+      consoleQuery.datasets.knowledgeFsUpgradeJobs.get.key(),
+    ]
     if (job.status === 'succeeded') {
       if (job.new_control_space_id) onSucceeded?.(job.new_control_space_id)
       toast.success(
@@ -87,11 +88,11 @@ export function KnowledgeUpgradeCard({
           }),
         },
       )
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-      })
+      keysToInvalidate.push(consoleQuery.knowledgeFs.spaces.get.key())
+      void invalidateQueryKeys(queryClient, keysToInvalidate)
       return
     }
+    void invalidateQueryKeys(queryClient, keysToInvalidate)
 
     toast.error(
       t(($) => $['upgrade.failedTitle'], { ns: 'knowledgeUpgrade' }),

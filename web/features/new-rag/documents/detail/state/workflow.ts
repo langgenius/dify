@@ -12,6 +12,7 @@ import { selectAtom } from 'jotai/utils'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -332,27 +333,17 @@ function workflowQueryKeys(get: Getter) {
 async function invalidateDocumentWorkflow(get: Getter) {
   const queryClient = get(queryClientAtom)
   const keys = workflowQueryKeys(get)
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: keys.document }),
-    queryClient.invalidateQueries({ queryKey: keys.revisions }),
-    queryClient.invalidateQueries({ queryKey: keys.chunks }),
-    queryClient.invalidateQueries({ queryKey: keys.tasks }),
-  ])
+  await invalidateQueryKeys(queryClient, [keys.document, keys.revisions, keys.chunks, keys.tasks])
 }
 
 function invalidateDocumentUsage(get: Getter) {
   if (get(deploymentEditionAtom) !== 'CLOUD') return
   const queryClient = get(queryClientAtom)
-  void Promise.allSettled([
-    queryClient.invalidateQueries(
-      { queryKey: consoleQuery.features.get.key() },
-      { cancelRefetch: false },
-    ),
-    queryClient.invalidateQueries(
-      { queryKey: consoleQuery.features.vectorSpace.get.key() },
-      { cancelRefetch: false },
-    ),
-  ])
+  void invalidateQueryKeys(
+    queryClient,
+    [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+    { cancelRefetch: false },
+  ).catch(() => undefined)
 }
 
 async function retryWritePermission(
@@ -472,7 +463,7 @@ export const retryDocumentTasksAtom = atom(null, (get) => {
 })
 
 export const refreshDocumentTasksAtom = atom(null, (get) =>
-  get(queryClientAtom).invalidateQueries({ queryKey: workflowQueryKeys(get).tasks }),
+  invalidateQueryKeys(get(queryClientAtom), [workflowQueryKeys(get).tasks]),
 )
 
 export const retryDocumentWritePermissionAtom = atom(
@@ -498,7 +489,7 @@ export const reindexDocumentAtom = atom(
         const queryClient = get(queryClientAtom)
         const documentQueryKey = workflowQueryKeys(get).document
         queryClient.removeQueries({ queryKey: documentQueryKey })
-        await queryClient.invalidateQueries({ queryKey: documentQueryKey })
+        await invalidateQueryKeys(queryClient, [documentQueryKey])
         return { status: 'document-missing' } as const
       }
       if (item.status === 'failed' || item.status === 'disabled') {

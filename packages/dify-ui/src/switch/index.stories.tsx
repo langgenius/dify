@@ -122,7 +122,7 @@ function AllStatesDemo() {
     <div style={{ width: '600px' }} className="space-y-6">
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-start text-gray-500">
+          <tr className="text-start text-text-tertiary">
             <th className="pb-3 font-medium">Size</th>
             <th className="pb-3 font-medium">Default</th>
             <th className="pb-3 font-medium">Read-only</th>
@@ -133,8 +133,8 @@ function AllStatesDemo() {
         </thead>
         <tbody>
           {sizes.map((size) => (
-            <tr key={size} className="border-t border-gray-100">
-              <td className="py-3 font-medium text-gray-900">{size}</td>
+            <tr key={size} className="border-t border-divider-subtle">
+              <td className="py-3 font-medium text-text-primary">{size}</td>
               <td className="py-3">
                 <div className="flex gap-2">
                   <Switch
@@ -524,19 +524,19 @@ function SkeletonDemo() {
     <div className="flex flex-col items-center space-y-4">
       <div className="flex items-center gap-3">
         <SwitchSkeleton size="xs" aria-hidden="true" />
-        <span className="text-sm text-gray-700">Extra Small skeleton</span>
+        <span className="text-sm text-text-secondary">Extra Small skeleton</span>
       </div>
       <div className="flex items-center gap-3">
         <SwitchSkeleton size="sm" aria-hidden="true" />
-        <span className="text-sm text-gray-700">Small skeleton</span>
+        <span className="text-sm text-text-secondary">Small skeleton</span>
       </div>
       <div className="flex items-center gap-3">
         <SwitchSkeleton size="md" aria-hidden="true" />
-        <span className="text-sm text-gray-700">Regular skeleton</span>
+        <span className="text-sm text-text-secondary">Regular skeleton</span>
       </div>
       <div className="flex items-center gap-3">
         <SwitchSkeleton size="lg" aria-hidden="true" />
-        <span className="text-sm text-gray-700">Large skeleton</span>
+        <span className="text-sm text-text-secondary">Large skeleton</span>
       </div>
     </div>
   )

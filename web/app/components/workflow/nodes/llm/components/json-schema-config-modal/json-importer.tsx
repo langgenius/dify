@@ -9,7 +9,7 @@ import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { checkJsonDepth } from '../../utils'
 import CodeEditor from './code-editor'
 import ErrorMessage from './error-message'
-import { useMittContext } from './visual-editor/context'
+import { useMittContext } from './visual-editor/mitt-context'
 import { useVisualEditorStore } from './visual-editor/store'
 
 type JsonImporterProps = {

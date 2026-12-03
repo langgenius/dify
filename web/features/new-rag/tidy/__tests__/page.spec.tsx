@@ -1,13 +1,14 @@
 import { ORPCError } from '@orpc/client'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { CARDS_PER_PAGE } from '../findings-list'
 import { TidyPage } from '../page'
-import { OPEN_FINDING_PAGE_CAP } from '../use-tidy'
+import { OPEN_FINDING_PAGE_CAP, useTidyScans } from '../use-tidy'
 
 const service = vi.hoisted(() => ({
   settings: vi.fn(),
@@ -105,6 +106,22 @@ const handledPair = (id: string, right: string) => ({
   similarity: 0.5,
   status: 'reviewed',
 })
+const scanItem = (title: string) => ({
+  documentId: title,
+  title,
+  state: 'complete',
+  windows: 1,
+  modelCalls: 0,
+})
+const mockPendingSecondScanPage = () => {
+  const page2Deferred = createDeferred<{ items: unknown[]; nextCursor: string | null }>()
+  service.scans.mockImplementation(async ({ query }) =>
+    query.cursor === 'second'
+      ? page2Deferred.promise
+      : { items: [scanItem('One.md')], nextCursor: 'second' },
+  )
+  return page2Deferred
+}
 describe('Tidy', () => {
   beforeEach(() => {
     service.settings.mockResolvedValue({
@@ -681,6 +698,69 @@ describe('Tidy', () => {
     await back()
     expect(await screen.findByText('One.md')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
+  })
+  it('disables Next while placeholder scan data is shown and returns to page 1 in a single Back click', async () => {
+    const page2Deferred = mockPendingSecondScanPage()
+    const user = userEvent.setup()
+    renderAt('')
+    await user.click(await screen.findByText('knowledgeSpace.tidy.progress'))
+    expect(await screen.findByText('One.md')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    await waitFor(() =>
+      expect(service.scans).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { cursor: 'second' } }),
+      ),
+    )
+
+    expect(screen.getByText('One.md')).toBeVisible()
+    expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true')
+    const nextButton = screen.getByRole('button', { name: 'common.pagination.next' })
+    expect(nextButton).toBeDisabled()
+
+    await user.click(nextButton)
+    expect(service.scans).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      page2Deferred.resolve({ items: [scanItem('Two.md')], nextCursor: 'third' })
+    })
+
+    expect(await screen.findByText('Two.md')).toBeVisible()
+    expect(screen.queryByText('One.md')).not.toBeInTheDocument()
+    expect(screen.getByRole('list')).not.toHaveAttribute('aria-busy')
+    expect(screen.getByRole('button', { name: 'common.pagination.next' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
+    expect(await screen.findByText('One.md')).toBeVisible()
+    expect(screen.queryByText('Two.md')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
+  })
+  it('ignores duplicate nextPage calls in useTidyScans while placeholder scan data is shown', async () => {
+    const page2Deferred = mockPendingSecondScanPage()
+    const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryWrapper>
+        <NuqsTestingAdapter hasMemory>{children}</NuqsTestingAdapter>
+      </QueryWrapper>
+    )
+    const { result } = renderHook(() => useTidyScans('space-1', false), { wrapper })
+
+    await waitFor(() => expect(result.current.scans.data?.items[0]?.title).toBe('One.md'))
+
+    act(() => result.current.nextPage())
+    await waitFor(() => expect(result.current.scans.isPlaceholderData).toBe(true))
+
+    act(() => result.current.nextPage())
+
+    await act(async () => {
+      page2Deferred.resolve({ items: [scanItem('Two.md')], nextCursor: 'third' })
+    })
+    await waitFor(() => expect(result.current.scans.isPlaceholderData).toBe(false))
+    expect(result.current.scans.data?.items[0]?.title).toBe('Two.md')
+
+    act(() => result.current.previousPage())
+    await waitFor(() => expect(result.current.paged).toBe(false))
+    expect(result.current.scans.data?.items[0]?.title).toBe('One.md')
   })
   it('allows readers to compare evidence without management controls', async () => {
     renderPage(false)

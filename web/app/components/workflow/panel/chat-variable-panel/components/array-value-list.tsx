@@ -78,10 +78,7 @@ const ArrayValueList: FC<Props> = ({ isString = true, list, onChange }) => {
               </NumberFieldGroup>
             </NumberField>
           )}
-          <RemoveButton
-            className="bg-gray-100! p-2! hover:bg-gray-200!"
-            onClick={handleItemRemove(index)}
-          />
+          <RemoveButton onClick={handleItemRemove(index)} />
         </div>
       ))}
       <Button variant="tertiary" className="w-full" onClick={handleItemAdd}>

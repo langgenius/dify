@@ -1,12 +1,13 @@
 /** Matches a file against an `<input accept>` value: extensions, exact MIME types, and `type/*`. */
 export function matchesAccept(file: File, accept: string | undefined) {
-  const rules = (accept ?? '')
+  if (!accept) return true
+  const rules = accept
     .split(',')
-    .map((rule) => rule.trim().toLowerCase())
+    .map((rule) => rule.split(';', 1)[0]?.trim().toLowerCase() ?? '')
     .filter(Boolean)
   if (!rules.length) return true
   const name = file.name.toLowerCase()
-  const type = file.type.toLowerCase().split(';')[0]!.trim()
+  const type = file.type.split(';', 1)[0]?.trim().toLowerCase() ?? ''
   return rules.some((rule) => {
     if (rule === '*/*') return true
     if (rule.startsWith('.')) return name.endsWith(rule)
@@ -54,15 +55,20 @@ async function readEntry(entry: FileSystemEntry): Promise<File[]> {
 }
 
 /** Reads dropped items, replacing each folder with the files inside it. */
-export async function expandDataTransferItems(items: DataTransferItemList) {
+export async function expandDataTransferItems(items: DataTransferItemList): Promise<File[]> {
   const sources = Array.from(items)
     .filter((item) => item.kind === 'file')
-    .map((item) => item.webkitGetAsEntry?.() ?? item.getAsFile())
+    .map((item) => {
+      const entry = item.webkitGetAsEntry?.()
+      if (entry) return { kind: 'entry' as const, entry }
+      const file = item.getAsFile()
+      return file ? { kind: 'file' as const, file } : null
+    })
   const files = await Promise.all(
-    sources.map((source) => {
+    sources.map(async (source) => {
       if (!source) return []
-      if (source instanceof File) return [source]
-      return readEntry(source)
+      if (source.kind === 'file') return [source.file]
+      return readEntry(source.entry)
     }),
   )
   return files.flat()

@@ -320,53 +320,48 @@ describe('PluginAuth', () => {
     ).toBeDisabled()
     expect(within(workspacePanel).getByText('plugin.auth.permissionHint.title')).toBeVisible()
 
-    for (const label of ['plugin.auth.appUserAuth', 'plugin.auth.reuseFromNode']) {
-      const tab = screen.getByRole('tab', { name: label })
-      await user.click(tab)
+    const appUserTab = screen.getByRole('tab', { name: 'plugin.auth.appUserAuth' })
+    await user.click(appUserTab)
+    expect(appUserTab).toHaveAttribute('aria-selected', 'true')
+    const appUserPanel = screen.getByRole('tabpanel', { name: 'plugin.auth.appUserAuth' })
+    expect(within(appUserPanel).queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(
+      within(appUserPanel).getByRole('heading', { name: 'plugin.auth.appUser.userAuthentication' }),
+    ).toBeVisible()
+    const testConnection = within(
+      within(appUserPanel).getByRole('region', { name: 'plugin.auth.appUser.testConnection' }),
+    )
+    expect(
+      testConnection.getByRole('button', {
+        name: /^plugin.auth.appUser.testConnection/,
+      }),
+    ).toBeEnabled()
+    await user.click(testConnection.getByRole('button'))
+    const picker = await screen.findByRole('dialog', { name: 'plugin.auth.authorization' })
+    expect(
+      within(picker).getByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+    ).toBeDisabled()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(picker).not.toBeInTheDocument())
+    expect(testConnection.queryByText('plugin.auth.permissionHint.title')).not.toBeInTheDocument()
 
-      expect(tab).toHaveAttribute('aria-selected', 'true')
-      const panel = screen.getByRole('tabpanel', { name: label })
-      if (label === 'plugin.auth.appUserAuth') {
-        expect(within(panel).queryByRole('checkbox')).not.toBeInTheDocument()
-        expect(
-          within(panel).getByRole('heading', { name: 'plugin.auth.appUser.userAuthentication' }),
-        ).toBeVisible()
-        const testConnection = within(
-          within(panel).getByRole('region', { name: 'plugin.auth.appUser.testConnection' }),
-        )
-        expect(
-          testConnection.getByRole('button', {
-            name: /^plugin.auth.appUser.testConnection/,
-          }),
-        ).toBeEnabled()
-        await user.click(testConnection.getByRole('button'))
-        const picker = await screen.findByRole('dialog', { name: 'plugin.auth.authorization' })
-        expect(
-          within(picker).getByRole('button', { name: 'plugin.auth.common.addApiKey' }),
-        ).toBeDisabled()
-        await user.keyboard('{Escape}')
-        await waitFor(() => expect(picker).not.toBeInTheDocument())
-        expect(
-          testConnection.queryByText('plugin.auth.permissionHint.title'),
-        ).not.toBeInTheDocument()
-      } else {
-        expect(
-          within(panel).getByRole('combobox', { name: 'plugin.auth.reuse.selectNode' }),
-        ).toBeDisabled()
-        expect(
-          screen.queryByRole('region', { name: 'plugin.auth.appUser.testConnection' }),
-        ).not.toBeInTheDocument()
-        expect(
-          screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
-        ).not.toBeInTheDocument()
-        expect(
-          screen.queryByRole('button', { name: 'plugin.auth.useApiAuth' }),
-        ).not.toBeInTheDocument()
-        expect(
-          screen.queryByRole('button', { name: 'plugin.auth.permissionHint.action' }),
-        ).not.toBeInTheDocument()
-      }
-    }
+    const reuseTab = screen.getByRole('tab', { name: 'plugin.auth.reuseFromNode' })
+    await user.click(reuseTab)
+    expect(reuseTab).toHaveAttribute('aria-selected', 'true')
+    const reusePanel = screen.getByRole('tabpanel', { name: 'plugin.auth.reuseFromNode' })
+    expect(
+      within(reusePanel).getByRole('combobox', { name: 'plugin.auth.reuse.selectNode' }),
+    ).toBeDisabled()
+    expect(
+      screen.queryByRole('region', { name: 'plugin.auth.appUser.testConnection' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'plugin.auth.common.addApiKey' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'plugin.auth.useApiAuth' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'plugin.auth.permissionHint.action' }),
+    ).not.toBeInTheDocument()
 
     await user.click(workspaceTab)
 
@@ -690,8 +685,12 @@ describe('PluginAuth', () => {
       description: 'Choose a Drive connection',
       client: undefined,
     })
-    for (const [draft] of onDraftChange.mock.calls) {
-      if (draft.client) expect(draft.client).toEqual({ type: 'custom' })
+    const clientDrafts = onDraftChange.mock.calls
+      .map(([draft]) => draft.client)
+      .filter((client) => client !== undefined)
+    expect(clientDrafts.length).toBeGreaterThan(0)
+    for (const client of clientDrafts) {
+      expect(client).toEqual({ type: 'custom' })
     }
 
     await user.click(screen.getByRole('tab', { name: 'plugin.auth.workspaceAuth' }))

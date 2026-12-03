@@ -213,7 +213,7 @@ it.each([
   ])
 })
 
-it.each([false, true])('removes a variable with context confirmation=%s', async (isContext) => {
+function renderVariableForRemoval(isContext: boolean) {
   const user = userEvent.setup()
   renderConfigVar(
     { promptVariables: [variable('context', { is_context_var: isContext })] },
@@ -222,12 +222,23 @@ it.each([false, true])('removes a variable with context confirmation=%s', async 
       dataSets: [createDatasetFixture()],
     },
   )
+  return { user }
+}
+
+it('removes a non-context variable immediately without confirmation', async () => {
+  const { user } = renderVariableForRemoval(false)
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-  if (isContext) {
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  }
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(screen.queryByText('context', { exact: true })).not.toBeInTheDocument()
+  expect(screen.getByText('appDebug.notSetVar:{"input":"{{input}}"}')).toBeInTheDocument()
+})
+
+it('prompts for confirmation before removing a context variable', async () => {
+  const { user } = renderVariableForRemoval(true)
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(screen.queryByText('context', { exact: true })).not.toBeInTheDocument()
   expect(screen.getByText('appDebug.notSetVar:{"input":"{{input}}"}')).toBeInTheDocument()
 })

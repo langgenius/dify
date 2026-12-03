@@ -99,10 +99,9 @@ it.each([false, true])(
       .element(screen.getByRole('dialog', { name: 'navigation.common.workflowAsTool' }))
       .not.toBeInTheDocument()
     expect(onPublish).not.toHaveBeenCalled()
-    if (toolPublished)
-      await expect
-        .element(screen.getByRole('link', { name: 'workflow.common.manageInTools' }))
-        .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('link', { name: 'workflow.common.manageInTools' }))
+      .not.toBeInTheDocument()
 
     await screen.rerender(content(false))
     await expect.element(action).not.toHaveAttribute('aria-disabled', 'true')

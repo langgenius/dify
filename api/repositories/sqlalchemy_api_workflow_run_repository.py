@@ -47,7 +47,7 @@ from core.workflow.nodes.human_input.session_binding import default_session_bind
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities.pause_reason import (
-    HitlRequired,
+    HitlRequired,  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     PauseReasonType,
 )
 from graphon.entities.pause_reason import (
@@ -1193,6 +1193,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                     if (
                         isinstance(reason, HumanInputRequired)
                         and reason.form_version == "1"
+                        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
                         or isinstance(reason, HitlRequired)
                         and default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[0]
                         == "1"

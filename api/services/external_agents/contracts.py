@@ -8,9 +8,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from machinery.context import RequestContext
+
+EXTERNAL_AGENT_WAIT_TYPE: Final = "dify.external_agent"
 
 
 class ExternalAgentError(Exception):

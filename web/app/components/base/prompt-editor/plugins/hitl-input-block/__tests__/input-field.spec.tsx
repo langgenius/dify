@@ -228,8 +228,8 @@ describe('InputField', () => {
         screen.getByText(
           'workflowHumanInput.nodes.humanInput.insertInputField.variableNameInvalid',
         ),
-      )!.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'common.operation.save' }))!.toBeDisabled()
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
       await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
       await user.keyboard('{Control>}{Enter}{/Control}')
       expect(onChange).not.toHaveBeenCalled()

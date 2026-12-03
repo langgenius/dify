@@ -1,3 +1,4 @@
+import axe from 'axe-core'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { installFakeApi, route } from '@/test/fake-api'
 import { AudioBtn } from '../index'
@@ -166,4 +167,31 @@ it('keeps a synchronous cached-play notification when another control takes over
     .toBeEnabled()
   expect(player.audio.paused).toBe(false)
   expect(api.stream).toHaveBeenCalledTimes(1)
+})
+
+it('renders dark-mode semantic panel surfaces and accessible icon contrast', async () => {
+  onTestFinished(() => {
+    document.documentElement.dataset.theme = 'light'
+  })
+  document.documentElement.dataset.theme = 'dark'
+
+  const screen = await renderAudio(
+    <div className="bg-background-body p-4">
+      <AudioBtn id="dark-audio-btn" value="Read aloud in dark mode" />
+    </div>,
+  )
+
+  const playButton = screen.getByRole('button', { name: 'Play', exact: true })
+  await expect.element(playButton).toBeVisible()
+
+  const buttonStyle = getComputedStyle(playButton.element())
+  const iconEl = playButton.element().querySelector('span')!
+  const iconColor = getComputedStyle(iconEl).color
+  expect(buttonStyle.backgroundColor).not.toBe('rgb(255, 255, 255)')
+  expect(iconColor).not.toBe('rgb(0, 0, 0)')
+
+  const contrastResults = await axe.run(screen.container, {
+    runOnly: { type: 'rule', values: ['color-contrast'] },
+  })
+  expect(contrastResults.violations).toEqual([])
 })

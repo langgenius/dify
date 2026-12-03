@@ -2,13 +2,14 @@ import type { FC } from 'react'
 import type { ChatItem } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
-import { useChatContext } from '../context'
+import { useChatContextSelector } from '../context'
 
 type SuggestedQuestionsProps = {
   item: ChatItem
 }
 const SuggestedQuestions: FC<SuggestedQuestionsProps> = ({ item }) => {
-  const { onSend, readonly } = useChatContext()
+  const onSend = useChatContextSelector((value) => value.onSend)
+  const readonly = useChatContextSelector((value) => value.readonly)
 
   const { isOpeningStatement, suggestedQuestions } = item
 
@@ -27,7 +28,9 @@ const SuggestedQuestions: FC<SuggestedQuestionsProps> = ({ item }) => {
               readonly && 'pointer-events-none opacity-50',
             )}
             disabled={readonly}
-            onClick={() => onSend?.(question)}
+            onClick={() => {
+              void onSend?.(question)
+            }}
           >
             {question}
           </button>

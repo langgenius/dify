@@ -58,8 +58,7 @@ const createDataset = (
   description: 'Dataset description',
   permission: PermissionLevel.onlyMe,
   data_source_type: DataSourceType.FILE,
-  indexing_technique:
-    'high_quality' as DatasetDetailWithPartialMembersResponse['indexing_technique'],
+  indexing_technique: 'high_quality',
   created_by: 'user-1',
   updated_by: 'user-1',
   updated_at: 1690000000,

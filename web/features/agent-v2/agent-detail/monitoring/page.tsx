@@ -1,6 +1,5 @@
 'use client'
 
-import type { AgentLogSourceResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode } from 'react'
 import type { AgentMonitoringPeriod } from './time-range-picker'
 import { Button } from '@langgenius/dify-ui/button'
@@ -23,7 +22,7 @@ import { getAgentMonitoringMetrics } from './metrics'
 import { AgentMonitoringTimeRangePicker } from './time-range-picker'
 import { AgentTracingConfiguration } from './tracing-configuration'
 
-type SourceFilterValue = 'all' | AgentLogSourceResponse['id']
+type SourceFilterValue = string
 type SourceFilterItem = {
   value: SourceFilterValue
   name: string
