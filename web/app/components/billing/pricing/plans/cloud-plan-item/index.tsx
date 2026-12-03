@@ -195,7 +195,7 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
                   <span className="sr-only">
                     {t(($) => $['plansCommon.originalAnnualPrice'], { ns: 'billing' })}
                   </span>
-                  ${planInfo.price * 12}
+                  {`$${planInfo.price * 12}`}
                 </span>
               )}
               <span className="title-4xl-semi-bold text-text-primary">
@@ -204,7 +204,7 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
                     {t(($) => $['plansCommon.discountedAnnualPrice'], { ns: 'billing' })}
                   </span>
                 )}
-                ${isYearly ? planInfo.price * 10 : planInfo.price}
+                {`$${isYearly ? planInfo.price * 10 : planInfo.price}`}
               </span>
               <span className="pb-0.5 system-md-regular text-text-tertiary">
                 {t(($) => $['plansCommon.priceTip'], { ns: 'billing' })}
@@ -217,9 +217,8 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
           <Button
             data-plan={plan}
             variant="tertiary"
-            size={null}
             disabled={isPlanDisabled}
-            className="h-auto w-full justify-start gap-x-2 rounded-none bg-components-button-tertiary-bg py-3 ps-5 pe-4 system-xl-semibold whitespace-normal text-text-primary hover:bg-components-button-tertiary-bg-hover data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled data-[plan=professional]:not-data-disabled:bg-saas-dify-blue-static data-[plan=professional]:not-data-disabled:text-text-primary-on-surface data-[plan=professional]:not-data-disabled:hover:bg-saas-dify-blue-static-hover data-[plan=team]:not-data-disabled:bg-saas-background-inverted data-[plan=team]:not-data-disabled:text-background-default data-[plan=team]:not-data-disabled:hover:bg-saas-background-inverted-hover xl:whitespace-nowrap"
+            className="h-auto w-full justify-start gap-2 rounded-none bg-components-button-tertiary-bg px-0 py-3 ps-5 pe-4 text-[16px]/[24px] font-semibold whitespace-normal text-text-primary hover:bg-components-button-tertiary-bg-hover data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled data-[plan=professional]:not-data-disabled:bg-saas-dify-blue-static data-[plan=professional]:not-data-disabled:text-text-primary-on-surface data-[plan=professional]:not-data-disabled:hover:bg-saas-dify-blue-static-hover data-[plan=team]:not-data-disabled:bg-saas-background-inverted data-[plan=team]:not-data-disabled:text-background-default data-[plan=team]:not-data-disabled:hover:bg-saas-background-inverted-hover xl:whitespace-nowrap"
             onClick={handlePlanButtonClick}
           >
             <span className="min-w-0 grow text-start">{buttonLabel}</span>

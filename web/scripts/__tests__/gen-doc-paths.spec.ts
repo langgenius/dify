@@ -95,10 +95,12 @@ const openApiSpec = {
 it('aborts without writing when a docs source is missing', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   vi.spyOn(console, 'error').mockImplementation(() => {})
+  const urlOf = (input: RequestInfo | URL) =>
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input) =>
-      String(input).endsWith('openapi.json')
+      urlOf(input).endsWith('openapi.json')
         ? new Response('', { status: 404 })
         : Response.json(docsJsonWithOpenApi),
     ),
@@ -114,10 +116,12 @@ it('retries a transient docs source failure before generating', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   let openApiRequests = 0
+  const urlOf = (input: RequestInfo | URL) =>
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input) => {
-      if (!String(input).endsWith('openapi.json')) return Response.json(docsJsonWithOpenApi)
+      if (!urlOf(input).endsWith('openapi.json')) return Response.json(docsJsonWithOpenApi)
       openApiRequests++
       return openApiRequests === 1 ? new Response('', { status: 503 }) : Response.json(openApiSpec)
     }),

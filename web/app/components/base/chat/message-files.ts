@@ -5,7 +5,7 @@ import { TransferMethod } from '@/types/app'
 export type MessageFileInput = Partial<Omit<MessageFile, 'transfer_method'>> & {
   related_id?: string | null
   extension?: string | null
-  transfer_method?: TransferMethod | string | null
+  transfer_method?: string | null
   remote_url?: string | null
 }
 

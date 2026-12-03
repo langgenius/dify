@@ -16,7 +16,7 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 // Mock amplitude tracking
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 

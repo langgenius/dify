@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   Condition,
   HandleAddSubVariableCondition,
@@ -7,6 +8,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -31,7 +33,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { getVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import BoolValue from '@/app/components/workflow/panel/chat-variable-panel/components/bool-value'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { VarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import useMatchSchemaType from '../../../_base/components/variable/use-match-schema-type'
@@ -39,7 +41,6 @@ import { FILE_TYPE_OPTIONS, SUB_VARIABLES, TRANSFER_METHOD } from '../../../cons
 import { ComparisonOperator } from '../../types'
 import { comparisonOperatorNotRequireValue, getOperators } from '../../utils'
 import ConditionNumberInput from '../condition-number-input'
-import ConditionWrap from '../condition-wrap'
 import ConditionInput from './condition-input'
 import ConditionOperator from './condition-operator'
 import ConditionVarSelector from './condition-var-selector'
@@ -66,6 +67,7 @@ type ConditionItemProps = {
   availableNodes: Node[]
   numberVariables: NodeOutPutVar[]
   filterVar: (varPayload: Var) => boolean
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionItem = ({
   className,
@@ -87,6 +89,7 @@ const ConditionItem = ({
   availableNodes,
   numberVariables,
   filterVar,
+  renderConditionWrap,
 }: ConditionItemProps) => {
   const containmentOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.contains,
@@ -301,6 +304,7 @@ const ConditionItem = ({
       customTools,
       mcpTools,
       workflowTools,
+      workflowStore,
     ],
   )
 
@@ -469,23 +473,22 @@ const ConditionItem = ({
         )}
         {!comparisonOperatorNotRequireValue(condition.comparison_operator) && isSubVariable && (
           <div className="p-1">
-            <ConditionWrap
-              isSubVariable
-              caseId={caseId}
-              conditionId={conditionId}
-              readOnly={!!disabled}
-              cases={condition.sub_variable_condition ? [condition.sub_variable_condition] : []}
-              handleAddSubVariableCondition={onAddSubVariableCondition}
-              handleRemoveSubVariableCondition={onRemoveSubVariableCondition}
-              handleUpdateSubVariableCondition={onUpdateSubVariableCondition}
-              handleToggleSubVariableConditionLogicalOperator={
-                onToggleSubVariableConditionLogicalOperator
-              }
-              nodeId={nodeId}
-              nodesOutputVars={nodesOutputVars}
-              availableNodes={availableNodes}
-              filterVar={filterVar}
-            />
+            {renderConditionWrap?.({
+              isSubVariable: true,
+              caseId,
+              conditionId,
+              readOnly: !!disabled,
+              cases: condition.sub_variable_condition ? [condition.sub_variable_condition] : [],
+              handleAddSubVariableCondition: onAddSubVariableCondition,
+              handleRemoveSubVariableCondition: onRemoveSubVariableCondition,
+              handleUpdateSubVariableCondition: onUpdateSubVariableCondition,
+              handleToggleSubVariableConditionLogicalOperator:
+                onToggleSubVariableConditionLogicalOperator,
+              nodeId,
+              nodesOutputVars,
+              availableNodes,
+              filterVar,
+            })}
           </div>
         )}
       </div>

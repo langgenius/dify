@@ -181,7 +181,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
           return !!dataset.doc_metadata
         })
         .map((dataset) => {
-          return dataset.doc_metadata!
+          return dataset.doc_metadata
         }),
       'name',
     )
@@ -190,7 +190,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
   const handleMetadataFilterModeChange = useCallback(
     (newMode: MetadataFilteringModeEnum) => {
       setDatasetConfigs(
-        produce(datasetConfigsRef.current!, (draft) => {
+        produce(datasetConfigsRef.current, (draft) => {
           draft.metadata_filtering_mode = newMode
         }),
       )
@@ -211,7 +211,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
         comparison_operator: operator,
       }
 
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         if (draft.metadata_filtering_conditions) {
           draft.metadata_filtering_conditions.conditions.push(newCondition)
         } else {
@@ -228,9 +228,9 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleRemoveCondition = useCallback<HandleRemoveCondition>(
     (id) => {
-      const conditions = datasetConfigsRef.current!.metadata_filtering_conditions?.conditions || []
+      const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
       const index = conditions.findIndex((c) => c.id === id)
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         if (index > -1) draft.metadata_filtering_conditions?.conditions.splice(index, 1)
       })
       setDatasetConfigs(newInputs)
@@ -240,9 +240,9 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleUpdateCondition = useCallback<HandleUpdateCondition>(
     (id, newCondition) => {
-      const conditions = datasetConfigsRef.current!.metadata_filtering_conditions?.conditions || []
+      const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
       const index = conditions.findIndex((c) => c.id === id)
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         if (index > -1) draft.metadata_filtering_conditions!.conditions[index] = newCondition
       })
       setDatasetConfigs(newInputs)
@@ -253,10 +253,10 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
   const handleToggleConditionLogicalOperator =
     useCallback<HandleToggleConditionLogicalOperator>(() => {
       const oldLogicalOperator =
-        datasetConfigsRef.current!.metadata_filtering_conditions?.logical_operator
+        datasetConfigsRef.current.metadata_filtering_conditions?.logical_operator
       const newLogicalOperator =
         oldLogicalOperator === LogicalOperator.and ? LogicalOperator.or : LogicalOperator.and
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         draft.metadata_filtering_conditions!.logical_operator = newLogicalOperator
       })
       setDatasetConfigs(newInputs)
@@ -264,7 +264,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleMetadataModelChange = useCallback(
     (model: { provider: string; modelId: string; mode?: string }) => {
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         draft.metadata_model_config = {
           provider: model.provider,
           name: model.modelId,
@@ -279,7 +279,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleMetadataCompletionParamsChange = useCallback(
     (newParams: Record<string, unknown>) => {
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         draft.metadata_model_config = {
           ...draft.metadata_model_config!,
           completion_params: newParams,

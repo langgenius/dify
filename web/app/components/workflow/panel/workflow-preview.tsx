@@ -18,9 +18,9 @@ import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interaction
 import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { WorkflowRunningStatus } from '../types'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { formatWorkflowRunIdentifier } from '../utils/common'
 import HumanInputFilledFormList from './human-input-filled-form-list'
 import HumanInputFormList from './human-input-form-list'
 import InputsPanel from './inputs-panel'
@@ -275,7 +275,14 @@ const WorkflowPreview = () => {
                   workflowRunningData?.result?.status === WorkflowRunningStatus.Running ||
                   !workflowRunningData?.result
                 }
-                isPaused={workflowRunningData?.result?.status === WorkflowRunningStatus.Paused}
+                isPaused={
+                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                  !workflowRunningData?.result?.external_wait
+                }
+                isExternalWaiting={
+                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                  workflowRunningData?.result?.external_wait
+                }
                 outputs={workflowRunningData?.resultText}
                 allFiles={workflowRunningData?.result?.files}
                 error={workflowRunningData?.result?.error}
@@ -310,6 +317,8 @@ const WorkflowPreview = () => {
               outputs_full_content={workflowRunningData?.result?.outputs_full_content}
               status={workflowRunningData?.result?.status || ''}
               workflowRunId={workflowRunningData?.result?.id}
+              external_wait={workflowRunningData?.result?.external_wait}
+              human_input_wait={workflowRunningData?.result?.human_input_wait}
               error={workflowRunningData?.result?.error}
               elapsed_time={workflowRunningData?.result?.elapsed_time}
               total_tokens={workflowRunningData?.result?.total_tokens}

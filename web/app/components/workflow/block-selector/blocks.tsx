@@ -11,6 +11,7 @@ import { Fragment, memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import Badge from '@/app/components/base/badge'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import BlockIcon from '../block-icon'
 import { useHumanInputMigration } from '../nodes/human-input-v2/migration/context'
 import { getHumanInputCreationPolicy } from '../nodes/human-input-v2/migration/policy'
@@ -45,24 +46,20 @@ const Blocks = ({
   const previewDescriptionBaseId = useId()
 
   // Use external blocks if provided, otherwise fallback to hook-based blocks
-  const blocks =
+  const blocks: NodeDefault[] =
     blocksFromProps ||
-    blocksFromHooks.map(
-      (block) =>
-        ({
-          metaData: {
-            classification: block.classification,
-            sort: 0, // Default sort order
-            type: block.type,
-            title: block.title,
-            author: 'Dify',
-            // @ts-expect-error Fix this missing field later
-            description: block.description,
-          },
-          defaultValue: {},
-          checkValid: () => ({ isValid: true }),
-        }) as NodeDefault,
-    )
+    blocksFromHooks.map((block): NodeDefault => ({
+      metaData: {
+        classification: block.classification,
+        sort: 0, // Default sort order
+        type: block.type,
+        title: block.title,
+        author: 'Dify',
+        description: block.description,
+      },
+      defaultValue: {},
+      checkValid: () => ({ isValid: true }),
+    }))
 
   const groups = useMemo(() => {
     return BLOCK_CLASSIFICATIONS.reduce(
@@ -141,6 +138,9 @@ const Blocks = ({
                       agent_node_kind: 'dify_agent',
                       version: '2',
                     })
+                  }
+                  onSelectExternal={(agent) =>
+                    onSelect(BlockEnum.AgentV2, createExternalAgentWorkflowPreviewData(agent))
                   }
                 />
               )

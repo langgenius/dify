@@ -48,7 +48,6 @@ function ConnectionReadmeContent({
   const query = useQuery(
     webAppQuery.connections.readme.get.queryOptions({
       input,
-      queryKey: [...webAppQuery.connections.readme.get.queryKey({ input }), address, authSession],
       context: { address: address ?? undefined, authSession },
       meta: { errorToast: false },
       retry: false,

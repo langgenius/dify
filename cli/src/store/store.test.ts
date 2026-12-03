@@ -189,6 +189,7 @@ describe('YamlStore Windows lock contention', () => {
     const lock = vi.spyOn(locks, 'lock').mockImplementation((_, _opts, callback) => {
       callback(error)
     })
+    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before advancing timers; awaited immediately below.
     const rejected = expect(new YamlStore(path).read()).rejects.toBe(error)
     // Let mkdir complete before advancing the acquisition clock.
     await vi.waitFor(() => expect(lock).toHaveBeenCalled())
@@ -210,6 +211,7 @@ describe('YamlStore Windows lock contention', () => {
         )
       })
       .mockImplementationOnce((_, _opts, callback) => callback(denied()))
+    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before advancing timers; awaited immediately below.
     const rejected = expect(new YamlStore(path).read()).rejects.toBeInstanceOf(
       ConcurrentAccessError,
     )

@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { selectWorkflowToolDetail } from '@/app/components/tools/utils/query-select'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { createWorkflowToolProvider, saveWorkflowToolProvider } from '@/service/tools'
 
 // region Pure helpers
@@ -128,9 +129,13 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
 
   // Data fetching via React Query
   const queryClient = useQueryClient()
-  const detailQueryKey = consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
-    input: { query: { workflow_app_id: workflowAppId } },
-  })
+  const detailQueryKey = useMemo(
+    () =>
+      consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
+        input: { query: { workflow_app_id: workflowAppId } },
+      }),
+    [workflowAppId],
+  )
   const { data: detail, isLoading } = useQuery(
     consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryOptions({
       input:
@@ -141,21 +146,16 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
     }),
   )
 
-  const invalidateDetail = () => queryClient.invalidateQueries({ queryKey: detailQueryKey })
+  const invalidateDetail = () => invalidateQueryKeys(queryClient, [detailQueryKey])
   const invalidateAllWorkflowTools = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
-    })
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
+    ])
 
   // Refetch when detailNeedUpdate becomes true
   useEffect(() => {
-    if (enabled && detailNeedUpdate)
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
-          input: { query: { workflow_app_id: workflowAppId } },
-        }),
-      })
-  }, [detailNeedUpdate, enabled, queryClient, workflowAppId])
+    if (enabled && detailNeedUpdate) void invalidateQueryKeys(queryClient, [detailQueryKey])
+  }, [detailNeedUpdate, detailQueryKey, enabled, queryClient])
 
   // Computed values
   const outdated = useMemo(() => isParametersOutdated(detail, inputs), [detail, inputs])

@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
@@ -104,7 +104,7 @@ from graphon.engine_events import (
 )
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowType
 from graphon.graph import Graph
 from graphon.graph.scoping import resolve_container_id
@@ -150,12 +150,26 @@ class _WorkflowGraphNodeConfig(BaseModel):
 
 
 class _WorkflowGraphEdgeConfig(BaseModel):
-    """Top-level edge wrapper used for selecting a single-node subgraph."""
+    """Top-level edge wrapper translating editor default handles for Graphon."""
 
     source: str | None = None
     target: str | None = None
 
     model_config = ConfigDict(extra="allow", strict=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_default_source_handle(cls, value: object) -> object:
+        """Copy editor edges with an empty default handle to Graphon's ``source``.
+
+        Preconditions: value is an unvalidated persisted edge payload.
+        Postconditions: empty editor handles use the engine's success path;
+        named handles and the original payload remain unchanged. Other invalid
+        values retain the existing model/graph validation failures.
+        """
+        if isinstance(value, Mapping) and value.get("sourceHandle") == "":
+            return {**value, "sourceHandle": "source"}
+        return value
 
 
 class _WorkflowGraphConfig(BaseModel):
@@ -552,6 +566,7 @@ class WorkflowBasedAppRunner:
     def publish_human_input_results(
         self,
         workflow_entry: WorkflowEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],
@@ -611,6 +626,9 @@ class WorkflowBasedAppRunner:
     ) -> None:
         """
         Project ordered engine events without reinterpreting Graphon's failure strategy or terminal cause.
+
+        Reply text is published from stream chunks; node completion publishes execution results.
+        The input events must have passed through Graphon's response stream filter.
         :param workflow_entry: workflow entry
         :param event: event
         """
@@ -758,17 +776,6 @@ class WorkflowBasedAppRunner:
                     outputs=node_run_result.outputs,
                 )
                 execution_metadata = node_run_result.metadata
-                if event.node_type == BuiltinNodeTypes.ANSWER and (iteration_id or loop_id):
-                    answer = outputs.get("answer")
-                    if isinstance(answer, str) and answer:
-                        self._publish_event(
-                            QueueTextChunkEvent(
-                                text=answer,
-                                from_variable_selector=[event.node_id, "answer"],
-                                in_iteration_id=iteration_id,
-                                in_loop_id=loop_id,
-                            )
-                        )
                 self._publish_event(
                     QueueNodeSucceededEvent(
                         node_execution_id=event.id,

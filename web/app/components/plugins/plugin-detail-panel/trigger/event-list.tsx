@@ -40,13 +40,12 @@ const TriggerEventCard = ({ eventInfo, providerInfo }: TriggerEventCardProps) =>
           {descriptionText}
         </div>
       </button>
-      {showDetail && (
-        <EventDetailDrawer
-          eventInfo={eventInfo}
-          providerInfo={providerInfo}
-          onClose={() => setShowDetail(false)}
-        />
-      )}
+      <EventDetailDrawer
+        open={showDetail}
+        eventInfo={eventInfo}
+        providerInfo={providerInfo}
+        onClose={() => setShowDetail(false)}
+      />
     </>
   )
 }

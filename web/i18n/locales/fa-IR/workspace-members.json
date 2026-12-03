@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "ما یک کد تأیید موقت به این ایمیل برای تأیید مجدد ارسال خواهیم کرد.",
   "members.transferModal.verifyEmail": "ایمیل فعلی خود را تأیید کنید",
   "members.transferModal.warning": "شما در حال انتقال مالکیت \"{{workspace}}\" هستید. این بلافاصله اجرایی می‌شود و قابل بازگشت نیست.",
-  "members.transferModal.warningTip": "شما به یک عضو مدیر تبدیل خواهید شد و مالک جدید کنترل کامل خواهد داشت.",
+  "members.transferModal.warningTip": "پس از انتقال، دیگر اختیارات مالک را در این فضای کاری نخواهید داشت. دریافت‌کننده مالک جدید خواهد شد.",
   "members.transferOwnership": "انتقال مالکیت",
   "members.you": "(شما)"
 }

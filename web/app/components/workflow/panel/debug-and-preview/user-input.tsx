@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useNodes } from 'reactflow'
 import FormItem from '../../nodes/_base/components/before-run-form/form-item'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import { BlockEnum } from '../../types'
 
 const UserInput = () => {
@@ -37,7 +37,7 @@ const UserInput = () => {
         {visibleVariables.map((variable, index) => (
           <div key={variable.variable} className="mb-4 last-of-type:mb-0">
             <FormItem
-              autoFocus={index === 0}
+              focusOnMount={index === 0}
               payload={variable}
               value={inputs[variable.variable]}
               onChange={(v) => handleValueChange(variable.variable, v)}

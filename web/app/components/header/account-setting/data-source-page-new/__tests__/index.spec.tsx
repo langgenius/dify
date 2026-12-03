@@ -28,7 +28,7 @@ const api = vi.hoisted(() => ({
   collection: vi.fn<typeof marketplaceClient.collectionPlugins>(),
   search: vi.fn<(input: { body?: unknown }) => Promise<{ data: PluginsFromMarketplaceResponse }>>(),
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
   return withMarketplaceResponses(await importOriginal(), {

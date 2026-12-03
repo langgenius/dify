@@ -12,6 +12,7 @@ import { selectDatasourceSingleRun } from '@/app/components/rag-pipeline/utils/q
 import { reportRequestError } from '@/app/query-error-toast'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
@@ -87,7 +88,7 @@ const useBeforeRunForm = ({
   const queryClient = useQueryClient()
 
   const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, nodeId) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, nodeId)]),
     [queryClient, nodeId, resource],
   )
 

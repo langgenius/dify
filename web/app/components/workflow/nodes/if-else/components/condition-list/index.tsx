@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   CaseItem,
   HandleAddSubVariableCondition,
@@ -8,6 +9,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiLoopLeftLine } from '@remixicon/react'
@@ -34,6 +36,7 @@ type ConditionListProps = {
   onRemoveSubVariableCondition?: handleRemoveSubVariableCondition
   onUpdateSubVariableCondition?: HandleUpdateSubVariableCondition
   onToggleSubVariableConditionLogicalOperator?: HandleToggleSubVariableConditionLogicalOperator
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionList = ({
   isSubVariable,
@@ -54,11 +57,12 @@ const ConditionList = ({
   numberVariables,
   varsIsVarFileAttribute,
   filterVar,
+  renderConditionWrap,
 }: ConditionListProps) => {
   const { conditions, logical_operator } = caseItem
 
   const doToggleConditionLogicalOperator = useCallback(() => {
-    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId!, conditionId!)
+    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId, conditionId!)
     else onToggleConditionLogicalOperator?.(caseId)
   }, [
     caseId,
@@ -127,6 +131,7 @@ const ConditionList = ({
               : undefined
           }
           isSubVariableKey={isSubVariable}
+          renderConditionWrap={renderConditionWrap}
         />
       ))}
     </div>

@@ -2,9 +2,8 @@ import type { AgentStrategyParameter } from '@dify/contracts/api/console/workspa
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { renderEditor as render } from '@/app/components/workflow/editor-resource/__tests__/render'
-import { createWorkflowStore } from '@/app/components/workflow/store'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { createProvider, createStrategy } from '../../../agent/__tests__/strategy-fixture'
 import { AgentStrategy } from '../agent-strategy'
 

@@ -9,17 +9,9 @@ import useRefreshPluginList from '../use-refresh-plugin-list'
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn<(url: string) => Promise<Response>>(),
-  installed: vi.fn(),
-  defaultModel: vi.fn(),
 }))
 
 vi.mock('@/service/base', () => ({ request: mocks.request }))
-vi.mock('@/service/use-plugins', () => ({
-  useInvalidateInstalledPluginList: () => mocks.installed,
-}))
-vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
-  useInvalidateDefaultModel: () => mocks.defaultModel,
-}))
 
 const current = consoleQuery.workspaces.current
 const strategyKeys = [
@@ -45,20 +37,79 @@ const pluginVersionKeys = [
 ]
 const datasourceKey = consoleQuery.rag.pipelines.datasourcePlugins.get.queryKey()
 const dataSourceAuthKey = consoleQuery.auth.plugin.datasource.list.get.queryKey()
-const toolKeys = [
+const builtInToolsKey = current.tools.builtin.get.queryKey()
+const nonBuiltInToolKeys = [
   current.toolProviders.get.queryKey({ input: { query: {} } }),
   current.toolProviders.get.queryKey({ input: { query: { type: 'mcp' } } }),
-  current.tools.builtin.get.queryKey(),
   consoleQuery.rag.pipelines.recommendedPlugins.get.queryKey({
     input: { query: { type: 'tool' } },
   }),
 ]
+const toolKeys = [...nonBuiltInToolKeys, builtInToolsKey]
+const builtInProviderToolsKey = current.toolProvider.builtin.byProvider.tools.get.queryKey({
+  input: { params: { provider: 'langgenius/google/google' } },
+})
+const installedListKey = current.plugin.list.get.queryKey({
+  input: { query: { page: 1, page_size: 100 } },
+})
+const installedCategoryKeys: Record<
+  PluginCategoryEnum,
+  ReturnType<typeof current.plugin.byCategory.list.get.key>
+> = {
+  [PluginCategoryEnum.tool]: current.plugin.byCategory.list.get.key({
+    type: 'infinite',
+    input: { params: { category: PluginCategoryEnum.tool } },
+  }),
+  [PluginCategoryEnum.model]: current.plugin.byCategory.list.get.key({
+    type: 'infinite',
+    input: { params: { category: PluginCategoryEnum.model } },
+  }),
+  [PluginCategoryEnum.extension]: current.plugin.byCategory.list.get.key({
+    type: 'infinite',
+    input: { params: { category: PluginCategoryEnum.extension } },
+  }),
+  [PluginCategoryEnum.agent]: current.plugin.byCategory.list.get.key({
+    type: 'infinite',
+    input: { params: { category: PluginCategoryEnum.agent } },
+  }),
+  [PluginCategoryEnum.datasource]: current.plugin.byCategory.list.get.key({
+    type: 'infinite',
+    input: { params: { category: PluginCategoryEnum.datasource } },
+  }),
+  [PluginCategoryEnum.trigger]: current.plugin.byCategory.list.get.key({
+    type: 'infinite',
+    input: { params: { category: PluginCategoryEnum.trigger } },
+  }),
+}
+const installedIdsKeys: Record<
+  PluginCategoryEnum,
+  ReturnType<typeof current.plugin.installedIds.get.queryKey>
+> = {
+  [PluginCategoryEnum.tool]: current.plugin.installedIds.get.queryKey({
+    input: { query: { category: PluginCategoryEnum.tool } },
+  }),
+  [PluginCategoryEnum.model]: current.plugin.installedIds.get.queryKey({
+    input: { query: { category: PluginCategoryEnum.model } },
+  }),
+  [PluginCategoryEnum.extension]: current.plugin.installedIds.get.queryKey({
+    input: { query: { category: PluginCategoryEnum.extension } },
+  }),
+  [PluginCategoryEnum.agent]: current.plugin.installedIds.get.queryKey({
+    input: { query: { category: PluginCategoryEnum.agent } },
+  }),
+  [PluginCategoryEnum.datasource]: current.plugin.installedIds.get.queryKey({
+    input: { query: { category: PluginCategoryEnum.datasource } },
+  }),
+  [PluginCategoryEnum.trigger]: current.plugin.installedIds.get.queryKey({
+    input: { query: { category: PluginCategoryEnum.trigger } },
+  }),
+}
 const otherRecommendedKey = consoleQuery.rag.pipelines.recommendedPlugins.get.queryKey({
   input: { query: { type: 'datasource' } },
 })
 const unrelatedKey = consoleQuery.account.profile.get.key()
 const triggerPluginsKey = current.triggers.get.queryKey({ input: {} })
-const modelTypes = ['llm', 'text-embedding', 'rerank', 'speech2text', 'tts']
+const modelTypes = ['llm', 'text-embedding', 'rerank', 'speech2text', 'tts'] as const
 
 describe('plugin installation refresh', () => {
   let client: QueryClient
@@ -76,12 +127,23 @@ describe('plugin installation refresh', () => {
     client.setQueryData(datasourceKey, [])
     client.setQueryData(triggerPluginsKey, [])
     client.setQueryData(dataSourceAuthKey, { result: [] })
+    client.setQueryData(builtInProviderToolsKey, [])
+    client.setQueryData(installedListKey, { plugins: [], total: 0 })
+    for (const key of Object.values(installedCategoryKeys))
+      client.setQueryData(key, {
+        pages: [{ plugins: [], builtin_tools: [], has_more: false }],
+        pageParams: [1],
+      })
+    for (const key of Object.values(installedIdsKeys)) client.setQueryData(key, { plugin_ids: [] })
     for (const key of [...toolKeys, otherRecommendedKey]) client.setQueryData(key, [])
     for (const model_type of modelTypes) {
       client.setQueryData(
         current.models.modelTypes.byModelType.get.queryKey({ input: { params: { model_type } } }),
         { data: [] },
       )
+      client.setQueryData(current.defaultModel.get.queryKey({ input: { query: { model_type } } }), {
+        data: null,
+      })
     }
     mocks.request.mockImplementation(async () => Response.json({ data: [] }))
   })
@@ -94,7 +156,15 @@ describe('plugin installation refresh', () => {
     act(() => result.current.refreshPluginList({ category: PluginCategoryEnum.agent }))
     for (const key of pluginVersionKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
 
-    expect(mocks.installed).toHaveBeenCalledWith(PluginCategoryEnum.agent)
+    expect(
+      client.getQueryState(installedCategoryKeys[PluginCategoryEnum.agent])?.isInvalidated,
+    ).toBe(true)
+    expect(client.getQueryState(installedIdsKeys[PluginCategoryEnum.agent])?.isInvalidated).toBe(
+      true,
+    )
+    expect(
+      client.getQueryState(installedCategoryKeys[PluginCategoryEnum.tool])?.isInvalidated,
+    ).toBe(false)
     for (const key of strategyKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
     for (const key of [...providerKeys, unrelatedKey])
       expect(client.getQueryState(key)?.isInvalidated).toBe(false)
@@ -108,7 +178,11 @@ describe('plugin installation refresh', () => {
 
       act(() => result.current.refreshPluginList({ category }))
 
-      expect(mocks.installed).toHaveBeenCalledWith(category)
+      expect(client.getQueryState(installedCategoryKeys[category])?.isInvalidated).toBe(true)
+      expect(client.getQueryState(installedIdsKeys[category])?.isInvalidated).toBe(true)
+      expect(client.getQueryState(builtInProviderToolsKey)?.isInvalidated).toBe(
+        category === PluginCategoryEnum.tool,
+      )
       for (const key of strategyKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(false)
       expect(client.getQueryState(datasourceKey)?.isInvalidated).toBe(
         category === PluginCategoryEnum.datasource,
@@ -137,7 +211,11 @@ describe('plugin installation refresh', () => {
           current.models.modelTypes.byModelType.get.queryKey({ input: { params: { model_type } } }),
         )?.isInvalidated,
       ).toBe(true)
-      expect(mocks.defaultModel).toHaveBeenCalledWith(model_type)
+      expect(
+        client.getQueryState(
+          current.defaultModel.get.queryKey({ input: { query: { model_type } } }),
+        )?.isInvalidated,
+      ).toBe(true)
     }
     // Unobserved model lists are marked stale and load when a model picker mounts.
     expect(mocks.request).not.toHaveBeenCalled()
@@ -146,7 +224,12 @@ describe('plugin installation refresh', () => {
     expect(client.getQueryState(unrelatedKey)?.isInvalidated).toBe(false)
     expect(client.getQueryState(datasourceKey)?.isInvalidated).toBe(all)
     if (all) {
-      expect(mocks.installed).toHaveBeenCalledWith()
+      expect(client.getQueryState(installedListKey)?.isInvalidated).toBe(true)
+      for (const key of Object.values(installedCategoryKeys))
+        expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+      for (const key of Object.values(installedIdsKeys))
+        expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+      expect(client.getQueryState(builtInProviderToolsKey)?.isInvalidated).toBe(true)
       for (const key of toolKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
       expect(client.getQueryState(datasourceKey)?.isInvalidated).toBe(true)
       expect(client.getQueryState(dataSourceAuthKey)?.isInvalidated).toBe(true)
@@ -195,11 +278,17 @@ describe('plugin installation refresh', () => {
 
     act(() => result.current.refreshPluginList())
 
-    expect(mocks.installed).toHaveBeenCalledWith()
+    expect(client.getQueryState(installedListKey)?.isInvalidated).toBe(true)
+    for (const key of Object.values(installedCategoryKeys))
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    for (const key of Object.values(installedIdsKeys))
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(builtInToolsKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(builtInProviderToolsKey)?.isInvalidated).toBe(true)
     for (const key of [
       ...strategyKeys,
       ...providerKeys,
-      ...toolKeys,
+      ...nonBuiltInToolKeys,
       datasourceKey,
       dataSourceAuthKey,
     ])

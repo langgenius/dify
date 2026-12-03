@@ -7,11 +7,6 @@ const { mockUninstallPost, mockUploadBundle, mockUploadPkg } = vi.hoisted(() => 
   mockUploadPkg: vi.fn(),
 }))
 
-vi.mock('./base', () => ({
-  get: vi.fn(),
-  post: vi.fn(),
-}))
-
 vi.mock('@/service/console', () => ({
   consoleClient: {
     workspaces: {

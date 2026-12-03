@@ -5,7 +5,7 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import { useMutation } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import {
@@ -20,9 +20,9 @@ import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { isAppAccessError } from '@/features/app-access-error/state'
 import { useParams } from '@/next/navigation'
-import { uploadPublicRemoteFileInfo } from '@/service/common'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { webAppClient } from '@/service/webapp'
 import { TransferMethod } from '@/types/app'
 import { getErrorMessage } from '@/utils/error-message'
 import { formatFileSize } from '@/utils/format'
@@ -186,7 +186,7 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
         })
         setFiles(newFiles)
         const uploadParams: Parameters<typeof fileUpload>[0] = {
-          file: uploadingFile!.originalFile!,
+          file: uploadingFile.originalFile!,
           onProgressCallback: (progress) => {
             handleUpdateFile({ ...uploadingFile, progress })
           },
@@ -261,7 +261,7 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
       if (uploadStrategy) remoteUpload = uploadStrategy.uploadRemote(url)
       else if (trialAppId)
         remoteUpload = uploadTrialRemoteFile({ params: { app_id: trialAppId }, body: { url } })
-      else if (params.token) remoteUpload = uploadPublicRemoteFileInfo(url)
+      else if (params.token) remoteUpload = webAppClient.remoteFiles.upload.post({ body: { url } })
       else remoteUpload = uploadConsoleRemoteFile({ body: { url } })
 
       remoteUpload
@@ -455,37 +455,6 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
     [handleLocalFileUpload],
   )
 
-  const [isDragActive, setIsDragActive] = useState(false)
-  const handleDragFileEnter = useCallback((e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDragActive(true)
-  }, [])
-
-  const handleDragFileOver = useCallback((e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }, [])
-
-  const handleDragFileLeave = useCallback((e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDragActive(false)
-  }, [])
-
-  const handleDropFile = useCallback(
-    (e: React.DragEvent<HTMLElement>) => {
-      e.preventDefault()
-      e.stopPropagation()
-      setIsDragActive(false)
-
-      const file = e.dataTransfer.files[0]
-
-      if (file) handleLocalFileUpload(file)
-    },
-    [handleLocalFileUpload],
-  )
-
   return {
     handleAddFile,
     handleUpdateFile,
@@ -497,10 +466,5 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
     handleClearFiles,
     handleLocalFileUpload,
     handleClipboardPasteFile,
-    isDragActive,
-    handleDragFileEnter,
-    handleDragFileOver,
-    handleDragFileLeave,
-    handleDropFile,
   }
 }

@@ -26,7 +26,7 @@ import Log from '@/app/components/base/chat/chat/log'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import AnnotationCtrlButton from '@/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button'
 import NewAudioButton from '@/app/components/base/new-audio-button'
-import { useChatContext } from '../context'
+import { useChatConfigContext } from '../context'
 
 type OperationProps = {
   answerActionPosition?: AnswerActionPosition
@@ -165,7 +165,7 @@ function Operation({
     onRegenerate,
     showRegenerate,
     readonly,
-  } = useChatContext()
+  } = useChatConfigContext()
   // Submitting replaces the dialog trigger with the current rating button.
   const feedbackRef = useRef<HTMLButtonElement>(null)
   const feedbackActionsRef = useRef<DialogActions>(null)

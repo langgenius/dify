@@ -158,7 +158,7 @@ const WaterCrawl: FC<Props> = ({
     async (url: string) => {
       const { isValid, errorMsg } = checkValid(url)
       if (!isValid) {
-        toast.error(errorMsg!)
+        toast.error(errorMsg)
         return
       }
       setStep(Step.running)
@@ -183,7 +183,6 @@ const WaterCrawl: FC<Props> = ({
         }
       } catch (e) {
         setCrawlFailure({ error: e })
-        console.log(e)
       } finally {
         setStep(Step.finished)
       }

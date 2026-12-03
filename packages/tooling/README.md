@@ -115,7 +115,7 @@ The non-code baseline and its repository-wide file scope live in `packages/tooli
 
 ### Type-aware Linting
 
-The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. These diagnostics cover only files inside Oxlint's scope: `packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped, and the OpenAPI content mapper's own check uses the official compiler. Run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
+The root configuration enables `typeAware` and `typeCheck`, so `vp check` and `vp lint` run type-aware rules and report TypeScript compiler diagnostics, including for path-scoped runs. `packages/dify-ui` and `sdks/nodejs-client` enforce the full type-aware correctness suite (including `typescript/no-unsafe-*`); `web/` enforces the core non-`no-unsafe-*` correctness suite (`no-floating-promises`, `no-misused-promises`, `no-unnecessary-type-assertion`, `switch-exhaustiveness-check`, etc.) with legacy counts baselined in `oxlint-suppressions.json`. These diagnostics cover only files inside Oxlint's scope (`packages/contracts/**`, declaration files, and other `ignorePatterns` entries are skipped); run a package's `type-check` script for its full tsconfig scope, for example `vp run dify-web#type-check`.
 
 Vite+ runs type-aware rules through the `tsrs-lint` executable from its bundled tsrs. The catalog pins the same tsrs version for the `type-check` scripts, so both paths use one checker build.
 
@@ -127,18 +127,14 @@ vp run -r type-check
 
 The TS Common CI job runs this command after the static check to cover the files outside Oxlint's scope.
 
-tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta and uses the upstream checker defaults. Keep
-the default mode rather than `--fast`, whose optimizations can change diagnostics.
-The OpenAPI content mapper package and the example VS Code configuration continue
-to use the official TypeScript 7.1 beta compiler and language server, including
-content mapper execution. Updating tsrs does not change that editor contract.
+tsrs 7.1.0-beta.tsrs2 targets TypeScript 7.1 beta with upstream defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics. The OpenAPI content mapper package and editor setup continue to use the official TypeScript 7.1 beta compiler and language server.
 
 The shared `packages/tsconfig/base.json` enforces erasable TypeScript syntax through
 `erasableSyntaxOnly`. Root tooling and TypeScript packages inherit this contract; enum
 declarations, runtime namespaces, parameter properties, and import assignments are checked
 by the compiler without a separate lint plugin.
 
-The web package still runs its existing TSSLint rule separately:
+The web package runs TSSLint solely for `react-x/no-leaked-conditional-rendering` (which requires TypeScript type information inside a JS ESLint rule); native Oxlint enforces `typescript/no-unnecessary-type-assertion`:
 
 ```sh
 vp run dify-web#lint:tss
@@ -196,9 +192,9 @@ Explain the concrete reason after `--`: which external contract, lifecycle, or r
 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:
 
-- `typescript/no-deprecated` rejects references to deprecated APIs. Legacy base/fetch
-  transport entry points carry `@deprecated`; generated `consoleClient`, `consoleQuery`,
-  and marketplace clients remain allowed, including direct calls from UI components.
+- `typescript/no-deprecated` rejects references to deprecated APIs across Web (including
+  tests, mocks, stories, and scripts); generated `consoleClient`, `consoleQuery`,
+  `webAppClient`, `webAppQuery`, and marketplace clients remain allowed.
 - `no-restricted-globals` and `no-restricted-properties` reject direct global
   `fetch` / `XMLHttpRequest` references, including `window`, `globalThis`, `global`,
   and `self` property access.
@@ -211,26 +207,11 @@ Web uses native Oxlint rules to discourage deprecated APIs and new handwritten r
   Use `v4` from `uuid`, which calls the native API when available and falls back to
   `crypto.getRandomValues`. Server-only code may disable the rule inline with a reason.
 
-`typescript/no-deprecated` applies throughout Web, including tests, mocks, stories,
-test infrastructure, and maintenance scripts. The raw transport and HTTP-client import
-restrictions apply only to production code. Repository-wide generated/vendor and
-declaration-file ignores still apply. There is no custom API rule or data-flow tracker.
-
-Existing findings are recorded in `oxlint-suppressions.json`. These are counts of
-references/imports, not endpoints awaiting migration: they include transport internals,
-assets, special transports, and unrelated deprecated APIs reported by `no-deprecated`.
-Prune counts when removing existing findings; do not raise them for new work.
-For a necessary new special transport, use a scoped `oxlint-disable-next-line`
-for the applicable native rule with a concrete contract reason.
-
-The simpler native checks intentionally accept gaps: for a deprecated arrow-function
-helper, current Oxlint reports `const saved = get` at assignment but does not propagate
-deprecation to later `saved()` calls. Adding calls through an existing alias,
-HTTP-client import, or XHR instance may therefore pass its existing baseline.
-Dynamic property access and indirect loading also require review. A per-file count
-cannot detect replacing one old use with another at the same count. Do not treat
-passing lint as proof that all requests use generated contracts. This rule set
-does not enforce Query ownership.
+Raw transport and HTTP-client import restrictions apply only to production code. Remaining
+transport-internal counts in `oxlint-suppressions.json` should only be pruned, never raised;
+for a justified new special transport, use a scoped `oxlint-disable-next-line` with a concrete
+contract reason. Dynamic property access, indirect loading, and Query ownership still require
+review.
 
 ### Translation Function Types
 
@@ -254,6 +235,30 @@ transitive dependencies or detect unused namespaces. Keep the first namespace
 compatible with the caller because it defines the default translation namespace.
 The rule has no automatic fix because choosing the dependencies requires reading
 the translation calls.
+
+### TanStack Query Governance Rules
+
+- `dify/no-query-data-type-parameters` forbids explicit generic type arguments on
+  `useQuery`, `useSuspenseQuery`, `useInfiniteQuery`, `useSuspenseInfiniteQuery`,
+  `useMutation`, `getQueryData`, and `setQueryData`. Pass tagged keys from
+  `consoleQuery`, `webAppQuery`, or `queryOptions()` so cache and hook data types are
+  inferred from `DataTag` or `queryFn` / `mutationFn`. Batch prefix operations such as
+  `setQueriesData` and `getQueriesData` are excluded because partial prefix keys do not
+  carry a single `DataTag`.
+- `dify/no-mutation-policy-bypass` forbids spreading `*.mutationOptions()` into
+  `useMutation` and overwriting `onMutate`, `onSuccess`, `onError`, or `onSettled`, as
+  well as calling a policy callback manually. Pass caller callbacks directly to
+  `mutationOptions({ onSuccess })` so `createPolicyQueryUtils` runs both the shared cache
+  policy and caller side effects.
+- `dify/prefer-invalidate-query-keys` applies across `web/` (excluding tests, mocks,
+  stories, `web/service/query-invalidation.ts`, and
+  `web/service/console/mutation-invalidation.ts`). It forbids direct
+  `.invalidateQueries(...)` calls and directs callers to `invalidateQueryKeys`, which
+  cancels in-flight first loads and unmounted/unobserved queries before invalidating
+  (unless `refetchType: 'none'` or `cancelRefetch: false` is passed). Supported filter
+  and invalidation options (`exact`, `predicate`, `refetchType`, `cancelRefetch`,
+  `throwOnError`) are passed through `invalidateQueryKeys`; rare unsupported filter
+  options require a documented `oxlint-disable-next-line` directive.
 
 ### Introducing New Plugins or Rules
 

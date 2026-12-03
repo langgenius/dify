@@ -8,27 +8,31 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { ProcessMode } from '@/models/datasets'
-import * as datasetsService from '@/service/datasets'
+import { IndexingType, ProcessMode } from '@/models/datasets'
+import { consoleQuery } from '@/service/console'
 import { RETRIEVE_METHOD } from '@/types/app'
-import { IndexingType } from '../../../../create/step-two'
 import { DocumentContext } from '../../context'
 import EmbeddingDetail from '../index'
 
-const { mockToast } = vi.hoisted(() => {
-  const mockToast = Object.assign(vi.fn(), {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn(),
-    dismiss: vi.fn(),
-    update: vi.fn(),
-    promise: vi.fn(),
+const { mockFetchIndexingStatus, mockPauseDocIndexing, mockResumeDocIndexing, mockToast } =
+  vi.hoisted(() => {
+    const mockToast = Object.assign(vi.fn(), {
+      success: vi.fn(),
+      error: vi.fn(),
+      warning: vi.fn(),
+      info: vi.fn(),
+      dismiss: vi.fn(),
+      update: vi.fn(),
+      promise: vi.fn(),
+    })
+    return {
+      mockFetchIndexingStatus: vi.fn(),
+      mockPauseDocIndexing: vi.fn(),
+      mockResumeDocIndexing: vi.fn(),
+      mockToast,
+    }
   })
-  return { mockToast }
-})
 
-vi.mock('@/service/datasets')
 const mockProcessRule = (overrides: Partial<ProcessRuleResponse> = {}): ProcessRuleResponse => ({
   mode: ProcessMode.general,
   rules: {
@@ -47,16 +51,18 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.processRule.get': () => mockProcessRule(),
+      'datasets.byDatasetId.documents.byDocumentId.indexingStatus.get': (input) =>
+        mockFetchIndexingStatus(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.pause.patch': (input) =>
+        mockPauseDocIndexing(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.resume.patch': (input) =>
+        mockResumeDocIndexing(input),
     }),
   }
 })
 vi.mock('@/app/notifications', () => ({
   toast: mockToast,
 }))
-
-const mockFetchIndexingStatus = vi.mocked(datasetsService.fetchIndexingStatus)
-const mockPauseDocIndexing = vi.mocked(datasetsService.pauseDocIndexing)
-const mockResumeDocIndexing = vi.mocked(datasetsService.resumeDocIndexing)
 
 const createConsoleQueryClient = () => {
   const queryClient = new QueryClient({
@@ -121,8 +127,7 @@ describe('EmbeddingDetail', () => {
 
       await waitFor(() => {
         expect(mockFetchIndexingStatus).toHaveBeenCalledWith({
-          datasetId: 'custom-ds',
-          documentId: 'custom-doc',
+          params: { dataset_id: 'custom-ds', document_id: 'custom-doc' },
         })
       })
     })
@@ -134,8 +139,7 @@ describe('EmbeddingDetail', () => {
 
       await waitFor(() => {
         expect(mockFetchIndexingStatus).toHaveBeenCalledWith({
-          datasetId: 'ds1',
-          documentId: 'doc1',
+          params: { dataset_id: 'ds1', document_id: 'doc1' },
         })
       })
     })
@@ -157,8 +161,7 @@ describe('EmbeddingDetail', () => {
 
       await waitFor(() => {
         expect(mockPauseDocIndexing).toHaveBeenCalledWith({
-          datasetId: 'ds1',
-          documentId: 'doc1',
+          params: { dataset_id: 'ds1', document_id: 'doc1' },
         })
       })
     })
@@ -178,8 +181,7 @@ describe('EmbeddingDetail', () => {
 
       await waitFor(() => {
         expect(mockResumeDocIndexing).toHaveBeenCalledWith({
-          datasetId: 'ds1',
-          documentId: 'doc1',
+          params: { dataset_id: 'ds1', document_id: 'doc1' },
         })
       })
     })
@@ -203,7 +205,9 @@ describe('EmbeddingDetail', () => {
     expect(detailUpdate).not.toHaveBeenCalled()
     act(() =>
       queryClient.setQueryData(
-        ['embedding', 'indexing-status', 'ds1', 'doc1'],
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get.queryKey({
+          input: { params: { dataset_id: 'ds1', document_id: 'doc1' } },
+        }),
         mockIndexingStatus({ indexing_status: 'completed' }),
       ),
     )

@@ -118,7 +118,7 @@ export function AgentMonitoringChart({
           aria-labelledby={titleId}
           className="w-full border-collapse system-sm-regular"
         >
-          <thead>
+          <thead className="font-bold">
             <tr>
               <th scope="col">{t(($) => $['agentDetail.monitoring.table.date'])}</th>
               <th scope="col">{t(($) => $['agentDetail.monitoring.table.value'])}</th>
@@ -130,7 +130,7 @@ export function AgentMonitoringChart({
           <tbody>
             {rows.map((row) => (
               <tr key={row.date}>
-                <th scope="row">
+                <th scope="row" className="font-bold">
                   <time dateTime={row.date}>
                     {formatToLocalTime(dayjs(row.date), locale, 'MMM D, YYYY')}
                   </time>

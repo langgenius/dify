@@ -43,7 +43,13 @@ export function ToolTrigger({
     >
       {value?.provider_name && provider && (
         <div className="shrink-0 rounded-lg border border-components-panel-border bg-components-panel-bg p-px">
-          <BlockIcon className="size-4!" type={BlockEnum.Tool} toolIcon={provider.icon} />
+          <BlockIcon
+            className="size-4!"
+            type={BlockEnum.Tool}
+            toolIcon={provider.icon}
+            toolIconDark={provider.icon_dark}
+            toolProviderType={provider.type}
+          />
         </div>
       )}
       {value?.tool_name && (

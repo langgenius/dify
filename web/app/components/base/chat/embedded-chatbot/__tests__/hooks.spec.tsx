@@ -792,8 +792,8 @@ describe('useEmbeddedChatbot', () => {
     it('handleNewConversation sets clearChatList to true for webApp', async () => {
       const { result } = await renderWithClient(() => useEmbeddedChatbot(AppSourceType.webApp))
 
-      await act(async () => {
-        await result.current.handleNewConversation()
+      act(() => {
+        result.current.handleNewConversation()
       })
 
       expect(result.current.clearChatList).toBe(true)
@@ -857,8 +857,8 @@ describe('useEmbeddedChatbot', () => {
         (client) => seedTryApp(client, 'app-try-1'),
       )
 
-      await act(async () => {
-        await result.current.handleNewConversation()
+      act(() => {
+        result.current.handleNewConversation()
       })
 
       expect(result.current.clearChatList).toBe(true)
