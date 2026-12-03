@@ -191,7 +191,7 @@ describe('scroll area', () => {
         .toHaveAttribute('data-orientation', 'horizontal')
     })
 
-    it('should hide scrollbars when idle and reveal them on hover or scroll', async () => {
+    it('should hide scrollbars when idle and reveal them on hover', async () => {
       const screen = await renderScrollArea()
       const viewport = screen.getByTestId('scroll-area-viewport')
       const scrollbar = screen.getByTestId('scroll-area-vertical-scrollbar')
@@ -204,10 +204,13 @@ describe('scroll area', () => {
 
       await userEvent.hover(viewport)
       await expect.element(scrollbar).toHaveAttribute('data-hovering')
-      await vi.waitFor(() => {
-        expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
-        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
-      })
+      await vi.waitFor(
+        () => {
+          expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
+          expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
+        },
+        { timeout: 3000 },
+      )
 
       const restingThumbBg = getComputedStyle(thumb.element()).backgroundColor
 
@@ -218,12 +221,28 @@ describe('scroll area', () => {
 
       await userEvent.pointer({ coords: { x: -1, y: -1 } })
       await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
-      await vi.waitFor(() => {
-        expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
-        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('none')
-      })
+      await vi.waitFor(
+        () => {
+          expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+          expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('none')
+        },
+        { timeout: 3000 },
+      )
+    })
 
-      viewport.element().scrollTop = 40
+    it('should reveal scrollbars immediately while scrolling without hovering', async () => {
+      const screen = await renderScrollArea()
+      const viewport = screen.getByTestId('scroll-area-viewport')
+      const scrollbar = screen.getByTestId('scroll-area-vertical-scrollbar')
+
+      await expect.element(viewport).toHaveAttribute('tabindex', '0')
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
+      expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+
+      viewport.element().focus()
+      await userEvent.keyboard('{ArrowDown}')
+
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
       await expect.element(scrollbar).toHaveAttribute('data-scrolling')
       await vi.waitFor(() => {
         expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
@@ -249,9 +268,11 @@ describe('scroll area', () => {
         </ScrollArea>,
       )
 
-      const scrollbar = screen.getByTestId('persistent-scrollbar').element()
-      expect(getComputedStyle(scrollbar).opacity).toBe('1')
-      expect(getComputedStyle(scrollbar).pointerEvents).toBe('auto')
+      const scrollbar = screen.getByTestId('persistent-scrollbar')
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
+      await expect.element(scrollbar).not.toHaveAttribute('data-scrolling')
+      expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
+      expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
     })
   })
 

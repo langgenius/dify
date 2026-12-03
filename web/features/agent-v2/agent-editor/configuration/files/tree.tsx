@@ -210,7 +210,10 @@ export function AgentFileTree({
           className="max-h-[inherit]"
           role={treeLabel || treeLabelledBy ? 'region' : undefined}
         >
-          <ScrollAreaContent style={{ minWidth: 0 }} className="w-full max-w-full">
+          <ScrollAreaContent
+            style={{ minWidth: 0 }}
+            className="w-full max-w-full data-has-overflow-y:pe-3"
+          >
             <FileTree id={id} className={cn('w-full max-w-full min-w-0 p-0', rootClassName)}>
               <FileTreeList className={cn('w-full max-w-full min-w-0', listClassName)}>
                 <AgentFileTreeRows
