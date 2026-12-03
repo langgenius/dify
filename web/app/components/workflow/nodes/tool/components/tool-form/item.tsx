@@ -6,6 +6,7 @@ import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/ty
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useId } from 'react'
+import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { SchemaDialog } from '@/app/components/plugins/plugin-detail-panel/tool-selector/components/schema-dialog'
@@ -28,15 +29,9 @@ const renderDescriptionWithLinks = (description: string): ReactNode => {
     if (start > currentIndex) parts.push(description.slice(currentIndex, start))
 
     parts.push(
-      <a
-        key={`${url}-${start}`}
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-text-accent hover:underline"
-      >
+      <TextLink key={`${url}-${start}`} href={url} target="_blank">
         {url}
-      </a>,
+      </TextLink>,
     )
 
     currentIndex = start + url.length

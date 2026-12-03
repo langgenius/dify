@@ -7,8 +7,8 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import Countdown from '@/app/components/signin/countdown'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useAccountDeleteStore, useSendDeleteAccountEmail } from '../state'
 
@@ -57,9 +57,9 @@ export default function VerifyEmail(props: DeleteAccountProps) {
         </div>
         <div className="pt-1 pb-2 body-md-regular text-text-secondary">
           {t(($) => $['account.deletePrivacyLinkTip'], { ns: 'accountSettings' })}
-          <Link href="https://dify.ai/privacy" className="text-text-accent">
+          <TextLink href="https://dify.ai/privacy">
             {t(($) => $['account.deletePrivacyLink'], { ns: 'accountSettings' })}
-          </Link>
+          </TextLink>
         </div>
         <Field name="verificationCode" className="mt-3">
           <FieldLabel className="system-sm-semibold">

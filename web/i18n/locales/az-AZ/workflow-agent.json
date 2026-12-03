@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Etibarlı ədəd daxil edin.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "JSON obyekti daxil edin.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Standart dəyər",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Elan edilmiş tipə uyğun standart dəyər daxil edin.",
   "nodes.agent.outputVars.delete": "{{name}} adlı çıxışı sil",
   "nodes.agent.outputVars.descriptionLabel": "Təsvir",
   "nodes.agent.outputVars.descriptionPlaceholder": "Təsvir əlavə et",

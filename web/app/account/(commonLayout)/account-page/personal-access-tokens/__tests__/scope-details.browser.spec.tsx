@@ -45,26 +45,7 @@ const builtIn: PersonalAccessTokenResourceResponse = {
   app_deployments: [production, staging],
 }
 
-it.each([
-  {
-    name: 'only Built-in is granted',
-    resources: [builtIn],
-    hasBuiltIn: true,
-    hasProduction: false,
-  },
-  {
-    name: 'only Production is granted',
-    resources: [production],
-    hasBuiltIn: false,
-    hasProduction: true,
-  },
-  {
-    name: 'Built-in and Production are granted',
-    resources: [builtIn, production],
-    hasBuiltIn: true,
-    hasProduction: true,
-  },
-])('shows only the saved grants when $name', async ({ resources, hasBuiltIn, hasProduction }) => {
+async function renderScopeDetailsTable(resources: PersonalAccessTokenResourceResponse[]) {
   const detail: PersonalAccessTokenDetailResponse = {
     token: {
       id: '019a0000-0000-7000-8000-000000000001',
@@ -102,20 +83,38 @@ it.each([
   )
   const table = screen.getByRole('dialog', { name: 'Access scope' }).getByRole('table')
   await expect.element(table).toBeVisible()
-  const builtInCell = table.getByRole('cell', { name: 'Acme · Built-in', exact: true })
-  const productionCell = table.getByRole('cell', { name: 'Acme · Production', exact: true })
-  if (hasBuiltIn) await expect.element(builtInCell).toBeVisible()
-  else await expect.element(builtInCell).not.toBeInTheDocument()
-  if (hasProduction) {
-    await expect.element(productionCell).toBeVisible()
-    await expect.element(table.getByText(production.display_name, { exact: true })).toBeVisible()
-  } else {
-    await expect.element(productionCell).not.toBeInTheDocument()
-    await expect
-      .element(table.getByText(production.display_name, { exact: true }))
-      .not.toBeInTheDocument()
-  }
   await expect.element(table.getByText(/Staging/)).not.toBeInTheDocument()
+  return {
+    builtInCell: table.getByRole('cell', { name: 'Acme · Built-in', exact: true }),
+    productionCell: table.getByRole('cell', { name: 'Acme · Production', exact: true }),
+    productionName: table.getByText(production.display_name, { exact: true }),
+  }
+}
+
+it('shows only the saved grants when only Built-in is granted', async () => {
+  const { builtInCell, productionCell, productionName } = await renderScopeDetailsTable([builtIn])
+  await expect.element(builtInCell).toBeVisible()
+  await expect.element(productionCell).not.toBeInTheDocument()
+  await expect.element(productionName).not.toBeInTheDocument()
+})
+
+it('shows only the saved grants when only Production is granted', async () => {
+  const { builtInCell, productionCell, productionName } = await renderScopeDetailsTable([
+    production,
+  ])
+  await expect.element(builtInCell).not.toBeInTheDocument()
+  await expect.element(productionCell).toBeVisible()
+  await expect.element(productionName).toBeVisible()
+})
+
+it('shows only the saved grants when Built-in and Production are granted', async () => {
+  const { builtInCell, productionCell, productionName } = await renderScopeDetailsTable([
+    builtIn,
+    production,
+  ])
+  await expect.element(builtInCell).toBeVisible()
+  await expect.element(productionCell).toBeVisible()
+  await expect.element(productionName).toBeVisible()
 })
 
 it('opens saved expired access with workspace roles and unavailable items without offering a secret', async () => {

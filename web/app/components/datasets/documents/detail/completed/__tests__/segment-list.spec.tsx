@@ -100,6 +100,13 @@ it('clears a search with no matching chunks', async () => {
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })
 
+it('waits for the next search instead of showing an empty previous result', () => {
+  render(<SegmentList {...props} items={[]} isPlaceholderData />)
+  expect(
+    screen.queryByRole('button', { name: 'datasetDocuments.segment.clearFilter' }),
+  ).not.toBeInTheDocument()
+})
+
 it('withholds stale chunk actions while loading', () => {
   render(<SegmentList {...props} isLoading />)
   expect(screen.queryByText('Chunk content')).not.toBeInTheDocument()

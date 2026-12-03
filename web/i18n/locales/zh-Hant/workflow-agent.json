@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "請輸入有效數字。",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "請輸入 JSON 物件。",
   "nodes.agent.outputVars.defaultValuePlaceholder": "預設值",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "請輸入符合宣告類型的預設值。",
   "nodes.agent.outputVars.delete": "刪除 {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "描述",
   "nodes.agent.outputVars.descriptionPlaceholder": "新增描述",

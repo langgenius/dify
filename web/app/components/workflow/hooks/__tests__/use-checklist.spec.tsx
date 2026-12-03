@@ -1,4 +1,7 @@
-import type { AgentSoulDifyToolConfig } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AgentSoulDifyToolConfig,
+  DeclaredOutputConfig,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import type {
   BatchGetContactOptionsResponse,
@@ -14,6 +17,7 @@ import type { ToolNodeType } from '../../nodes/tool/types'
 import type { CommonNodeType, Edge, Node } from '../../types'
 import type { ChecklistItem } from '../use-checklist'
 import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
+import { ORPCError } from '@orpc/client'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { createRef, useImperativeHandle, useState } from 'react'
 import ReactFlow, { ReactFlowProvider, useNodes, useNodesState, useReactFlow } from 'reactflow'
@@ -69,6 +73,7 @@ import { updateEdgeHoverState } from '../use-edges-interactions.helpers'
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
 const resolveContacts = vi.hoisted(() => vi.fn<() => Promise<BatchGetContactOptionsResponse>>())
 const resolveFeatures = vi.hoisted(() => vi.fn<() => Promise<GetFeaturesResponse>>())
+const getExternalAgentDetail = vi.hoisted(() => vi.fn<() => never>())
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -77,6 +82,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': resolveFeatures,
+      'externalAgents.byAgentId.get': getExternalAgentDetail,
       'workspaces.current.humanInput.v2.contactOptions.batch.get': resolveContacts,
     }),
   }
@@ -213,6 +219,7 @@ function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions
 
 beforeEach(() => {
   mockHitlIm.enabled = true
+  getExternalAgentDetail.mockReset()
   resolveContacts.mockReset().mockResolvedValue({ data: [] })
   resolveFeatures.mockReset().mockRejectedValue(new Error('Unexpected features request'))
   resetFixtureCounters()
@@ -243,9 +250,11 @@ function createCodeNode() {
 
 function buildExternalAgentTaskGraph({
   agent = createExternalAgentAsset(),
+  declaredOutputs,
   outputType,
 }: {
   agent?: ReturnType<typeof createExternalAgentAsset>
+  declaredOutputs?: DeclaredOutputConfig[]
   outputType?: VarType
 } = {}) {
   const startNode = createInputNode()
@@ -268,6 +277,7 @@ function buildExternalAgentTaskGraph({
       title: agent.name,
       desc: '',
       ...createExternalAgentWorkflowPreviewData(agent),
+      ...(declaredOutputs && { agent_declared_outputs: declaredOutputs }),
       agent_binding: {
         binding_type: 'roster_agent',
         agent_id: agent.id,
@@ -766,6 +776,23 @@ describe('useChecklist', () => {
     expect(warning!.errorMessages).toContain(
       'workflow.errorMsg.fieldRequired:{"field":"workflow.errorMsg.fields.model"}',
     )
+  })
+
+  it('reports a default with the wrong item type on an existing External Agent output', () => {
+    const { nodes, edges } = buildExternalAgentTaskGraph({
+      outputType: VarType.string,
+      declaredOutputs: [
+        {
+          name: 'scores',
+          type: 'array',
+          array_item: { type: 'number' },
+          failure_strategy: { on_failure: 'default_value', default_value: ['x'] },
+        },
+      ],
+    })
+    const { result } = renderChecklist(nodes, edges)
+    const warning = result.current.find((item) => item.id === 'external-agent')
+    expect(warning?.errorMessages).toContain('agentRoster.external.workflow.outputUnsupported')
   })
 
   it('updates external agent task warnings when the agent or upstream outputs change', async () => {
@@ -1478,6 +1505,39 @@ describe('useWorkflowRunValidation', () => {
     ).toBeVisible()
   })
 
+  it.each([
+    { status: 404, message: 'unconnected' },
+    { status: 403, message: 'detailUnavailable' },
+  ])(
+    'shows $message in the Checklist and blocks publication after an Agent detail $status',
+    async ({ status, message }) => {
+      getExternalAgentDetail.mockImplementation(() => {
+        throw new ORPCError('HTTP_ERROR', { status })
+      })
+      const graph = buildExternalAgentTaskGraph({
+        agent: createExternalAgentAsset({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }),
+        outputType: VarType.string,
+      })
+      const { wrapper } = createChecklistWrapper(graph)
+      const { result } = renderHook(
+        () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+        { wrapper },
+      )
+
+      const warning = `agentRoster.external.workflow.${message}`
+      await waitFor(() =>
+        expect(result.current.run.warningNodes).toContainEqual(
+          expect.objectContaining({ id: 'external-agent', errorMessages: [warning] }),
+        ),
+      )
+      await act(async () => {
+        expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
+      })
+      const node = graph.nodes.find((node) => node.id === 'external-agent')!
+      expect(await screen.findByText(`[${node.data.title}] ${warning}`)).toBeVisible()
+    },
+  )
+
   it('blocks a run with disconnected nodes and explains why', async () => {
     const { nodes } = buildConnectedGraph()
     const { wrapper } = createChecklistWrapper({ nodes, edges: [] })
@@ -1504,12 +1564,22 @@ describe('useWorkflowRunValidation', () => {
 
 describe('HITL release gate in workflow validation', () => {
   it.each([
-    { version: '1', enabled: false, allowed: true },
-    { version: '2', enabled: false, allowed: false },
-    { version: '2', enabled: true, allowed: true },
+    { version: '1', enabled: false, allowed: true, expectedWarningNodes: [] },
+    {
+      version: '2',
+      enabled: false,
+      allowed: false,
+      expectedWarningNodes: [
+        expect.objectContaining({
+          id: 'review',
+          errorMessages: ['workflow.nodes.humanInputV2.disabled'],
+        }),
+      ],
+    },
+    { version: '2', enabled: true, allowed: true, expectedWarningNodes: [] },
   ])(
     'validates V$version with enabled=$enabled before running and publishing',
-    async ({ version, enabled, allowed }) => {
+    async ({ version, enabled, allowed, expectedWarningNodes }) => {
       mockHitlIm.enabled = enabled
       const start = createInputNode()
       const humanInput = createNode({
@@ -1545,14 +1615,7 @@ describe('HITL release gate in workflow validation', () => {
       )
 
       expect(result.current.run.hasValidationErrors).toBe(!allowed)
-      if (!allowed) {
-        expect(result.current.run.warningNodes).toEqual([
-          expect.objectContaining({
-            id: 'review',
-            errorMessages: ['workflow.nodes.humanInputV2.disabled'],
-          }),
-        ])
-      }
+      expect(result.current.run.warningNodes).toEqual(expectedWarningNodes)
       act(() => {
         expect(result.current.run.validateBeforeRun()).toBe(allowed)
       })

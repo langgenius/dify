@@ -141,6 +141,7 @@ function ChildOutputFrame({ children, depth }: { children: ReactNode; depth: num
 export function AgentOutputVariables({
   outputs,
   onChange,
+  isOutputDefaultValid,
   collapsed,
   onCollapse,
   disabled,
@@ -181,33 +182,22 @@ export function AgentOutputVariables({
     )
   }
   function handleConfirm(output: DeclaredOutputConfig, state: EditingState) {
-    if (typeof state.outputIndex === 'number' && state.parentPath) {
-      const parent = outputs[state.outputIndex]
+    const { outputIndex, parentPath, childPath } = state
+    if (outputIndex == null) {
+      onChange([...outputs, output])
+    } else {
+      const parent = outputs[outputIndex]
       if (!parent) return
 
-      const childOutput = toDeclaredOutputChild(output)
-      onChange(
-        outputs.map((item, outputIndex) =>
-          outputIndex === state.outputIndex
-            ? insertOutputChildAtPath(item, state.parentPath!, childOutput)
-            : item,
-        ),
-      )
-    } else if (typeof state.outputIndex === 'number' && state.childPath) {
-      const childOutput = toDeclaredOutputChild(output)
-      onChange(
-        outputs.map((item, outputIndex) =>
-          outputIndex === state.outputIndex
-            ? updateOutputChildAtPath(item, state.childPath!, childOutput)
-            : item,
-        ),
-      )
-    } else if (typeof state.outputIndex === 'number') {
-      onChange(
-        outputs.map((item, outputIndex) => (outputIndex === state.outputIndex ? output : item)),
-      )
-    } else {
-      onChange([...outputs, output])
+      let nextOutput = output
+      if (parentPath)
+        nextOutput = insertOutputChildAtPath(parent, parentPath, toDeclaredOutputChild(output))
+      else if (childPath)
+        nextOutput = updateOutputChildAtPath(parent, childPath, toDeclaredOutputChild(output))
+
+      if ((parentPath || childPath) && isOutputDefaultValid?.(nextOutput) === false) return false
+
+      onChange(outputs.map((item, index) => (index === outputIndex ? nextOutput : item)))
     }
     setEditingState(null)
   }
@@ -238,6 +228,10 @@ export function AgentOutputVariables({
                     allowDefaultValue={false}
                     editingIndex={childIndex}
                     existingOutputs={getOutputChildrenAtPath(output, parentPath)}
+                    parentOutput={{
+                      name: output.name,
+                      onEdit: () => handleEditOutput(outputIndex),
+                    }}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
                     onConfirm={handleConfirm}
@@ -265,6 +259,10 @@ export function AgentOutputVariables({
                     <OutputEditCard
                       allowDefaultValue={false}
                       existingOutputs={nestedChildren}
+                      parentOutput={{
+                        name: output.name,
+                        onEdit: () => handleEditOutput(outputIndex),
+                      }}
                       state={editingState}
                       onCancel={() => setEditingState(null)}
                       onConfirm={handleConfirm}
@@ -298,6 +296,7 @@ export function AgentOutputVariables({
                     key={`${output.name}-editing`}
                     editingIndex={index}
                     existingOutputs={outputs}
+                    isOutputDefaultValid={isOutputDefaultValid}
                     reservedNames={reservedOutputNames}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
@@ -324,6 +323,7 @@ export function AgentOutputVariables({
                       <OutputEditCard
                         allowDefaultValue={false}
                         existingOutputs={children}
+                        parentOutput={{ name: output.name, onEdit: () => handleEditOutput(index) }}
                         state={editingState}
                         onCancel={() => setEditingState(null)}
                         onConfirm={handleConfirm}
@@ -339,6 +339,7 @@ export function AgentOutputVariables({
           {editingState && editingState.outputIndex == null ? (
             <OutputEditCard
               existingOutputs={outputs}
+              isOutputDefaultValid={isOutputDefaultValid}
               reservedNames={reservedOutputNames}
               state={editingState}
               onCancel={() => setEditingState(null)}

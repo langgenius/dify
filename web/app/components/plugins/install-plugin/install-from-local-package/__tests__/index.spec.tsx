@@ -220,48 +220,48 @@ it('skips reinstalling an identical package', async () => {
   expect(uninstall).not.toHaveBeenCalled()
 })
 
-it.each([TaskStatus.success, TaskStatus.failed])(
-  'shows the asynchronous task result: %s',
-  async (status) => {
-    const user = userEvent.setup()
-    const task = createDeferred<{
-      task: { plugins: { plugin_unique_identifier: string; status: TaskStatus; message: string }[] }
-    }>()
-    install.mockResolvedValue({ all_installed: false, task_id: 'install-task' })
-    pollTask.mockReturnValue(task.promise)
-    const { queryClient } = renderInstaller()
-    await startInstall(user)
-    await waitFor(() =>
-      expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'install-task' } }),
-    )
-    expect(
-      queryClient.getQueryData(
-        startedTaskIconOptions('install-task', uploadedPackage.unique_identifier).queryKey,
-      ),
-    ).toMatchObject({ category: manifest.category, icon: expect.stringContaining('test-icon.png') })
-    expect(screen.getByRole('button', { name: 'plugin.installModal.installing' })).toBeDisabled()
-    task.resolve({
-      task: {
-        plugins: [
-          {
-            plugin_unique_identifier: 'test/local:1.0.0',
-            status,
-            message: 'Dependency unavailable',
-          },
-        ],
-      },
-    })
-    await screen.findByRole('dialog', {
-      name:
-        status === TaskStatus.success
-          ? 'plugin.installModal.installedSuccessfully'
-          : 'plugin.installModal.installFailed',
-    })
-    if (status === TaskStatus.failed)
-      expect(screen.getByText('Dependency unavailable')).toBeInTheDocument()
-    expect(refresh).not.toHaveBeenCalled()
-  },
-)
+const runAsyncTask = async (status: TaskStatus, dialogName: string) => {
+  const user = userEvent.setup()
+  const task = createDeferred<{
+    task: { plugins: { plugin_unique_identifier: string; status: TaskStatus; message: string }[] }
+  }>()
+  install.mockResolvedValue({ all_installed: false, task_id: 'install-task' })
+  pollTask.mockReturnValue(task.promise)
+  const { queryClient } = renderInstaller()
+  await startInstall(user)
+  await waitFor(() =>
+    expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'install-task' } }),
+  )
+  expect(
+    queryClient.getQueryData(
+      startedTaskIconOptions('install-task', uploadedPackage.unique_identifier).queryKey,
+    ),
+  ).toMatchObject({ category: manifest.category, icon: expect.stringContaining('test-icon.png') })
+  expect(screen.getByRole('button', { name: 'plugin.installModal.installing' })).toBeDisabled()
+  task.resolve({
+    task: {
+      plugins: [
+        {
+          plugin_unique_identifier: 'test/local:1.0.0',
+          status,
+          message: 'Dependency unavailable',
+        },
+      ],
+    },
+  })
+  await screen.findByRole('dialog', { name: dialogName })
+}
+
+it('shows the asynchronous task success result', async () => {
+  await runAsyncTask(TaskStatus.success, 'plugin.installModal.installedSuccessfully')
+  expect(refresh).not.toHaveBeenCalled()
+})
+
+it('shows the asynchronous task failure result', async () => {
+  await runAsyncTask(TaskStatus.failed, 'plugin.installModal.installFailed')
+  expect(screen.getByText('Dependency unavailable')).toBeInTheDocument()
+  expect(refresh).not.toHaveBeenCalled()
+})
 
 it('shows a generic installation failure when the install request rejects', async () => {
   const user = userEvent.setup()
@@ -298,23 +298,32 @@ it('uploads a bundle and installs its returned package dependency', async () => 
   ).toBeInTheDocument()
 })
 
+const renderWithMinimumVersion = async (
+  currentVersion: string | null,
+  minimum: string | undefined,
+) => {
+  upload.mockResolvedValue({
+    ...uploadedPackage,
+    manifest: { ...manifest, meta: { version: '1.0.0', minimum_dify_version: minimum } },
+  })
+  renderInstaller(file, { accountProfileMeta: { currentVersion } })
+  await screen.findByText('plugin.installModal.readyToInstall')
+  await waitFor(() => expect(installButton()).toBeEnabled())
+}
+
+it('warns about an incompatible minimum Dify version without blocking installation', async () => {
+  await renderWithMinimumVersion('1.0.0', '2.0.0')
+  expect(screen.getByText(/plugin.difyVersionNotCompatible/)).toHaveTextContent('2.0.0')
+})
+
 it.each([
-  { currentVersion: '1.0.0', minimum: '0.8.0', warns: false },
-  { currentVersion: '1.0.0', minimum: '2.0.0', warns: true },
-  { currentVersion: '1.0.0', minimum: undefined, warns: false },
-  { currentVersion: null, minimum: '2.0.0', warns: false },
+  { currentVersion: '1.0.0', minimum: '0.8.0' },
+  { currentVersion: '1.0.0', minimum: undefined },
+  { currentVersion: null, minimum: '2.0.0' },
 ])(
-  'warns about compatibility for Dify $currentVersion and minimum $minimum without blocking installation',
-  async ({ currentVersion, minimum, warns }) => {
-    upload.mockResolvedValue({
-      ...uploadedPackage,
-      manifest: { ...manifest, meta: { version: '1.0.0', minimum_dify_version: minimum } },
-    })
-    renderInstaller(file, { accountProfileMeta: { currentVersion } })
-    await screen.findByText('plugin.installModal.readyToInstall')
-    await waitFor(() => expect(installButton()).toBeEnabled())
-    if (warns)
-      expect(screen.getByText(/plugin.difyVersionNotCompatible/)).toHaveTextContent('2.0.0')
-    else expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
+  'does not warn about compatibility for Dify $currentVersion and minimum $minimum',
+  async ({ currentVersion, minimum }) => {
+    await renderWithMinimumVersion(currentVersion, minimum)
+    expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
   },
 )

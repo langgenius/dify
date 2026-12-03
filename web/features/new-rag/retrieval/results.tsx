@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import MarkdownLink from '@/app/components/base/markdown-blocks/link'
 import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
+import { TextLink } from '@/app/components/base/text-link'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
@@ -370,17 +371,13 @@ function ResearchAnswerLink({
 
   const citationIndex = Number(citationMatch[1]) - 1
   return (
-    <a
-      {...props}
-      href={href}
+    <button
+      type="button"
       className="rounded-sm px-0.5 font-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-      onClick={(event) => {
-        event.preventDefault()
-        onCitationClick(citationIndex)
-      }}
+      onClick={() => onCitationClick(citationIndex)}
     >
       {children}
-    </a>
+    </button>
   )
 }
 
@@ -486,12 +483,9 @@ export function QualityActions({
             { ns: 'knowledgeRetrieval' },
           )}
         </span>
-        <Link
-          href={qualityHref}
-          className="rounded-md px-1 py-0.5 system-sm-semibold text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-        >
+        <TextLink render={<Link href={qualityHref} />} className="px-1 py-0.5 system-sm-semibold">
           {t(($) => $['retrievalTest.viewInQuality'], { ns: 'knowledgeRetrieval' })}
-        </Link>
+        </TextLink>
       </div>
     )
   }
@@ -518,7 +512,7 @@ export function QualityActions({
         </Menu>
       )}
       {!noResults && (
-        <Button loading={pending} variant="secondary" onClick={() => void onGolden()}>
+        <Button loading={pending} variant="secondary" onClick={onGolden}>
           <span aria-hidden className="i-ri-thumb-up-line size-4" />
           {t(($) => $['retrievalTest.keepGoldenQuestion'], { ns: 'knowledgeRetrieval' })}
         </Button>

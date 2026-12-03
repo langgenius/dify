@@ -109,7 +109,9 @@ describe('ResultPanel', () => {
       screen.getAllByText('agentRoster.external.overview.testRun.tokens:{"value":"40619"}'),
     ).toHaveLength(2)
     expect(
-      screen.getByRole('link', { name: 'workflowDebug.debug.variableInspect.export' }),
+      screen.getByRole('link', {
+        name: 'workflowDebug.debug.variableInspect.export common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/output.json')
   })
 

@@ -1,5 +1,5 @@
 import { render } from 'vitest-browser-react'
-import { ProgressCircle } from '../index'
+import { Progress, ProgressCircle, ProgressIndicator, ProgressTrack } from '../index'
 
 describe('ProgressCircle', () => {
   it('exposes progressbar semantics through Base UI Progress', async () => {
@@ -32,5 +32,29 @@ describe('ProgressCircle', () => {
     await expect.element(progress).toHaveAttribute('role', 'progressbar')
     await expect.element(progress).toHaveAttribute('data-indeterminate')
     await expect.element(progress).not.toHaveAttribute('aria-valuenow')
+  })
+})
+
+describe('Progress bar', () => {
+  it('draws the indicator only while the value is known', async () => {
+    const screen = await render(
+      <Progress value={42} aria-label="Exporting">
+        <ProgressTrack>
+          <ProgressIndicator data-testid="indicator" />
+        </ProgressTrack>
+      </Progress>,
+    )
+
+    await expect.element(screen.getByTestId('indicator')).toBeVisible()
+
+    await screen.rerender(
+      <Progress value={null} aria-label="Exporting">
+        <ProgressTrack>
+          <ProgressIndicator data-testid="indicator" />
+        </ProgressTrack>
+      </Progress>,
+    )
+
+    await expect.element(screen.getByTestId('indicator')).not.toBeVisible()
   })
 })

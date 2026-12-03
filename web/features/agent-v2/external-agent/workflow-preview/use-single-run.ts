@@ -4,6 +4,7 @@ import type { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node
 import type { CommonNodeType } from '@/app/components/workflow/types'
 import type { NodeTracing } from '@/types/workflow'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useStoreApi } from 'reactflow'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { getExternalAgentInvocationId } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
@@ -53,6 +54,16 @@ export function useExternalAgentSingleRun({
   handleNodeDataUpdate: ReturnType<typeof useNodeDataUpdate>['handleNodeDataUpdate']
 }) {
   const scope = getExternalAgentSingleRunScope(resource, id, data)
+  const flowStore = useStoreApi()
+  const getCurrentScope = useCallback(
+    () =>
+      getExternalAgentSingleRunScope(
+        resource,
+        id,
+        flowStore.getState().nodeInternals.get(id)?.data,
+      ),
+    [resource, id, flowStore],
+  )
   const runningStatus = data._singleRunningStatus
   const [result, setResult] = useState<{ scope?: string; data: NodeTracing | null }>({
     data: null,
@@ -63,8 +74,9 @@ export function useExternalAgentSingleRun({
     scopeRef.current = scope
     return () => {
       scopeRef.current = undefined
+      if (scope && getCurrentScope() !== scope) setInspectRunning(id, false)
     }
-  }, [scope])
+  }, [scope, getCurrentScope, id, setInspectRunning])
 
   const setRunResult = useCallback<Dispatch<SetStateAction<NodeTracing | null>>>(
     (next) => {
@@ -78,25 +90,20 @@ export function useExternalAgentSingleRun({
   )
 
   const acceptResult = async (result: NodeTracing) => {
-    if (isPausedRef.current) return
+    if (isPausedRef.current || getCurrentScope() !== scope) return
+    setRunResult(result)
     const request = requestRef.current
     const isExternalResult = Boolean(getExternalAgentInvocationId(result))
-    if (isExternalResult && isPending(result.status)) {
-      setRunResult(result)
-      return
-    }
+    if (isExternalResult && isPending(result.status)) return
 
     if (isExternalResult && request) request.active = false
-    if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded && !isExternalResult) {
-      setRunResult(result)
+    if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded && !isExternalResult)
       return
-    }
 
     await refreshInspectVars(
       result,
-      isExternalResult
-        ? () => scopeRef.current === scope && requestRef.current === request
-        : undefined,
+      () =>
+        scopeRef.current === scope && getCurrentScope() === scope && requestRef.current === request,
     )
   }
 
@@ -104,6 +111,7 @@ export function useExternalAgentSingleRun({
     if (
       !scope ||
       scopeRef.current !== scope ||
+      getCurrentScope() !== scope ||
       (requestRef.current?.scope === scope && requestRef.current.active) ||
       isPending(runningStatus)
     )
@@ -111,7 +119,8 @@ export function useExternalAgentSingleRun({
 
     const request = { scope, active: true }
     requestRef.current = request
-    const isCurrent = () => scopeRef.current === scope && requestRef.current === request
+    const isCurrent = () =>
+      scopeRef.current === scope && getCurrentScope() === scope && requestRef.current === request
     setRunResult(null)
     setInspectRunning(id, true)
     handleNodeDataUpdate({

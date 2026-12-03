@@ -249,7 +249,7 @@ function ExternalContactForm({
             validate={(value) =>
               typeof value !== 'string' || !value.trim()
                 ? t(($) => $['external.validation.name_required'])
-                : [...value.trim()].length > maxContactNameLength
+                : Array.from(value.trim()).length > maxContactNameLength
                   ? t(($) => $['external.validation.name_too_long'], {
                       maxLength: maxContactNameLength,
                     })
