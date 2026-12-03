@@ -23,6 +23,8 @@ function inlineText(markdown: string) {
   return markdown
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1')
+    .replace(/\[([^\]]+)\]/g, '$1')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\\([\\`*_|[\]()#>])/g, '$1')
     .replace(/[`*]|\b_|_\b/g, '')

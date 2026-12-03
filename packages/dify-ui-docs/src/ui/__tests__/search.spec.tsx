@@ -94,10 +94,11 @@ describe('SearchDialog', () => {
   it('opens from the trigger, the modifier shortcut and the slash key', async () => {
     const { screen } = await renderShell()
     const trigger = screen.getByRole('button', { name: 'Search docs' })
+    const triggerElement = trigger.element()
 
     await userEvent.click(trigger)
     await expect.element(input()).toHaveFocus()
-    await expect.element(trigger).toHaveAttribute('data-popup-open')
+    expect(triggerElement).toHaveAttribute('data-popup-open')
     await userEvent.keyboard('{Escape}')
     await expect.element(input()).not.toBeInTheDocument()
     await expect.element(trigger).toHaveFocus()
@@ -122,7 +123,7 @@ describe('SearchDialog', () => {
       .toHaveAttribute('data-highlighted')
 
     const results = await axe.run(page.getByRole('dialog').element())
-    expect(results.violations).toEqual([])
+    expect(results.violations.map((violation) => violation.id)).toEqual([])
   })
 
   it('searches, moves the highlight with arrows and opens the result on Enter', async () => {
@@ -133,7 +134,7 @@ describe('SearchDialog', () => {
     const dialogOption = page.getByRole('option', { name: /^Dialog/ })
     await expect.element(dialogOption).toHaveAttribute('data-highlighted')
     await expect.element(page.getByRole('group', { name: /Dialog/ })).toBeVisible()
-    await expect.element(page.getByText('1 result', { exact: true })).toBeInTheDocument()
+    await expect.element(page.getByText('2 results', { exact: true })).toBeInTheDocument()
 
     await userEvent.clear(input())
     await userEvent.keyboard('body')
@@ -162,7 +163,7 @@ describe('SearchDialog', () => {
     await expect.element(page.getByText('No results for “zzqxv”').first()).toBeVisible()
     await expect.element(page.getByRole('option', { name: 'Overview' })).toBeVisible()
     const results = await axe.run(page.getByRole('dialog').element())
-    expect(results.violations).toEqual([])
+    expect(results.violations.map((violation) => violation.id)).toEqual([])
 
     await userEvent.keyboard('{Escape}')
     await expect.element(input()).not.toBeInTheDocument()

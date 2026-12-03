@@ -234,11 +234,11 @@ function SearchPanel({ inputRef, onNavigate }: SearchPanelProps) {
           </Autocomplete.Clear>
         )}
         <DialogClose
-          aria-label="Close search"
-          className={`flex h-6 shrink-0 items-center rounded-md px-1.5 system-xs-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary active:bg-state-base-active max-sm:h-8 max-sm:px-2 max-sm:system-sm-medium max-sm:text-text-accent ${insetFocusRingClassName}`}
+          className={`flex h-6 shrink-0 items-center rounded-md px-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary active:bg-state-base-active max-sm:h-8 max-sm:px-2 max-sm:system-md-medium max-sm:text-text-accent ${insetFocusRingClassName}`}
         >
           <span className="max-sm:hidden">
             <Kbd className="h-5 px-1.5">Esc</Kbd>
+            <span className="sr-only"> Close search</span>
           </span>
           <span className="sm:hidden">Cancel</span>
         </DialogClose>

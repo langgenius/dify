@@ -40,7 +40,6 @@ type SearchResultItemProps = {
 }
 
 function SearchResultItem({ item, query, onNavigate }: SearchResultItemProps) {
-  const code = item.kind === 'part' || item.kind === 'prop'
   return (
     <Autocomplete.Item
       value={item}
@@ -64,12 +63,7 @@ function SearchResultItem({ item, query, onNavigate }: SearchResultItemProps) {
         <span className={cn(kindIcon[item.kind], 'size-4')} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span
-          className={cn(
-            'flex min-w-0 items-center system-sm-medium text-text-primary',
-            code && 'font-mono',
-          )}
-        >
+        <span className="flex min-w-0 items-center system-sm-medium text-text-primary">
           {item.parents.map((parent) => (
             <React.Fragment key={parent}>
               <span className="shrink-0 text-text-tertiary">{parent}</span>
