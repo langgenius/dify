@@ -247,6 +247,77 @@ describe('useOneStepRun single-run input vars', () => {
     })
   })
 
+  it('ignores a late single-run response after the graph has already changed bindings', async () => {
+    const resource = {
+      kind: 'app',
+      appId: 'app-id',
+      mode: 'workflow',
+      collaborationEnabled: false,
+    } as const
+    const data: ExternalAgentWorkflowPreviewNodeData = {
+      type: BlockEnum.AgentV2,
+      title: 'External agent',
+      desc: '',
+      version: '2',
+      agent_node_kind: 'external_a2a',
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: 'agent-1',
+        binding_epoch: 'epoch-1',
+      },
+    }
+    const response = createDeferred<Awaited<ReturnType<typeof runExternal>>>()
+    runExternal.mockReset().mockReturnValueOnce(response.promise)
+    const { result } = renderHook(
+      () => ({
+        run: useOneStepRun({
+          id: 'external',
+          resource,
+          data,
+          defaultRunInputData: {},
+          isRunAfterSingleRun: true,
+          isPaused: false,
+        }),
+        flow: useReactFlow(),
+        ...useNodeDataUpdate(),
+      }),
+      { resource, nodes: [createNode({ id: 'external', data })] },
+    )
+
+    let pendingRun: Promise<unknown> | undefined
+    act(() => {
+      pendingRun = result.current.run.handleRun({})
+    })
+    expect(runExternal).toHaveBeenCalledOnce()
+    expect(result.current.flow.getNode('external')?.data._singleRunningStatus).toBe(
+      NodeRunningStatus.Running,
+    )
+
+    const newBinding = {
+      binding_type: 'roster_agent',
+      agent_id: 'agent-2',
+      binding_epoch: 'epoch-2',
+    }
+    await act(async () => {
+      result.current.handleNodeDataUpdate({
+        id: 'external',
+        data: { agent_binding: newBinding, _singleRunningStatus: undefined },
+      })
+      response.resolve({
+        id: 'execution-1',
+        status: 'paused',
+        process_data: { external_invocation_id: 'invocation-1' },
+      })
+      await pendingRun
+    })
+
+    const currentData = result.current.flow.getNode('external')?.data
+    expect(currentData).toMatchObject({ agent_binding: newBinding })
+    expect(currentData?._singleRunningStatus).toBeUndefined()
+    expect(currentData?._externalSingleRunExecutionId).toBeUndefined()
+    expect(result.current.run.runResult).toBeNull()
+  })
+
   it('uses value_type when the variable cannot be resolved from output vars', () => {
     const { result } = renderUseOneStepRun()
 

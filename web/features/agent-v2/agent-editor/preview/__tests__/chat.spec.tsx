@@ -6,6 +6,7 @@ import type { ComponentProps } from 'react'
 import type { AgentPreviewChatController } from '../chat-conversation'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
+import { notifyManager } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
@@ -394,6 +395,29 @@ describe('Agent conversation history', () => {
       query: 'Next question',
       parent_message_id: 'message-0',
     })
+  })
+
+  it('reports completion when continuing a loaded conversation with microtask query notifications', async () => {
+    // The browser query client batches notifications with queueMicrotask; tests keep the default.
+    notifyManager.setScheduler(queueMicrotask)
+    try {
+      messages.set('conversation-1', [createMessage()])
+      const onConversationComplete = vi.fn()
+      const user = userEvent.setup()
+      renderChat({ conversationId: 'conversation-1', onConversationComplete })
+      expect(await screen.findByText('Earlier answer')).toBeVisible()
+
+      await send(user, 'Follow-up')
+      await receive(0, 'Follow-up answer')
+      await complete()
+
+      await waitFor(() =>
+        expect(onConversationComplete).toHaveBeenCalledWith('conversation-1', undefined),
+      )
+      expect(screen.getByText('Follow-up answer')).toBeVisible()
+    } finally {
+      notifyManager.setScheduler((callback) => setTimeout(callback, 0))
+    }
   })
 })
 

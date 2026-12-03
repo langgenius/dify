@@ -8,6 +8,7 @@ import type { SubmitEvent } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
@@ -224,7 +225,7 @@ export default function TokenForm({
         </div>
       ) : (
         <form onSubmit={submit}>
-          <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5 px-6 py-3">
+          <Fieldset disabled={pending} className="flex flex-col gap-5 px-6 py-3">
             {duplicate && (
               <p className="system-xs-regular text-text-tertiary">
                 {t(($) => $['personalAccessToken.duplicateDescription'])}
@@ -422,7 +423,7 @@ export default function TokenForm({
                 {t(($) => $['personalAccessToken.scopeRequired'])}
               </p>
             )}
-          </fieldset>
+          </Fieldset>
           {(create.isError ||
             (update.isError && !editExpired && getHttpErrorStatus(update.error) !== 409)) && (
             <p role="alert" className="px-6 system-xs-regular text-text-warning">
