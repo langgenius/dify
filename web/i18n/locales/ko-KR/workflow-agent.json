@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "유효한 숫자를 입력하세요.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "JSON 객체를 입력하세요.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "기본값",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "선언된 유형과 일치하는 기본값을 입력하세요.",
   "nodes.agent.outputVars.delete": "{{name}} 삭제",
   "nodes.agent.outputVars.descriptionLabel": "설명",
   "nodes.agent.outputVars.descriptionPlaceholder": "설명 추가",

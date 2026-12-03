@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Geçerli bir sayı girin.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Bir JSON nesnesi girin.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Varsayılan değer",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Bildirilen türle eşleşen bir varsayılan değer girin.",
   "nodes.agent.outputVars.delete": "{{name}} sil",
   "nodes.agent.outputVars.descriptionLabel": "Açıklama",
   "nodes.agent.outputVars.descriptionPlaceholder": "Açıklama ekle",

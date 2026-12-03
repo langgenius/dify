@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Vnesite veljavno število.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Vnesite objekt JSON.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Privzeta vrednost",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Vnesite privzeto vrednost, ki ustreza deklariranemu tipu.",
   "nodes.agent.outputVars.delete": "Izbriši {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Opis",
   "nodes.agent.outputVars.descriptionPlaceholder": "Dodaj opis",

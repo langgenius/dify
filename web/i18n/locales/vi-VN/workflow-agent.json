@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Nhập một số hợp lệ.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Nhập một đối tượng JSON.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Giá trị mặc định",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Nhập giá trị mặc định phù hợp với kiểu đã khai báo.",
   "nodes.agent.outputVars.delete": "Xóa {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Mô tả",
   "nodes.agent.outputVars.descriptionPlaceholder": "Thêm mô tả",

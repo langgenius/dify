@@ -141,6 +141,7 @@ function ChildOutputFrame({ children, depth }: { children: ReactNode; depth: num
 export function AgentOutputVariables({
   outputs,
   onChange,
+  isOutputDefaultValid,
   collapsed,
   onCollapse,
   disabled,
@@ -298,6 +299,7 @@ export function AgentOutputVariables({
                     key={`${output.name}-editing`}
                     editingIndex={index}
                     existingOutputs={outputs}
+                    isOutputDefaultValid={isOutputDefaultValid}
                     reservedNames={reservedOutputNames}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
@@ -339,6 +341,7 @@ export function AgentOutputVariables({
           {editingState && editingState.outputIndex == null ? (
             <OutputEditCard
               existingOutputs={outputs}
+              isOutputDefaultValid={isOutputDefaultValid}
               reservedNames={reservedOutputNames}
               state={editingState}
               onCancel={() => setEditingState(null)}

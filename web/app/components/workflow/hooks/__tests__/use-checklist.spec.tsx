@@ -1,4 +1,7 @@
-import type { AgentSoulDifyToolConfig } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AgentSoulDifyToolConfig,
+  DeclaredOutputConfig,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type {
   BatchGetContactOptionsResponse,
   ToolProviderListResponse,
@@ -233,9 +236,11 @@ function createCodeNode() {
 
 function buildExternalAgentTaskGraph({
   agent = createExternalAgentAsset(),
+  declaredOutputs,
   outputType,
 }: {
   agent?: ReturnType<typeof createExternalAgentAsset>
+  declaredOutputs?: DeclaredOutputConfig[]
   outputType?: VarType
 } = {}) {
   const startNode = createInputNode()
@@ -258,6 +263,7 @@ function buildExternalAgentTaskGraph({
       title: agent.name,
       desc: '',
       ...createExternalAgentWorkflowPreviewData(agent),
+      ...(declaredOutputs && { agent_declared_outputs: declaredOutputs }),
       agent_binding: {
         binding_type: 'roster_agent',
         agent_id: agent.id,
@@ -738,6 +744,23 @@ describe('useChecklist', () => {
     expect(warning!.errorMessages).toContain(
       'workflow.errorMsg.fieldRequired:{"field":"workflow.errorMsg.fields.model"}',
     )
+  })
+
+  it('reports a default with the wrong item type on an existing External Agent output', () => {
+    const { nodes, edges } = buildExternalAgentTaskGraph({
+      outputType: VarType.string,
+      declaredOutputs: [
+        {
+          name: 'scores',
+          type: 'array',
+          array_item: { type: 'number' },
+          failure_strategy: { on_failure: 'default_value', default_value: ['x'] },
+        },
+      ],
+    })
+    const { result } = renderChecklist(nodes, edges)
+    const warning = result.current.find((item) => item.id === 'external-agent')
+    expect(warning?.errorMessages).toContain('agentRoster.external.workflow.outputUnsupported')
   })
 
   it('updates external agent task warnings when the agent or upstream outputs change', async () => {

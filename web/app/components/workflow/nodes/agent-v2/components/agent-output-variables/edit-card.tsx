@@ -1,6 +1,11 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
-import type { EditableOutputConfig, EditingState, OutputDraft } from './utils'
+import type {
+  AgentOutputVariablesProps,
+  EditableOutputConfig,
+  EditingState,
+  OutputDraft,
+} from './utils'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
@@ -46,6 +51,7 @@ export function OutputEditCard({
   existingOutputs,
   editingIndex,
   allowDefaultValue = true,
+  isOutputDefaultValid,
   reservedNames,
   state,
   onCancel,
@@ -54,6 +60,7 @@ export function OutputEditCard({
   existingOutputs: EditableOutputConfig[]
   editingIndex?: number
   allowDefaultValue?: boolean
+  isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid']
   reservedNames?: ReadonlySet<string>
   state: EditingState
   onCancel: () => void
@@ -69,7 +76,9 @@ export function OutputEditCard({
   const nameInvalid = !!trimmedName && !OUTPUT_NAME_PATTERN.test(trimmedName)
   const reservedName = reservedNames?.has(trimmedName) ?? false
   const hasNameError = duplicateName || nameInvalid || reservedName
-  const defaultValueErrorKey = getDefaultValueErrorKey(draft)
+  const defaultValueErrorKey = allowDefaultValue
+    ? getDefaultValueErrorKey(draft, isOutputDefaultValid)
+    : null
   const confirmDisabled =
     !trimmedName || nameInvalid || duplicateName || reservedName || !!defaultValueErrorKey
   function updateDraft(next: Partial<OutputDraft>) {
@@ -184,7 +193,7 @@ export function OutputEditCard({
           </CollapsibleTrigger>
           <CollapsiblePanel className="border-t border-divider-subtle">
             <div className="px-3 py-2">
-              <Field name="defaultValue">
+              <Field name="defaultValue" invalid={!!defaultValueErrorKey}>
                 <FieldLabel className="system-xs-medium">
                   {t(($) => $['nodes.agent.outputVars.defaultValueLabel'], {
                     ns: 'workflowAgent',

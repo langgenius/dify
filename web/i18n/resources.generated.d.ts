@@ -7676,6 +7676,7 @@ export default interface Resources {
     'nodes.agent.outputVars.defaultValueNumberInvalid': 'Enter a valid number.'
     'nodes.agent.outputVars.defaultValueObjectInvalid': 'Enter a JSON object.'
     'nodes.agent.outputVars.defaultValuePlaceholder': 'Default value'
+    'nodes.agent.outputVars.defaultValueTypeMismatch': 'Enter a default value that matches the declared type.'
     'nodes.agent.outputVars.delete': 'Delete {{name}}'
     'nodes.agent.outputVars.descriptionLabel': 'Description'
     'nodes.agent.outputVars.descriptionPlaceholder': 'Add description'
