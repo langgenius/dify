@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Введіть коректне число.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Введіть JSON-об'єкт.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Значення за замовчуванням",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Введіть значення за замовчуванням, що відповідає оголошеному типу.",
   "nodes.agent.outputVars.delete": "Видалити {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Опис",
   "nodes.agent.outputVars.descriptionPlaceholder": "Додати опис",

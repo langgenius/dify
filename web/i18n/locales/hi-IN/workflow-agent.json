@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "एक मान्य संख्या दर्ज करें।",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "एक JSON ऑब्जेक्ट दर्ज करें।",
   "nodes.agent.outputVars.defaultValuePlaceholder": "डिफ़ॉल्ट मान",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "घोषित प्रकार से मेल खाने वाला डिफ़ॉल्ट मान दर्ज करें।",
   "nodes.agent.outputVars.delete": "{{name}} हटाएँ",
   "nodes.agent.outputVars.descriptionLabel": "विवरण",
   "nodes.agent.outputVars.descriptionPlaceholder": "विवरण जोड़ें",
