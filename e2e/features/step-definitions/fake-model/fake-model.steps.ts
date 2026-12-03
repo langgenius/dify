@@ -7,6 +7,8 @@ import { stopFakeModelServer, useFakeModel } from '../../../support/fake-model.t
 import { createE2EResourceName } from '../../../support/naming.ts'
 
 const ANSWER_TIMEOUT = 30_000
+// The first scenario on a cold stack installs the model plugin, which may take up to 300 s.
+const FAKE_MODEL_SETUP_TIMEOUT = 360_000
 
 const scenarioFakeModels = new WeakMap<DifyWorld, ReturnType<typeof useFakeModel>>()
 
@@ -24,6 +26,7 @@ const getScenarioFakeModel = async (world: DifyWorld) => {
 
 Given(
   'the fake model answers {string} with {string}',
+  { timeout: FAKE_MODEL_SETUP_TIMEOUT },
   async function (this: DifyWorld, marker: string, answer: string) {
     const server = await getScenarioFakeModel(this)
     server.prependFixture({ match: { userMessage: marker }, response: { content: answer } })
@@ -32,6 +35,7 @@ Given(
 
 Given(
   'the fake model fails {string} with {string}',
+  { timeout: FAKE_MODEL_SETUP_TIMEOUT },
   async function (this: DifyWorld, marker: string, reason: string) {
     const server = await getScenarioFakeModel(this)
     server.prependFixture({

@@ -49,12 +49,44 @@ const findFakeCredentialId = async (client: ConsoleClient) =>
     (credential) => credential.credential_name === fakeModelCredentialName,
   )?.credential_id
 
+const defaultModelTypes = [
+  'llm',
+  'moderation',
+  'rerank',
+  'speech2text',
+  'text-embedding',
+  'tts',
+] as const
+
+type DefaultModelSetting = {
+  model: string
+  model_type: (typeof defaultModelTypes)[number]
+  provider: string
+}
+
+/** Saving defaults replaces the whole set, so callers always read and write every model type. */
+const readDefaultModels = async (client: ConsoleClient): Promise<DefaultModelSetting[]> => {
+  const settings = await Promise.all(
+    defaultModelTypes.map(async (modelType) => {
+      const { data } = await client.workspaces.current.defaultModel.get({
+        query: { model_type: modelType },
+      })
+      return data
+        ? { model: data.model, model_type: modelType, provider: data.provider.provider }
+        : undefined
+    }),
+  )
+  return settings.filter((setting) => setting !== undefined)
+}
+
+const writeDefaultModels = (client: ConsoleClient, settings: DefaultModelSetting[]) =>
+  client.workspaces.current.defaultModel.post({ body: { model_settings: settings } })
+
 /**
  * Points the workspace default LLM at the mock and returns a cleanup that restores the
- * workspace: the previous default model, active credential and preferred provider type are put
- * back, the fake credential is deleted, and the scenario's scripted replies are cleared.
- * The default model cannot be unset through the API, so a workspace that had none keeps the fake
- * model as its default, with no credential behind it.
+ * workspace: the previous default models of every type (none included), active credential and
+ * preferred provider type are put back, the fake credential is deleted, and the scenario's
+ * scripted replies are cleared.
  */
 export const useFakeModel = async (client: ConsoleClient) => {
   const server = await getFakeModelServer()
@@ -70,16 +102,11 @@ export const useFakeModel = async (client: ConsoleClient) => {
 
   const params = { provider: fakeModel.provider }
   const provider = await findProvider(client)
-  const { data: previousDefault } = await client.workspaces.current.defaultModel.get({
-    query: { model_type: 'llm' },
-  })
+  const previousDefaultModels = await readDefaultModels(client)
   const staleCredentialId = await findFakeCredentialId(client)
   const previousCredentialId = provider?.custom_configuration.current_credential_id
   const previous = {
     credentialId: previousCredentialId === staleCredentialId ? undefined : previousCredentialId,
-    defaultModel: previousDefault
-      ? { provider: previousDefault.provider.provider, model: previousDefault.model }
-      : undefined,
     preferredProviderType: provider?.preferred_provider_type,
   }
 
@@ -98,11 +125,7 @@ export const useFakeModel = async (client: ConsoleClient) => {
         body: { preferred_provider_type: previous.preferredProviderType },
       })
     }
-    if (previous.defaultModel) {
-      await client.workspaces.current.defaultModel.post({
-        body: { model_settings: [{ model_type: 'llm', ...previous.defaultModel }] },
-      })
-    }
+    await writeDefaultModels(client, previousDefaultModels)
     const fakeCredentialId = await findFakeCredentialId(client)
     if (fakeCredentialId) {
       await client.workspaces.current.modelProviders.byProvider.credentials.delete({
@@ -140,13 +163,10 @@ export const useFakeModel = async (client: ConsoleClient) => {
       body: { preferred_provider_type: 'custom' },
     })
     // New chat apps take the workspace default model.
-    await client.workspaces.current.defaultModel.post({
-      body: {
-        model_settings: [
-          { model_type: 'llm', provider: fakeModel.provider, model: fakeModel.name },
-        ],
-      },
-    })
+    await writeDefaultModels(client, [
+      ...previousDefaultModels.filter((setting) => setting.model_type !== 'llm'),
+      { model: fakeModel.name, model_type: 'llm', provider: fakeModel.provider },
+    ])
   } catch (error) {
     await restore().catch(() => undefined)
     throw error
