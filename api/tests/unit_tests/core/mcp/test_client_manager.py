@@ -1,16 +1,118 @@
-"""Unit tests for the pooled MCP client manager."""
+"""Exercise the MCP client pool through real clients and a local HTTP transport."""
 
 import threading
+from collections.abc import Callable, Generator
+from dataclasses import dataclass, field
 from datetime import datetime
-from unittest.mock import MagicMock, patch
+from http import HTTPStatus
 
+import httpx
 import pytest
 from flask import Flask
 
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.client_manager import MCPClientManager, _PooledClient
 from core.mcp.error import MCPAuthError, MCPConnectionError
-from core.mcp.types import CallToolResult
+from core.mcp.types import LATEST_PROTOCOL_VERSION, CallToolResult, JSONRPCMessage, JSONRPCRequest, TextContent
+from tests.helpers.unit.core.mcp.fixtures import make_provider
+
+
+@dataclass
+class _Session:
+    """Record the requests received for one connection and its assigned MCP session ID."""
+
+    id: str
+    handshakes: list[httpx.Request] = field(default_factory=list)
+    tool_calls: list[httpx.Request] = field(default_factory=list)
+    terminations: list[httpx.Request] = field(default_factory=list)
+
+
+@dataclass
+class _MCPServer:
+    """Respond to MCP HTTP requests in-process and record each connection's lifecycle."""
+
+    sessions: list[_Session] = field(default_factory=list)
+    initialize_status: HTTPStatus = HTTPStatus.OK
+    tool_status: HTTPStatus = HTTPStatus.OK
+    invalid_tool_result: bool = False
+    on_initialize: Callable[[], object] | None = None
+    on_tool_call: Callable[[httpx.Request], None] | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def create_client(self, *, headers: dict[str, str], timeout: httpx.Timeout) -> httpx.Client:
+        """Create a real HTTP client whose requests terminate at this server."""
+        with self._lock:
+            session = _Session(id=str(len(self.sessions) + 1))
+            self.sessions.append(session)
+        return httpx.Client(
+            headers=headers,
+            timeout=timeout,
+            transport=httpx.MockTransport(lambda request: self._respond(session, request)),
+        )
+
+    def _respond(self, session: _Session, request: httpx.Request) -> httpx.Response:
+        """Return the protocol response for a request and record its relevant side effects."""
+        if request.method == "GET":
+            return httpx.Response(HTTPStatus.METHOD_NOT_ALLOWED)
+        if request.method == "DELETE":
+            if request.headers.get("Mcp-Session-Id") != session.id:
+                return httpx.Response(HTTPStatus.NOT_FOUND)
+            session.terminations.append(request)
+            return httpx.Response(HTTPStatus.OK)
+
+        message = JSONRPCMessage.model_validate_json(request.content).root
+        if not isinstance(message, JSONRPCRequest):
+            return httpx.Response(HTTPStatus.ACCEPTED)
+        if message.method == "initialize":
+            session.handshakes.append(request)
+            if self.on_initialize is not None:
+                self.on_initialize()
+            if self.initialize_status != HTTPStatus.OK:
+                return httpx.Response(self.initialize_status)
+            return httpx.Response(
+                HTTPStatus.OK,
+                headers={"Mcp-Session-Id": session.id},
+                json={
+                    "jsonrpc": "2.0",
+                    "id": message.id,
+                    "result": {
+                        "protocolVersion": LATEST_PROTOCOL_VERSION,
+                        "serverInfo": {"name": "pool-test", "version": "1"},
+                        "capabilities": {"tools": {}},
+                    },
+                },
+            )
+        if request.headers.get("Mcp-Session-Id") != session.id or message.method != "tools/call":
+            return httpx.Response(HTTPStatus.NOT_FOUND)
+
+        session.tool_calls.append(request)
+        if self.on_tool_call is not None:
+            self.on_tool_call(request)
+        if self.tool_status != HTTPStatus.OK:
+            return httpx.Response(self.tool_status)
+        content = "invalid result" if self.invalid_tool_result else [{"type": "text", "text": session.id}]
+        return httpx.Response(HTTPStatus.OK, json={"jsonrpc": "2.0", "id": message.id, "result": {"content": content}})
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> _MCPServer:
+    server = _MCPServer()
+    monkeypatch.setattr("core.mcp.client.streamable_client.create_ssrf_proxy_mcp_http_client", server.create_client)
+    return server
+
+
+@pytest.fixture
+def new_manager() -> Generator[Callable[..., MCPClientManager]]:
+    managers: list[MCPClientManager] = []
+
+    def create(*, idle_ttl_seconds: float | None = None, max_size: int | None = None) -> MCPClientManager:
+        manager = MCPClientManager(idle_ttl_seconds=idle_ttl_seconds, max_size=max_size)
+        managers.append(manager)
+        return manager
+
+    yield create
+    for manager in managers:
+        manager.close_all()
 
 
 def _invoke(
@@ -42,394 +144,295 @@ def _invoke(
     )
 
 
+def _session_id(result: CallToolResult) -> str:
+    content = result.content[0]
+    assert isinstance(content, TextContent)
+    return content.text
+
+
 class TestMCPClientManager:
-    def test_same_scope_reuses_connection(self) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            client = MagicMock()
-            factory.return_value = client
+    def test_same_scope_reuses_connection(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        assert _session_id(_invoke(manager)) == _session_id(_invoke(manager))
 
-            first = _invoke(manager)
-            second = _invoke(manager)
+        (session,) = server.sessions
+        assert len(session.handshakes) == 1
+        assert len(session.tool_calls) == 2
+        assert session.terminations == []
 
-            assert first is second
-            assert factory.call_count == 1
-            assert client.invoke_tool.call_count == 2
-            client.cleanup.assert_not_called()
-
-    def test_changing_credentials_still_reuse_connection(self) -> None:
+    def test_changing_credentials_still_reuse_connection(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
         """Header changes alone do not split the pool for a configured provider."""
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            client = MagicMock()
-            factory.return_value = client
+        manager = new_manager()
+        first = _invoke(manager, headers={"Authorization": "Bearer old"})
+        second = _invoke(manager, headers={"Authorization": "Bearer refreshed"})
 
-            _invoke(manager, headers={"Authorization": "Bearer old"})
-            _invoke(manager, headers={"Authorization": "Bearer refreshed"})
+        assert _session_id(first) == _session_id(second)
+        assert len(server.sessions) == 1
 
-            assert factory.call_count == 1
-
-    def test_request_header_template_uses_the_current_request(self) -> None:
-        manager = MCPClientManager()
+    def test_request_header_template_uses_the_current_request(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
         app = Flask(__name__)
         headers = {"X-Tool-Locale": "lang={{ Request.Header.Accept-Language }}"}
 
-        with (
-            patch("core.mcp.mcp_client.streamablehttp_client") as transport,
-            patch("core.mcp.mcp_client.ClientSession"),
-        ):
-            transport.return_value.__enter__.return_value = (MagicMock(), MagicMock(), None)
-            try:
-                for language in ("en", "fr"):
-                    with app.test_request_context(headers={"Accept-Language": language}):
-                        _invoke(manager, headers=headers)
+        for language in ("en", "fr"):
+            with app.test_request_context(headers={"Accept-Language": language}):
+                _invoke(manager, headers=headers)
 
-                assert [call.kwargs["headers"]["X-Tool-Locale"] for call in transport.call_args_list] == [
-                    "lang=en",
-                    "lang=fr",
-                ]
-                assert transport.return_value.__exit__.call_count == 2
-            finally:
-                manager.close_all()
+        first, second = server.sessions
+        assert [session.handshakes[0].headers["X-Tool-Locale"] for session in (first, second)] == ["lang=en", "lang=fr"]
+        assert [session.tool_calls[0].headers["X-Tool-Locale"] for session in (first, second)] == ["lang=en", "lang=fr"]
+        assert all(len(session.terminations) == 1 for session in (first, second))
 
-    def test_distinct_users_get_distinct_connections(self) -> None:
-        """A stateful server must not share one session across end users."""
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            factory.side_effect = [MagicMock(), MagicMock()]
+    def test_distinct_users_get_distinct_connections(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        assert _session_id(_invoke(manager, user_id="user-1")) != _session_id(_invoke(manager, user_id="user-2"))
+        assert len(server.sessions) == 2
 
-            _invoke(manager, user_id="user-1")
-            _invoke(manager, user_id="user-2")
-
-            assert factory.call_count == 2
-
-    def test_distinct_tenants_and_providers_get_distinct_connections(self) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            factory.side_effect = [MagicMock(), MagicMock(), MagicMock()]
-
-            _invoke(manager, tenant_id="tenant-1")
-            _invoke(manager, tenant_id="tenant-2")
-            _invoke(manager, provider_id="provider-2")
-
-            assert factory.call_count == 3
+    def test_distinct_tenants_and_providers_get_distinct_connections(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        first = _invoke(manager, tenant_id="tenant-1")
+        other_tenant = _invoke(manager, tenant_id="tenant-2")
+        other_provider = _invoke(manager, provider_id="provider-2")
+        assert len({_session_id(first), _session_id(other_tenant), _session_id(other_provider)}) == 3
+        assert len(server.sessions) == 3
 
     @pytest.mark.parametrize(
         ("app_id", "conversation_id"),
         [("app-2", "conversation-1"), ("app-1", "conversation-2")],
     )
-    def test_scope_changes_get_distinct_connections(self, app_id: str, conversation_id: str) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            factory.side_effect = [MagicMock(), MagicMock()]
+    def test_scope_changes_get_distinct_connections(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer, app_id: str, conversation_id: str
+    ) -> None:
+        manager = new_manager()
+        original = _session_id(_invoke(manager, app_id="app-1", conversation_id="conversation-1"))
+        assert _session_id(_invoke(manager, app_id="app-1", conversation_id="conversation-1")) == original
+        assert _session_id(_invoke(manager, app_id=app_id, conversation_id=conversation_id)) != original
+        assert len(server.sessions) == 2
 
-            first = _invoke(manager, app_id="app-1", conversation_id="conversation-1")
-            assert _invoke(manager, app_id="app-1", conversation_id="conversation-1") is first
-            assert _invoke(manager, app_id=app_id, conversation_id=conversation_id) is not first
-            assert factory.call_count == 2
+    def test_updated_provider_uses_a_fresh_connection(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        provider = make_provider(credentials={})
+        original = _session_id(_invoke(manager, provider_entity=provider))
 
-    def test_updated_provider_uses_a_fresh_connection(self) -> None:
-        manager = MCPClientManager()
-        provider = MagicMock(spec=MCPProviderEntity, updated_at=datetime.fromisoformat("2026-11-10T00:00:00"))
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            factory.side_effect = [MagicMock(), MagicMock()]
-            original = _invoke(manager, provider_entity=provider)
+        provider.updated_at = datetime(2026, 11, 11)
+        assert _session_id(_invoke(manager, provider_entity=provider)) != original
+        assert len(server.sessions) == 2
 
-            provider.updated_at = datetime.fromisoformat("2026-11-11T00:00:00")
-            assert _invoke(manager, provider_entity=provider) is not original
-            assert factory.call_count == 2
+    def test_forwarded_identity_uses_a_fresh_client_with_each_token(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        first = _invoke(manager, headers={"X-Dify-SSO-Token": "first"}, forward_identity_active=True)
+        second = _invoke(manager, headers={"X-Dify-SSO-Token": "second"}, forward_identity_active=True)
 
-    def test_forwarded_identity_uses_a_fresh_client_with_each_token(self) -> None:
-        manager = MCPClientManager()
-        first_headers = {"X-Dify-SSO-Token": "first"}
-        second_headers = {"X-Dify-SSO-Token": "second"}
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            first, second = MagicMock(), MagicMock()
-            first.__enter__.return_value = first
-            second.__enter__.return_value = second
-            factory.side_effect = [first, second]
+        assert _session_id(first) != _session_id(second)
+        assert [session.handshakes[0].headers["X-Dify-SSO-Token"] for session in server.sessions] == ["first", "second"]
+        assert all(len(session.terminations) == 1 for session in server.sessions)
+        assert manager._clients == {}
 
-            assert (
-                _invoke(manager, headers=first_headers, forward_identity_active=True) is first.invoke_tool.return_value
-            )
-            assert (
-                _invoke(manager, headers=second_headers, forward_identity_active=True)
-                is second.invoke_tool.return_value
-            )
-            assert [call.kwargs["headers"] for call in factory.call_args_list] == [first_headers, second_headers]
-            first.__exit__.assert_called_once()
-            second.__exit__.assert_called_once()
-            assert manager._clients == {}
+    def test_missing_user_uses_a_dedicated_connection(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        assert _session_id(_invoke(manager, user_id=None)) != _session_id(_invoke(manager, user_id=None))
+        assert len(server.sessions) == 2
+        assert all(len(session.terminations) == 1 for session in server.sessions)
+        assert manager._clients == {}
 
-    def test_missing_user_uses_a_dedicated_connection(self) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            first, second = MagicMock(), MagicMock()
-            factory.side_effect = [first, second]
-
-            _invoke(manager, user_id=None)
-            _invoke(manager, user_id=None)
-
-            first.__exit__.assert_called_once()
-            second.__exit__.assert_called_once()
-            assert manager._clients == {}
-
-    def test_entry_evicted_before_invocation_is_replaced(self) -> None:
-        manager = MCPClientManager()
+    def test_entry_evicted_before_invocation_is_replaced(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        manager = new_manager()
         acquire = manager._acquire
-        with (
-            patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory,
-            patch.object(manager, "_acquire", wraps=acquire) as acquire_mock,
-        ):
-            stale, live = MagicMock(), MagicMock()
-            factory.side_effect = [stale, live]
 
-            def evict_next_entry(
-                key: str,
-                server_url: str,
-                headers: dict[str, str] | None,
-                timeout: float | None,
-                sse_read_timeout: float | None,
-                provider_entity: MCPProviderEntity | None,
-            ) -> _PooledClient:
-                entry = acquire(key, server_url, headers, timeout, sse_read_timeout, provider_entity)
-                acquire_mock.side_effect = None
-                manager.close_all()
-                return entry
+        def evict_next_entry(
+            key: str,
+            server_url: str,
+            headers: dict[str, str] | None,
+            timeout: float | None,
+            sse_read_timeout: float | None,
+            provider_entity: MCPProviderEntity | None,
+        ) -> _PooledClient:
+            """Retire the first acquired entry before the caller can use it."""
+            entry = acquire(key, server_url, headers, timeout, sse_read_timeout, provider_entity)
+            monkeypatch.setattr(manager, "_acquire", acquire)
+            manager.close_all()
+            return entry
 
-            acquire_mock.side_effect = evict_next_entry
+        monkeypatch.setattr(manager, "_acquire", evict_next_entry)
+        result = _invoke(manager)
 
-            assert _invoke(manager) is live.invoke_tool.return_value
-            stale.invoke_tool.assert_not_called()
-            stale.cleanup.assert_called_once()
+        stale, live = server.sessions
+        assert _session_id(result) == live.id
+        assert stale.tool_calls == []
+        assert len(stale.terminations) == 1
 
-    def test_dead_connection_is_evicted_without_replaying_the_call(self) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            dead, alive = MagicMock(), MagicMock()
-            dead.invoke_tool.side_effect = MCPConnectionError("connection reset")
-            factory.side_effect = [dead, alive]
+    @pytest.mark.parametrize(
+        ("status", "invalid_result", "error", "message"),
+        [
+            (HTTPStatus.NOT_FOUND, False, MCPConnectionError, "Session terminated"),
+            (HTTPStatus.UNAUTHORIZED, False, MCPAuthError, "Authentication failed"),
+            (HTTPStatus.OK, True, ValueError, "valid list"),
+        ],
+        ids=["connection-lost", "terminal-auth-failure", "invalid-tool-result"],
+    )
+    def test_failed_tool_call_evicts_without_replaying(
+        self,
+        new_manager: Callable[..., MCPClientManager],
+        server: _MCPServer,
+        status: HTTPStatus,
+        invalid_result: bool,
+        error: type[Exception],
+        message: str,
+    ) -> None:
+        manager = new_manager()
+        server.tool_status = status
+        server.invalid_tool_result = invalid_result
 
-            with pytest.raises(MCPConnectionError, match="connection reset"):
-                _invoke(manager)
-
-            assert factory.call_count == 1
-            dead.invoke_tool.assert_called_once()
-            dead.cleanup.assert_called_once()
-
-            assert _invoke(manager) is alive.invoke_tool.return_value
-            assert factory.call_count == 2
-
-    def test_terminal_auth_error_evicts_without_replaying_the_call(self) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            client = MagicMock()
-            client.invoke_tool.side_effect = MCPAuthError("401")
-            replacement = MagicMock()
-            factory.side_effect = [client, replacement]
-
-            with pytest.raises(MCPAuthError, match="401"):
-                _invoke(manager)
-
-            assert factory.call_count == 1
-            client.invoke_tool.assert_called_once()
-            client.cleanup.assert_called_once()
-            assert _invoke(manager) is replacement.invoke_tool.return_value
-
-    def test_value_error_evicts_without_retry(self) -> None:
-        """Transport-level parsing failures corrupt the session: drop it, do not re-invoke."""
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            broken = MagicMock()
-            broken.invoke_tool.side_effect = ValueError("Unexpected content type")
-            factory.side_effect = [broken, MagicMock()]
-
-            with pytest.raises(ValueError, match="Unexpected content type"):
-                _invoke(manager)
-
-            # No retry happened, but the entry was dropped for the next call.
-            assert factory.call_count == 1
+        with pytest.raises(error, match=message):
             _invoke(manager)
-            assert factory.call_count == 2
-            broken.cleanup.assert_called_once()
 
-    def test_blocked_call_does_not_block_other_scopes(self) -> None:
-        """A hung call on one connection must not wedge calls on other connections."""
-        manager = MCPClientManager()
+        (failed,) = server.sessions
+        assert len(failed.tool_calls) == 1
+        assert len(failed.terminations) == 1
+
+        server.tool_status = HTTPStatus.OK
+        server.invalid_tool_result = False
+        result = _invoke(manager)
+        _, replacement = server.sessions
+        assert _session_id(result) == replacement.id
+
+    @pytest.mark.parametrize("same_scope", [False, True], ids=["unrelated-scope", "evicted-in-flight-scope"])
+    def test_blocked_call_does_not_block_another_connection(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer, same_scope: bool
+    ) -> None:
+        manager = new_manager(idle_ttl_seconds=0 if same_scope else None)
         release = threading.Event()
         hung_entered = threading.Event()
 
-        def hung_invoke(**_kwargs: object) -> str:
-            hung_entered.set()
-            release.wait(10)
-            return "hung-ok"
+        def on_tool_call(request: httpx.Request) -> None:
+            """Block only the connection initialized with the hung test header."""
+            if request.headers.get("X-User") == "hung":
+                hung_entered.set()
+                release.wait(10)
 
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-
-            def make_client(**kwargs: object) -> MagicMock:
-                client = MagicMock()
-                headers = kwargs.get("headers")
-                if isinstance(headers, dict) and headers.get("X-User") == "hung":
-                    client.invoke_tool.side_effect = hung_invoke
-                return client
-
-            factory.side_effect = make_client
-
-            hung_thread = threading.Thread(
-                target=lambda: _invoke(manager, user_id="user-hung", headers={"X-User": "hung"})
-            )
-            hung_thread.start()
-            assert hung_entered.wait(2)
-
-            other_results = []
-            other_thread = threading.Thread(target=lambda: other_results.append(_invoke(manager, user_id="user-2")))
+        server.on_tool_call = on_tool_call
+        hung_results: list[CallToolResult] = []
+        other_results: list[CallToolResult] = []
+        hung_thread = threading.Thread(
+            target=lambda: hung_results.append(_invoke(manager, user_id="user-a", headers={"X-User": "hung"})),
+            daemon=True,
+        )
+        other_thread = threading.Thread(
+            target=lambda: other_results.append(_invoke(manager, user_id="user-a" if same_scope else "user-b")),
+            daemon=True,
+        )
+        hung_thread.start()
+        try:
+            assert hung_entered.wait(3)
             other_thread.start()
             other_thread.join(timeout=3)
-
-            assert not other_thread.is_alive(), "a hung call on one connection blocked an unrelated scope"
-            assert other_results[0] is not None
-
+            assert not other_thread.is_alive(), "a hung call blocked another connection"
+            first, second = server.sessions
+            assert first.terminations == []
+            assert _session_id(other_results[0]) == second.id
+        finally:
             release.set()
             hung_thread.join(timeout=3)
 
-    def test_evicting_in_flight_entry_does_not_wedge_new_acquires(self) -> None:
-        """Idle eviction of an entry whose call is still running must not block the same key."""
-        manager = MCPClientManager(idle_ttl_seconds=0)
-        release = threading.Event()
-        hung_entered = threading.Event()
+        assert not hung_thread.is_alive()
+        assert _session_id(hung_results[0]) == first.id
+        assert len(first.terminations) == int(same_scope)
 
-        def hung_invoke(**_kwargs: object) -> str:
-            hung_entered.set()
-            release.wait(10)
-            return "hung-ok"
+    def test_idle_ttl_closes_stale_connection(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager(idle_ttl_seconds=0)
+        assert _session_id(_invoke(manager)) != _session_id(_invoke(manager))
 
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
+        stale, fresh = server.sessions
+        assert len(stale.terminations) == 1
+        assert fresh.terminations == []
 
-            def make_client(**kwargs: object) -> MagicMock:
-                client = MagicMock()
-                headers = kwargs.get("headers")
-                if isinstance(headers, dict) and headers.get("X-User") == "hung":
-                    client.invoke_tool.side_effect = hung_invoke
-                return client
+    def test_max_size_evicts_least_recently_used(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager(max_size=1)
+        _invoke(manager, user_id="user-a")
+        _invoke(manager, user_id="user-b")
 
-            factory.side_effect = make_client
+        oldest, newest = server.sessions
+        assert len(oldest.terminations) == 1
+        assert newest.terminations == []
 
-            hung_thread = threading.Thread(
-                target=lambda: _invoke(manager, user_id="user-a", headers={"X-User": "hung"})
-            )
-            hung_thread.start()
-            assert hung_entered.wait(2)
+    def test_failed_initialize_is_not_pooled(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        server.initialize_status = HTTPStatus.SERVICE_UNAVAILABLE
 
-            same_key_results = []
-            same_key_thread = threading.Thread(
-                target=lambda: same_key_results.append(_invoke(manager, user_id="user-a"))
-            )
-            same_key_thread.start()
-            same_key_thread.join(timeout=3)
-
-            assert not same_key_thread.is_alive(), "eviction of an in-flight entry blocked its own key"
-            assert same_key_results[0] is not None
-
-            release.set()
-            hung_thread.join(timeout=3)
-
-    def test_idle_ttl_closes_stale_connection(self) -> None:
-        manager = MCPClientManager(idle_ttl_seconds=0)
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            stale, fresh = MagicMock(), MagicMock()
-            factory.side_effect = [stale, fresh]
-
-            _invoke(manager)
+        with pytest.raises(MCPConnectionError, match="503"):
             _invoke(manager)
 
-            assert factory.call_count == 2
-            stale.cleanup.assert_called_once()
+        assert manager._clients == {}
+        server.initialize_status = HTTPStatus.OK
+        result = _invoke(manager)
+        failed, replacement = server.sessions
+        assert failed.tool_calls == []
+        assert _session_id(result) == replacement.id
 
-    def test_max_size_evicts_least_recently_used(self) -> None:
-        manager = MCPClientManager(max_size=1)
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            oldest, newest = MagicMock(), MagicMock()
-            factory.side_effect = [oldest, newest]
+    def test_close_all_closes_every_connection(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        manager = new_manager()
+        _invoke(manager, user_id="user-a")
+        _invoke(manager, user_id="user-b")
 
-            _invoke(manager, user_id="user-a")
-            _invoke(manager, user_id="user-b")
+        manager.close_all()
 
-            assert factory.call_count == 2
-            oldest.cleanup.assert_called_once()
+        assert len(server.sessions) == 2
+        assert all(len(session.terminations) == 1 for session in server.sessions)
+        assert manager._clients == {}
 
-    def test_failed_initialize_is_not_pooled(self) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            failing = MagicMock()
-            failing.__enter__.side_effect = MCPConnectionError("server down")
-            ok = MagicMock()
-            factory.side_effect = [failing, ok]
-
-            with pytest.raises(MCPConnectionError):
-                _invoke(manager)
-
-            result = _invoke(manager)
-            assert result is ok.invoke_tool.return_value
-
-    def test_close_all_closes_every_connection(self) -> None:
-        manager = MCPClientManager()
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
-            clients = [MagicMock(), MagicMock()]
-            factory.side_effect = clients
-            _invoke(manager, user_id="user-a")
-            _invoke(manager, user_id="user-b")
-
-            manager.close_all()
-
-            for client in clients:
-                client.cleanup.assert_called_once()
-            assert manager._clients == {}
-
-    def test_same_key_race_neither_call_raises_and_loser_is_closed(self) -> None:
-        """Two callers racing on one key must both succeed on one pooled connection.
-
-        A Barrier inside the mocked ``__enter__`` forces both callers to
-        connect concurrently before either registers, mirroring the race the
-        loser branch exists for.
-        """
-        manager = MCPClientManager()
+    def test_same_key_race_neither_call_raises_and_loser_is_closed(
+        self, new_manager: Callable[..., MCPClientManager], server: _MCPServer
+    ) -> None:
+        """Both calls succeed on the connection that wins concurrent registration."""
+        manager = new_manager()
         both_connecting = threading.Barrier(2, timeout=5)
-        created: list[MagicMock] = []
-        created_lock = threading.Lock()
+        server.on_initialize = both_connecting.wait
+        results: list[CallToolResult] = []
+        errors: list[Exception] = []
 
-        with patch("core.mcp.client_manager.MCPClientWithAuthRetry") as factory:
+        def call() -> None:
+            """Collect the result or report any exception from the racing caller."""
+            try:
+                results.append(_invoke(manager))
+            except Exception as exc:
+                errors.append(exc)
 
-            def make_client(**_kwargs: object) -> MagicMock:
-                client = MagicMock()
+        threads = [threading.Thread(target=call, daemon=True) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=8)
 
-                def slow_enter() -> MagicMock:
-                    both_connecting.wait()
-                    return client
-
-                client.__enter__.side_effect = slow_enter
-                with created_lock:
-                    created.append(client)
-                return client
-
-            factory.side_effect = make_client
-
-            results: list[object] = []
-            errors: list[BaseException] = []
-
-            def call() -> None:
-                try:
-                    results.append(_invoke(manager))
-                except Exception as exc:
-                    errors.append(exc)
-
-            threads = [threading.Thread(target=call) for _ in range(2)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(timeout=5)
-
-            assert not any(thread.is_alive() for thread in threads)
-            assert errors == []
-            assert len(manager._clients) == 1
-            assert sum(client.cleanup.call_count for client in created) == 1
-            assert results[0] is results[1]
+        assert not any(thread.is_alive() for thread in threads)
+        assert errors == []
+        assert len(manager._clients) == 1
+        assert len(server.sessions) == 2
+        assert sorted(len(session.terminations) for session in server.sessions) == [0, 1]
+        assert sorted(len(session.tool_calls) for session in server.sessions) == [0, 2]
+        assert _session_id(results[0]) == _session_id(results[1])
