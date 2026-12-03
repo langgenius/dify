@@ -83,7 +83,9 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const requestKey = `${collection.type}:${collection.id}:${collection.name}:${canManageTools}`
   const activeRequestKeyRef = useRef<string | null>(null)
   const [settledKey, setSettledKey] = useState<string | null>(null)
+  const [readyProviderKey, setReadyProviderKey] = useState<string | null>(null)
   const isDetailLoading = settledKey !== requestKey
+  const isProviderDetailReady = readyProviderKey === requestKey
 
   // Built-in providers without a plugin never require credentials, so only model providers
   // open a credential dialog here. Plugin providers use the plugin detail panel instead.
@@ -166,13 +168,15 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     onRefreshData()
     const reloadKey = requestKey
     setSettledKey(null)
+    setReadyProviderKey(null)
     const reloaded = await getCustomProvider(() => activeRequestKeyRef.current === reloadKey)
     if (activeRequestKeyRef.current === reloadKey) {
       if (reloaded) {
         // Use fresh data from form submission to avoid race condition with collection.labels
         setCustomCollection((prev) => (prev ? { ...prev, labels: data.labels } : null))
-        setSettledKey(reloadKey)
+        setReadyProviderKey(reloadKey)
       }
+      setSettledKey(reloadKey)
       setIsShowEditCustomCollectionModal(false)
     }
   }
@@ -230,8 +234,12 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     const reloadKey = requestKey
     setWorkflowToolDrawerOpen(false)
     setSettledKey(null)
+    setReadyProviderKey(null)
     const reloaded = await getWorkflowToolProvider(() => activeRequestKeyRef.current === reloadKey)
-    if (reloaded && activeRequestKeyRef.current === reloadKey) setSettledKey(reloadKey)
+    if (activeRequestKeyRef.current === reloadKey) {
+      if (reloaded) setReadyProviderKey(reloadKey)
+      setSettledKey(reloadKey)
+    }
   }
   const { mutate: removeCustomTool, isPending: isDeletingCustomTool } = useMutation(
     consoleQuery.workspaces.current.toolProvider.api.delete.post.mutationOptions({
@@ -295,7 +303,8 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
 
     void Promise.all([providerLoaded, getProviderToolList(isActive)]).then(([isProviderLoaded]) => {
       if (!active) return
-      setSettledKey(isProviderLoaded ? requestKey : null)
+      setReadyProviderKey(isProviderLoaded ? requestKey : null)
+      setSettledKey(requestKey)
     })
 
     return () => {
@@ -377,7 +386,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                   {/* An editor without the loaded provider would save an empty collection over it. */}
                   {collection.type === CollectionType.custom &&
                     !isDetailLoading &&
-                    (customCollection || !canManageTools) && (
+                    ((isProviderDetailReady && customCollection) || !canManageTools) && (
                       <Button
                         className={cn('my-3 w-full shrink-0')}
                         onClick={() => setIsShowEditCustomCollectionModal(true)}
@@ -394,6 +403,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     )}
                   {collection.type === CollectionType.workflow &&
                     !isDetailLoading &&
+                    isProviderDetailReady &&
                     customCollection && (
                       <>
                         <a
@@ -519,6 +529,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                             />
                           ))}
                         {collection.type === CollectionType.workflow &&
+                          isProviderDetailReady &&
                           (customCollection as WorkflowToolProviderResponse)?.tool?.parameters.map(
                             (item) => (
                               <div key={item.name} className="mb-1 py-1">

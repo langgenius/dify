@@ -432,7 +432,8 @@ it('keeps the custom tool editor closed when its provider fails to load', async 
   renderDetail(custom)
 
   await waitFor(() => expect(toastError).toHaveBeenCalledWith('Down'))
-  // An editor opened without the loaded provider would save an empty collection over it.
+  // Loaded tools remain visible once requests settle, while the editor stays hidden without provider data.
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
   ).not.toBeInTheDocument()
@@ -461,6 +462,7 @@ it('keeps the custom tool editor blocked when reloading after a save fails', asy
       screen.queryByRole('dialog', { name: 'tools.createTool.editTitle' }),
     ).not.toBeInTheDocument(),
   )
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
   ).not.toBeInTheDocument()
@@ -491,6 +493,8 @@ it('keeps the workflow tool editor blocked when reloading after a save fails', a
       screen.queryByRole('dialog', { name: 'navigation.common.workflowAsTool' }),
     ).not.toBeInTheDocument(),
   )
+  expect(await screen.findByText('TOOLS.CREATETOOL.TOOLINPUT.TITLE')).toBeInTheDocument()
+  expect(screen.queryByText('query')).not.toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
   ).not.toBeInTheDocument()
