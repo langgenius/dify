@@ -1,6 +1,8 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Pagination,
   PaginationContent,
@@ -405,4 +407,70 @@ it('keeps the public page-jump ref usable after editing and focus restoration', 
   await userEvent.keyboard('{Escape}')
   await expect.element(screen.getByRole('button')).toHaveFocus()
   expect(ref.current).toBe(screen.getByRole('button').element())
+})
+
+function ControlledPagination() {
+  const [page, setPage] = React.useState(2)
+  const [pageSize, setPageSize] = React.useState(25)
+
+  return (
+    <Pagination
+      page={page}
+      totalPages={200}
+      aria-label="Pagination"
+      onPageChange={setPage}
+      pageSize={{
+        value: pageSize,
+        options: [10, 25, 50],
+        onValueChange: setPageSize,
+      }}
+    />
+  )
+}
+
+it('updates controlled page and page-size state through the Pagination facade', async () => {
+  const screen = await render(<ControlledPagination />)
+
+  await expect
+    .element(screen.getByRole('button', { name: '2/200: Edit page number' }))
+    .toBeVisible()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+  await expect
+    .element(screen.getByRole('button', { name: '3/200: Edit page number' }))
+    .toBeVisible()
+
+  await userEvent.click(screen.getByRole('radio', { name: '50' }))
+  await expect
+    .element(screen.getByRole('radio', { name: '50' }))
+    .toHaveAttribute('aria-checked', 'true')
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across start, middle, end ranges and skeleton in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="flex w-236 max-w-full flex-col gap-4">
+        <Pagination
+          page={2}
+          totalPages={200}
+          aria-label="Pagination near the start"
+          onPageChange={() => {}}
+          pageSize={{ value: 25, options: [10, 25, 50], onValueChange: () => {} }}
+        />
+        <Pagination
+          page={100}
+          totalPages={200}
+          aria-label="Pagination in the middle"
+          onPageChange={() => {}}
+        />
+        <Pagination
+          page={199}
+          totalPages={200}
+          aria-label="Pagination near the end"
+          onPageChange={() => {}}
+        />
+        <PaginationSkeleton />
+      </div>
+    ))
+  })
 })

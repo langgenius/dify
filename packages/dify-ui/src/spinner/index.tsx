@@ -30,6 +30,10 @@ type SpinnerProps = SpinnerAppearanceProps &
     | { 'aria-label'?: never; 'aria-labelledby': string }
   )
 
+/**
+ * A decorative loading spinner graphic hidden from assistive technology.
+ * Renders an `<svg>` element.
+ */
 function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
   return (
     <svg
@@ -48,6 +52,12 @@ function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
   )
 }
 
+/**
+ * An indeterminate loading indicator; requires `aria-label` or `aria-labelledby`.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Progress](https://base-ui.com/react/components/progress)
+ */
 function Spinner({ size = 'medium', className, ...props }: SpinnerProps) {
   return (
     <BaseProgress.Root

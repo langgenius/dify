@@ -269,6 +269,7 @@
     "@vitejs/plugin-react": "catalog:",
     "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "axe-core": "catalog:",
     "class-variance-authority": "catalog:",
     "playwright": "catalog:",
     "react": "catalog:",

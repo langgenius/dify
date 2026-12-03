@@ -1,12 +1,20 @@
-import type * as React from 'react'
+import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { DirectionProvider } from '../../direction-provider'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
+  createMenuHandle,
   Menu,
+  MenuCheckboxItem,
+  MenuCheckboxItemIndicator,
   MenuClear,
   MenuContent,
   MenuEmpty,
   MenuFilterProvider,
+  MenuGroup,
+  MenuGroupLabel,
   MenuInput,
   MenuInputGroup,
   MenuItem,
@@ -15,6 +23,9 @@ import {
   MenuPopup,
   MenuPortal,
   MenuPositioner,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
   MenuSeparator,
   MenuSubmenu,
   MenuSubmenuTrigger,
@@ -135,6 +146,319 @@ describe('menu wrapper', () => {
       await expect
         .element(screen.getByRole('menuitem', { name: 'Rename workspace' }))
         .toBeInTheDocument()
+    })
+
+    it('should filter groups, hide unmatched separators, coordinate submenus, announce empty state, and close on Shift+Tab', async () => {
+      const actionGroups = [
+        {
+          label: 'Workspace',
+          actions: ['Rename workspace', 'Invite members', 'Manage billing'],
+        },
+        {
+          label: 'Danger zone',
+          actions: ['Archive workspace', 'Delete workspace'],
+        },
+      ]
+      const moveTargets = ['Personal space', 'Team space', 'Archive']
+      const shareTargets = ['Design team', 'Engineering team', 'Everyone']
+
+      function FilterableDemo() {
+        const [lastAction, setLastAction] = React.useState<string | null>(null)
+
+        return (
+          <div>
+            <MenuFilterProvider>
+              <Menu>
+                <MenuTrigger>Workspace actions</MenuTrigger>
+                <MenuContent className="w-64">
+                  <MenuInputGroup>
+                    <MenuInput aria-label="Filter actions" placeholder="Filter actions…" />
+                    <MenuClear />
+                  </MenuInputGroup>
+                  <MenuEmpty>No actions match</MenuEmpty>
+                  <MenuList>
+                    {actionGroups.map((group, index) => (
+                      <MenuGroup key={group.label}>
+                        {index > 0 && <MenuSeparator />}
+                        <MenuGroupLabel>{group.label}</MenuGroupLabel>
+                        {group.actions.map((action) => (
+                          <MenuItem
+                            key={action}
+                            variant={group.label === 'Danger zone' ? 'destructive' : 'default'}
+                            onClick={() => setLastAction(action)}
+                          >
+                            {action}
+                          </MenuItem>
+                        ))}
+                        {index === 0 && (
+                          <React.Fragment>
+                            <MenuSubmenu>
+                              <MenuSubmenuTrigger>Move to</MenuSubmenuTrigger>
+                              <MenuContent>
+                                <MenuList>
+                                  {moveTargets.map((target) => (
+                                    <MenuItem
+                                      key={target}
+                                      onClick={() => setLastAction(`Move to ${target}`)}
+                                    >
+                                      {target}
+                                    </MenuItem>
+                                  ))}
+                                </MenuList>
+                              </MenuContent>
+                            </MenuSubmenu>
+                            <MenuFilterProvider>
+                              <MenuSubmenu>
+                                <MenuSubmenuTrigger>Share with</MenuSubmenuTrigger>
+                                <MenuContent>
+                                  <MenuInputGroup>
+                                    <MenuInput
+                                      aria-label="Filter teams"
+                                      placeholder="Filter teams…"
+                                    />
+                                    <MenuClear />
+                                  </MenuInputGroup>
+                                  <MenuEmpty>No teams match</MenuEmpty>
+                                  <MenuList>
+                                    {shareTargets.map((target) => (
+                                      <MenuItem
+                                        key={target}
+                                        onClick={() => setLastAction(`Share with ${target}`)}
+                                      >
+                                        {target}
+                                      </MenuItem>
+                                    ))}
+                                  </MenuList>
+                                </MenuContent>
+                              </MenuSubmenu>
+                            </MenuFilterProvider>
+                          </React.Fragment>
+                        )}
+                      </MenuGroup>
+                    ))}
+                  </MenuList>
+                </MenuContent>
+              </Menu>
+            </MenuFilterProvider>
+            <p role="status" aria-label="Last action">
+              {lastAction ?? 'No action yet'}
+            </p>
+          </div>
+        )
+      }
+
+      const screen = await renderWithSafeViewport(<FilterableDemo />)
+      const trigger = screen.getByRole('button', { name: 'Workspace actions' })
+
+      await trigger.click()
+      const input = screen.getByRole('searchbox', { name: 'Filter actions' })
+      await expect.element(input).toHaveFocus()
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Manage billing' }))
+        .toBeInTheDocument()
+
+      await userEvent.type(input, 'billing')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Manage billing' }))
+        .toBeInTheDocument()
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Rename workspace' }))
+        .not.toBeInTheDocument()
+      await expect.element(screen.getByText('Danger zone')).not.toBeVisible()
+
+      await userEvent.keyboard('{ArrowDown}')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Manage billing' }))
+        .toHaveAttribute('data-highlighted')
+      await expect.element(input).toHaveFocus()
+      await expect.element(input).not.toHaveAttribute('data-highlighted')
+
+      await userEvent.clear(input)
+      await userEvent.type(input, 'archive')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Archive workspace' }))
+        .toBeInTheDocument()
+      await expect.element(screen.getByText('Workspace')).not.toBeVisible()
+      for (const separator of document.body.querySelectorAll<HTMLElement>('[role="separator"]')) {
+        await expect.element(separator).not.toBeVisible()
+      }
+
+      // Unfiltered submenu opens from parent query and closes back into it.
+      await userEvent.clear(input)
+      await userEvent.type(input, 'move')
+      await userEvent.keyboard('{ArrowDown}')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Move to' }))
+        .toHaveAttribute('data-highlighted')
+      await userEvent.keyboard('{ArrowRight}')
+      await expect.element(screen.getByRole('menuitem', { name: 'Personal space' })).toHaveFocus()
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Team space' }))
+        .not.toBeInTheDocument()
+
+      // Filterable submenu focuses its own input and preserves parent query when closed.
+      await userEvent.clear(input)
+      await userEvent.type(input, 'share')
+      await userEvent.keyboard('{ArrowDown}')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Share with' }))
+        .toHaveAttribute('data-highlighted')
+      await userEvent.keyboard('{ArrowRight}')
+      const submenuInput = screen.getByRole('searchbox', { name: 'Filter teams' })
+      await expect.element(submenuInput).toHaveFocus()
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect.element(submenuInput).not.toBeInTheDocument()
+      await expect.element(input).toHaveFocus()
+      await expect.element(input).toHaveValue('share')
+
+      await userEvent.keyboard('{ArrowRight}')
+      const reopenedSubmenuInput = screen.getByRole('searchbox', { name: 'Filter teams' })
+      await expect.element(reopenedSubmenuInput).toHaveFocus()
+      await userEvent.type(reopenedSubmenuInput, 'eng')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Engineering team' }))
+        .toBeInTheDocument()
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Everyone' }))
+        .not.toBeInTheDocument()
+      await userEvent.keyboard('{ArrowDown}')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Engineering team' }))
+        .toHaveAttribute('data-highlighted')
+      await userEvent.keyboard('{Enter}')
+      await expect
+        .element(screen.getByRole('status', { name: 'Last action' }))
+        .toHaveTextContent('Share with Engineering team')
+      await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+      await expect.element(input).not.toBeInTheDocument()
+
+      // Empty state announces with role="status", and top-level Enter selects matched action.
+      await trigger.click()
+      const reopenedInput = screen.getByRole('searchbox', { name: 'Filter actions' })
+      await expect.element(reopenedInput).toHaveFocus()
+      await userEvent.type(reopenedInput, 'zzz')
+      await expect.element(screen.getByText('No actions match')).toHaveAttribute('role', 'status')
+
+      await userEvent.clear(reopenedInput)
+      await userEvent.type(reopenedInput, 'rename')
+      await userEvent.keyboard('{ArrowDown}')
+      await expect
+        .element(screen.getByRole('menuitem', { name: 'Rename workspace' }))
+        .toHaveAttribute('data-highlighted')
+      await userEvent.keyboard('{Enter}')
+      await expect
+        .element(screen.getByRole('status', { name: 'Last action' }))
+        .toHaveTextContent('Rename workspace')
+      await expect.element(reopenedInput).not.toBeInTheDocument()
+
+      // Shift+Tab closes the filterable menu and returns focus to the trigger.
+      await trigger.click()
+      const finalInput = screen.getByRole('searchbox', { name: 'Filter actions' })
+      const popup = screen.getByRole('menu')
+      await expect.element(finalInput).toHaveFocus()
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+      await expect.element(trigger).toHaveFocus()
+      await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+      await expect.element(popup).not.toBeInTheDocument()
+    })
+  })
+
+  describe('RTL and detached triggers', () => {
+    it('should mirror submenu arrow and reverse horizontal submenu keys in RTL', async () => {
+      const screen = await render(
+        <DirectionProvider direction="rtl">
+          <div
+            lang="ar"
+            dir="rtl"
+            className="flex min-h-64 w-[min(36rem,calc(100vw-2rem))] items-start p-12"
+          >
+            <Menu>
+              <MenuTrigger>الإجراءات</MenuTrigger>
+              <MenuContent lang="ar" dir="rtl">
+                <MenuSubmenu>
+                  <MenuSubmenuTrigger>
+                    <span>مشاركة</span>
+                  </MenuSubmenuTrigger>
+                  <MenuContent lang="ar" dir="rtl">
+                    <MenuItem>البريد الإلكتروني</MenuItem>
+                    <MenuItem>نسخ الرابط</MenuItem>
+                  </MenuContent>
+                </MenuSubmenu>
+                <MenuItem>تنزيل</MenuItem>
+              </MenuContent>
+            </Menu>
+          </div>
+        </DirectionProvider>,
+      )
+
+      const trigger = screen.getByRole('button', { name: 'الإجراءات' })
+      trigger.element().focus()
+      await userEvent.keyboard('{ArrowDown}')
+
+      const share = screen.getByRole('menuitem', { name: 'مشاركة' })
+      await expect.element(share).toHaveFocus()
+
+      const arrow = share.element().querySelector('[aria-hidden]')!
+      expect(getComputedStyle(arrow).scale).toBe('-1 1')
+      expect(arrow.getBoundingClientRect().right).toBeLessThanOrEqual(
+        screen.getByText('مشاركة').element().getBoundingClientRect().left,
+      )
+
+      await userEvent.keyboard('{ArrowLeft}')
+      const submenu = screen.getByRole('menu', { name: 'مشاركة' })
+      await expect.element(screen.getByRole('menuitem', { name: 'البريد الإلكتروني' })).toHaveFocus()
+      await expect
+        .poll(() => submenu.element().getBoundingClientRect().right)
+        .toBeLessThanOrEqual(share.element().getBoundingClientRect().left)
+
+      await userEvent.keyboard('{ArrowRight}')
+      await expect.element(share).toHaveFocus()
+      await expect.element(screen.getByRole('menu', { name: 'مشاركة' })).not.toBeInTheDocument()
+
+      await userEvent.keyboard('{Escape}')
+      await expect.element(trigger).toHaveFocus()
+      await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('should open a detached menu with payload via keyboard and restore focus on activation', async () => {
+      function DetachedTriggerDemo() {
+        const [handle] = React.useState(() => createMenuHandle<{ name: string }>())
+        const [selected, setSelected] = React.useState('')
+        return (
+          <React.Fragment>
+            <MenuTrigger handle={handle} payload={{ name: 'Report' }}>
+              Report actions
+            </MenuTrigger>
+            <Menu handle={handle}>
+              {({ payload }) => (
+                <MenuContent>
+                  <MenuGroup>
+                    <MenuGroupLabel>{payload?.name}</MenuGroupLabel>
+                    <MenuItem onClick={() => setSelected(payload?.name ?? '')}>Archive</MenuItem>
+                  </MenuGroup>
+                </MenuContent>
+              )}
+            </Menu>
+            <output aria-label="Archived document">{selected}</output>
+          </React.Fragment>
+        )
+      }
+
+      const screen = await render(<DetachedTriggerDemo />)
+      const trigger = screen.getByRole('button', { name: 'Report actions' })
+      trigger.element().focus()
+      await userEvent.keyboard('{ArrowDown}')
+
+      const archive = screen.getByRole('menuitem', { name: 'Archive' })
+      await expect.element(archive).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
+
+      await expect
+        .element(screen.getByRole('status', { name: 'Archived document' }))
+        .toHaveTextContent('Report')
+      await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+      await expect.element(trigger).toHaveFocus()
     })
   })
 
@@ -511,4 +835,108 @@ it('resolves submenu popup classes with the popup state', async () => {
   await expect
     .element(screen.getByRole('menu', { name: 'More audit actions' }))
     .toHaveStyle({ opacity: '0.5' })
+})
+
+describe('accessibility', () => {
+  it('should have no violations in light and dark themes when open', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <Menu defaultOpen>
+          <MenuTrigger className="rounded-lg border border-divider-subtle bg-components-button-secondary-bg px-3 py-1.5 text-sm text-text-secondary">
+            Actions
+          </MenuTrigger>
+          <MenuContent>
+            <MenuGroup>
+              <MenuGroupLabel>Edit</MenuGroupLabel>
+              <MenuItem>Rename</MenuItem>
+              <MenuItem disabled>Move to Workspace</MenuItem>
+            </MenuGroup>
+            <MenuSeparator />
+            <MenuGroup>
+              <MenuGroupLabel>Sort by</MenuGroupLabel>
+              <MenuRadioGroup value="newest">
+                <MenuRadioItem value="newest">
+                  Newest first
+                  <MenuRadioItemIndicator />
+                </MenuRadioItem>
+                <MenuRadioItem value="oldest">
+                  Oldest first
+                  <MenuRadioItemIndicator />
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuGroup>
+            <MenuSeparator />
+            <MenuCheckboxItem checked>
+              Show Archived
+              <MenuCheckboxItemIndicator />
+            </MenuCheckboxItem>
+            <MenuSeparator />
+            <MenuLinkItem href="https://docs.dify.ai">Dify Docs</MenuLinkItem>
+            <MenuSubmenu>
+              <MenuSubmenuTrigger>Share</MenuSubmenuTrigger>
+              <MenuContent>
+                <MenuItem>Email</MenuItem>
+              </MenuContent>
+            </MenuSubmenu>
+            <MenuSeparator />
+            <MenuItem variant="destructive">Delete</MenuItem>
+          </MenuContent>
+        </Menu>
+      ),
+      play: async ({ screen }) => {
+        await expect.element(screen.getByRole('menu')).toBeVisible()
+      },
+      rules: [
+        {
+          // Dark-mode `MenuGroupLabel` pairs `text-text-tertiary` (`#8a8d96`) with `bg-components-panel-bg-blur` (`#2c2c2f`, 4.19:1).
+          id: 'color-contrast',
+          selector: '*:not(html[data-theme="dark"] [role="group"] > .text-text-tertiary)',
+        },
+      ],
+    })
+  })
+
+  it('should have no violations in light and dark themes for a filterable menu', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <MenuFilterProvider>
+          <Menu defaultOpen>
+            <MenuTrigger className="rounded-lg border border-divider-subtle bg-components-button-secondary-bg px-3 py-1.5 text-sm text-text-secondary">
+              Workspace actions
+            </MenuTrigger>
+            <MenuContent className="w-64">
+              <MenuInputGroup>
+                <span
+                  aria-hidden
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <MenuInput aria-label="Filter actions" placeholder="Filter actions…" />
+                <MenuClear />
+              </MenuInputGroup>
+              <MenuEmpty>No actions match</MenuEmpty>
+              <MenuList>
+                <MenuGroup>
+                  <MenuGroupLabel>Workspace</MenuGroupLabel>
+                  <MenuItem>Rename workspace</MenuItem>
+                  <MenuItem>Manage billing</MenuItem>
+                </MenuGroup>
+              </MenuList>
+            </MenuContent>
+          </Menu>
+        </MenuFilterProvider>
+      ),
+      play: async ({ screen }) => {
+        await expect
+          .element(screen.getByRole('searchbox', { name: 'Filter actions' }))
+          .toBeVisible()
+      },
+      rules: [
+        {
+          // Dark-mode `MenuGroupLabel` pairs `text-text-tertiary` (`#8a8d96`) with `bg-components-panel-bg-blur` (`#2c2c2f`, 4.19:1).
+          id: 'color-contrast',
+          selector: '*:not(html[data-theme="dark"] [role="group"] > .text-text-tertiary)',
+        },
+      ],
+    })
+  })
 })

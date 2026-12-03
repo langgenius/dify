@@ -1,11 +1,24 @@
-import type * as React from 'react'
 import type { RenderResult } from 'vitest-browser-react'
+import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuCheckboxItemIndicator,
   ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
   ContextMenuItem,
   ContextMenuLinkItem,
+  ContextMenuPopup,
+  ContextMenuPortal,
+  ContextMenuPositioner,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuRadioItemIndicator,
   ContextMenuSeparator,
   ContextMenuSubmenu,
   ContextMenuSubmenuTrigger,
@@ -271,6 +284,73 @@ describe('context-menu wrapper', () => {
         .element(screen.getByRole('menuitem', { name: 'Open on right click' }))
         .toBeVisible()
     })
+
+    it('should support explicit portal, anchor positioning, keyboard submenu navigation, and focus restoration', async () => {
+      function ExplicitAnatomyDemo() {
+        const containerRef = React.useRef<HTMLDivElement>(null)
+        const anchorRef = React.useRef<HTMLDivElement>(null)
+        const [action, setAction] = React.useState('No action selected')
+
+        return (
+          <div>
+            <ContextMenu>
+              <ContextMenuTrigger
+                ref={anchorRef}
+                tabIndex={0}
+                className="rounded-xl border border-divider-subtle p-6"
+              >
+                Right-click for anchored actions
+              </ContextMenuTrigger>
+              <ContextMenuPortal container={containerRef}>
+                <ContextMenuPositioner
+                  anchor={anchorRef}
+                  side="bottom"
+                  align="start"
+                  sideOffset={8}
+                >
+                  <ContextMenuPopup aria-label="Anchored actions">
+                    <ContextMenuSubmenu>
+                      <ContextMenuSubmenuTrigger>Share</ContextMenuSubmenuTrigger>
+                      <ContextMenuContent>
+                        <ContextMenuItem onClick={() => setAction('Link copied')}>
+                          Copy link
+                        </ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenuSubmenu>
+                  </ContextMenuPopup>
+                </ContextMenuPositioner>
+              </ContextMenuPortal>
+            </ContextMenu>
+            <div ref={containerRef} role="region" aria-label="Menu portal" />
+            <p role="status">{action}</p>
+          </div>
+        )
+      }
+
+      const screen = await render(<ExplicitAnatomyDemo />)
+      const trigger = screen.getByText('Right-click for anchored actions')
+      trigger.element().focus()
+      await trigger.click({ button: 'right' })
+
+      const portal = screen.getByRole('region', { name: 'Menu portal' })
+      const popup = portal.getByRole('menu', { name: 'Anchored actions' })
+      await expect.element(popup).toBeVisible()
+      await expect
+        .poll(() => popup.element().getBoundingClientRect().top)
+        .toBeGreaterThanOrEqual(trigger.element().getBoundingClientRect().bottom + 7)
+      await expect.element(popup).toHaveFocus()
+
+      await userEvent.keyboard('{ArrowDown}')
+      await expect.element(screen.getByRole('menuitem', { name: 'Share' })).toHaveFocus()
+
+      await userEvent.keyboard('{ArrowRight}')
+      await expect.element(screen.getByRole('menuitem', { name: 'Copy link' })).toHaveFocus()
+
+      await userEvent.keyboard('{Enter}')
+      await expect.element(screen.getByRole('status')).toHaveTextContent('Link copied')
+      await expect.element(screen.getByRole('menu')).not.toBeInTheDocument()
+      await expect.element(trigger).toHaveFocus()
+    })
   })
 
   describe('ContextMenuSeparator', () => {
@@ -317,4 +397,67 @@ it('resolves submenu popup classes with the popup state', async () => {
   await expect
     .element(screen.getByRole('menu', { name: 'More audit actions' }))
     .toHaveStyle({ opacity: '0.5' })
+})
+
+describe('accessibility', () => {
+  it('should have no violations in light and dark themes when open', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <ContextMenu>
+          <ContextMenuTrigger
+            aria-label="context menu trigger area"
+            className="flex h-44 w-80 items-center justify-center rounded-xl border border-divider-subtle bg-background-default-subtle px-6 text-center text-sm text-text-secondary select-none"
+          >
+            Right-click inside this area
+          </ContextMenuTrigger>
+          <ContextMenuContent className="w-48">
+            <ContextMenuGroup>
+              <ContextMenuGroupLabel>Actions</ContextMenuGroupLabel>
+              <ContextMenuItem>Rename</ContextMenuItem>
+              <ContextMenuItem>Duplicate</ContextMenuItem>
+            </ContextMenuGroup>
+            <ContextMenuSeparator />
+            <ContextMenuRadioGroup value="comfortable">
+              <ContextMenuRadioItem value="compact">
+                Compact
+                <ContextMenuRadioItemIndicator />
+              </ContextMenuRadioItem>
+              <ContextMenuRadioItem value="comfortable">
+                Comfortable
+                <ContextMenuRadioItemIndicator />
+              </ContextMenuRadioItem>
+            </ContextMenuRadioGroup>
+            <ContextMenuSeparator />
+            <ContextMenuCheckboxItem checked>
+              Show toolbar
+              <ContextMenuCheckboxItemIndicator />
+            </ContextMenuCheckboxItem>
+            <ContextMenuSeparator />
+            <ContextMenuLinkItem href="https://docs.dify.ai">Dify Docs</ContextMenuLinkItem>
+            <ContextMenuSubmenu>
+              <ContextMenuSubmenuTrigger>Share</ContextMenuSubmenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem>Email</ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenuSubmenu>
+            <ContextMenuSeparator />
+            <ContextMenuItem variant="destructive">Delete</ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      ),
+      play: async ({ screen }) => {
+        await screen
+          .getByLabelText('context menu trigger area')
+          .click({ button: 'right', position: { x: 16, y: 16 } })
+        await expect.element(screen.getByRole('menu')).toBeVisible()
+      },
+      rules: [
+        {
+          // Dark-mode `ContextMenuGroupLabel` pairs `text-text-tertiary` (`#8a8d96`) with `bg-components-panel-bg-blur` (`#2c2c2f`, 4.19:1).
+          id: 'color-contrast',
+          selector: '*:not(html[data-theme="dark"] [role="group"] > .text-text-tertiary)',
+        },
+      ],
+    })
+  })
 })

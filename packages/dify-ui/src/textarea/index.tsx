@@ -68,6 +68,14 @@ type TextareaProps = TextareaElementProps &
     children?: never
   }
 
+/**
+ * A multiline text input that integrates with `Field` for labeling and validation.
+ * Renders a `<textarea>` element.
+ *
+ * Defaults to `size="medium"`. Controlled usage requires both `value` and `onValueChange`.
+ *
+ * Upstream: [Base UI Field](https://base-ui.com/react/components/field)
+ */
 function Textarea({
   className,
   cols,
