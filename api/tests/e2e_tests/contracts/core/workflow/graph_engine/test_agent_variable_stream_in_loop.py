@@ -4,6 +4,8 @@ from typing import Any
 import pytest
 from sqlalchemy.orm import Session
 
+from core.app.app_config.workflow_ui_based_app.variables.manager import WorkflowVariablesConfigManager
+from core.app.apps.base_app_generator import BaseAppGenerator
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
 from core.workflow.workflow_entry import iter_dify_graph_engine_events
@@ -12,6 +14,8 @@ from graphon.engine.command import InMemoryChannel
 from graphon.engine_events import EngineEvent, GraphRunSucceededEvent, NodeRunStreamChunkEvent, NodeRunSucceededEvent
 from graphon.enums import BuiltinNodeTypes
 from graphon.node_events import NodeEventPayload
+from models.workflow import WorkflowType
+from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.workflow.mock_nodes import MockAgentNode
 from tests.helpers.workflow.table_runner import TableTestRunner
 
@@ -64,10 +68,21 @@ def _root_graph_config() -> dict[str, Any]:
 
 def _container_graph_config(container_type: str) -> dict[str, Any]:
     """Run the Agent and child Answer for each loop pass or input item, then echo the query."""
+    payload_input = {
+        "type": "json_object",
+        "variable": "payload",
+        "label": "Payload",
+        "required": True,
+        "json_schema": {
+            "type": "object",
+            "properties": {"items": {"type": "array", "items": {"type": "string"}}},
+            "required": ["items"],
+        },
+    }
     settings = (
         {"loop_count": 2, "break_conditions": [], "logical_operator": "and"}
         if container_type == BuiltinNodeTypes.LOOP
-        else {"iterator_selector": ["start", "items"], "output_selector": [_CHILD_ANSWER_ID, "answer"]}
+        else {"iterator_selector": ["start", "payload", "items"], "output_selector": [_CHILD_ANSWER_ID, "answer"]}
     )
     return {
         "edges": [
@@ -77,7 +92,7 @@ def _container_graph_config(container_type: str) -> dict[str, Any]:
             {"source": _CONTAINER_ID, "target": _OUTER_ANSWER_ID},
         ],
         "nodes": [
-            {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": [payload_input]}},
             {
                 "id": _CONTAINER_ID,
                 "data": {
@@ -148,12 +163,16 @@ def _run_workflow(
     *,
     inputs: dict[str, Any] | None = None,
 ) -> list[EngineEvent]:
-    """Run the graph with the supplied start inputs and return its filtered events on success."""
+    """Prepare inputs as Chatflow does and return the filtered events from a successful run."""
     monkeypatch.setattr(MockAgentNode, "_run", _run_with_real_transformer)
+    workflow = make_workflow(workflow_type=WorkflowType.CHAT, graph=graph_config)
+    prepared_inputs = BaseAppGenerator()._prepare_user_inputs(
+        user_inputs=inputs, variables=WorkflowVariablesConfigManager.convert(workflow), tenant_id=workflow.tenant_id
+    )
     graph, graph_runtime_state = TableTestRunner().workflow_runner.create_graph_from_fixture(
         fixture_data={"workflow": {"graph": graph_config}},
         query="hello",
-        inputs=inputs,
+        inputs=dict(prepared_inputs),
         use_mock_factory=True,
     )
     engine = Engine(
@@ -186,7 +205,9 @@ def test_non_streamed_custom_output_reaches_each_container_reply(
     container_type: str,
 ) -> None:
     """Both child replies must reach the user in full before the outer Answer echoes the query."""
-    events = _run_workflow(monkeypatch, _container_graph_config(container_type), inputs={"items": ["one", "two"]})
+    events = _run_workflow(
+        monkeypatch, _container_graph_config(container_type), inputs={"payload": {"items": ["one", "two"]}}
+    )
     child_answers = [
         event.node_run_result.outputs["answer"]
         for event in events
