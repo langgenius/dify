@@ -16,10 +16,10 @@ depends_on = None
 def upgrade() -> None:
     """Add nullable reference; existing installations require explicit provisioning."""
     with op.batch_alter_table("dify_setups") as batch_op:
-        batch_op.add_column(sa.Column("credential_encryption_key_ref", sa.Text(), nullable=True))
+        batch_op.add_column(sa.Column("deployment_credential_key_ref", sa.Text(), nullable=True))
 
 
 def downgrade() -> None:
     """Remove only the reference column; external keys remain available for recovery."""
     with op.batch_alter_table("dify_setups") as batch_op:
-        batch_op.drop_column("credential_encryption_key_ref")
+        batch_op.drop_column("deployment_credential_key_ref")

@@ -281,7 +281,7 @@ def test_setup_persists_initialized_owner_before_telemetry(
                 assert account is not None
                 assert account.initialized_at == datetime(2026, 1, 1)
                 assert session.scalar(select(DifySetup.version)) is not None
-                assert session.scalar(select(DifySetup.credential_encryption_key_ref)) is not None
+                assert session.scalar(select(DifySetup.deployment_credential_key_ref)) is not None
                 owner = session.scalar(select(TenantAccountJoin))
                 assert owner is not None
                 assert owner.account_id == account.id

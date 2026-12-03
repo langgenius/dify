@@ -88,7 +88,7 @@ def test_recovery_after_database_commit_failure(credential_service, sqlite_sessi
     assert len(storage.files) == 1
     snapshot = dict(storage.files)
     with sqlite_session_factory() as session:
-        assert session.scalar(select(DifySetup.credential_encryption_key_ref)) is None
+        assert session.scalar(select(DifySetup.deployment_credential_key_ref)) is None
     service.provision()
     assert storage.files == snapshot
 
