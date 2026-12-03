@@ -115,12 +115,12 @@ vi.mock('../../model/use-model', () => ({
   }),
 }))
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(selector: (state: { setShowDifyBuilderPanel: typeof mocks.closePanel }) => T) =>
     selector({ setShowDifyBuilderPanel: mocks.closePanel }),
 }))
 
-vi.mock('@/app/components/workflow/hooks-store', () => ({
+vi.mock('@/app/components/workflow/hooks-store/store', () => ({
   useHooksStore: <T,>(selector: (state: { configsMap?: undefined }) => T) =>
     selector({ configsMap: undefined }),
 }))

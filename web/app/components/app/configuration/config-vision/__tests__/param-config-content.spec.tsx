@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { Resolution, TransferMethod } from '@/types/app'
 import ParamConfigContent from '../param-config-content'
 

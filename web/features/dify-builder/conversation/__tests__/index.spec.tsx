@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   markdown: vi.fn(),
 }))
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useStore: <T,>(
     selector: (state: { fileUploadConfig: { workflow_file_upload_limit: number } }) => T,
   ) =>
@@ -32,8 +32,8 @@ vi.mock('@/app/components/base/markdown', () => ({
   },
 }))
 
-vi.mock('@/app/components/base/file-uploader', () => ({
-  FileUploaderInAttachmentWrapper: ({
+vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () => ({
+  default: ({
     fileConfig,
     isDisabled,
     onChange,

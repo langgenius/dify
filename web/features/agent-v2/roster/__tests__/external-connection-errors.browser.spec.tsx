@@ -73,12 +73,17 @@ async function setup(editing: boolean) {
   const dialog = page.getByRole('dialog', { name, exact: true })
   await expect.element(dialog).toBeVisible()
   const endpoint = dialog.getByRole('textbox', { name: 'A2A endpoint', exact: true })
-  if (editing) await expect.element(endpoint).toHaveValue('https://agents.example.test/contract')
   return {
     dialog,
     endpoint,
     verify: dialog.getByRole('button', { name: 'Verify connection', exact: true }),
   }
+}
+
+async function setupEdit() {
+  const result = await setup(true)
+  await expect.element(result.endpoint).toHaveValue('https://agents.example.test/contract')
+  return result
 }
 
 function rejectVerification(details?: ExternalAgentVerificationFailureDetailsResponse) {
@@ -92,41 +97,53 @@ function rejectVerification(details?: ExternalAgentVerificationFailureDetailsRes
   )
 }
 
-it.each([
-  [false, 'connection_failed'],
-  [true, 'invalid_agent_card'],
-] as const)(
-  'identifies a non-A2A URL and retries unchanged settings (editing=%s, reason=%s)',
-  async (editing, reason) => {
-    rejectVerification({ reason, subreason: 'invalid_a2a_endpoint' })
-    const { dialog, endpoint, verify } = await setup(editing)
-    await endpoint.fill('https://ordinary-website.example.test')
-    await verify.click()
-    await expect
-      .element(endpoint)
-      .toHaveAccessibleDescription('This URL is not a valid A2A endpoint.')
-    await expect.element(endpoint).toBeInvalid()
-    await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
-    expect(fake.console.externalAgents.post).not.toHaveBeenCalled()
-    expect(fake.console.externalAgents.byAgentId.connection.put).not.toHaveBeenCalled()
-    const firstRequest = fake.console.externalAgents.verify.post.mock.calls[0]![0]
-    if (editing) await verify.click()
-    else {
-      await endpoint.click()
-      await userEvent.keyboard('{Enter}')
-    }
-    await expect.poll(() => fake.console.externalAgents.verify.post.mock.calls.length).toBe(2)
-    expect(fake.console.externalAgents.verify.post.mock.calls[1]![0]).toEqual(firstRequest)
-    if (editing)
-      await expect
-        .element(dialog.getByRole('button', { name: 'Save changes', exact: true }))
-        .toBeEnabled()
-    else
-      await expect
-        .element(dialog.getByRole('textbox', { name: 'Name', exact: true }))
-        .toHaveValue('Contract Review Agent')
-  },
-)
+async function verifyInvalidA2AEndpoint(
+  editing: boolean,
+  reason: 'connection_failed' | 'invalid_agent_card',
+) {
+  rejectVerification({ reason, subreason: 'invalid_a2a_endpoint' })
+  const controls = editing ? await setupEdit() : await setup(false)
+  await controls.endpoint.fill('https://ordinary-website.example.test')
+  await controls.verify.click()
+  await expect
+    .element(controls.endpoint)
+    .toHaveAccessibleDescription('This URL is not a valid A2A endpoint.')
+  await expect.element(controls.endpoint).toBeInvalid()
+  await expect.element(controls.dialog.getByRole('alert')).not.toBeInTheDocument()
+  expect(fake.console.externalAgents.post).not.toHaveBeenCalled()
+  expect(fake.console.externalAgents.byAgentId.connection.put).not.toHaveBeenCalled()
+  return {
+    ...controls,
+    firstRequest: fake.console.externalAgents.verify.post.mock.calls[0]![0],
+  }
+}
+
+it('identifies a non-A2A URL and retries unchanged settings when connecting', async () => {
+  const { dialog, endpoint, firstRequest } = await verifyInvalidA2AEndpoint(
+    false,
+    'connection_failed',
+  )
+  await endpoint.click()
+  await userEvent.keyboard('{Enter}')
+  await expect.poll(() => fake.console.externalAgents.verify.post.mock.calls.length).toBe(2)
+  expect(fake.console.externalAgents.verify.post.mock.calls[1]![0]).toEqual(firstRequest)
+  await expect
+    .element(dialog.getByRole('textbox', { name: 'Name', exact: true }))
+    .toHaveValue('Contract Review Agent')
+})
+
+it('identifies a non-A2A URL and retries unchanged settings when editing', async () => {
+  const { dialog, verify, firstRequest } = await verifyInvalidA2AEndpoint(
+    true,
+    'invalid_agent_card',
+  )
+  await verify.click()
+  await expect.poll(() => fake.console.externalAgents.verify.post.mock.calls.length).toBe(2)
+  expect(fake.console.externalAgents.verify.post.mock.calls[1]![0]).toEqual(firstRequest)
+  await expect
+    .element(dialog.getByRole('button', { name: 'Save changes', exact: true }))
+    .toBeEnabled()
+})
 
 it.each([
   ['connection_failed', undefined, 'Could not reach the agent.'],
@@ -262,7 +279,7 @@ it.each([false, true])(
 
 it('falls back to Authentication when an authentication-required response conflicts with an existing Bearer credential', async () => {
   rejectVerification({ reason: 'authentication_failed', subreason: 'authentication_required' })
-  const { dialog, endpoint, verify } = await setup(true)
+  const { dialog, endpoint, verify } = await setupEdit()
   await endpoint.fill('https://updated.example.test/agent')
   await verify.click()
   await expect

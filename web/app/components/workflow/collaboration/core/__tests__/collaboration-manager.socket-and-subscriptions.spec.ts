@@ -53,13 +53,17 @@ it.each([
 
 it('starts joining before notifying connection listeners', async () => {
   const { manager, receive, emit } = await createSession({ connected: false, role: 'pending' })
+  const userConnectCountsWhenConnected: number[] = []
   const onStateChange = vi.fn((state: { isConnected?: boolean }) => {
     if (state.isConnected)
-      expect(emit.mock.calls.filter(([event]) => event === 'user_connect')).toHaveLength(1)
+      userConnectCountsWhenConnected.push(
+        emit.mock.calls.filter(([event]) => event === 'user_connect').length,
+      )
   })
   manager.onStateChange(onStateChange)
   receive('connect')
   expect(onStateChange).toHaveBeenCalledWith({ isConnected: true })
+  expect(userConnectCountsWhenConnected).toEqual([1])
 })
 
 it('resolves avatar URLs over the active room socket without sending file or account IDs', async () => {
@@ -260,33 +264,36 @@ it('allows local draft fallback only before the first connection', async () => {
   expect(manager.canUseLocalDraftFallback()).toBe(false)
 })
 
-it.each([true, false])(
-  'allows local editing after an initial failure only for a default socket URL: %s',
-  async (defaultUrl) => {
-    vi.mocked(websocketManager.isDefaultSocketUrl).mockReturnValue(defaultUrl)
-    const { manager, receive, store, connectionId } = await createSession({
-      connected: false,
-      role: 'pending',
-    })
-    const ready = vi.fn()
-    manager.onGraphReadyChange(ready)
-    expect(manager.canPersistLocalGraph()).toBe(false)
-    receive('connect_error', new Error('connect failed'))
-    expect(manager.canApplyLocalGraphMutation()).toBe(defaultUrl)
-    expect(manager.canPersistLocalGraph()).toBe(defaultUrl)
-    expect(ready).toHaveBeenLastCalledWith(defaultUrl)
-    if (defaultUrl) {
-      expect(webSocketClient.disconnect).toHaveBeenCalledWith('app-1')
-      const secondConnection = await connect(manager, 'app-1', store)
-      expect(webSocketClient.connect).toHaveBeenCalledTimes(1)
-      manager.disconnect(connectionId)
-      manager.disconnect(secondConnection)
-      expect(manager.canPersistLocalGraph()).toBe(false)
-    } else {
-      expect(webSocketClient.disconnect).not.toHaveBeenCalled()
-    }
-  },
-)
+async function triggerInitialConnectFailure(defaultUrl: boolean) {
+  vi.mocked(websocketManager.isDefaultSocketUrl).mockReturnValue(defaultUrl)
+  const { manager, receive, store, connectionId } = await createSession({
+    connected: false,
+    role: 'pending',
+  })
+  const ready = vi.fn()
+  manager.onGraphReadyChange(ready)
+  expect(manager.canPersistLocalGraph()).toBe(false)
+  receive('connect_error', new Error('connect failed'))
+  expect(manager.canApplyLocalGraphMutation()).toBe(defaultUrl)
+  expect(manager.canPersistLocalGraph()).toBe(defaultUrl)
+  expect(ready).toHaveBeenLastCalledWith(defaultUrl)
+  return { manager, store, connectionId }
+}
+
+it('allows local editing after an initial failure for a default socket URL', async () => {
+  const { manager, store, connectionId } = await triggerInitialConnectFailure(true)
+  expect(webSocketClient.disconnect).toHaveBeenCalledWith('app-1')
+  const secondConnection = await connect(manager, 'app-1', store)
+  expect(webSocketClient.connect).toHaveBeenCalledTimes(1)
+  manager.disconnect(connectionId)
+  manager.disconnect(secondConnection)
+  expect(manager.canPersistLocalGraph()).toBe(false)
+})
+
+it('blocks local editing after an initial failure for a non-default socket URL', async () => {
+  await triggerInitialConnectFailure(false)
+  expect(webSocketClient.disconnect).not.toHaveBeenCalled()
+})
 
 it('blocks edits after losing an established session instead of using the local draft', async () => {
   const { manager, receive } = await createSession()
@@ -581,37 +588,47 @@ it('shares workflow connections and ignores old releases after switching workflo
   expect(manager.isConnected()).toBe(false)
 })
 
-it.each(['transport reconnect', 'editor reentry'] as const)(
-  'reloads the new leader from the authoritative graph after %s',
-  async (entry) => {
-    const reentering = entry === 'editor reentry'
-    const { manager, receive, update, emit, state } = await createSession({
-      nodes: [createNode('stale')],
-      role: reentering ? 'pending' : 'leader',
-    })
-    if (!reentering) {
-      receive('disconnect', 'transport close')
-      expect(manager.canPersistLocalGraph()).toBe(false)
-      receive('connect')
-      expect(manager.getNodes()).toEqual([])
-    }
-    receive('status', { isLeader: true, requiresGraphReload: reentering })
-    const reload = vi.fn<(request: GraphReloadRequest) => void>()
-    manager.onGraphReloadRequired(reload)
-    expect(reload).toHaveBeenCalledOnce()
-    const request = reload.mock.calls[0]![0]
-    expect(manager.isGraphReloadCurrent(request)).toBe(true)
-    expect(manager.canPersistLocalGraph()).toBe(false)
-    update('graph_resync_request', {})
-    expect(emit.mock.calls.filter(([event]) => event === 'graph_event')).toHaveLength(0)
-    const latest = createNode('latest', 'Latest HTTP draft')
-    state.setNodes([latest])
-    expect(manager.replaceGraphFromReactFlow(request)).toBe(true)
-    expect(manager.getNodes()).toEqual([expect.objectContaining(latest)])
-    expect(manager.canPersistLocalGraph()).toBe(true)
-    expect(emit).toHaveBeenCalledWith('graph_event', expect.any(Uint8Array), expect.any(Function))
-  },
-)
+function expectLeaderGraphReload(
+  session: Awaited<ReturnType<typeof createSession>>,
+  requiresGraphReload: boolean,
+) {
+  const { manager, receive, update, emit, state } = session
+  receive('status', { isLeader: true, requiresGraphReload })
+  const reload = vi.fn<(request: GraphReloadRequest) => void>()
+  manager.onGraphReloadRequired(reload)
+  expect(reload).toHaveBeenCalledOnce()
+  const request = reload.mock.calls[0]![0]
+  expect(manager.isGraphReloadCurrent(request)).toBe(true)
+  expect(manager.canPersistLocalGraph()).toBe(false)
+  update('graph_resync_request', {})
+  expect(emit.mock.calls.filter(([event]) => event === 'graph_event')).toHaveLength(0)
+  const latest = createNode('latest', 'Latest HTTP draft')
+  state.setNodes([latest])
+  expect(manager.replaceGraphFromReactFlow(request)).toBe(true)
+  expect(manager.getNodes()).toEqual([expect.objectContaining(latest)])
+  expect(manager.canPersistLocalGraph()).toBe(true)
+  expect(emit).toHaveBeenCalledWith('graph_event', expect.any(Uint8Array), expect.any(Function))
+}
+
+it('reloads the new leader from the authoritative graph after transport reconnect', async () => {
+  const session = await createSession({
+    nodes: [createNode('stale')],
+    role: 'leader',
+  })
+  session.receive('disconnect', 'transport close')
+  expect(session.manager.canPersistLocalGraph()).toBe(false)
+  session.receive('connect')
+  expect(session.manager.getNodes()).toEqual([])
+  expectLeaderGraphReload(session, false)
+})
+
+it('reloads the new leader from the authoritative graph after editor reentry', async () => {
+  const session = await createSession({
+    nodes: [createNode('stale')],
+    role: 'pending',
+  })
+  expectLeaderGraphReload(session, true)
+})
 
 it('keeps a promoted follower blocked until an authoritative snapshot or reload arrives', async () => {
   const { manager, receive } = await createSession({ nodes: [createNode('stale')] })

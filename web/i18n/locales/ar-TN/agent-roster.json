@@ -139,6 +139,7 @@
   "external.overview.connectedBy": "تم الاتصال بواسطة",
   "external.overview.connection": "الاتصال",
   "external.overview.createApp": "إنشاء تطبيق",
+  "external.overview.createAppDisabled": "هذا الوكيل معطّل. فعّله لإنشاء تطبيق.",
   "external.overview.defaultInputFormats": "تنسيقات الإدخال الافتراضية",
   "external.overview.defaultInputFormatsHint": "يُعلن عنها الوكيل. قد تدعم المهارات الفردية تنسيقات مختلفة.",
   "external.overview.defaultOutputFormats": "تنسيقات الإخراج الافتراضية",

@@ -2,7 +2,7 @@ import type { AgentLogItem, AgentLogStreamData } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { isWorkflowAgentToolLog } from '@/app/components/base/chat/workflow-agent-tool-activity'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 const agentLogMetadata = (
   metadata: Record<string, unknown> | undefined,

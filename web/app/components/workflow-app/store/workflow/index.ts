@@ -1,7 +1,7 @@
 import type { StoreApi } from 'zustand'
 import type { WorkflowSliceShape } from './workflow-slice'
-import type { createWorkflowStore, Shape } from '@/app/components/workflow/store'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import type { createWorkflowStore, Shape } from '@/app/components/workflow/store/workflow'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 export type WorkflowAppState = Shape & WorkflowSliceShape
 export type WorkflowAppStore = Omit<

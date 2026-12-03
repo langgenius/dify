@@ -3,7 +3,7 @@ import type {
   DatasetDocMetadataResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
-import type { ComparisonOperator, MetadataFilteringCondition } from '../types'
+import type { MetadataFilteringCondition } from '../types'
 import type { consoleClient } from '@/service/console'
 import { zDatasetListResponse } from '@dify/contracts/api/console/datasets/zod.gen'
 import { render as renderComponent, screen, waitFor, within } from '@testing-library/react'
@@ -556,7 +556,7 @@ describe('knowledge-retrieval path', () => {
       await user.type(screen.getByRole('textbox'), 'updated-agent')
       await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
 
-      expect(onSelect).toHaveBeenCalledWith(MetadataComparisonOperator.is as ComparisonOperator)
+      expect(onSelect).toHaveBeenCalledWith(MetadataComparisonOperator.is)
       expect(onDateChange).toHaveBeenCalledWith(undefined)
       expect(onUpdateCondition).toHaveBeenCalledWith(
         'condition-1',

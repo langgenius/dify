@@ -119,7 +119,7 @@ describe('ResultPanel', () => {
     expect(screen.getByText('WORKFLOW.COMMON.INPUT')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.PROCESSDATA')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.OUTPUT')).toBeInTheDocument()
-    const editors = (await screen.findAllByRole('textbox')) as HTMLTextAreaElement[]
+    const editors = await screen.findAllByRole<HTMLTextAreaElement>('textbox')
     const values = editors.map((editor) => {
       const value = JSON.parse(editor.value)
       // Accept either serialized JSON inputs or already-decoded data.

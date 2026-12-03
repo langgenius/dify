@@ -153,7 +153,7 @@ export function selectMultipleModeTypeContract(
           {(selected) => {
             expectTypeOf(selected).toEqualTypeOf<readonly Region[] | null>()
             // @ts-expect-error Multiple-selection display values are read-only arrays.
-            selected?.push('us-east')
+            if (selected) selected[0] = 'us-east'
             return selected?.join(', ') ?? 'None'
           }}
         </SelectValue>

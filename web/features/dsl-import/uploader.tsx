@@ -2,10 +2,10 @@
 import type { MouseEvent, RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { formatFileSize } from '@/utils/format'
 

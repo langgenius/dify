@@ -1,4 +1,4 @@
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { createContext } from 'react'
 
 export const DifyBuilderLocaleContext = createContext<Locale | null>(null)

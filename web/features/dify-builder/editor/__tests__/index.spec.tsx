@@ -89,7 +89,7 @@ vi.mock('../../session/use-session-controller', () => ({
   },
 }))
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useWorkflowStore: () => ({
     getState: () => ({
       builderViewportManuallyChanged: false,

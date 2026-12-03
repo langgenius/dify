@@ -23,16 +23,19 @@ const {
   mockEventEmitter,
   mockDeleteChildSegment,
   mockUpdateChildSegment,
-} = vi.hoisted(() => ({
-  mockParentMode: { current: 'paragraph' as ParentMode },
-  mockDatasetId: { current: 'test-dataset-id' },
-  mockDocumentId: { current: 'test-document-id' },
-  mockNotify: vi.fn(),
-  mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
-  getChildren: vi.fn(),
-  mockDeleteChildSegment: vi.fn(),
-  mockUpdateChildSegment: vi.fn(),
-}))
+} = vi.hoisted(() => {
+  const mockParentMode: { current: ParentMode } = { current: 'paragraph' }
+  return {
+    mockParentMode,
+    mockDatasetId: { current: 'test-dataset-id' },
+    mockDocumentId: { current: 'test-document-id' },
+    mockNotify: vi.fn(),
+    mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
+    getChildren: vi.fn(),
+    mockDeleteChildSegment: vi.fn(),
+    mockUpdateChildSegment: vi.fn(),
+  }
+})
 
 vi.mock('../../../context', () => ({
   useDocumentContext: (selector: (value: DocumentContextValue) => unknown) => {

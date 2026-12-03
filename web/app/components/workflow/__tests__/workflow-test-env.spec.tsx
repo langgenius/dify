@@ -90,7 +90,7 @@ describe('renderWorkflowComponent', () => {
     await user.click(screen.getByRole('button', { name: 'Write' }))
 
     expect(store.getState().showConfirm).toBeDefined()
-    expect(screen.getByTestId('store-reader'))!.toHaveTextContent('has-confirm')
+    expect(screen.getByTestId('store-reader')).toHaveTextContent('has-confirm')
   })
 
   it('should provide HooksStoreContext when hooksStoreProps given', () => {
@@ -100,7 +100,7 @@ describe('renderWorkflowComponent', () => {
         fileSettings: {},
       },
     })
-    expect(screen.getByTestId('hooks-reader'))!.toHaveTextContent('configured')
+    expect(screen.getByTestId('hooks-reader')).toHaveTextContent('configured')
   })
 })
 
@@ -114,7 +114,7 @@ describe('renderNodeComponent', () => {
         selected: true,
       },
     )
-    expect(screen.getByTestId('node-render'))!.toHaveTextContent('custom-42:World:sel')
+    expect(screen.getByTestId('node-render')).toHaveTextContent('custom-42:World:sel')
   })
 
   it('should provide WorkflowContext to node components', () => {
@@ -134,7 +134,7 @@ describe('renderNodeComponent', () => {
         initialStoreState: { controlMode: 'hand' as Shape['controlMode'] },
       },
     )
-    expect(screen.getByTestId('node-store'))!.toHaveTextContent('test-node-1:hand')
+    expect(screen.getByTestId('node-store')).toHaveTextContent('test-node-1:hand')
   })
 })
 
@@ -145,7 +145,7 @@ describe('renderWorkflowFlowComponent', () => {
       initialStoreState: { showConfirm: { title: 'Hey', onConfirm: () => {} } },
     })
 
-    expect(screen.getByTestId('flow-reader'))!.toHaveTextContent('2:confirm')
+    expect(screen.getByTestId('flow-reader')).toHaveTextContent('2:confirm')
   })
 })
 

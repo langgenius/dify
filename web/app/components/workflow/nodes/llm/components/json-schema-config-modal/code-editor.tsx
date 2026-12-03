@@ -21,8 +21,15 @@ type CodeEditorProps = {
   topContent?: React.ReactNode
 } & React.HTMLAttributes<HTMLDivElement>
 
-type MonacoEditor = Parameters<OnMount>[0]
-type Monaco = Parameters<OnMount>[1]
+type MonacoEditor = {
+  getAction: (id: string) => { run: () => unknown } | null
+  layout: () => void
+}
+type Monaco = {
+  editor: {
+    setTheme: (themeName: string) => void
+  }
+}
 
 const CodeEditor: FC<CodeEditorProps> = ({
   value,

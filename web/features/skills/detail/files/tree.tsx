@@ -2,7 +2,6 @@
 
 import type {
   SkillDetailResponse,
-  SkillFileCheckResponse,
   SkillFileResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
@@ -343,6 +342,8 @@ export function SkillFileTree({
   ) => {
     if (!detail || fileMutation.isPending) return
 
+    // Save the open file's edits before its path changes; the save is queued ahead of the rename.
+    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft?.()
     void runSkillDraftMutation(draftMutationCoordinator, (expectedUpdatedAt) =>
       fileMutation.mutateAsync({
         params: {
@@ -462,7 +463,7 @@ export function SkillFileTree({
     const itemIds = filesToUpload.map(() => createUploadItemId())
     const paths = filesToUpload.map((file) => getUploadPath(file, targetDirectory))
     try {
-      const response = (await fileCheckMutation.mutateAsync({
+      const response = await fileCheckMutation.mutateAsync({
         params: { skill_id: skillId },
         body: {
           files: filesToUpload.map((file, index) => ({
@@ -472,7 +473,7 @@ export function SkillFileTree({
             size: file.size,
           })),
         },
-      })) as SkillFileCheckResponse
+      })
       const reviewItems = buildUploadReviewItems({
         checks: response.data ?? {},
         existingFiles: files,
@@ -793,6 +794,8 @@ export function SkillFileTree({
       let lastTargetPath = ''
       let latestDetail = detail
       const movedTargetPaths: string[] = []
+      // Save the open file's edits before its path changes; the save is queued ahead of the moves.
+      draftMutationCoordinator.flushPendingDraft?.()
       for (const sourcePath of movablePaths) {
         const targetPath = joinSkillPath(targetDirectory, getPathBaseName(sourcePath))
         if (sourcePath === targetPath) continue

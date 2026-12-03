@@ -28,7 +28,7 @@ import {
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
 // useWorkflowRunValidation,
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import {
   useChecklist,
   useChecklistBeforePublish,

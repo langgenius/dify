@@ -2,7 +2,7 @@ import type { ChatItem, WorkflowProcess } from '../../types'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useStore as useAtomStore } from 'jotai'
-import { use, useEffect, useState } from 'react'
+import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { isExternalWaitOnly } from '@/app/components/workflow/nodes/agent-v2/execution'
@@ -34,6 +34,11 @@ const WorkflowProcessItem = ({
   const atomStore = useAtomStore()
   const appId = workflowStore ? atomStore.get(editorAppIdAtom) : undefined
   const [collapse, setCollapse] = useState(!expand)
+  const [prevExpand, setPrevExpand] = useState(expand)
+  if (prevExpand !== expand) {
+    setPrevExpand(expand)
+    setCollapse(!expand)
+  }
   const running =
     data.status === WorkflowRunningStatus.Running ||
     (data.status === WorkflowRunningStatus.Paused && isExternalWaitOnly(data.pauseReasons))
@@ -59,10 +64,6 @@ const WorkflowProcessItem = ({
   const collapsedTitle = failed
     ? localizedError || localizedLatestNodeError || latestNode?.title || fallbackTitle
     : latestNode?.title || fallbackTitle
-
-  useEffect(() => {
-    setCollapse(!expand)
-  }, [expand])
 
   if (readonly) return null
 

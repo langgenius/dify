@@ -179,9 +179,9 @@ export const VaryingHeights: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Show different heights' }))
     const front = await body.findByRole('dialog', { name: 'Export complete' })
     const behind = body.getByRole('dialog', { name: 'Workflow could not be published' })
-    await waitFor(() => {
-      expect(Math.abs(behind.clientHeight - front.clientHeight)).toBeLessThanOrEqual(1)
-    })
+    await waitFor(() =>
+      expect(Math.abs(behind.clientHeight - front.clientHeight)).toBeLessThanOrEqual(1),
+    )
     await userEvent.hover(front)
     await waitFor(() => expect(behind.clientHeight).toBeGreaterThan(front.clientHeight))
     await waitFor(() =>

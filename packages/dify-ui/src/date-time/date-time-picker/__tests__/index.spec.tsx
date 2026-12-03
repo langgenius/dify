@@ -40,10 +40,12 @@ it('keeps the natural calendar and month-picker height around a centered mobile 
       expect(apply.bottom).toBeLessThanOrEqual(bounds.bottom)
     }
     expectVisiblePanel()
-    for (const element of popup.querySelectorAll<HTMLElement>('*')) {
-      if (getComputedStyle(element).overflowY === 'auto')
-        expect(element.scrollHeight).toBe(element.clientHeight)
-    }
+    const overflowingElements = [...popup.querySelectorAll<HTMLElement>('*')].filter(
+      (element) =>
+        getComputedStyle(element).overflowY === 'auto' &&
+        element.scrollHeight !== element.clientHeight,
+    )
+    expect(overflowingElements).toEqual([])
     await screen.getByRole('button', { name: /Choose month and year:/ }).click()
     expect(popup.getBoundingClientRect().height).toBe(292)
     expectVisiblePanel()
@@ -251,7 +253,7 @@ describe('DateTimePicker', () => {
 })
 
 it('rejects a daylight-saving gap and lets the user repair it before committing', async () => {
-  const changed = vi.fn()
+  const changed = vi.fn<(value: Date | null) => void>()
   const screen = await render(
     <DateTimePicker
       timeZone="America/New_York"
@@ -279,7 +281,7 @@ it('rejects a daylight-saving gap and lets the user repair it before committing'
     .getByRole('option', { name: '3', exact: true })
     .click()
   await screen.getByRole('button', { name: 'OK', exact: true }).click()
-  expect(changed.mock.calls[0]?.[0].toISOString()).toBe('2025-03-09T07:30:00.000Z')
+  expect(changed.mock.calls[0]?.[0]?.toISOString()).toBe('2025-03-09T07:30:00.000Z')
 })
 
 it.each([

@@ -1,5 +1,5 @@
 import type { i18n } from 'i18next'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
 
 export const hasLocaleResources = (

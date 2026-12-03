@@ -14,7 +14,7 @@ import {
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowOrganize } from '../hooks/use-workflow-organize'
 import { useWorkflowMoveMode } from '../hooks/use-workflow-panel-interactions'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import AddBlock from './add-block'
 import { ExportImage } from './export-image'

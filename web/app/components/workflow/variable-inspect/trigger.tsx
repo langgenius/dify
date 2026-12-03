@@ -13,7 +13,7 @@ import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import { useNodesReadOnly } from '../hooks/use-workflow'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 const VariableInspectTrigger: FC = () => {
   const { t } = useTranslation(['workflowDebug'])
@@ -56,7 +56,7 @@ const VariableInspectTrigger: FC = () => {
   const handleStop = () => {
     eventEmitter?.emit({
       type: EVENT_WORKFLOW_STOP,
-    } as any)
+    })
   }
 
   const handleClearAll = () => {

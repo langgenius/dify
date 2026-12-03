@@ -107,8 +107,8 @@ const DocumentTableRow = React.memo(
         onClick={handleRowClick}
       >
         <td className="text-start align-middle text-xs text-text-tertiary">
-          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Only stops child control events from reaching row navigation. */}
           <div
+            role="presentation"
             className="flex items-center gap-2"
             onClick={stopPropagation}
             onKeyDown={stopPropagation}

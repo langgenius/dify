@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { createContext, use } from 'react'
-import { FileContextProvider } from '@/app/components/base/file-uploader/store'
+import { FileContextProvider } from '@/app/components/base/file-uploader/provider'
 
 const BuilderFileScopeContext = createContext(false)
 

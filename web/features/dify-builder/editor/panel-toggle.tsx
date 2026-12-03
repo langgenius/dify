@@ -4,7 +4,7 @@ import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useNodesReadOnly } from '@/app/components/workflow/hooks/use-workflow'
 import { difyBuilderHasSessionAtom } from '../state'
 

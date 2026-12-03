@@ -3,7 +3,7 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import { DEFAULT_ITER_TIMES } from '@/app/components/workflow/constants'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 

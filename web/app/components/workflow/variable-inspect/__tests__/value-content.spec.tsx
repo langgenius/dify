@@ -31,12 +31,8 @@ vi.mock(
 )
 
 // Upload mechanics are independently tested; this boundary supplies completed and pending file states.
-vi.mock('@/app/components/base/file-uploader', () => ({
-  FileUploaderInAttachmentWrapper: ({
-    onChange,
-  }: {
-    onChange: (files: Array<Record<string, unknown>>) => void
-  }) => (
+vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () => ({
+  default: ({ onChange }: { onChange: (files: Array<Record<string, unknown>>) => void }) => (
     <div>
       <button onClick={() => onChange([{ uploadedId: '' }])}>file-pending</button>
       <button onClick={() => onChange([{ uploadedId: 'file-1', name: 'report.pdf' }])}>
@@ -287,5 +283,40 @@ describe('ValueContent', () => {
         expect.objectContaining({ upload_file_id: 'file-2' }),
       ])
     })
+  })
+
+  it('preserves unfinished JSON and numeric drafts when currentVar is recreated with the same data', async () => {
+    const user = userEvent.setup()
+    const handleValueChange = vi.fn()
+    const persistedObj = { count: 1 }
+    const initialVar = createVar({
+      id: 'var-draft',
+      name: 'payload',
+      value_type: VarType.object,
+      value: persistedObj,
+    })
+
+    const { rerender } = renderWorkflowComponent(
+      <ValueContent
+        currentVar={initialVar}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    const jsonInput = screen.getByRole('textbox', { name: 'JSON value' })
+    await user.clear(jsonInput)
+    await user.type(jsonInput, '{{invalid')
+    expect(jsonInput).toHaveValue('{invalid')
+
+    rerender(
+      <ValueContent
+        currentVar={{ ...initialVar }}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    expect(screen.getByRole('textbox', { name: 'JSON value' })).toHaveValue('{invalid')
   })
 })

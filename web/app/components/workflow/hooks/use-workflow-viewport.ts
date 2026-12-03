@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useHooksStore } from '../hooks-store'
-import { useStore } from '../store'
+import { useHooksStore } from '../hooks-store/store'
+import { useStore } from '../store/workflow'
 
 export const useWorkflowViewport = () => {
   const canvas = useStoreApi()

@@ -6,6 +6,7 @@ import type {
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { replaceAgentOutputName } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
@@ -19,7 +20,7 @@ import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/compo
 import { mergeDefaultValue } from '@/app/components/workflow/nodes/_base/components/error-handle/utils'
 import { AgentOutputVariables } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables'
 import { useCreateInlineAgentBinding } from '@/app/components/workflow/nodes/agent-v2/hooks'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { toExternalAgentOverview } from '../model'
 import { ExternalAgentField } from './agent-field'
@@ -53,7 +54,6 @@ export function ExternalAgentWorkflowPreviewPanel({
   const workflowStore = useWorkflowStore()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
   const { nodesReadOnly } = useNodesReadOnly()
-  const [outputsCollapsed, setOutputsCollapsed] = useState(false)
   const [isStartingFromScratch, setIsStartingFromScratch] = useState(false)
   const [hasStartFromScratchError, setHasStartFromScratchError] = useState(false)
   const agentId = data.agent_binding?.agent_id
@@ -130,10 +130,7 @@ export function ExternalAgentWorkflowPreviewPanel({
       const current = collaborativeWorkflow.getState().nodes.find((node) => node.id === id)
       if (!current || !isExternalAgentWorkflowPreviewData(current.data)) return
       let changes = typeof patch === 'function' ? patch(current.data) : patch
-      if (
-        changes.agent_declared_outputs !== undefined &&
-        current.data.error_strategy === ErrorHandleTypeEnum.defaultValue
-      ) {
+      if (changes.agent_declared_outputs !== undefined) {
         const previousOutputs = getExternalAgentDeclaredOutputs(current.data.agent_declared_outputs)
         const nextOutputs = getExternalAgentDeclaredOutputs(changes.agent_declared_outputs)
         const renamedOutputs =
@@ -144,13 +141,30 @@ export function ExternalAgentWorkflowPreviewPanel({
                   : [{ from: output.name, to: nextOutputs[index]!.name }],
               )
             : []
-        changes = {
-          ...changes,
-          default_value: mergeDefaultValue(
-            { ...current.data, ...changes },
-            current.data.default_value,
-            renamedOutputs.length === 1 ? renamedOutputs[0] : undefined,
-          ),
+        const renamedOutput = renamedOutputs.length === 1 ? renamedOutputs[0] : undefined
+        const currentTask = current.data.agent_task
+        if (
+          renamedOutput &&
+          changes.agent_declared_outputs.length > 0 &&
+          changes.agent_task === undefined &&
+          currentTask
+        ) {
+          const agent_task = replaceAgentOutputName(
+            currentTask,
+            renamedOutput.from,
+            renamedOutput.to,
+          )
+          if (agent_task !== currentTask) changes = { ...changes, agent_task }
+        }
+        if (current.data.error_strategy === ErrorHandleTypeEnum.defaultValue) {
+          changes = {
+            ...changes,
+            default_value: mergeDefaultValue(
+              { ...current.data, ...changes },
+              current.data.default_value,
+              renamedOutput,
+            ),
+          }
         }
       }
       handleNodeDataUpdateWithSyncDraft({
@@ -192,16 +206,14 @@ export function ExternalAgentWorkflowPreviewPanel({
           update({ agent_declared_outputs, ...(agent_task === undefined ? {} : { agent_task }) })
         }
       />
-      <fieldset disabled={nodesReadOnly} className="border-b border-divider-subtle">
+      <div className="border-b border-divider-subtle">
         <AgentOutputVariables
-          compact
+          disabled={nodesReadOnly}
           reservedOutputNames={externalReservedOutputNames}
           outputs={outputs}
-          collapsed={outputsCollapsed}
-          onCollapse={setOutputsCollapsed}
           onChange={(agent_declared_outputs) => update({ agent_declared_outputs })}
         />
-      </fieldset>
+      </div>
       <ExternalAgentWaitLimit
         disabled={nodesReadOnly}
         value={{ ...externalAgentDefaultWaitLimit, ...data.external_wait }}

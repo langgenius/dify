@@ -7,7 +7,7 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { documentMetadataNameError } from './editor-model'
 
@@ -32,6 +32,10 @@ export function DocumentMetadataCreateForm({
   const [nameTouched, setNameTouched] = useState(false)
   const [type, setType] = useState<DocumentMetadataType>('string')
   const nameInputRef = useRef<HTMLInputElement>(null)
+
+  useLayoutEffect(() => {
+    nameInputRef.current?.focus()
+  }, [])
   const nameErrorKind = useMemo(
     () => documentMetadataNameError(name, fields, allowedExistingName),
     [allowedExistingName, fields, name],
@@ -114,8 +118,6 @@ export function DocumentMetadataCreateForm({
           </FieldLabel>
           <Input
             ref={nameInputRef}
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- The form replaces the focused picker view or opens from an explicit create action.
-            autoFocus
             autoComplete="off"
             onBlur={() => setNameTouched(true)}
             onChange={(event) => {

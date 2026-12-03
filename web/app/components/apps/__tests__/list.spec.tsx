@@ -159,9 +159,10 @@ async function setup(
     })
   })
   if (waitForResults)
-    await waitFor(() =>
-      expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument(),
-    )
+    await waitFor(() => {
+      if (screen.queryByRole('status', { name: 'common.loading' }))
+        throw new Error('Still loading apps list')
+    })
   const navigate = async (href: string, content: ReactNode) => {
     const [path, params = ''] = href.split('?')
     api.searchParams = new URLSearchParams(params)

@@ -205,7 +205,7 @@ const FileUploadSetting: FC<Props> = ({
         </Fieldset>
       </Field>
       {isMultiple && (
-        <ConfigField title={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })!}>
+        <ConfigField title={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })}>
           <div>
             <div className="mb-1.5 body-xs-regular text-text-tertiary">
               {t(($) => $['variableConfig.maxNumberTip'], {
@@ -218,7 +218,7 @@ const FileUploadSetting: FC<Props> = ({
             </div>
 
             <InputNumberWithSlider
-              label={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })!}
+              label={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })}
               value={max_length}
               defaultValue={1}
               min={1}

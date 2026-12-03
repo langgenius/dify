@@ -81,7 +81,7 @@ vi.mock('../panel/build-grid-texture', () => ({
   BuildGridTexture: () => null,
 }))
 
-vi.mock('@/app/components/workflow/store', () => ({
+vi.mock('@/app/components/workflow/store/workflow', () => ({
   useWorkflowStore: () => ({
     getState: () => ({
       builderViewportManuallyChanged: false,

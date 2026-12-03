@@ -60,7 +60,7 @@ vi.mock('@/app/components/base/markdown', () => ({
   Markdown: ({ content }: MarkdownProps) => <p>{content}</p>,
 }))
 
-vi.mock('@/app/components/base/file-uploader', () => ({
+vi.mock('@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list', () => ({
   FileList: (props: {
     files: FileEntity[]
     showDeleteAction: boolean

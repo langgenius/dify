@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Verify the composed migration surface against the existing public contract. */
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
@@ -13,7 +12,6 @@ import {
 } from '../../contracts/scripts/compose-console-openapi.mjs'
 import { describeOperations } from '../dist/operation.js'
 import { createRouter } from '../dist/tooling/router.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const files = [
   'console-openapi.json',
