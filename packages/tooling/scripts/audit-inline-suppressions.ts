@@ -30,6 +30,18 @@ export const DIFF_SCOPES = [
   'connectors',
   'e2e',
   'scripts',
+  ':(top,glob)*.ts',
+  ':(top,glob)*.tsx',
+  ':(top,glob)*.mts',
+  ':(top,glob)*.cts',
+  ':(top,glob)*.js',
+  ':(top,glob)*.jsx',
+  ':(top,glob)*.mjs',
+  ':(top,glob)*.cjs',
+  ':(top,glob)*.md',
+  ':(top,glob)*.mdx',
+  ':(top,glob)*.yml',
+  ':(top,glob)*.yaml',
   ':(exclude)packages/tooling/plugins/eslint/',
   ':(exclude)web/public/',
 ] as const
@@ -296,16 +308,39 @@ function reportBlockCommentSuppressions(
   const trimmedStart = span.body.slice(offset)
   const directiveMatch = SUPPRESSION_DIRECTIVE_PATTERN.exec(trimmedStart)
   if (directiveMatch) {
-    if (
-      (addedLines.has(firstContentLine) || addedLines.has(span.startLine)) &&
-      !reportedLines.has(firstContentLine)
-    ) {
-      reportedLines.add(firstContentLine)
+    const kind = classifyDirective(directiveMatch[1]!)
+    if (addedLines.has(firstContentLine) || addedLines.has(span.startLine)) {
+      if (!reportedLines.has(firstContentLine)) {
+        reportedLines.add(firstContentLine)
+        findings.push({
+          file: filePath,
+          line: firstContentLine,
+          kind,
+          text: (sourceLines[firstContentLine - 1] ?? trimmedStart.split(/\r?\n/u)[0] ?? '').trim(),
+        })
+      }
+      return
+    }
+
+    // Also audit rules added on continuation lines of an existing multiline directive
+    // before the `--` description separator.
+    const descriptionSeparatorIndex = trimmedStart.indexOf('--')
+    const ruleRegion =
+      descriptionSeparatorIndex === -1
+        ? trimmedStart
+        : trimmedStart.slice(0, descriptionSeparatorIndex)
+    const ruleRegionLines = ruleRegion.split(/\r?\n/u)
+    for (let lineOffset = 1; lineOffset < ruleRegionLines.length; lineOffset++) {
+      const lineNum = firstContentLine + lineOffset
+      if (!addedLines.has(lineNum) || reportedLines.has(lineNum)) continue
+      const ruleText = ruleRegionLines[lineOffset]!.trim()
+      if (!ruleText) continue
+      reportedLines.add(lineNum)
       findings.push({
         file: filePath,
-        line: firstContentLine,
-        kind: classifyDirective(directiveMatch[1]!),
-        text: (sourceLines[firstContentLine - 1] ?? trimmedStart.split(/\r?\n/u)[0] ?? '').trim(),
+        line: lineNum,
+        kind,
+        text: (sourceLines[lineNum - 1] ?? ruleText).trim(),
       })
     }
     return

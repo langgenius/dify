@@ -20,6 +20,7 @@ type DisableDirective = ReturnType<typeof getDisableDirectives>[number]
 type SelfDisableSpans = {
   blockIntervals: Array<[number, number]>
   disabledLines: Set<number>
+  unclosedStart: number | null
 }
 
 function parseRuleList(value: string) {
@@ -29,13 +30,11 @@ function parseRuleList(value: string) {
     .filter(Boolean)
 }
 
-function getSelfDisableSpans(
-  directives: DisableDirective[],
-  sourceLength: number,
-): SelfDisableSpans {
+function getSelfDisableSpans(directives: DisableDirective[]): SelfDisableSpans {
   const blockIntervals: Array<[number, number]> = []
   const disabledLines = new Set<number>()
   const pendingDisables: DisableDirective[] = []
+  let unclosedStart: number | null = null
 
   for (const directive of directives) {
     if (!directive.node.value.trimStart().startsWith('oxlint-')) continue
@@ -57,26 +56,28 @@ function getSelfDisableSpans(
   }
 
   for (const unclosed of pendingDisables) {
-    if (unclosed.node.range) blockIntervals.push([unclosed.node.range[0], sourceLength])
+    if (unclosed.node.range) {
+      const start = unclosed.node.range[0]
+      unclosedStart = unclosedStart === null ? start : Math.min(unclosedStart, start)
+    }
   }
 
-  return { blockIntervals, disabledLines }
+  return { blockIntervals, disabledLines, unclosedStart }
 }
 
 function isPointMasked(offset: number, line: number, spans: SelfDisableSpans) {
   return (
     spans.disabledLines.has(line) ||
+    (spans.unclosedStart !== null && offset >= spans.unclosedStart) ||
     spans.blockIntervals.some(([start, end]) => offset >= start && offset < end)
   )
 }
 
 function getReportTarget(
-  program: AST.Program,
   directive: DisableDirective,
   directives: DisableDirective[],
   spans: SelfDisableSpans,
   lines: string[],
-  sourceLength: number,
 ): { node: AST.Token } | { loc: AST.SourceLocation } {
   const range = directive.node.range
   const loc = directive.node.loc
@@ -111,16 +112,14 @@ function getReportTarget(
     }
   }
 
-  if (program.loc && !isPointMasked(sourceLength, program.loc.end.line, spans)) {
-    return {
-      loc: {
-        start: program.loc.end,
-        end: program.loc.end,
-      },
-    }
+  // When an unclosed self-disable covers the entire file (even alongside disable-line),
+  // a zero-width start-of-file anchor survives Oxlint's half-open disable filtering.
+  return {
+    loc: {
+      start: { line: 1, column: 0 },
+      end: { line: 1, column: 0 },
+    },
   }
-
-  return { node: directive.node }
 }
 
 const rule: Rule.RuleModule = {
@@ -158,10 +157,9 @@ const rule: Rule.RuleModule = {
     const hints = options.hints ?? {}
 
     return {
-      Program(program) {
+      Program() {
         const directives = getDisableDirectives(context.sourceCode)
-        const sourceLength = context.sourceCode.text.length
-        const selfDisableSpans = getSelfDisableSpans(directives, sourceLength)
+        const selfDisableSpans = getSelfDisableSpans(directives)
 
         for (const directive of directives) {
           if (directive.type === 'enable') continue
@@ -169,12 +167,10 @@ const rule: Rule.RuleModule = {
           if (!rules.length) continue
 
           const reportTarget = getReportTarget(
-            program,
             directive,
             directives,
             selfDisableSpans,
             context.sourceCode.lines,
-            sourceLength,
           )
 
           for (const ruleName of rules) {

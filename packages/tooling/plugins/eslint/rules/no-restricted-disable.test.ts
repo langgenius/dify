@@ -252,3 +252,40 @@ it('still rejects attempts to self-disable dify/no-restricted-disable via block 
     },
   ])
 })
+
+it('still reports diagnostics when an unclosed file-wide self-disable covers the entire file', () => {
+  const diagnostics = lintFixture(
+    [
+      '/* oxlint-disable dify/no-restricted-disable, dify/no-file-wide-disable -- Attempted file-wide bypass. */',
+      '// oxlint-disable-next-line react/exhaustive-deps -- Hidden inside unclosed self-disable.',
+      'const x = 1; // oxlint-disable-line dify/no-restricted-disable -- Also mask last line.',
+    ].join('\n'),
+    {
+      'dify/no-restricted-disable': ['error', { allow: [] }],
+      'dify/no-file-wide-disable': 'error',
+    },
+  )
+
+  expect(diagnostics.map(({ code, message }) => ({ code, message }))).toEqual([
+    {
+      code: 'dify(no-restricted-disable)',
+      message:
+        "Inline disabling meta-governance rule 'dify/no-restricted-disable' is permanently forbidden.",
+    },
+    {
+      code: 'dify(no-restricted-disable)',
+      message:
+        "Inline disabling meta-governance rule 'dify/no-file-wide-disable' is permanently forbidden.",
+    },
+    {
+      code: 'dify(no-restricted-disable)',
+      message:
+        "Inline disabling 'react/exhaustive-deps' is not allowed. Fix the underlying issue, configure intentional file-level overrides in packages/tooling/lint.config.ts, or baseline legacy debt via oxlint-suppressions.json.",
+    },
+    {
+      code: 'dify(no-restricted-disable)',
+      message:
+        "Inline disabling meta-governance rule 'dify/no-restricted-disable' is permanently forbidden.",
+    },
+  ])
+})

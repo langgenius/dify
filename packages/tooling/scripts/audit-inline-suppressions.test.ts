@@ -160,11 +160,13 @@ it('formats GitHub notice annotations and markdown step summaries', () => {
   )
 })
 
-it('covers SDK, CLI, and all TS Common trees in DIFF_SCOPES', () => {
+it('covers SDK, CLI, root tooling files, and all TS Common trees in DIFF_SCOPES', () => {
   expect(DIFF_SCOPES).toContain('sdks/nodejs-client')
   expect(DIFF_SCOPES).toContain('cli')
   expect(DIFF_SCOPES).toContain('web')
   expect(DIFF_SCOPES).toContain('packages')
+  expect(DIFF_SCOPES).toContain(':(top,glob)*.ts')
+  expect(DIFF_SCOPES).toContain(':(top,glob)*.mjs')
 })
 
 it('preserves multiline block-comment context in both diff-only and full-source modes', () => {
@@ -283,4 +285,27 @@ it('does not mistake added hunk lines starting with "++ " for unified diff file 
       text: '// oxlint-disable-next-line no-alert -- later hunk in same file',
     },
   ])
+})
+
+it('reports rules added on continuation lines of existing multiline directives without flagging description-only edits', () => {
+  const source = [
+    '/*',
+    '  oxlint-disable-next-line',
+    '    no-console,',
+    '    react/exhaustive-deps',
+    '  -- updated explanation only',
+    '*/',
+    'console.log(1)',
+  ].join('\n')
+
+  expect(findSuppressionsInSource(source, 'vite.config.ts', new Set([4, 5]))).toEqual([
+    {
+      file: 'vite.config.ts',
+      line: 4,
+      kind: 'oxlint-disable',
+      text: 'react/exhaustive-deps',
+    },
+  ])
+
+  expect(findSuppressionsInSource(source, 'vite.config.ts', new Set([5]))).toEqual([])
 })
