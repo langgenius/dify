@@ -686,6 +686,8 @@
   "panel.helpLink": "Ayuda",
   "panel.locateNodeNotFound": "Nodo no encontrado: {{nodeId}}",
   "panel.locateNodeSuccess": "Nodo localizado: {{title}}",
+  "panel.longestPath": "Ruta más larga ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "Acorta esta ruta a {{limit}} nodos o menos para publicar.",
   "panel.nextStep": "Siguiente paso",
   "panel.nodePanel": "Panel de configuración del nodo",
   "panel.openWorkflow": "Abrir flujo de trabajo",

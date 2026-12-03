@@ -686,6 +686,8 @@
   "panel.helpLink": "ドキュメントを見る",
   "panel.locateNodeNotFound": "ノードが見つかりません：{{nodeId}}",
   "panel.locateNodeSuccess": "ノードを特定しました：{{title}}",
+  "panel.longestPath": "最長パス ({{depth}}/{{limit}})",
+  "panel.longestPathOverLimit": "公開するには、このパスを {{limit}} ノード以下に短縮してください。",
   "panel.nextStep": "次のステップ",
   "panel.nodePanel": "ノード設定パネル",
   "panel.openWorkflow": "ワークフローを開く",

@@ -432,7 +432,69 @@ it('keeps the custom tool editor closed when its provider fails to load', async 
   renderDetail(custom)
 
   await waitFor(() => expect(toastError).toHaveBeenCalledWith('Down'))
-  // An editor opened without the loaded provider would save an empty collection over it.
+  // Loaded tools remain visible once requests settle, while the editor stays hidden without provider data.
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
+  ).not.toBeInTheDocument()
+  toastError.mockRestore()
+})
+
+it('keeps the custom tool editor blocked when reloading after a save fails', async () => {
+  const user = userEvent.setup()
+  const toastError = vi.spyOn(toast, 'error')
+  renderDetail(custom)
+
+  await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
+  const editor = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
+  api.customDetail.mockRejectedValueOnce(
+    createHttpError(
+      { status: 503, statusText: '', headers: new Headers() },
+      { message: 'Reload failed' },
+    ),
+  )
+  await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
+
+  await waitFor(() => expect(api.customUpdate).toHaveBeenCalledOnce())
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Reload failed'))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'tools.createTool.editTitle' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(await screen.findByRole('button', { name: 'Search' })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
+  ).not.toBeInTheDocument()
+  toastError.mockRestore()
+})
+
+it('keeps the workflow tool editor blocked when reloading after a save fails', async () => {
+  const user = userEvent.setup()
+  const toastError = vi.spyOn(toast, 'error')
+  renderDetail(workflow)
+
+  await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
+  const editor = await screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
+  await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
+  const confirm = await screen.findByRole('dialog', { name: 'tools.createTool.confirmTitle' })
+  api.workflowDetail.mockRejectedValueOnce(
+    createHttpError(
+      { status: 503, statusText: '', headers: new Headers() },
+      { message: 'Workflow reload failed' },
+    ),
+  )
+  await user.click(within(confirm).getByRole('button', { name: 'common.operation.confirm' }))
+
+  await waitFor(() => expect(api.workflowUpdate).toHaveBeenCalledOnce())
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Workflow reload failed'))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'navigation.common.workflowAsTool' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(await screen.findByText('TOOLS.CREATETOOL.TOOLINPUT.TITLE')).toBeInTheDocument()
+  expect(screen.queryByText('query')).not.toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: 'tools.createTool.editAction' }),
   ).not.toBeInTheDocument()

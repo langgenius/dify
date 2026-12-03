@@ -56,14 +56,13 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
   const [cached, setCached] = useSessionStorageState<string[]>(`workflow-gen-suggestions-${mode}`, {
     defaultValue: [],
   })
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(() => !cached || cached.length === 0)
   const abortRef = useRef<AbortController | null>(null)
   const requestIdRef = useRef(0)
 
-  const fetchSuggestions = useCallback(async () => {
+  const runFetch = useCallback(async () => {
     const requestId = ++requestIdRef.current
     abortRef.current?.abort()
-    setIsLoading(true)
     try {
       const res = await fetchWorkflowInstructionSuggestions(
         { mode, language: i18n.language, count: SUGGESTION_COUNT },
@@ -87,8 +86,13 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
     }
   }, [mode, i18n.language, setCached])
 
+  const fetchSuggestions = useCallback(() => {
+    setIsLoading(true)
+    void runFetch()
+  }, [runFetch])
+
   const autoFetchIfUncached = useEffectEvent(() => {
-    if (!cached || cached.length === 0) void fetchSuggestions()
+    if (!cached || cached.length === 0) void runFetch()
   })
 
   // Auto-fetch once on open when nothing is cached for this mode yet.
@@ -117,9 +121,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
           })}
           title={t(($) => $['workflowGenerator.examples.refresh'], { ns: 'workflowGenerator' })}
           className="flex size-4 items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
-          onClick={() => {
-            void fetchSuggestions()
-          }}
+          onClick={fetchSuggestions}
           disabled={isLoading}
         >
           <span
