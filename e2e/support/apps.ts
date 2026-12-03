@@ -15,7 +15,7 @@ export const openBlankAppCreation = async (page: Page) => {
   const createFromBlankButton = page.getByRole('button', { name: 'Create from Blank' }).first()
   const createButton = page.getByRole('button', { name: 'Create', exact: true })
 
-  await expect(createFromBlankButton.or(createButton)).toBeVisible()
+  await expect(createFromBlankButton.or(createButton).first()).toBeVisible()
   if (await createFromBlankButton.isVisible()) {
     await createFromBlankButton.click()
     return
