@@ -42,22 +42,31 @@ func ReadOutputWindow(path string, offset, limit int) (*OutputWindow, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	// Read up to limit+4 bytes to handle UTF-8 boundary
-	readSize := limit + 4
-	if offset+readSize > size {
-		readSize = size - offset
+	// Read up to 3 bytes before offset so the boundary check can tell a
+	// stray continuation byte from the tail of a valid rune, plus
+	// limit+4 bytes to handle UTF-8 boundary.
+	pre := offset
+	if pre > 3 {
+		pre = 3
+	}
+	readStart := offset - pre
+	readSize := limit + 4 + pre
+	if readStart+readSize > size {
+		readSize = size - readStart
 	}
 
 	buf := make([]byte, readSize)
-	_, err = f.ReadAt(buf, int64(offset))
+	_, err = f.ReadAt(buf, int64(readStart))
 	if err != nil {
 		return nil, err
 	}
 
-	// Advance past any UTF-8 continuation bytes at the start
-	startShift := advanceToUTF8Boundary(buf, 0)
+	// Advance past continuation bytes at the offset only when they are
+	// the tail of a valid rune that begins before the offset.
+	startShift := advanceToUTF8Boundary(buf, pre)
 	data := buf[startShift:]
-	budget := limit - startShift
+	skipped := startShift - pre
+	budget := limit - skipped
 	if budget < 0 {
 		budget = 0
 	}
@@ -65,9 +74,9 @@ func ReadOutputWindow(path string, offset, limit int) (*OutputWindow, error) {
 	// Decode forward in a single O(N) pass: valid runes are preserved,
 	// genuinely invalid bytes become U+FFFD, and the raw offset always
 	// advances by the exact number of input bytes consumed.
-	output, consumed := sanitizeUTF8Window(data, budget, offset+len(buf) < size)
+	output, consumed := sanitizeUTF8Window(data, budget, readStart+len(buf) < size)
 
-	newOffset := offset + startShift + consumed
+	newOffset := offset + skipped + consumed
 	truncated := newOffset < size
 
 	return &OutputWindow{
@@ -178,10 +187,26 @@ func sanitizeUTF8Window(data []byte, budget int, hasMore bool) (string, int) {
 	return out.String(), consumed
 }
 
-// advanceToUTF8Boundary skips continuation bytes (10xxxxxx) at position start.
+// advanceToUTF8Boundary skips continuation bytes (10xxxxxx) at position
+// start only when they are the tail of a valid rune that begins before
+// start. Stray continuation bytes are left in place so the sanitizer can
+// replace them with U+FFFD instead of silently dropping them. A rune is at
+// most 4 bytes, so a lead covering start is within 3 bytes before it.
 func advanceToUTF8Boundary(data []byte, start int) int {
-	for start < len(data) && isUTF8Continuation(data[start]) {
-		start++
+	if start >= len(data) || !isUTF8Continuation(data[start]) {
+		return start
+	}
+	for j := start - 1; j >= 0 && j >= start-3; j-- {
+		if isUTF8Continuation(data[j]) {
+			continue
+		}
+		_, size := utf8.DecodeRune(data[j:])
+		if size > 1 && j+size > start {
+			for start < len(data) && isUTF8Continuation(data[start]) {
+				start++
+			}
+		}
+		return start
 	}
 	return start
 }
