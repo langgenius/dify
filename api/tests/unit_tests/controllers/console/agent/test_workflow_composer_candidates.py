@@ -2,13 +2,13 @@
 
 from collections.abc import Iterator
 from http import HTTPStatus
-from typing import TypedDict, cast
+from typing import TypedDict
 from uuid import uuid4
 
 import pytest
 from celery import Celery
 from celery import current_app as current_celery_app
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import func, select
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
@@ -89,12 +89,24 @@ def _external_candidate(harness: Harness) -> str:
         return agent.id
 
 
+class _InlineAgent(TypedDict):
+    id: str
+
+
+class _InlineBinding(TypedDict):
+    id: str
+    current_snapshot_id: str
+
+
 class _InlineState(TypedDict):
     config_revision: str
     agent_soul: dict[str, JsonValue]
     node_job: dict[str, JsonValue]
-    agent: dict[str, str]
-    binding: dict[str, str]
+    agent: _InlineAgent
+    binding: _InlineBinding
+
+
+_INLINE_STATE = TypeAdapter(_InlineState)
 
 
 def _inline_composer(harness: Harness, target: NodeComposerTarget) -> _InlineState:
@@ -110,7 +122,7 @@ def _inline_composer(harness: Harness, target: NodeComposerTarget) -> _InlineSta
         },
     )
     assert response.status_code == HTTPStatus.OK, response.get_json()
-    return cast(_InlineState, response.get_json())
+    return _INLINE_STATE.validate_python(response.get_json(), strict=True)
 
 
 def _add_payload(candidate_id: str, revision: str, key: str = "connect-and-add") -> dict[str, object]:
