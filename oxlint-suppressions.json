@@ -3132,7 +3132,7 @@
   },
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 4
+      "count": 3
     }
   },
   "web/features/home/home-content/home-content.tsx": {
