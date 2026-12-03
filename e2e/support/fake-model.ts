@@ -117,7 +117,11 @@ export const useFakeModel = async (client: ConsoleClient) => {
   )
   if (installed.status === 'blocked') throw new Error(`Fake model plugin: ${installed.reason}`)
 
-  const previousDefaultModels = await readDefaultModels(client)
+  // A fake default left by an interrupted run is not the workspace's own setting; dropping it
+  // here also clears it in the write below, so cleanup never restores a deleted model.
+  const previousDefaultModels = (await readDefaultModels(client)).filter(
+    (setting) => setting.provider !== fakeModel.provider || setting.model !== fakeModel.name,
+  )
   // Saved defaults may name models that are no longer active, which cannot be saved again.
   // Writing the unchanged set first proves cleanup can restore it before anything is changed.
   try {
