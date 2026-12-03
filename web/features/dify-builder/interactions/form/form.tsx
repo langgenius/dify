@@ -1,15 +1,11 @@
-import type {
-  ConversationItem,
-  DifyBuilderActionPayloadChange,
-  DifyBuilderActionValidityChange,
-  FormField,
-} from '../../types'
+import type { ConversationItem, FormField } from '../../types'
 import type { FormValidationError } from './values'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import type { TransferMethod } from '@/types/app'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
@@ -22,7 +18,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
 import { MAX_FILE_UPLOAD_LIMIT } from '@/app/components/base/file-uploader/constants'
@@ -43,21 +39,32 @@ import {
   prepareFormValues,
 } from './values'
 
+const formatInitialStringValue = (rawValue: unknown) => {
+  if (typeof rawValue === 'string' || typeof rawValue === 'number') return String(rawValue)
+  if (rawValue == null) return ''
+  return JSON.stringify(rawValue)
+}
+
+const normalizeControlValue = (field: FormField, value: unknown): unknown => {
+  if (field.type === 'bool' || field.type === 'checkbox')
+    return value === true || value === 'on' || value === 'true'
+  if (field.type === 'select') return value == null ? '' : String(value)
+  return value
+}
+
 export const InteractionForm = memo(
   ({
+    actionId: providedActionId,
     item,
     busy,
     formId,
-    onActionPayloadChange,
-    onActionValidityChange,
     onSubmit,
   }: {
+    actionId?: string
     item: Extract<ConversationItem, { kind: 'form' }>
     busy: boolean
     formId?: string
-    onActionPayloadChange: DifyBuilderActionPayloadChange
-    onActionValidityChange?: DifyBuilderActionValidityChange
-    onSubmit?: () => void
+    onSubmit?: (payload: Record<string, unknown>) => void
   }) => {
     const locale = useDifyBuilderLocale()
     const { t } = useTranslation(['common', 'difyBuilder'], {
@@ -67,23 +74,29 @@ export const InteractionForm = memo(
     const fileUploadConfig = useStore((state) => state.fileUploadConfig)
     const errorId = useId()
     const fields = item.payload.fields ?? EMPTY_FORM_FIELDS
-    const [values, setValues] = useState<Record<string, unknown>>(() =>
-      initialFormValues(fields, item.payload.values),
+    const initialValues = useMemo(
+      () => initialFormValues(fields, item.payload.values),
+      [fields, item.payload.values],
     )
-    // Upload completions may share a batch or retain an earlier change callback.
-    const latestValuesRef = useRef(values)
-    const [changedFields, setChangedFields] = useState<Set<string>>(() => new Set())
-    const [invalidSubmitAttempts, setInvalidSubmitAttempts] = useState(0)
-    const formRef = useRef<HTMLFormElement>(null)
+    // FileUploaderInAttachmentWrapper is not a native form control, so only file fields stay in state.
+    const [fileValues, setFileValues] = useState<Record<string, unknown>>(() => {
+      const initialFiles: Record<string, unknown> = {}
+      fields.forEach((field) => {
+        if (FILE_FIELD_TYPES.has(field.type) && field.key in initialValues)
+          initialFiles[field.key] = initialValues[field.key]
+      })
+      return initialFiles
+    })
+    const [fileErrors, setFileErrors] = useState<Record<string, FormValidationError>>({})
     const actionId =
-      item.payload.variant === 'build_requirements'
+      providedActionId ??
+      (item.payload.variant === 'build_requirements'
         ? 'submit_requirements'
         : item.payload.variant === 'edit_rules'
           ? 'submit_edit_rules'
-          : 'provide_testdata'
+          : 'provide_testdata')
     const frozen = busy || item.payload.frozen === true
     const category = t(($) => $['cardCategory.form'], { ns: 'difyBuilder' })
-    const prepared = useMemo(() => prepareFormValues(fields, values), [fields, values])
     const fileConfigs = useMemo(
       () =>
         new Map<string, FileUpload>(
@@ -125,31 +138,6 @@ export const InteractionForm = memo(
       [fields, fileUploadConfig],
     )
 
-    useLayoutEffect(() => {
-      if (invalidSubmitAttempts === 0) return
-      const invalidField = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
-      const focusableSelector =
-        'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex="-1"])'
-      const focusTarget = invalidField?.matches(focusableSelector)
-        ? invalidField
-        : invalidField?.querySelector<HTMLElement>(focusableSelector)
-      focusTarget?.focus()
-    }, [invalidSubmitAttempts])
-
-    const updateValues = (key: string, value: unknown) => {
-      const nextValues = { ...latestValuesRef.current, [key]: value }
-      latestValuesRef.current = nextValues
-      setChangedFields((current) => new Set(current).add(key))
-      setValues(nextValues)
-      if (item.payload.frozen === true) return
-      const nextPrepared = prepareFormValues(fields, nextValues)
-      onActionPayloadChange(
-        actionId,
-        getFormActionPayload(actionId, fields, nextPrepared.preparedValues),
-      )
-      onActionValidityChange?.(actionId, nextPrepared.valid)
-    }
-
     const validationMessage = (field: FormField, error: FormValidationError) => {
       if (error === 'file-upload-failed')
         return t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' })
@@ -186,28 +174,66 @@ export const InteractionForm = memo(
       return t(($) => $['validation.invalidValue'], { ns: 'difyBuilder' })
     }
 
-    const form = (
-      <form
-        ref={formRef}
+    const validateField = (field: FormField, rawValue: unknown) => {
+      const normalized = normalizeControlValue(field, rawValue)
+      const { errors } = prepareFormValues([field], {
+        [field.key]: normalized,
+      })
+      const error = errors[field.key]
+      if (!error) return null
+      // Native `required` constraint already triggers `FieldError match="valueMissing"`.
+      if (
+        error === 'required' &&
+        (rawValue === '' ||
+          rawValue == null ||
+          ((field.type === 'bool' || field.type === 'checkbox') && normalized !== true))
+      )
+        return null
+      return validationMessage(field, error)
+    }
+
+    const handleFormSubmit = (formValues: Record<string, unknown>) => {
+      if (frozen) return
+      const mergedValues: Record<string, unknown> = {}
+      fields.forEach((field) => {
+        mergedValues[field.key] = FILE_FIELD_TYPES.has(field.type)
+          ? fileValues[field.key]
+          : normalizeControlValue(field, formValues[field.key])
+      })
+      const prepared = prepareFormValues(fields, mergedValues)
+      if (!prepared.valid) {
+        const nextFileErrors: Record<string, FormValidationError> = {}
+        fields.forEach((field) => {
+          if (FILE_FIELD_TYPES.has(field.type) && prepared.errors[field.key])
+            nextFileErrors[field.key] = prepared.errors[field.key]!
+        })
+        setFileErrors(nextFileErrors)
+        return
+      }
+      setFileErrors({})
+      onSubmit?.(getFormActionPayload(actionId, fields, prepared.preparedValues))
+    }
+
+    const updateFileField = (field: FormField, nextValue: unknown) => {
+      setFileValues((current) => ({ ...current, [field.key]: nextValue }))
+      setFileErrors((current) => {
+        if (!(field.key in current)) return current
+        const { errors } = prepareFormValues([field], { [field.key]: nextValue })
+        const nextError = errors[field.key]
+        if (nextError) return { ...current, [field.key]: nextError }
+        const { [field.key]: _cleared, ...rest } = current
+        return rest
+      })
+    }
+
+    return (
+      <Form<Record<string, unknown>>
         id={formId}
         aria-label={category}
         className="flex min-w-0 flex-col gap-3 wrap-anywhere"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (frozen) return
-          if (!prepared.valid) {
-            setInvalidSubmitAttempts((current) => current + 1)
-            return
-          }
-          onSubmit?.()
-        }}
+        onFormSubmit={handleFormSubmit}
       >
         {fields.map((field, index) => {
-          const validationError =
-            invalidSubmitAttempts > 0 || changedFields.has(field.key)
-              ? prepared.errors[field.key]
-              : undefined
           const fieldErrorId = `${errorId}-${index}-error`
           const labelContent = (
             <>
@@ -216,6 +242,7 @@ export const InteractionForm = memo(
               {field.required && <span aria-hidden> *</span>}
             </>
           )
+
           if (field.type === 'bool' || field.type === 'checkbox') {
             return (
               <Field
@@ -223,34 +250,30 @@ export const InteractionForm = memo(
                 className="grid-cols-1"
                 name={field.key}
                 disabled={frozen}
-                invalid={Boolean(validationError)}
+                validationMode="onChange"
+                validate={(value) => validateField(field, value)}
               >
                 <FieldLabel className="flex max-w-full items-center gap-2">
                   <Checkbox
                     name={field.key}
-                    checked={values[field.key] === true}
+                    defaultChecked={initialValues[field.key] === true}
                     disabled={frozen}
                     required={field.required}
-                    aria-invalid={validationError ? true : undefined}
-                    aria-describedby={validationError ? fieldErrorId : undefined}
-                    onCheckedChange={(checked) => updateValues(field.key, checked)}
                   />
                   <span className="min-w-0">{labelContent}</span>
                 </FieldLabel>
-                {validationError && (
-                  <FieldError id={fieldErrorId} role="alert" match>
-                    {validationMessage(field, validationError)}
-                  </FieldError>
-                )}
-                {field.hint && !validationError && (
-                  <FieldDescription>{renderText(field.hint)}</FieldDescription>
-                )}
+                <FieldError match="valueMissing" role="alert">
+                  {validationMessage(field, 'required')}
+                </FieldError>
+                <FieldError match="customError" role="alert" />
+                {field.hint && <FieldDescription>{renderText(field.hint)}</FieldDescription>}
               </Field>
             )
           }
 
           if (FILE_FIELD_TYPES.has(field.type)) {
-            const files = toFileEntities(values[field.key])
+            const files = toFileEntities(fileValues[field.key])
+            const validationError = fileErrors[field.key]
             return (
               <fieldset
                 key={field.key}
@@ -269,10 +292,10 @@ export const InteractionForm = memo(
                   value={files}
                   isDisabled={frozen}
                   fileConfig={fileConfigs.get(field.key)!}
-                  onChange={(files) =>
-                    updateValues(
-                      field.key,
-                      MULTI_FILE_FIELD_TYPES.has(field.type) ? files : files[0],
+                  onChange={(nextFiles) =>
+                    updateFileField(
+                      field,
+                      MULTI_FILE_FIELD_TYPES.has(field.type) ? nextFiles : nextFiles[0],
                     )
                   }
                 />
@@ -289,13 +312,7 @@ export const InteractionForm = memo(
             )
           }
 
-          const rawValue = values[field.key]
-          const value =
-            typeof rawValue === 'string' || typeof rawValue === 'number'
-              ? String(rawValue)
-              : rawValue == null
-                ? ''
-                : JSON.stringify(rawValue)
+          const initialStringValue = formatInitialStringValue(initialValues[field.key])
 
           if (field.type === 'select') {
             const emptyOptionLabel =
@@ -306,21 +323,17 @@ export const InteractionForm = memo(
                 className="grid-cols-1"
                 name={field.key}
                 disabled={frozen}
-                invalid={Boolean(validationError)}
+                validationMode="onChange"
+                validate={(value) => validateField(field, value)}
               >
                 <Select<string>
                   name={field.key}
-                  value={value === '' ? null : value}
+                  defaultValue={initialStringValue === '' ? null : initialStringValue}
                   disabled={frozen}
                   required={field.required}
-                  onValueChange={(nextValue) => updateValues(field.key, nextValue ?? '')}
                 >
                   <SelectLabel>{labelContent}</SelectLabel>
-                  <SelectTrigger
-                    className="min-w-0"
-                    aria-invalid={validationError ? true : undefined}
-                    aria-describedby={validationError ? fieldErrorId : undefined}
-                  >
+                  <SelectTrigger className="min-w-0">
                     <SelectValue
                       className="block truncate"
                       placeholder={renderText(field.placeholder) || ''}
@@ -345,14 +358,11 @@ export const InteractionForm = memo(
                     ))}
                   </SelectContent>
                 </Select>
-                {validationError && (
-                  <FieldError id={fieldErrorId} role="alert" match>
-                    {validationMessage(field, validationError)}
-                  </FieldError>
-                )}
-                {field.hint && !validationError && (
-                  <FieldDescription>{renderText(field.hint)}</FieldDescription>
-                )}
+                <FieldError match="valueMissing" role="alert">
+                  {validationMessage(field, 'required')}
+                </FieldError>
+                <FieldError match="customError" role="alert" />
+                {field.hint && <FieldDescription>{renderText(field.hint)}</FieldDescription>}
               </Field>
             )
           }
@@ -363,50 +373,47 @@ export const InteractionForm = memo(
               className="grid-cols-1"
               name={field.key}
               disabled={frozen}
-              invalid={Boolean(validationError)}
+              validationMode="onChange"
+              validate={(value) => validateField(field, value)}
             >
               <FieldLabel>{labelContent}</FieldLabel>
               {['textarea', 'paragraph', 'json', 'json_object'].includes(field.type) ? (
                 <Textarea
                   name={field.key}
-                  value={value}
+                  defaultValue={initialStringValue}
                   disabled={frozen}
                   required={field.required}
                   maxLength={field.max_length ?? undefined}
                   placeholder={renderText(field.placeholder) || undefined}
-                  aria-invalid={validationError ? true : undefined}
-                  aria-describedby={validationError ? fieldErrorId : undefined}
                   className="min-h-18 resize-y"
-                  onValueChange={(nextValue) => updateValues(field.key, nextValue)}
                 />
               ) : (
                 <Input
                   name={field.key}
                   type={field.type === 'number' || field.type === 'url' ? field.type : 'text'}
-                  value={value}
+                  step={field.type === 'number' ? 'any' : undefined}
+                  defaultValue={initialStringValue}
                   disabled={frozen}
                   required={field.required}
                   maxLength={field.max_length ?? undefined}
                   placeholder={renderText(field.placeholder) || undefined}
-                  aria-invalid={validationError ? true : undefined}
-                  aria-describedby={validationError ? fieldErrorId : undefined}
-                  onValueChange={(nextValue) => updateValues(field.key, nextValue)}
                 />
               )}
-              {validationError && (
-                <FieldError id={fieldErrorId} role="alert" match>
-                  {validationMessage(field, validationError)}
-                </FieldError>
-              )}
-              {field.hint && !validationError && (
-                <FieldDescription>{renderText(field.hint)}</FieldDescription>
-              )}
+              <FieldError match="valueMissing" role="alert">
+                {validationMessage(field, 'required')}
+              </FieldError>
+              <FieldError match="badInput" role="alert">
+                {validationMessage(field, 'invalid-number')}
+              </FieldError>
+              <FieldError match="typeMismatch" role="alert">
+                {validationMessage(field, 'invalid-value')}
+              </FieldError>
+              <FieldError match="customError" role="alert" />
+              {field.hint && <FieldDescription>{renderText(field.hint)}</FieldDescription>}
             </Field>
           )
         })}
-      </form>
+      </Form>
     )
-
-    return form
   },
 )

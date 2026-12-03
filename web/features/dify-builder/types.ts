@@ -129,4 +129,3 @@ export type DifyBuilderActionPayloadChange = (
   actionId: string,
   payload: Record<string, unknown>,
 ) => void
-export type DifyBuilderActionValidityChange = (actionId: string, valid: boolean) => void
