@@ -584,6 +584,53 @@ describe('AppCard', () => {
     expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
   })
 
+  it('shows the published status for a workflow app with a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
+
+    expect(screen.getByTestId('app-publish-status')).toHaveTextContent('workflow.common.published')
+  })
+
+  it('shows the unpublished status for a workflow app without a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({ mode: 'workflow' as const, workflow: undefined })}
+      />,
+    )
+
+    expect(screen.getByTestId('app-publish-status')).toHaveTextContent(
+      'workflow.common.unpublished',
+    )
+  })
+
+  it('does not show a publish status for chat apps', () => {
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp()} />)
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
+  it('does not show a publish status for evaluation workflows', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({ mode: 'workflow' as const, workflow_kind: 'evaluation' })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
   it('closes the popup and reports an empty installed list', async () => {
     const user = userEvent.setup()
     api.installedRequest.mockResolvedValueOnce(

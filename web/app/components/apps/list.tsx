@@ -53,7 +53,14 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     useDifyBuilderAvailability()
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
-  const { category, keywords, creatorIDs, tagIDs, sort_by: sortBy } = urlQuery
+  const {
+    category,
+    keywords,
+    creatorIDs,
+    tagIDs,
+    sort_by: sortBy,
+    published: publishStatus,
+  } = urlQuery
   const debouncedKeywords = useDebounce(keywords, { wait: APP_LIST_SEARCH_DEBOUNCE_MS })
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -71,7 +78,8 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     tagIDs.length > 0 ||
     keywords.trim().length > 0 ||
     debouncedKeywords.trim().length > 0 ||
-    creatorIDs.length > 0
+    creatorIDs.length > 0 ||
+    publishStatus !== 'all'
 
   const appListQuery = useMemo<AppListQuery>(
     () =>
@@ -79,10 +87,11 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         category,
         creatorIDs,
         keywords: debouncedKeywords,
+        published: publishStatus,
         sort_by: sortBy,
         tagIDs,
       }),
-    [category, creatorIDs, debouncedKeywords, sortBy, tagIDs],
+    [category, creatorIDs, debouncedKeywords, publishStatus, sortBy, tagIDs],
   )
 
   const resetCatalogScroll = () => {
@@ -90,7 +99,13 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   }
   const changeCategory = (nextCategory: AppListCategory) => {
     resetCatalogScroll()
-    void setUrlQuery({ category: nextCategory })
+    // Publish status only applies to versioned app types; drop a stale filter when switching away.
+    const supportsPublishStatus =
+      nextCategory === 'all' || nextCategory === 'workflow' || nextCategory === 'advanced-chat'
+    void setUrlQuery({
+      category: nextCategory,
+      ...(supportsPublishStatus ? {} : { published: 'all' as const }),
+    })
   }
   const changeTagIDs = (nextTagIDs: string[]) => {
     resetCatalogScroll()
@@ -107,6 +122,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const changeSortBy = (nextSortBy: AppListSortBy) => {
     resetCatalogScroll()
     void setUrlQuery({ sort_by: nextSortBy })
+  }
+  const changePublishStatus = (nextPublishStatus: AppListUrlQuery['published']) => {
+    resetCatalogScroll()
+    void setUrlQuery({ published: nextPublishStatus })
   }
 
   const openCreationDialog = useCallback(
@@ -180,6 +199,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             keywords={keywords}
             creatorIDs={creatorIDs}
             sortBy={sortBy}
+            publishStatus={publishStatus}
             isBuilderEnabled={isBuilderEnabled}
             isBuilderFeaturePending={isBuilderFeaturePending}
             onCategoryChange={changeCategory}
@@ -187,6 +207,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             onKeywordsChange={changeKeywords}
             onCreatorIDsChange={changeCreatorIDs}
             onSortByChange={changeSortBy}
+            onPublishStatusChange={changePublishStatus}
             onCreateBlank={openCreateBlankModal}
             onCreateTemplate={openCreateTemplateDialog}
             onImportDSL={openCreateFromDSLModal}
