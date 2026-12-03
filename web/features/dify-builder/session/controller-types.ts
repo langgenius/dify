@@ -26,7 +26,7 @@ export type SessionControllerContext = {
   pendingTaskControlRef: RefObject<PendingTaskControl | null>
   pendingMessageRef: RefObject<{ sessionId: string; text: string; turnId: string } | null>
   pendingRetestRef: RefObject<PendingRetest | null>
-  traceRef: RefObject<TraceBuffer>
+  getTraceBuffer: () => TraceBuffer
   executionProgress: ReturnType<typeof useDifyBuilderExecutionProgress>
   reasoningBuffer: ReturnType<typeof useDifyBuilderReasoningBuffer>
   streamingTurnBuffer: ReturnType<typeof useDifyBuilderStreamingTurnBuffer>

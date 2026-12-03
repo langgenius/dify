@@ -26,7 +26,7 @@ export function useDifyBuilderFixControl({
   t,
   abortRef,
   lifecycleAbortRef,
-  traceRef,
+  getTraceBuffer,
   waitForSession,
   applySessionView,
   reconcileSession,
@@ -37,7 +37,7 @@ export function useDifyBuilderFixControl({
   | 't'
   | 'abortRef'
   | 'lifecycleAbortRef'
-  | 'traceRef'
+  | 'getTraceBuffer'
   | 'waitForSession'
   | 'applySessionView'
   | 'reconcileSession'
@@ -105,7 +105,7 @@ export function useDifyBuilderFixControl({
         baseVersion: body.base_version,
         ...(view?.task_id ? { expectedTaskId: view.task_id } : {}),
       })
-      traceRef.current.append({ dir: 'out', kind: 'fix_intent', payload: body })
+      getTraceBuffer().append({ dir: 'out', kind: 'fix_intent', payload: body })
       try {
         await waitForSession(sessionId, controller.signal)
         const receipt = await prepareSessionFix(sessionId, body, controller.signal)
@@ -115,7 +115,7 @@ export function useDifyBuilderFixControl({
           store.get(difyBuilderSessionViewAtom)?.conversation_cleared
         )
           return false
-        traceRef.current.append({ dir: 'in', kind: 'fix_intent_ack', payload: receipt })
+        getTraceBuffer().append({ dir: 'in', kind: 'fix_intent_ack', payload: receipt })
         applySessionView(receipt.session)
         store.set(difyBuilderLifecycleControlAtom, null)
         if (receipt.status === 'activated' && isActiveView(receipt.session))
@@ -136,7 +136,7 @@ export function useDifyBuilderFixControl({
       waitForSession,
       watchFix,
       lifecycleAbortRef,
-      traceRef,
+      getTraceBuffer,
     ],
   )
 
@@ -177,7 +177,7 @@ export function useDifyBuilderFixControl({
         fixIntentId: action.payload.fix_intent_id,
       }
       store.set(difyBuilderLifecycleControlAtom, control)
-      traceRef.current.append({
+      getTraceBuffer().append({
         dir: 'out',
         kind: 'fix_decision',
         payload: {
@@ -206,7 +206,7 @@ export function useDifyBuilderFixControl({
           return false
         const settled = receipt.session
         if (!settled) throw new Error(UNEXPECTED_EOF_ERROR)
-        traceRef.current.append({ dir: 'in', kind: 'command_ack', payload: receipt })
+        getTraceBuffer().append({ dir: 'in', kind: 'command_ack', payload: receipt })
         applySessionView(settled)
         if (selected === 'stop_and_switch_fix') {
           // Only an explicitly acknowledged switch retires the original response.
@@ -242,7 +242,7 @@ export function useDifyBuilderFixControl({
       t,
       watchFix,
       lifecycleAbortRef,
-      traceRef,
+      getTraceBuffer,
       abortRef,
     ],
   )

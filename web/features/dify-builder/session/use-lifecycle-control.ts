@@ -21,7 +21,7 @@ export function useDifyBuilderLifecycleControl({
   t,
   abortRef,
   lifecycleAbortRef,
-  traceRef,
+  getTraceBuffer,
   syncConversation,
   isolateClearedConversation,
   applySessionView,
@@ -32,7 +32,7 @@ export function useDifyBuilderLifecycleControl({
   | 't'
   | 'abortRef'
   | 'lifecycleAbortRef'
-  | 'traceRef'
+  | 'getTraceBuffer'
   | 'syncConversation'
   | 'isolateClearedConversation'
   | 'applySessionView'
@@ -95,7 +95,7 @@ export function useDifyBuilderLifecycleControl({
           }
           store.set(difyBuilderLifecycleControlAtom, control)
         }
-        traceRef.current.append({ dir: 'out', kind: `conversation_${operation}`, payload: body })
+        getTraceBuffer().append({ dir: 'out', kind: `conversation_${operation}`, payload: body })
         posted = true
         const receipt = await controlSessionConversation(
           sessionId,
@@ -108,7 +108,7 @@ export function useDifyBuilderLifecycleControl({
           store.get(difyBuilderSessionViewAtom)?.session_id !== sessionId
         )
           return false
-        traceRef.current.append({
+        getTraceBuffer().append({
           dir: 'in',
           kind: `conversation_${operation}_ack`,
           payload: receipt,
@@ -186,7 +186,7 @@ export function useDifyBuilderLifecycleControl({
       syncConversation,
       t,
       lifecycleAbortRef,
-      traceRef,
+      getTraceBuffer,
       abortRef,
     ],
   )

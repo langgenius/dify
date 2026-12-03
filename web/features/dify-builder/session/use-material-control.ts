@@ -20,13 +20,17 @@ import {
 export function useDifyBuilderMaterialControl({
   onAttachmentsAccepted,
   materialAbortRef,
-  traceRef,
+  getTraceBuffer,
   applySessionView,
   waitForSession,
   refresh,
 }: Pick<
   SessionControllerContext,
-  'onAttachmentsAccepted' | 'materialAbortRef' | 'traceRef' | 'applySessionView' | 'waitForSession'
+  | 'onAttachmentsAccepted'
+  | 'materialAbortRef'
+  | 'getTraceBuffer'
+  | 'applySessionView'
+  | 'waitForSession'
 > & {
   refresh?: () => Promise<boolean>
 }) {
@@ -59,7 +63,7 @@ export function useDifyBuilderMaterialControl({
       }
       store.set(difyBuilderMaterialControlAtom, material)
       setLastError('')
-      traceRef.current.append({
+      getTraceBuffer().append({
         dir: 'out',
         kind: 'material_message',
         payload: {
@@ -81,7 +85,7 @@ export function useDifyBuilderMaterialControl({
         )
         if (controller.signal.aborted || store.get(difyBuilderActiveSessionIdAtom) !== sessionId)
           return false
-        traceRef.current.append({ dir: 'in', kind: 'command_ack', payload: receipt })
+        getTraceBuffer().append({ dir: 'in', kind: 'command_ack', payload: receipt })
         if (receipt.session) applySessionView(receipt.session)
         const admitted = store
           .get(difyBuilderSessionViewAtom)
@@ -110,7 +114,7 @@ export function useDifyBuilderMaterialControl({
       setLastError,
       store,
       materialAbortRef,
-      traceRef,
+      getTraceBuffer,
     ],
   )
 

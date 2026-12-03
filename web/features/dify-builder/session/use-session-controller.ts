@@ -14,6 +14,7 @@ import type {
   SessionView,
 } from '../types'
 import type { PendingTaskControl } from './controller-types'
+import type { TraceBuffer } from './trace-buffer'
 import type {
   PendingRetest,
   SessionCommandOptions,
@@ -153,7 +154,11 @@ export function useDifyBuilderSessionController(
 
   const pendingRetestRef = useRef<PendingRetest | null>(null)
 
-  const traceRef = useRef(createTraceBuffer())
+  const traceRef = useRef<TraceBuffer | null>(null)
+  const getTraceBuffer = useCallback(() => {
+    traceRef.current ??= createTraceBuffer()
+    return traceRef.current
+  }, [])
 
   const resetDetachedRun = useEffectEvent(() => runEvents?.reset())
 
@@ -432,12 +437,14 @@ export function useDifyBuilderSessionController(
       )
         return
 
-      traceRef.current.append({
-        dir: 'in',
-        kind: event.event,
-        payload: event.data,
-        version: readTraceVersion(event.data),
-      })
+      if (event.event !== 'reasoning' && (event.event !== 'agent_message' || event.data.done)) {
+        getTraceBuffer().append({
+          dir: 'in',
+          kind: event.event,
+          payload: event.data,
+          version: readTraceVersion(event.data),
+        })
+      }
 
       if (event.event === 'session_ready' || event.event === 'session_state') {
         const hydrated = await hydrateSessionView(
@@ -626,6 +633,7 @@ export function useDifyBuilderSessionController(
     [
       confirmLocalUserMessage,
       executionProgress,
+      getTraceBuffer,
       hydrateSessionView,
       reasoningBuffer,
       runEvents,
@@ -656,7 +664,7 @@ export function useDifyBuilderSessionController(
       let view = store.get(difyBuilderSessionViewAtom)
       if (refresh) {
         const snapshot = await getSession(sessionId, controller.signal)
-        traceRef.current.append({
+        getTraceBuffer().append({
           dir: 'in',
           kind: 'session_snapshot',
           payload: snapshot,
@@ -677,7 +685,7 @@ export function useDifyBuilderSessionController(
         if (current.view && !current.view.command_pending) return sessionOutcome(current.view, true)
       }, commandWaitSignal(controller.signal))
     },
-    [hydrateSessionView, readFixControl, store, waitForSession],
+    [getTraceBuffer, hydrateSessionView, readFixControl, store, waitForSession],
   )
 
   const runCommand = useCallback(
@@ -726,9 +734,9 @@ export function useDifyBuilderSessionController(
           runEvents?.reset()
           canvasCursorRef.current = undefined
           pendingMessageRef.current = null
-          traceRef.current.clear()
+          getTraceBuffer().clear()
           if (trace)
-            traceRef.current.append({ dir: 'out', kind: trace.kind, payload: trace.payload })
+            getTraceBuffer().append({ dir: 'out', kind: trace.kind, payload: trace.payload })
         }
 
         const created = create ? await create(signal) : undefined
@@ -758,7 +766,7 @@ export function useDifyBuilderSessionController(
           return true
         }
         if (!create && dispatchTrace)
-          traceRef.current.append({
+          getTraceBuffer().append({
             dir: 'out',
             kind: dispatchTrace.kind,
             payload: dispatchTrace.payload,
@@ -778,7 +786,7 @@ export function useDifyBuilderSessionController(
           : await submit?.(signal)
         signal.throwIfAborted()
         if (!receipt) return false
-        traceRef.current.append({ dir: 'in', kind: 'command_ack', payload: receipt })
+        getTraceBuffer().append({ dir: 'in', kind: 'command_ack', payload: receipt })
 
         if (receipt.session) {
           const hydrated = await hydrateSessionView(receipt.session, controller)
@@ -875,6 +883,7 @@ export function useDifyBuilderSessionController(
     [
       enabled,
       executionProgress,
+      getTraceBuffer,
       hydrateSessionView,
       onAttachmentsAccepted,
       prepareCommand,
@@ -901,7 +910,7 @@ export function useDifyBuilderSessionController(
     t,
     abortRef,
     lifecycleAbortRef,
-    traceRef,
+    getTraceBuffer,
     applySessionView,
     waitForSession,
     reconcileSession,
@@ -1013,7 +1022,7 @@ export function useDifyBuilderSessionController(
         await preparation
         if (controller.signal.aborted) return false
         setActiveSessionId(normalizedSessionId)
-        traceRef.current.append({
+        getTraceBuffer().append({
           dir: 'out',
           kind: 'session_restore',
           payload: { session_id: normalizedSessionId },
@@ -1056,6 +1065,7 @@ export function useDifyBuilderSessionController(
       clearSession,
       prepareCommand,
       executionProgress,
+      getTraceBuffer,
       reasoningBuffer,
       reconcileSession,
       runEvents,
@@ -1080,7 +1090,7 @@ export function useDifyBuilderSessionController(
     pendingTaskControlRef,
     pendingMessageRef,
     pendingRetestRef,
-    traceRef,
+    getTraceBuffer,
     syncConversation,
     applySessionView,
     reconcileSession,
@@ -1199,7 +1209,7 @@ export function useDifyBuilderSessionController(
               if (!ownsSession() || snapshot.session_id !== view.session_id || !current)
                 throw new Error(t(($) => $['taskControl.conflict']))
               const selectionValid = sameSelection(current) && sameSelection(snapshot)
-              traceRef.current.append({
+              getTraceBuffer().append({
                 dir: 'in',
                 kind: 'session_snapshot',
                 payload: snapshot,
@@ -1229,13 +1239,13 @@ export function useDifyBuilderSessionController(
       if (succeeded && pendingRetestRef.current) continueRetest()
       return succeeded
     },
-    [applySessionView, continueRetest, runCommand, store, submitFixDecision, t],
+    [applySessionView, continueRetest, getTraceBuffer, runCommand, store, submitFixDecision, t],
   )
 
   const { sendMaterial, retryMaterial } = useDifyBuilderMaterialControl({
     onAttachmentsAccepted,
     materialAbortRef,
-    traceRef,
+    getTraceBuffer,
     applySessionView,
     waitForSession,
     refresh,
@@ -1354,7 +1364,7 @@ export function useDifyBuilderSessionController(
     setIsBusy(false)
     runEvents?.reset()
     canvasCursorRef.current = undefined
-    traceRef.current.clear()
+    traceRef.current?.clear()
   }, [
     clearAttachmentDraft,
     executionProgress,
@@ -1379,7 +1389,7 @@ export function useDifyBuilderSessionController(
     t,
     abortRef,
     lifecycleAbortRef,
-    traceRef,
+    getTraceBuffer,
     syncConversation,
     isolateClearedConversation,
     applySessionView,
@@ -1387,7 +1397,7 @@ export function useDifyBuilderSessionController(
     refresh,
   })
 
-  const getTrace = useCallback(() => traceRef.current.snapshot(), [])
+  const getTrace = useCallback(() => getTraceBuffer().snapshot(), [getTraceBuffer])
 
   return useMemo(
     () => ({

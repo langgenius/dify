@@ -65,7 +65,7 @@ export function useDifyBuilderTaskControl({
   pendingTaskControlRef,
   pendingMessageRef,
   pendingRetestRef,
-  traceRef,
+  getTraceBuffer,
   syncConversation,
   applySessionView,
   reconcileSession,
@@ -82,7 +82,7 @@ export function useDifyBuilderTaskControl({
   | 'pendingTaskControlRef'
   | 'pendingMessageRef'
   | 'pendingRetestRef'
-  | 'traceRef'
+  | 'getTraceBuffer'
   | 'syncConversation'
   | 'applySessionView'
   | 'reconcileSession'
@@ -151,7 +151,7 @@ export function useDifyBuilderTaskControl({
       const readLatest = async () => {
         const snapshot = await getSession(sessionId, controller.signal)
         controller.signal.throwIfAborted()
-        traceRef.current.append({
+        getTraceBuffer().append({
           dir: 'in',
           kind: 'session_snapshot',
           payload: snapshot,
@@ -253,7 +253,7 @@ export function useDifyBuilderTaskControl({
 
         setTaskControl({ operation, phase: 'pending' })
         if (!intent.acknowledged) {
-          traceRef.current.append({
+          getTraceBuffer().append({
             dir: 'out',
             kind: `task_${operation}`,
             payload: { session_id: sessionId, ...intent.body },
@@ -267,7 +267,7 @@ export function useDifyBuilderTaskControl({
           controller.signal.throwIfAborted()
           intent.acknowledged = true
           // ACKs are immutable historical receipts, never current projections.
-          traceRef.current.append({
+          getTraceBuffer().append({
             dir: 'in',
             kind: `task_${operation}_ack`,
             payload: receipt,
@@ -367,7 +367,7 @@ export function useDifyBuilderTaskControl({
       abortRef,
       pendingRetestRef,
       pendingMessageRef,
-      traceRef,
+      getTraceBuffer,
     ],
   )
 
