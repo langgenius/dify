@@ -1195,6 +1195,120 @@ def test_node_composer_saves_roster_version_with_knowledge_binding(
         assert grant.join_type == KnowledgeFSAppSpaceJoinType.AGENT
 
 
+@pytest.mark.usefixtures("composer_backends")
+def test_node_composer_creates_roster_binding_on_first_save(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Publish a new roster Agent and save its node job when there is no existing binding."""
+    target = node_composer_target
+    start_node = {"id": "start", "data": {"type": "start", "title": "Start"}}
+    with harness.sessions.begin() as session:
+        session.get_one(Workflow, target.workflow_id).graph = json.dumps(
+            {"nodes": [start_node, {"id": "node-1", "data": {"type": "agent"}}], "edges": []}
+        )
+
+    response = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "save_as_new_agent",
+            "soul_lock": {"locked": False},
+            "new_agent_name": "Roster Agent from first save",
+            "agent_soul": {"prompt": {"system_prompt": "Use the roster profile"}},
+            "node_job": {"workflow_prompt": "Run the new Agent", "continue_agent_session": False},
+        },
+    )
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    body = response.get_json()
+    with harness.sessions() as session:
+        binding = session.scalars(select(WorkflowAgentNodeBinding)).one()
+        assert binding.id == body["binding"]["id"]
+        assert (binding.app_id, binding.workflow_id, binding.node_id) == (target.app_id, target.workflow_id, "node-1")
+        assert binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        agent = session.scalars(select(Agent)).one()
+        assert agent.id == binding.agent_id
+        assert agent.scope == AgentScope.ROSTER
+        assert agent.active_config_is_published
+        assert agent.active_config_snapshot_id == binding.current_snapshot_id
+        snapshot = session.get_one(AgentConfigSnapshot, binding.current_snapshot_id)
+        assert snapshot.config_snapshot_dict["prompt"]["system_prompt"] == "Use the roster profile"
+        job = binding.node_job_config
+        assert job.workflow_prompt == "Run the new Agent"
+        assert job.continue_agent_session is False
+        nodes = session.get_one(Workflow, target.workflow_id).graph_dict["nodes"]
+        assert nodes[0] == start_node
+        assert nodes[1]["data"]["continue_agent_session"] is False
+        assert nodes[1]["data"]["agent_session_generation"] == job.session_generation
+
+
+@pytest.mark.parametrize(
+    ("method", "path_suffix", "strategy"),
+    [
+        ("PUT", "", "save_as_new_version"),
+        ("POST", "/save-to-roster", "save_to_roster"),
+    ],
+)
+def test_node_composer_save_rejects_a_snapshot_owned_by_another_agent(
+    harness: Harness, node_composer_target: NodeComposerTarget, method: str, path_suffix: str, strategy: str
+) -> None:
+    """Reject a mismatched snapshot without publishing a version or changing the current binding."""
+    target = node_composer_target
+    bound_agent_id, _ = harness.create_agent(name="Bound roster Agent")
+    other_agent_id, _ = harness.create_agent(name="Other roster Agent")
+    with harness.sessions.begin() as session:
+        owned_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=bound_agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        other_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=other_agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        owned_snapshot_id, other_snapshot_id = owned_snapshot.id, other_snapshot.id
+        session.get_one(Agent, bound_agent_id).active_config_snapshot_id = owned_snapshot_id
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+            agent_id=bound_agent_id,
+            current_snapshot_id=other_snapshot_id,
+            node_job_config=WorkflowNodeJobConfig(workflow_prompt="Stored job"),
+        )
+        session.add_all([owned_snapshot, other_snapshot, binding])
+        binding_id = binding.id
+        app_ids = set(session.scalars(select(App.id)))
+
+    response = harness.client.open(
+        f"{target.path}{path_suffix}",
+        method=method,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": strategy,
+            "soul_lock": {"locked": False},
+            "agent_soul": {"prompt": {"system_prompt": "Do not apply"}},
+            "node_job": {"workflow_prompt": "Do not replace the stored job"},
+            "new_agent_name": "Do not create this Agent",
+        },
+    )
+
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.get_json()
+    assert response.get_json()["code"] == "agent_version_not_found_error"
+    with harness.sessions() as session:
+        current = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert current.agent_id == bound_agent_id
+        assert current.current_snapshot_id == other_snapshot_id
+        assert current.node_job_config.workflow_prompt == "Stored job"
+        assert session.get_one(Agent, bound_agent_id).active_config_snapshot_id == owned_snapshot_id
+        assert set(session.scalars(select(App.id))) == app_ids
+        assert set(session.scalars(select(Agent.id))) == {bound_agent_id, other_agent_id}
+        assert set(session.scalars(select(AgentConfigSnapshot.id))) == {owned_snapshot_id, other_snapshot_id}
+        assert session.scalar(select(AgentConfigRevision.id)) is None
+
+
 @pytest.mark.parametrize(
     ("strategy", "operation", "fail_notification"),
     [
