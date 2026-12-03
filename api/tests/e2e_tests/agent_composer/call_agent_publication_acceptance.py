@@ -124,7 +124,11 @@ class PublicationAcceptance(FullConfigAcceptance):
                 "An unconfigured mention fabricated target metadata",
             )
         if node_id is not None:
-            require(item["fix"]["node_id"] == node_id and bool(item["node_title"]), "Finding lost node repair location")
+            require(bool(item["node_title"]), "Finding lost the affected node title")
+        if fix_kind == "workflow_node":
+            require(item["fix"]["node_id"] == node_id, "Finding lost node repair location")
+        elif fix_kind == "agent_config":
+            require(item["fix"]["agent_id"] == item["source_agent_id"], "Finding points to a different source config")
         return item
 
     def roster_workflow(self, source_agent: str) -> str:
