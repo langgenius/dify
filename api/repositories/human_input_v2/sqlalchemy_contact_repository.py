@@ -137,6 +137,30 @@ class SQLAlchemyContactRepository:
         ).mappings()
         return {AccountId(row["account_id"]): self._contact_from_row(row) for row in rows}
 
+    def get_account_contact_ids(self, account_ids: Sequence[AccountId]) -> Mapping[AccountId, ContactId | None]:
+        """Read the supplied Accounts' stable Contact IDs in one query using the caller's Session.
+
+        Each existing Account has an entry even if its identity is missing. Status and workspace
+        membership do not affect the result.
+        """
+        if not account_ids:
+            return {}
+        rows = self._session.execute(
+            sa.select(Account.id, HumanInputContactIdentity.id)
+            .outerjoin(
+                HumanInputContactIdentity,
+                sa.and_(
+                    HumanInputContactIdentity.account_id == Account.id,
+                    HumanInputContactIdentity.subject_type == ContactSubjectType.ACCOUNT,
+                ),
+            )
+            .where(Account.id.in_(account_ids))
+        )
+        return {
+            AccountId(account_id): ContactId(contact_id) if contact_id is not None else None
+            for account_id, contact_id in rows
+        }
+
     def get_contacts_by_ids(
         self,
         tenant_id: TenantId,

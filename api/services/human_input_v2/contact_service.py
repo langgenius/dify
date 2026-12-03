@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pydantic import NaiveDatetime
 
 from core.human_input_v2.im_integration import IMBindingCommandError, IMBindingCommandErrorCode
-from core.human_input_v2.shared import ContactId, DirectoryScope, IMBindingId, IMIdentityId, TenantId
+from core.human_input_v2.shared import AccountId, ContactId, DirectoryScope, IMBindingId, IMIdentityId, TenantId
 from libs.datetime_utils import naive_utc_now
 from repositories.human_input_v2.contact import (
     Contact,
@@ -32,6 +32,19 @@ from repositories.human_input_v2.im_binding_repository import (
     IMBindingRepository,
 )
 from repositories.human_input_v2.im_identity_repository import IMIdentity, IMIdentityRepository
+from services.account_errors import AccountNotFoundError
+
+
+class AccountContactIdentityMissingError(Exception):
+    """An existing Account has no persisted Contact identity."""
+
+
+@dataclass(frozen=True, slots=True)
+class MemberIMContact:
+    """An Account's persisted Contact ID and its current Organization default, if any."""
+
+    contact_id: ContactId
+    default_binding: IMBinding | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +145,32 @@ class ContactManagementService:
     def count_organization_contacts(self, organization_scope: DirectoryScope, keyword: str) -> int:
         """Require the list's keyword; count the same available Organization Contacts."""
         return self._contacts.count_organization_contacts(organization_scope, keyword)
+
+    def get_member_im_contacts(self, account_ids: Sequence[AccountId]) -> dict[AccountId, MemberIMContact]:
+        """Resolve distinct Accounts using deployment composition, without writes.
+
+        Return every requested Account's Contact and current Organization default, if present.
+        Fail the batch if any Account is absent or if any existing Account lacks a Contact identity.
+        """
+        distinct_ids = tuple(dict.fromkeys(account_ids))
+        identities = self._contacts.get_account_contact_ids(distinct_ids)
+        if len(identities) != len(distinct_ids):
+            raise AccountNotFoundError("One or more requested Accounts do not exist.")
+
+        contact_ids: dict[AccountId, ContactId] = {}
+        for account_id, contact_id in identities.items():
+            if contact_id is None:
+                raise AccountContactIdentityMissingError(f"Account {account_id} has no Contact identity.")
+            contact_ids[account_id] = contact_id
+
+        bindings = {
+            binding.contact_id: binding
+            for binding in self._bindings.get_organization_im_bindings(tuple(contact_ids.values()))
+        }
+        return {
+            account_id: MemberIMContact(contact_id, bindings.get(contact_id))
+            for account_id, contact_id in contact_ids.items()
+        }
 
     def _get_organization_contact(
         self,

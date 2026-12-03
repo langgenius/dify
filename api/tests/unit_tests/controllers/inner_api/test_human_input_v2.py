@@ -333,7 +333,8 @@ def test_generated_schema_documents_both_collection_operations(inner_app) -> Non
     }
     assert ("/enterprise/human-input/v2/channels", "get") in operations
     assert ("/enterprise/human-input/v2/channels", "post") in operations
-    assert len(operations) == 17
+    assert ("/enterprise/human-input/v2/contacts:batch-get-by-account-ids", "post") in operations
+    assert len(operations) == 18
 
 
 def test_persistence_failure_uses_global_error_response(api_context, monkeypatch) -> None:

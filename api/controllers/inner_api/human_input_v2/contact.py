@@ -1,5 +1,6 @@
 """Deployment Contact queries and Organization default binding transport."""
 
+import logging
 from uuid import UUID
 
 from flask import request
@@ -21,22 +22,42 @@ from controllers.common.schema import (
 )
 from controllers.common.session import with_session
 from controllers.inner_api import inner_api_ns
-from controllers.inner_api.wraps import enterprise_inner_api_only
-from core.human_input_v2.entities import IMBindingId, IMProvider
+from controllers.inner_api.wraps import InnerApiUnauthorizedError, enterprise_inner_api_only
+from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration import IMBindingCommandError, IMBindingCommandErrorCode
-from core.human_input_v2.shared import ContactId, DeploymentScope, IMIdentityId
+from core.human_input_v2.shared import AccountId, ContactId, DeploymentScope, IMBindingId, IMIdentityId
 from fields.base import ResponseModel
 from fields.pagination import PaginationParamsMixin, PaginationResultMixin
 from fields.timestamp import Timestamp
-from libs.exception import RelayedHTTPError
+from libs.exception import BaseHTTPException, RelayedHTTPError
+from libs.external_api import error_responses
 from libs.helper import build_avatar_url
 from repositories.human_input_v2.contact import OrganizationContact as OrganizationContactRecord
-from services.human_input_v2.contact_service import ContactWithIMBindings
+from services.account_errors import AccountNotFoundError
+from services.human_input_v2.contact_service import AccountContactIdentityMissingError, ContactWithIMBindings
 from services.human_input_v2.contact_service_composition import build_deployment_contact_service
 from services.human_input_v2.im_contact_sync.composition import build_im_sync_service
 from services.human_input_v2.im_contact_sync.service import IMChannelNotConfiguredError
 
 from .contracts import APIErrorResponse, RequestModel, parse_request
+
+logger = logging.getLogger(__name__)
+
+
+class MemberAccountNotFoundError(BaseHTTPException):
+    error_code = "account_not_found"
+    description = "One or more requested Accounts do not exist."
+    code = 404
+
+
+class MemberContactIdentityMissingError(BaseHTTPException):
+    error_code = "account_contact_identity_missing"
+    description = "One or more requested Accounts are missing a Contact identity."
+    code = 500
+
+
+class BatchGetMemberIMContactsPayload(RequestModel):
+    account_ids: list[UUID] = Field(max_length=100)
 
 
 class ListOrganizationContactsQuery(PaginationParamsMixin, RequestModel):
@@ -50,6 +71,15 @@ class OrganizationIMBinding(ResponseModel):
 
     id: IMBindingId
     provider: IMProvider
+
+
+class MemberIMContactResponse(ResponseModel):
+    contact_id: ContactId
+    im_bindings: list[OrganizationIMBinding] = Field(max_length=1)
+
+
+class BatchGetMemberIMContactsResponse(ResponseModel):
+    im_contacts_by_account_id: dict[AccountId, MemberIMContactResponse]
 
 
 class OrganizationIMBindingDetail(ResponseModel):
@@ -88,7 +118,7 @@ class DeleteIMBindingResponse(ResponseModel):
     )
 
 
-register_schema_models(inner_api_ns, CreateIMBindingRequest)
+register_schema_models(inner_api_ns, CreateIMBindingRequest, BatchGetMemberIMContactsPayload)
 register_response_schema_models(
     inner_api_ns,
     ListOrganizationContactsResponse,
@@ -96,7 +126,47 @@ register_response_schema_models(
     ListIMIdentitiesResponse,
     SetOrganizationIMBindingResponse,
     DeleteIMBindingResponse,
+    BatchGetMemberIMContactsResponse,
 )
+
+
+@inner_api_ns.route("/enterprise/human-input/v2/contacts:batch-get-by-account-ids")
+@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
+class MemberIMContactsApi(Resource):
+    @inner_api_ns.expect(inner_api_ns.models[BatchGetMemberIMContactsPayload.__name__])
+    @inner_api_ns.response(
+        200,
+        "Contact IDs and current Organization default bindings for all requested Accounts.",
+        inner_api_ns.models[BatchGetMemberIMContactsResponse.__name__],
+    )
+    @error_responses(InnerApiUnauthorizedError, MemberAccountNotFoundError, MemberContactIdentityMissingError)
+    @enterprise_inner_api_only
+    @with_session(write=False)
+    def post(self, session: Session) -> dict[str, object]:
+        """Accept an authenticated EE request with at most 100 Account IDs.
+
+        Return the complete Contact map without writing, or a single error if a requested identity
+        cannot be resolved. An unbound Contact has an empty binding array.
+        """
+        payload = parse_request(BatchGetMemberIMContactsPayload, request.get_json(silent=True))
+        account_ids = tuple(AccountId(str(account_id)) for account_id in payload.account_ids)
+        service = build_deployment_contact_service(session, for_update=False)
+        try:
+            contacts = service.get_member_im_contacts(account_ids)
+        except AccountNotFoundError as error:
+            raise MemberAccountNotFoundError() from error
+        except AccountContactIdentityMissingError as error:
+            logger.exception("Cannot resolve member IM contacts")
+            raise MemberContactIdentityMissingError() from error
+
+        members = {}
+        for account_id, contact in contacts.items():
+            binding = contact.default_binding
+            members[account_id] = MemberIMContactResponse(
+                contact_id=contact.contact_id,
+                im_bindings=[OrganizationIMBinding(id=binding.id, provider=binding.provider)] if binding else [],
+            )
+        return BatchGetMemberIMContactsResponse(im_contacts_by_account_id=members).model_dump(mode="json")
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/contacts")

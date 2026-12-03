@@ -103,6 +103,14 @@ class ContactRepository(Protocol):
         """
         ...
 
+    def get_account_contact_ids(self, account_ids: Sequence[AccountId]) -> Mapping[AccountId, ContactId | None]:
+        """Look up persisted Contact IDs for the supplied Accounts, regardless of directory visibility.
+
+        Omit absent Accounts and return None for an existing Account without a Contact identity.
+        This read never provisions identities.
+        """
+        ...
+
     def get_contacts_by_ids(
         self,
         tenant_id: TenantId,
