@@ -287,6 +287,16 @@ type CoachmarkProps<Payload = undefined> = CoachmarkBaseProps &
       }
   )
 
+/**
+ * Groups all parts of a guided-tour overlay that spotlights page elements and tracks step
+ * payloads across transitions.
+ * Doesn't render its own HTML element.
+ *
+ * Defaults to `modal={true}`, which traps focus in the popup; pass `modal="allow-target"` to keep
+ * the spotlighted target interactive while inerting the rest of the page.
+ *
+ * Upstream: [Base UI Popover](https://base-ui.com/react/components/popover)
+ */
 function Coachmark<Payload = undefined>(props: CoachmarkProps<Payload>) {
   const {
     open,

@@ -1,5 +1,7 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -257,6 +259,56 @@ describe('scroll area', () => {
       } finally {
         restoreViewportMetrics.splice(0).forEach((restore) => restore())
       }
+    })
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across vertical, horizontal, and two-axis scroll areas in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="flex flex-col gap-4">
+          <h3 id="scroll-area-a11y-title" className="system-md-semibold text-text-primary">
+            Scrollable notes
+          </h3>
+          <ScrollArea className="h-32 w-64 rounded-xl">
+            <ScrollAreaViewport
+              aria-labelledby="scroll-area-a11y-title"
+              role="region"
+              className="border-[0.5px] border-divider-subtle bg-components-panel-bg"
+            >
+              <ScrollAreaContent style={{ minWidth: 0 }} className="p-3 text-text-secondary">
+                <p>Line 1</p>
+                <p>Line 2</p>
+                <p>Line 3</p>
+                <p>Line 4</p>
+                <p>Line 5</p>
+                <p>Line 6</p>
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+          </ScrollArea>
+
+          <ScrollArea className="h-24 w-64 rounded-xl">
+            <ScrollAreaViewport
+              aria-label="Two-axis grid"
+              role="region"
+              className="border-[0.5px] border-divider-subtle bg-components-panel-bg"
+            >
+              <ScrollAreaContent className="p-3">
+                <div className="h-40 w-96 text-text-secondary">Wide and tall grid content</div>
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+            <ScrollAreaScrollbar orientation="horizontal">
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+            <ScrollAreaCorner />
+          </ScrollArea>
+        </div>
+      ))
     })
   })
 })

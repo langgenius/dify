@@ -5,6 +5,7 @@ import type { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import type { TransferMethod } from '@/types/app'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import {
@@ -275,19 +276,18 @@ export const InteractionForm = memo(
             const files = toFileEntities(fileValues[field.key])
             const validationError = fileErrors[field.key]
             return (
-              <fieldset
+              <Fieldset
                 key={field.key}
                 aria-label={renderText(field.label)}
                 aria-required={field.required || undefined}
                 aria-invalid={validationError ? true : undefined}
                 aria-describedby={validationError ? fieldErrorId : undefined}
-                className="m-0 min-w-0 border-0 p-0"
                 disabled={frozen}
               >
-                <legend className="mb-1 max-w-full system-xs-medium text-text-secondary">
+                <FieldsetLegend className="mb-1 max-w-full system-xs-medium text-text-secondary">
                   {renderText(field.label)}
                   {field.required && <span aria-hidden> *</span>}
-                </legend>
+                </FieldsetLegend>
                 <FileUploaderInAttachmentWrapper
                   value={files}
                   isDisabled={frozen}
@@ -308,7 +308,7 @@ export const InteractionForm = memo(
                     {validationMessage(field, validationError)}
                   </span>
                 )}
-              </fieldset>
+              </Fieldset>
             )
           }
 

@@ -3,7 +3,7 @@
 import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/contracts/marketplace'
 import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocale, useTranslation } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
 import { getPluginLanguage } from '@/i18n/metadata'
@@ -97,6 +97,10 @@ const CollectionPlaceholder = ({
   </div>
 )
 
+const emptySubscribe = () => () => {}
+const getMissingObserverSnapshot = () => typeof IntersectionObserver === 'undefined'
+const getServerMissingObserverSnapshot = () => false
+
 const CollectionSection = ({
   collection,
   plugins,
@@ -113,27 +117,28 @@ const CollectionSection = ({
   const locale = useLocale()
   const collectionLabelId = useId()
   const sectionRef = useRef<HTMLDivElement>(null)
-  const [isMounted, setIsMounted] = useState(!deferMount)
+  const [intersected, setIntersected] = useState(false)
+  const isMissingObserver = useSyncExternalStore(
+    emptySubscribe,
+    getMissingObserverSnapshot,
+    getServerMissingObserverSnapshot,
+  )
+  const isMounted = !deferMount || isMissingObserver || intersected
   const pages = useMemo(() => buildCarouselPages(plugins, itemsPerPage), [itemsPerPage, plugins])
   const hasMultiplePages = pages.length > 1
   const isPartnersCollection = PARTNER_COLLECTION_NAMES.has(collection.name)
 
   useEffect(() => {
-    if (!deferMount || isMounted) return
+    if (isMounted || typeof IntersectionObserver === 'undefined') return
 
     const section = sectionRef.current
     if (!section) return
-
-    if (typeof IntersectionObserver === 'undefined') {
-      setIsMounted(true)
-      return
-    }
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry?.isIntersecting) return
 
-        setIsMounted(true)
+        setIntersected(true)
         observer.disconnect()
       },
       {
@@ -146,7 +151,7 @@ const CollectionSection = ({
     observer.observe(section)
 
     return () => observer.disconnect()
-  }, [deferMount, isMounted])
+  }, [isMounted])
 
   const carouselPages = useMemo(
     () =>

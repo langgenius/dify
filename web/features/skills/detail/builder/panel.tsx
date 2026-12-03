@@ -305,34 +305,30 @@ function SkillBuilderEmptyIcon() {
   )
 }
 
-export function SkillBuilderPanel({
-  detail,
-  onDraftDetailChange,
-  onClose,
-  selectedFile,
-  skillId,
-}: {
+type SkillBuilderPanelProps = {
   detail: SkillDetailResponse
   onDraftDetailChange: (detail: SkillDetailResponse) => void
   onClose: () => void
   selectedFile: SkillFileResponse | undefined
   skillId: string
-}) {
+}
+
+export function SkillBuilderPanel(props: SkillBuilderPanelProps) {
+  return <SkillBuilderSession key={props.skillId} {...props} />
+}
+
+function SkillBuilderSession({
+  detail,
+  onDraftDetailChange,
+  onClose,
+  selectedFile,
+  skillId,
+}: SkillBuilderPanelProps) {
   const { t } = useTranslation(['skill'])
   const queryClient = useQueryClient()
   const titleId = useId()
   const [prompt, setPrompt] = useState('')
-  const initialBuilderModeRef = useRef({
-    isEditMode: !isDefaultSkillBuilderDraft(detail),
-    skillId,
-  })
-  if (initialBuilderModeRef.current.skillId !== skillId) {
-    initialBuilderModeRef.current = {
-      isEditMode: !isDefaultSkillBuilderDraft(detail),
-      skillId,
-    }
-  }
-  const isEditMode = initialBuilderModeRef.current.isEditMode
+  const [isEditMode] = useState(() => !isDefaultSkillBuilderDraft(detail))
   const initialMessages = useMemo<BuilderChatMessage[]>(
     () =>
       isEditMode
@@ -449,12 +445,6 @@ export function SkillBuilderPanel({
   useEffect(() => {
     selectedFileRef.current = selectedFile
   }, [selectedFile])
-
-  useEffect(() => {
-    messagesRef.current = initialMessages
-    rawAssistantMessagesRef.current.clear()
-    setMessages(initialMessages)
-  }, [initialMessages, rawAssistantMessagesRef])
 
   useEffect(() => {
     messagesRef.current = messages

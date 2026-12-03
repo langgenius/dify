@@ -24,6 +24,15 @@ type SeparatorProps = BaseSeparator.Props & {
   variant?: 'solid' | 'gradient'
 }
 
+/**
+ * A horizontal or vertical divider between content groups.
+ * Renders a `<div>` element.
+ *
+ * Defaults to `orientation="horizontal"` and `variant="solid"`; set `decorative` for purely visual
+ * lines.
+ *
+ * Upstream: [Base UI Separator](https://base-ui.com/react/components/separator)
+ */
 function Separator({
   decorative = false,
   orientation = 'horizontal',

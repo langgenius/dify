@@ -120,6 +120,10 @@ type PaginationRootProps = Omit<useRender.ComponentProps<'nav'>, 'onChange'> & {
   boundaryCount?: number
 }
 
+/**
+ * Provides pagination state and page-range computation for custom pagination layouts.
+ * Renders a `<nav>` element.
+ */
 function PaginationRoot({
   page,
   totalPages,
@@ -556,6 +560,13 @@ type PaginationProps<Value extends number = number> = Omit<PaginationRootProps, 
   pageSize?: PaginationPageSizeConfig<Value>
 }
 
+/**
+ * A pre-assembled pagination bar with page buttons, an inline page-jump input, and an optional
+ * page-size selector.
+ * Renders a `<nav>` element, or `null` when `totalPages <= 0`.
+ *
+ * Compose `PaginationRoot` and its sub-parts directly when you need a custom layout.
+ */
 function Pagination<Value extends number = number>({
   labels,
   pageSize,

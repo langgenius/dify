@@ -151,6 +151,15 @@ type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' |
     children: React.ReactElement
   }
 
+/**
+ * An icon-only command button that requires a single icon element and an accessible name.
+ * Renders a `<button>` element.
+ *
+ * Defaults to `type="button"`, `variant="default"`, and `size="md"`. Requires `aria-label` or
+ * `aria-labelledby`.
+ *
+ * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
+ */
 function IconButton({
   className,
   variant,

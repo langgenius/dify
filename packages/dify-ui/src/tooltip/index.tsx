@@ -7,6 +7,14 @@ import { hintPopupClassName, positionerClassName } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const TooltipProvider = BaseTooltip.Provider
+/**
+ * Groups a trigger and floating tooltip popup.
+ * Doesn't render its own HTML element.
+ *
+ * Wrap the application in `TooltipProvider` to share open and close delays across tooltips.
+ *
+ * Upstream: [Base UI Tooltip](https://base-ui.com/react/components/tooltip)
+ */
 const Tooltip = BaseTooltip.Root
 const TooltipTrigger = BaseTooltip.Trigger
 
@@ -23,6 +31,10 @@ type TooltipContentProps = Omit<BaseTooltip.Popup.Props, 'children'> &
     children: React.ReactNode
   }
 
+/**
+ * A styled tooltip popup bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function TooltipContent({
   children,
   side,

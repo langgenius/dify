@@ -18,6 +18,13 @@ type BreadcrumbLinkProps = useRender.ComponentProps<'a'>
 type BreadcrumbPageProps = React.ComponentProps<'span'>
 type BreadcrumbSeparatorProps = React.ComponentProps<'li'>
 
+/**
+ * A navigation landmark displaying the current page's location within a hierarchy.
+ * Renders a `<nav>` element.
+ *
+ * Requires `aria-label` or `aria-labelledby`. Consumers own separators, truncation, and overflow
+ * handling.
+ */
 function Breadcrumb({ className, ...props }: BreadcrumbProps) {
   return <nav className={cn('min-w-0', className)} {...props} />
 }
@@ -38,6 +45,10 @@ function BreadcrumbItem({ className, ...props }: BreadcrumbItemProps) {
   return <li className={cn('flex min-w-0 items-center gap-1.5', className)} {...props} />
 }
 
+/**
+ * An interactive breadcrumb link supporting the `render` prop for custom link components.
+ * Renders an `<a>` element.
+ */
 function BreadcrumbLink({ className, render, ...props }: BreadcrumbLinkProps) {
   return useRender({
     defaultTagName: 'a',
@@ -55,6 +66,10 @@ function BreadcrumbLink({ className, render, ...props }: BreadcrumbLinkProps) {
   })
 }
 
+/**
+ * Displays the non-interactive current page item with `aria-current="page"`.
+ * Renders a `<span>` element.
+ */
 function BreadcrumbPage({ className, ...props }: BreadcrumbPageProps) {
   return (
     <span

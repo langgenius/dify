@@ -28,6 +28,15 @@ const avatarClassName =
 type AvatarSize = NonNullable<VariantProps<typeof avatarSizeVariants>['size']>
 type AvatarProps = BaseAvatar.Root.Props & { size?: AvatarSize }
 
+/**
+ * Displays a user's profile picture, initials, or fallback icon.
+ * Renders a `<span>` element.
+ *
+ * Defaults to `size="md"` (32px). Set `role="img"` and `aria-label` with an empty image `alt` for
+ * standalone identities, or `aria-hidden="true"` when adjacent text already names the person.
+ *
+ * Upstream: [Base UI Avatar](https://base-ui.com/react/components/avatar)
+ */
 function Avatar({ size, className, ...props }: AvatarProps) {
   return (
     <BaseAvatar.Root
@@ -73,6 +82,10 @@ function AvatarImage({ className, ...props }: AvatarImageProps) {
 
 type AvatarGroupProps = React.ComponentProps<'span'> & { size?: AvatarSize }
 
+/**
+ * Overlaps a row of avatars and sets their default `size`; an explicit `size` on a child wins.
+ * Renders a `<span>` element.
+ */
 function AvatarGroup({ size, className, ...props }: AvatarGroupProps) {
   return (
     <span
@@ -88,6 +101,10 @@ function AvatarGroup({ size, className, ...props }: AvatarGroupProps) {
 
 type AvatarGroupCountProps = React.ComponentProps<'span'> & { size?: AvatarSize }
 
+/**
+ * Displays caller-provided overflow text such as `+2` alongside an `AvatarGroup`.
+ * Renders a `<span>` element.
+ */
 function AvatarGroupCount({ size, className, children, ...props }: AvatarGroupCountProps) {
   return (
     <span
