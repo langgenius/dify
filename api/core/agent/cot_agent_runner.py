@@ -317,12 +317,12 @@ class CotAgentRunner(BaseAgentRunner, ABC):
         trace_scope: TraceScope | None,
     ) -> tuple[str, ToolInvokeMeta]:
         """
-        handle invoke action
-        :param action: action
-        :param tool_instances: tool instances
-        :param message_file_ids: message file ids
-        :param trace_scope: where the tool call is reported, if anywhere
-        :return: observation, meta
+        Invoke a configured tool for the runner's application and conversation.
+
+        The runner carries the validated app and conversation for the current message.
+        If the action names a configured tool, execute it with those IDs, publish
+        any returned files, and return the observation and invocation metadata.
+        An unknown tool returns error metadata without invoking a tool.
         """
         # action is tool call, invoke tool
         tool_call_name = action.action_name
@@ -349,6 +349,8 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 invoke_from=self.application_generate_entity.invoke_from,
                 agent_tool_callback=self.agent_callback,
                 trace_scope=trace_scope,
+                app_id=self.app_config.app_id,
+                conversation_id=self.conversation.id,
             )
         session.commit()
         session.close()
