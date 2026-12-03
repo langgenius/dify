@@ -3241,16 +3241,6 @@
       "count": 1
     }
   },
-  "web/features/network-access/app-binding/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 15
-    }
-  },
-  "web/features/network-access/policy-editor/__tests__/focus.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 10
-    }
-  },
   "web/features/new-rag/agent-access/personal-token-dialogs.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3259,9 +3249,6 @@
   "web/features/new-rag/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    },
-    "vitest/no-conditional-expect": {
-      "count": 10
     }
   },
   "web/features/new-rag/create/page.tsx": {
@@ -3272,9 +3259,6 @@
   "web/features/new-rag/documents/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "vitest/no-conditional-expect": {
-      "count": 27
     }
   },
   "web/features/new-rag/documents/bulk/use-bulk-actions.ts": {
@@ -3315,26 +3299,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/overview/__tests__/page-activity.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/overview/__tests__/page-indexing.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/overview/__tests__/page-metrics.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/overview/__tests__/page-onboarding.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
   "web/features/new-rag/quality/golden-question-dialog.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3367,9 +3331,6 @@
   },
   "web/features/new-rag/sources/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "vitest/no-conditional-expect": {
       "count": 1
     }
   },
@@ -3404,16 +3365,6 @@
   "web/features/skills/detail/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/features/tag-management/__tests__/tag-item-editor-interaction.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 8
-    }
-  },
-  "web/features/tag-management/__tests__/tag-selector.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 11
     }
   },
   "web/hooks/use-metadata.ts": {
