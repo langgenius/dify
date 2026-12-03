@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -223,14 +224,12 @@ export function AgentPreviewChatConversation({
                   : t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
                 toast.error(errorMessage, {
                   description: (
-                    <a
+                    <TextLink
                       href={docLink('/use-dify/build/new-agent/build#publish')}
                       target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-text-accent hover:underline"
                     >
                       {t(($) => $['agentDetail.configure.rightPanel.learnMore'])}
-                    </a>
+                    </TextLink>
                   ),
                   timeout: 0,
                 })

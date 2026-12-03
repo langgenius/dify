@@ -325,11 +325,9 @@ describe('EditConnectionModal', () => {
       expect(props.onOpenChange).not.toHaveBeenCalledWith(false)
       expect(props.onUpdate).toHaveBeenCalledOnce()
       expect(mocks.toastSuccess).not.toHaveBeenCalled()
-      if (failedOperation === 'update') {
-        expect(
-          mocks.consoleCall.mock.calls.some(([path]) => path.includes('defaultCredential')),
-        ).toBe(false)
-      }
+      expect(
+        mocks.consoleCall.mock.calls.some(([path]) => path.includes('defaultCredential')),
+      ).toBe(failedOperation === 'defaultCredential')
 
       await user.click(save)
 

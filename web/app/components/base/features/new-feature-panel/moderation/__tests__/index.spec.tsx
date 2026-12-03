@@ -216,7 +216,6 @@ describe('Moderation', () => {
     [true, true, 'allEnabled'],
     [true, false, 'inputEnabled'],
     [false, true, 'outputEnabled'],
-    [false, false, undefined],
   ] as const)(
     'shows enabled moderation directions (%s, %s)',
     (inputsEnabled, outputsEnabled, label) => {
@@ -227,12 +226,20 @@ describe('Moderation', () => {
           outputs_config: { enabled: outputsEnabled, preset_response: '' },
         },
       })
-      if (label)
-        expect(screen.getByText(`appDebug.feature.moderation.${label}`)).toBeInTheDocument()
-      else
-        expect(
-          screen.queryByText(/feature\.moderation\.(allEnabled|inputEnabled|outputEnabled)/),
-        ).not.toBeInTheDocument()
+      expect(screen.getByText(`appDebug.feature.moderation.${label}`)).toBeInTheDocument()
     },
   )
+
+  it('hides moderation direction badge when both inputs and outputs are disabled', () => {
+    renderModeration({
+      ...configured,
+      config: {
+        inputs_config: { enabled: false, preset_response: '' },
+        outputs_config: { enabled: false, preset_response: '' },
+      },
+    })
+    expect(
+      screen.queryByText(/feature\.moderation\.(allEnabled|inputEnabled|outputEnabled)/),
+    ).not.toBeInTheDocument()
+  })
 })

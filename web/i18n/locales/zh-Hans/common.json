@@ -194,6 +194,7 @@
   "operation.noSearchResults": "没有找到{{content}}",
   "operation.ok": "好的",
   "operation.openInNewTab": "在新标签页打开",
+  "operation.opensInNewTab": "（在新标签页中打开）",
   "operation.params": "参数设置",
   "operation.pause": "暂停",
   "operation.play": "播放",

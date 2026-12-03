@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "กรอกตัวเลขที่ถูกต้อง",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "กรอกอ็อบเจกต์ JSON",
   "nodes.agent.outputVars.defaultValuePlaceholder": "ค่าเริ่มต้น",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "ป้อนค่าเริ่มต้นที่ตรงกับประเภทที่ประกาศไว้",
   "nodes.agent.outputVars.delete": "ลบ {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "คำอธิบาย",
   "nodes.agent.outputVars.descriptionPlaceholder": "เพิ่มคำอธิบาย",

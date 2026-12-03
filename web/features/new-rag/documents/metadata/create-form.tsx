@@ -96,7 +96,7 @@ export function DocumentMetadataCreateForm({
               />
             }
           >
-            <FieldsetLegend className="system-sm-semibold">
+            <FieldsetLegend className="mb-1 py-1 system-sm-semibold">
               {t(($) => $['metadata.createMetadata.type'], { ns: 'dataset' })}
             </FieldsetLegend>
             <div className="grid grid-cols-3 gap-2">

@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "Wprowadź prawidłową liczbę.",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "Wprowadź obiekt JSON.",
   "nodes.agent.outputVars.defaultValuePlaceholder": "Wartość domyślna",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "Wprowadź wartość domyślną zgodną z zadeklarowanym typem.",
   "nodes.agent.outputVars.delete": "Usuń {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "Opis",
   "nodes.agent.outputVars.descriptionPlaceholder": "Dodaj opis",

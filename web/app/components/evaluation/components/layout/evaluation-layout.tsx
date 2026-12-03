@@ -3,6 +3,7 @@
 import type { EvaluationResourceProps } from '../../types'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import BatchTestPanel from '../batch-test-panel'
 import ConditionsSection from '../conditions-section'
@@ -33,14 +34,9 @@ const EvaluationLayout = ({ resourceType, resourceId }: EvaluationResourceProps)
             description={
               <>
                 {t(($) => $.description)}{' '}
-                <a
-                  className="text-text-accent"
-                  href={docLink('/use-dify/evaluate/run-evaluations')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <TextLink href={docLink('/use-dify/evaluate/run-evaluations')} target="_blank">
                   {tCommon(($) => $['operation.learnMore'])}
-                </a>
+                </TextLink>
               </>
             }
             descriptionClassName="xl:max-w-[700px]"

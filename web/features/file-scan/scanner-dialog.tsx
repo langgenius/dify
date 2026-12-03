@@ -33,6 +33,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { ProviderTypeIcon } from './provider-type-icon'
@@ -367,18 +368,13 @@ export function FileScanProviderDialog({
           </DialogBody>
           <DialogFooter>
             {type && apiKeyUrl && (
-              <a
+              <TextLink
                 href={apiKeyUrl}
                 target="_blank"
-                rel="noopener noreferrer"
-                className="me-auto inline-block align-middle system-xs-regular text-text-accent"
+                className="me-auto inline-block align-middle system-xs-regular"
               >
                 {t(($) => $['dialog.getApiKey'], { vendor: typeLabel(type) })}
-                <span
-                  aria-hidden
-                  className="ms-1 -mt-0.5 i-custom-vender-line-general-link-external-02 inline-block h-3 w-3 align-middle rtl:-scale-x-100"
-                />
-              </a>
+              </TextLink>
             )}
             <Button type="button" onClick={() => onOpenChange(false)}>
               {tCommon(($) => $['operation.cancel'])}

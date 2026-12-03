@@ -111,12 +111,10 @@ let fake: ReturnType<typeof installOverviewApi>
 async function renderOverview({
   deploymentEdition = 'COMMUNITY',
   searchParams = '',
-  settle = true,
   spacePermissions = ['knowledge_space_document_write'],
 }: {
   deploymentEdition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   searchParams?: string
-  settle?: boolean
   spacePermissions?: KnowledgeFsProductPermission[]
 } = {}) {
   const onUrlUpdate = vi.fn()
@@ -141,7 +139,7 @@ async function renderOverview({
       </Wrapper>
     </NavigationProvider>,
   )
-  if (settle) await expect.poll(() => queryClient.isFetching()).toBe(0)
+  await expect.poll(() => queryClient.isFetching()).toBe(0)
   const refetch = async (path: () => readonly unknown[]) => {
     await queryClient.invalidateQueries({ queryKey: path() })
   }

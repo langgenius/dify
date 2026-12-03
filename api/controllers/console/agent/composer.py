@@ -39,6 +39,7 @@ from services.agent.errors import (
     InvalidComposerConfigError,
     PlaintextSecretNotAllowedError,
 )
+from services.agent.workflow_composer import WorkflowComposerDatasetsMissingError
 from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
     WorkflowComposerCopyRejectedError,
@@ -91,7 +92,7 @@ def _workflow_composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
-    except WorkflowComposerCopyRejectedError as exc:
+    except (WorkflowComposerCopyRejectedError, WorkflowComposerDatasetsMissingError) as exc:
         raise InvalidComposerConfigError(*exc.args) from exc
     except WorkflowComposerSourceSnapshotChangedError as exc:
         raise AgentVersionConflictError from exc
@@ -230,7 +231,7 @@ class WorkflowAgentComposerValidateApi(Resource):
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer.validate(
+            result = application_services().workflow_composer_queries.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), payload=req_data
             )
         return dump_response(AgentComposerValidateResponse, result)
@@ -246,7 +247,7 @@ class WorkflowAgentComposerCandidatesApi(Resource):
     def get(self, context: RequestContext, app_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer.candidates(
+            result = application_services().workflow_composer_queries.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), node_id=node_id
             )
         return dump_response(AgentComposerCandidatesResponse, result)
@@ -402,7 +403,7 @@ class SnippetAgentComposerValidateApi(Resource):
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer.validate(
+            result = application_services().workflow_composer_queries.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), payload=req_data
             )
         return dump_response(AgentComposerValidateResponse, result)
@@ -417,7 +418,7 @@ class SnippetAgentComposerCandidatesApi(Resource):
     def get(self, context: RequestContext, snippet_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer.candidates(
+            result = application_services().workflow_composer_queries.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), node_id=node_id
             )
         return dump_response(AgentComposerCandidatesResponse, result)

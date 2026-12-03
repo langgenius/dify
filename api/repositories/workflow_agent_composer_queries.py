@@ -1,9 +1,16 @@
 """Tenant-scoped Workflow and Snippet Composer persistence."""
 
+import logging
+from collections import defaultdict
+from collections.abc import Mapping
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
+from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
+from domain.workflow.agent_node import is_dify_agent_node_data
 from models.agent import (
     Agent,
     AgentConfigDraftType,
@@ -17,8 +24,12 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, effective_declared_outputs
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
-from models.workflow import Workflow
-from repositories.agent.agent_app_composer_queries import composer_identity, composer_snapshot
+from models.workflow import Workflow, WorkflowDraftVariable
+from repositories.agent.agent_app_composer_queries import (
+    composer_identity,
+    composer_snapshot,
+    read_composer_dataset_labels,
+)
 from repositories.agent.agent_debug_conversations import count_agent_debug_conversation_messages
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
@@ -31,6 +42,7 @@ from services.agent.workflow_composer_store import (
     WorkflowAgentReference,
     WorkflowComposerAppMissingError,
     WorkflowComposerBinding,
+    WorkflowComposerCandidateSource,
     WorkflowComposerCopyRejectedError,
     WorkflowComposerSnippetMissingError,
     WorkflowComposerSourceSnapshotChangedError,
@@ -39,9 +51,11 @@ from services.agent.workflow_composer_store import (
     WorkflowComposerTargetKind,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class WorkflowComposerRepository:
-    """Own the transactions for Composer reads, impact, and roster-to-inline copies."""
+    """Own the transactions for Composer metadata, impact, and roster-to-inline copies."""
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         """Use the supplied factory for each independently committed operation."""
@@ -127,6 +141,122 @@ class WorkflowComposerRepository:
         with self._sessions() as session:
             require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
             return read_workflow_agent_impact(session, tenant_id=tenant_id, current_snapshot_id=snapshot_id or None)
+
+    def require_target(self, *, tenant_id: str, target: WorkflowComposerTarget) -> None:
+        """Require the owned App or Snippet even when the target has no draft yet."""
+        with self._sessions() as session:
+            require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
+
+    def missing_composer_datasets(self, *, tenant_id: str, dataset_ids: list[str]) -> list[str]:
+        """Find malformed, missing, or foreign dataset IDs without writing."""
+        with self._sessions() as session:
+            datasets = read_composer_dataset_labels(session, tenant_id=tenant_id, dataset_ids=dataset_ids)
+        return [dataset_id for dataset_id in dataset_ids if dataset_id not in datasets]
+
+    def candidate_source(
+        self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, account_id: str
+    ) -> WorkflowComposerCandidateSource:
+        """Read only the admitted draft, editor's variables, and tenant-owned Soul labels."""
+        with self._sessions() as session:
+            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
+            try:
+                workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id)
+            except ValueError:
+                return WorkflowComposerCandidateSource()
+
+            graph = workflow.graph_dict
+            upstream = WorkflowGraphTopology.from_graph(parse_workflow_graph(graph)).upstream_node_ids(node_id)
+            nodes = graph.get("nodes")
+            upstream_agent_ids = {
+                upstream_id
+                for node in (nodes if isinstance(nodes, list) else [])
+                if isinstance(node, Mapping)
+                and isinstance(upstream_id := node.get("id"), str)
+                and upstream_id in upstream
+                and isinstance(data := node.get("data"), Mapping)
+                and is_dify_agent_node_data(data)
+            }
+            bindings = {
+                binding.node_id: binding
+                for binding in session.scalars(
+                    select(WorkflowAgentNodeBinding).where(
+                        WorkflowAgentNodeBinding.tenant_id == tenant_id,
+                        WorkflowAgentNodeBinding.app_id == app_id,
+                        WorkflowAgentNodeBinding.workflow_id == workflow.id,
+                        WorkflowAgentNodeBinding.workflow_version == Workflow.VERSION_DRAFT,
+                        WorkflowAgentNodeBinding.node_id.in_(upstream_agent_ids | {node_id}),
+                    )
+                )
+            }
+            binding = bindings.pop(node_id, None)
+            node_job = _read_candidate_node_job(binding) if binding is not None else None
+            soul = _read_candidate_soul(session, tenant_id=tenant_id, binding=binding) if binding is not None else None
+            upstream_jobs = {
+                upstream_id: job
+                for upstream_id, upstream_binding in bindings.items()
+                if (job := _read_candidate_node_job(upstream_binding)) is not None
+            }
+            variables = _read_candidate_variables(
+                session, app_id=app_id, account_id=account_id, node_ids=upstream - upstream_jobs.keys()
+            )
+            return WorkflowComposerCandidateSource(
+                graph=graph,
+                node_job=node_job,
+                agent_soul=soul,
+                upstream_jobs=upstream_jobs,
+                draft_variables=variables,
+                system_variables=variables.get(SYSTEM_VARIABLE_NODE_ID, []),
+                datasets=read_composer_dataset_labels(
+                    session, tenant_id=tenant_id, dataset_ids=soul.knowledge.dataset_ids() if soul is not None else []
+                ),
+            )
+
+
+def _read_candidate_node_job(binding: WorkflowAgentNodeBinding) -> WorkflowNodeJobConfig | None:
+    """Read an available job, falling back to recorded variables for malformed historical jobs."""
+    try:
+        return WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
+    except (TypeError, ValueError):
+        logger.warning("candidates: malformed node_job_config for binding %s", binding.id, exc_info=True)
+        return None
+
+
+def _read_candidate_soul(
+    session: Session, *, tenant_id: str, binding: WorkflowAgentNodeBinding
+) -> AgentSoulConfig | None:
+    """Return the binding's tenant-owned snapshot Soul or None when missing or malformed."""
+    agent = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    if agent is None:
+        return None
+    snapshot = find_agent_snapshot(
+        session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=binding.current_snapshot_id
+    )
+    if snapshot is None:
+        return None
+    try:
+        return AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+    except (TypeError, ValueError):
+        logger.warning("candidates: malformed soul snapshot %s", snapshot.id, exc_info=True)
+        return None
+
+
+def _read_candidate_variables(
+    session: Session, *, app_id: str, account_id: str, node_ids: set[str]
+) -> dict[str, list[tuple[str, str | None]]]:
+    """Read ordered labels from the admitted App and editor without accessing recorded values."""
+    rows = session.execute(
+        select(WorkflowDraftVariable.node_id, WorkflowDraftVariable.name, WorkflowDraftVariable.value_type)
+        .where(
+            WorkflowDraftVariable.app_id == app_id,
+            WorkflowDraftVariable.user_id == account_id,
+            WorkflowDraftVariable.node_id.in_(node_ids | {SYSTEM_VARIABLE_NODE_ID}),
+        )
+        .order_by(WorkflowDraftVariable.created_at.desc())
+    )
+    variables: dict[str, list[tuple[str, str | None]]] = defaultdict(list)
+    for node_id, name, value_type in rows:
+        variables[node_id].append((name, value_type.value))
+    return variables
 
 
 def _copy_roster_snapshot_to_binding(

@@ -15,40 +15,48 @@ const deviceAction = (action: 'approve' | 'deny') =>
   fake.route('POST', 'origin', `/openapi/v1/oauth/device/${action}`)
 const withCode = expect.objectContaining({ body: { user_code: 'ABCD-3456' } })
 
-it.each(['approve', 'deny'] as const)(
-  'finishes %s only after the request succeeds and locks both actions while pending',
-  async (action) => {
-    const pending = createDeferred<unknown>()
-    const request = deviceAction(action)
-    request.mockReturnValueOnce(pending.promise)
-    const { screen } = await renderDevicePage({ signedIn: true, url: landingUrl })
-    await expect.element(screen.getByText('Gareth Chen')).toBeVisible()
-    await expect.element(screen.getByText('gareth@example.com')).toBeVisible()
-    await expect.element(screen.getByText('Dify Enterprise')).toBeVisible()
-    const approve = screen.getByRole('button', { name: 'deviceFlow.authorize.approve' })
-    const deny = screen.getByRole('button', { name: 'common.operation.cancel' })
-    await (action === 'approve' ? approve : deny).click()
-    await expect.element(approve).toBeDisabled()
-    await expect.element(deny).toBeDisabled()
-    await expect
-      .element(screen.getByRole('heading', { name: 'deviceFlow.authorize.title' }))
-      .toBeVisible()
-    await vi.waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith(withCode))
-    pending.resolve({ status: action === 'approve' ? 'approved' : 'denied' })
-    await expect
-      .element(
-        screen.getByRole('heading', {
-          name: action === 'approve' ? 'deviceFlow.success.title' : 'deviceFlow.errorExpired.title',
-        }),
-      )
-      .toBeVisible()
-    await expect.element(approve).not.toBeInTheDocument()
-    if (action === 'approve')
-      await expect
-        .element(screen.getByRole('link', { name: 'deviceFlow.success.goToConsole' }))
-        .toHaveAttribute('href', '/')
-  },
-)
+async function expectDeviceAuthorizationAction(action: 'approve' | 'deny') {
+  const pending = createDeferred<unknown>()
+  const request = deviceAction(action)
+  request.mockReturnValueOnce(pending.promise)
+  const { screen } = await renderDevicePage({ signedIn: true, url: landingUrl })
+  await expect.element(screen.getByText('Gareth Chen')).toBeVisible()
+  await expect.element(screen.getByText('gareth@example.com')).toBeVisible()
+  await expect.element(screen.getByText('Dify Enterprise')).toBeVisible()
+  const approve = screen.getByRole('button', { name: 'deviceFlow.authorize.approve' })
+  const deny = screen.getByRole('button', { name: 'common.operation.cancel' })
+  await (action === 'approve' ? approve : deny).click()
+  await expect.element(approve).toBeDisabled()
+  await expect.element(deny).toBeDisabled()
+  await expect
+    .element(screen.getByRole('heading', { name: 'deviceFlow.authorize.title' }))
+    .toBeVisible()
+  await vi.waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith(withCode))
+  pending.resolve({ status: action === 'approve' ? 'approved' : 'denied' })
+  await expect
+    .element(
+      screen.getByRole('heading', {
+        name: action === 'approve' ? 'deviceFlow.success.title' : 'deviceFlow.errorExpired.title',
+      }),
+    )
+    .toBeVisible()
+  await expect.element(approve).not.toBeInTheDocument()
+  return screen
+}
+
+it('finishes approve only after the request succeeds and locks both actions while pending', async () => {
+  const screen = await expectDeviceAuthorizationAction('approve')
+  await expect
+    .element(screen.getByRole('link', { name: 'deviceFlow.success.goToConsole' }))
+    .toHaveAttribute('href', '/')
+})
+
+it('finishes deny only after the request succeeds and locks both actions while pending', async () => {
+  const screen = await expectDeviceAuthorizationAction('deny')
+  await expect
+    .element(screen.getByRole('link', { name: 'deviceFlow.success.goToConsole' }))
+    .not.toBeInTheDocument()
+})
 
 it('keeps the account and code available after failure and completes a native keyboard retry', async () => {
   deviceAction('approve').mockRejectedValueOnce(

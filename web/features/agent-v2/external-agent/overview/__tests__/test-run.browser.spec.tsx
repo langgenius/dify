@@ -2,7 +2,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
-import { apiError, route, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, route, setupFakeApi } from '@/test/fake-api'
 import { act } from '@/test/react-act'
 import {
   anchorId,
@@ -196,6 +196,60 @@ it('polls the fixed anchor, cancels its latest retry child, and gives completion
   expect(api.read).toHaveBeenCalledTimes(2)
 })
 
+const endedWarning = 'Dify stopped waiting. The external task may still be running.'
+
+it.each([
+  {
+    cancellationState: 'confirmed',
+    expectedStatus: 'Stopped',
+    expectedDescription: 'The agent stopped this test. Actions it already took aren’t undone.',
+    expectedAnnouncement: 'Stopped',
+    errorCode: 'external_task_canceled',
+    resultMessage: 'The agent confirmed cancellation. Actions already taken are not undone.',
+  },
+  {
+    cancellationState: 'unconfirmed',
+    expectedStatus: 'Ended',
+    expectedDescription: endedWarning,
+    expectedAnnouncement: endedWarning,
+    errorCode: 'cancellation_unconfirmed',
+    resultMessage: 'Dify could not confirm cancellation. The external task may still be running.',
+  },
+])(
+  'shows the matching status and result when cancellation is $cancellationState',
+  async ({
+    cancellationState,
+    expectedStatus,
+    expectedDescription,
+    expectedAnnouncement,
+    errorCode,
+    resultMessage,
+  }) => {
+    await renderTestPanel()
+    api.cancel.mockImplementationOnce(() => {
+      api.read.mockResolvedValue(
+        testResult('ended', {
+          metadata: { ...testResult().metadata, cancellation_state: cancellationState },
+          error_code: errorCode,
+          error_message: resultMessage,
+        }),
+      )
+      return { result: 'requested' }
+    })
+    await openAndRun()
+    await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+
+    await expect.element(status().getByText(expectedStatus, { exact: true })).toBeVisible()
+    await expect.element(status().getByText(expectedDescription, { exact: true })).toBeVisible()
+    await expect
+      .element(panel().getByRole('tabpanel', { name: 'Result' }).getByText(resultMessage))
+      .toBeVisible()
+    expect(panel().element().querySelector('[aria-live="polite"]')).toHaveTextContent(
+      expectedAnnouncement,
+    )
+  },
+)
+
 it('localizes a bare gateway error and recovers the identical request even if execution is later disabled', async () => {
   const rendered = await renderTestPanel(testOverview(true))
   api.start
@@ -306,6 +360,30 @@ it('keeps a closed test running, restores its input through the result toast, an
       request: expect.objectContaining({ keepalive: true }),
     }),
   )
+})
+
+it('finishes a confirmed cancellation without a failure notice when the drawer is closed', async () => {
+  await renderTestPanel()
+  const cancellationResult = hold(api.read)
+  await openAndRun()
+  await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+  await cancellationResult.arrived
+  await panel().getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(panel()).not.toBeInTheDocument()
+  cancellationResult.resolve(
+    testResult('ended', {
+      metadata: { ...testResult().metadata, cancellation_state: 'confirmed' },
+      error_code: 'external_task_canceled',
+    }),
+  )
+
+  const testAgent = page.getByRole('button', { name: 'Test agent', exact: true })
+  await expect.element(testAgent).toBeVisible()
+  await expect
+    .element(page.getByRole('dialog', { name: 'Agent test failed.', exact: true }))
+    .not.toBeInTheDocument()
+  await testAgent.click()
+  await expect.element(status().getByText('Stopped', { exact: true })).toBeVisible()
 })
 
 it('preserves input across a generation change and rejects a late result from the previous configuration', async () => {
