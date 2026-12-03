@@ -1,3 +1,4 @@
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VarInInspect } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDebounceFn } from 'ahooks'
@@ -22,9 +23,65 @@ import {
 
 type Props = Readonly<{
   currentVar: VarInInspect
-  handleValueChange: (varId: string, value: any) => void
+  handleValueChange: (varId: string, value: unknown) => void
   isTruncated: boolean
 }>
+
+type DraftSource = {
+  id: string
+  name: string
+  type: VarInInspect['type']
+  value: unknown
+  valueType: VarInInspect['value_type']
+}
+
+type DraftState = {
+  source: DraftSource
+  value: unknown
+  json: string
+  fileValue: FileEntity[]
+  parseError: Error | null
+  validationError: string
+}
+
+function createDraft(currentVar: VarInInspect): DraftState {
+  const { showTextEditor, showJSONEditor, showFileEditor } = getValueEditorState(currentVar)
+  let value: unknown
+  if (showTextEditor) {
+    if (currentVar.value_type === 'number') value = JSON.stringify(currentVar.value)
+    else if (!currentVar.value) value = ''
+    else value = currentVar.value
+  }
+
+  return {
+    source: {
+      id: currentVar.id,
+      name: currentVar.name,
+      type: currentVar.type,
+      value: currentVar.value,
+      valueType: currentVar.value_type,
+    },
+    value,
+    json: showJSONEditor
+      ? currentVar.value != null
+        ? JSON.stringify(currentVar.value, null, 2)
+        : ''
+      : '',
+    fileValue: showFileEditor ? formatInspectFileValue(currentVar) : [],
+    parseError: null,
+    validationError: '',
+  }
+}
+
+function isSameDraftSource(source: DraftSource, currentVar: VarInInspect) {
+  return (
+    source.id === currentVar.id &&
+    source.name === currentVar.name &&
+    source.type === currentVar.type &&
+    source.valueType === currentVar.value_type &&
+    Object.is(source.value, currentVar.value)
+  )
+}
 
 const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => {
   const contentContainerRef = useRef<HTMLDivElement>(null)
@@ -43,118 +100,63 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
   } = useMemo(() => getValueEditorState(currentVar), [currentVar])
   const fileUploadConfig = useStore((s) => s.fileUploadConfig)
 
-  const [value, setValue] = useState<any>()
-  const [json, setJson] = useState('')
-  const [parseError, setParseError] = useState<Error | null>(null)
-  const [validationError, setValidationError] = useState<string>('')
-  const [fileValue, setFileValue] = useState<any>(() => formatInspectFileValue(currentVar))
+  const [draft, setDraft] = useState<DraftState>(() => createDraft(currentVar))
+  const activeDraft = isSameDraftSource(draft.source, currentVar) ? draft : createDraft(currentVar)
+  const { value, json, parseError, validationError, fileValue } = activeDraft
+
+  const updateDraft = (patch: Partial<Omit<DraftState, 'source'>>) => {
+    setDraft((prev) => {
+      const base = isSameDraftSource(prev.source, currentVar) ? prev : createDraft(currentVar)
+      return { ...base, ...patch }
+    })
+  }
 
   const { run: debounceValueChange, cancel: cancelValueChange } = useDebounceFn(handleValueChange, {
     wait: 500,
   })
 
-  const {
-    id: varId,
-    name: varName,
-    type: varType,
-    value: varValue,
-    value_type: varValueType,
-  } = currentVar
-  const lastSyncedVarRef = useRef<{
-    id: string
-    name: string
-    type: VarInInspect['type']
-    value: unknown
-    valueType: VarInInspect['value_type']
-  } | null>(null)
-
-  // update default value when id or persisted value changed
-  useEffect(() => {
-    const prev = lastSyncedVarRef.current
-    if (
-      prev &&
-      prev.id === varId &&
-      prev.name === varName &&
-      prev.type === varType &&
-      prev.valueType === varValueType &&
-      Object.is(prev.value, varValue)
-    )
-      return
-
-    lastSyncedVarRef.current = {
-      id: varId,
-      name: varName,
-      type: varType,
-      value: varValue,
-      valueType: varValueType,
-    }
-
-    if (showTextEditor) {
-      if (varValueType === 'number') return setValue(JSON.stringify(varValue))
-      if (!varValue) return setValue('')
-      setValue(varValue)
-    }
-    if (showJSONEditor) setJson(varValue != null ? JSON.stringify(varValue, null, 2) : '')
-
-    if (showFileEditor)
-      setFileValue(
-        formatInspectFileValue({
-          name: varName,
-          type: varType,
-          value: varValue,
-          value_type: varValueType,
-        }),
-      )
-  }, [
-    varId,
-    varName,
-    varType,
-    varValue,
-    varValueType,
-    showFileEditor,
-    showJSONEditor,
-    showTextEditor,
-  ])
-
-  const handleTextChange = (value: string) => {
+  const handleTextChange = (nextValue: string) => {
     if (isTruncated) return
-    if (currentVar.value_type === 'string') setValue(value)
+    if (currentVar.value_type === 'string') updateDraft({ value: nextValue })
 
     if (currentVar.value_type === 'number') {
-      setValue(value)
-      if (!/^-?\d+(?:\.\d*)?$/.test(value) || !Number.isFinite(Number(value))) {
+      updateDraft({ value: nextValue })
+      if (!/^-?\d+(?:\.\d*)?$/.test(nextValue) || !Number.isFinite(Number(nextValue))) {
         cancelValueChange()
         return
       }
     }
-    const newValue = currentVar.value_type === 'number' ? Number.parseFloat(value) : value
+    const newValue = currentVar.value_type === 'number' ? Number.parseFloat(nextValue) : nextValue
     debounceValueChange(currentVar.id, newValue)
   }
 
-  const jsonValueValidate = (value: string, type: string) => {
-    const result = validateInspectJsonValue(value, type)
-    setParseError(result.parseError)
-    setValidationError(result.validationError)
+  const jsonValueValidate = (nextJson: string, type: string) => {
+    const result = validateInspectJsonValue(nextJson, type)
+    updateDraft({
+      json: nextJson,
+      parseError: result.parseError,
+      validationError: result.validationError,
+    })
     return result.success
   }
 
-  const handleEditorChange = (value: string) => {
+  const handleEditorChange = (nextJson: string) => {
     if (isTruncated) return
-    setJson(value)
-    if (jsonValueValidate(value, currentVar.value_type)) {
-      const parsed = JSON.parse(value)
+    if (jsonValueValidate(nextJson, currentVar.value_type)) {
+      const parsed = JSON.parse(nextJson)
       debounceValueChange(currentVar.id, parsed)
     }
   }
 
-  const handleFileChange = (value: any[]) => {
-    setFileValue(value)
+  const handleFileChange = (nextFiles: FileEntity[]) => {
+    updateDraft({ fileValue: nextFiles })
+    const processedFiles = getProcessedFiles(nextFiles)
     // check every file upload progress
     // invoke update api after every file uploaded
-    if (!isFileValueUploaded(value)) return
-    if (currentVar.value_type === 'file') debounceValueChange(currentVar.id, value[0])
+    if (!isFileValueUploaded(processedFiles)) return
+    if (currentVar.value_type === 'file') debounceValueChange(currentVar.id, processedFiles[0])
     if (currentVar.value_type === 'array[file]' || isSysFiles)
-      debounceValueChange(currentVar.id, value)
+      debounceValueChange(currentVar.id, processedFiles)
   }
 
   // get editor height
@@ -191,7 +193,7 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
             <BoolValue
               value={currentVar.value as boolean}
               onChange={(newValue) => {
-                setValue(newValue)
+                updateDraft({ value: newValue })
                 debounceValueChange(currentVar.id, newValue)
               }}
             />
@@ -201,7 +203,7 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
           <BoolArraySection
             values={currentVar.value as boolean[]}
             onChange={(newArray) => {
-              setValue(newArray)
+              updateDraft({ value: newArray })
               debounceValueChange(currentVar.id, newArray)
             }}
           />
@@ -223,7 +225,7 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
             fileValue={fileValue}
             fileUploadConfig={fileUploadConfig}
             textEditorDisabled={textEditorDisabled}
-            onChange={(files) => handleFileChange(getProcessedFiles(files))}
+            onChange={handleFileChange}
           />
         )}
       </div>

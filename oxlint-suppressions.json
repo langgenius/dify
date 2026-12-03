@@ -1963,9 +1963,6 @@
     }
   },
   "web/app/components/tools/provider/detail.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 4
-    },
     "typescript/no-misused-promises": {
       "count": 4
     }
@@ -2310,11 +2307,6 @@
   "web/app/components/workflow/nodes/_base/components/variable/utils.ts": {
     "typescript/no-explicit-any": {
       "count": 27
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/index.tsx": {
@@ -2862,10 +2854,7 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 10
-    },
-    "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/workflow/run/hooks.ts": {
@@ -2972,11 +2961,6 @@
   "web/app/components/workflow/variable-inspect/utils.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/variable-inspect/value-content.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 4
     }
   },
   "web/app/components/workflow/workflow-generator/index.tsx": {

@@ -309,7 +309,6 @@ export function ContactsDirectoryPage() {
 
   useEffect(() => {
     if (platformFilterUnavailable) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- The resolved server capability removes unsupported filters from the external URL query state.
       void setBrowsing({ contact_kind: null })
     }
   }, [platformFilterUnavailable, setBrowsing])

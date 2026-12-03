@@ -75,7 +75,7 @@ export default function PersonalAccessTokens() {
   useEffect(() => {
     if (correctedPage === requestedPage) return
 
-    void setRequestedPage(correctedPage, { history: 'replace' }) // oxlint-disable-line eslint-react/set-state-in-effect -- Synchronize the browser URL with the resolved page bounds.
+    void setRequestedPage(correctedPage, { history: 'replace' })
   }, [correctedPage, requestedPage, setRequestedPage])
 
   return (

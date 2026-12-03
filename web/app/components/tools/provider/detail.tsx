@@ -80,7 +80,10 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const { canUseCredential, canCreateCredential } = useCredentialPermissions()
   const canOpenCredentialSettings = isAuthed ? canUseCredential : canCreateCredential
   const canManageTools = useCanManageTools()
-  const [isDetailLoading, setIsDetailLoading] = useState(false)
+  const requestKey = `${collection.type}:${collection.id}:${collection.name}:${canManageTools}`
+  const [settledKey, setSettledKey] = useState<string | null>(null)
+  const [isRefreshingDetail, setIsRefreshingDetail] = useState(false)
+  const isDetailLoading = isRefreshingDetail || settledKey !== requestKey
 
   // Built-in providers without a plugin never require credentials, so only model providers
   // open a credential dialog here. Plugin providers use the plugin detail panel instead.
@@ -118,27 +121,32 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const [isShowEditCollectionToolModal, setIsShowEditCustomCollectionModal] = useState(false)
   const [showConfirmDelete, setShowConfirmDelete] = useState(false)
 
-  const getCustomProvider = useCallback(async () => {
-    if (!canManageTools) return
+  const getCustomProvider = useCallback(
+    (isActive: () => boolean = () => true) => {
+      if (!canManageTools) return Promise.resolve()
 
-    setIsDetailLoading(true)
-    try {
-      const res = await fetchCustomCollection(collection.name)
-      if (res.credentials.auth_type === AuthType.apiKey && !res.credentials.api_key_header_prefix) {
-        if (res.credentials.api_key_value)
-          res.credentials.api_key_header_prefix = AuthHeaderPrefix.custom
-      }
-      setCustomCollection({
-        ...res,
-        labels: collection.labels,
-        provider: collection.name,
-      })
-      // A failed load keeps the editor hidden, so it never opens with an empty payload to save.
-      setIsDetailLoading(false)
-    } catch (error) {
-      reportRequestError(error)
-    }
-  }, [canManageTools, collection.labels, collection.name])
+      return fetchCustomCollection(collection.name)
+        .then((res) => {
+          if (!isActive()) return
+          if (
+            res.credentials.auth_type === AuthType.apiKey &&
+            !res.credentials.api_key_header_prefix
+          ) {
+            if (res.credentials.api_key_value)
+              res.credentials.api_key_header_prefix = AuthHeaderPrefix.custom
+          }
+          setCustomCollection({
+            ...res,
+            labels: collection.labels,
+            provider: collection.name,
+          })
+        })
+        .catch((error: unknown) => {
+          if (isActive()) reportRequestError(error)
+        })
+    },
+    [canManageTools, collection.labels, collection.name],
+  )
 
   const doUpdateCustomToolCollection = async (data: CustomCollectionBackend) => {
     if (!canManageTools) return
@@ -154,38 +162,45 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       consoleQuery.workspaces.current.toolProvider.api.tools.get.key(),
     ])
     onRefreshData()
-    await getCustomProvider()
+    setIsRefreshingDetail(true)
+    try {
+      await getCustomProvider()
+    } finally {
+      setIsRefreshingDetail(false)
+    }
     // Use fresh data from form submission to avoid race condition with collection.labels
     setCustomCollection((prev) => (prev ? { ...prev, labels: data.labels } : null))
     setIsShowEditCustomCollectionModal(false)
   }
   // workflow provider
   const [workflowToolDrawerOpen, setWorkflowToolDrawerOpen] = useState(false)
-  const getWorkflowToolProvider = useCallback(async () => {
-    setIsDetailLoading(true)
-    try {
-      const res = await fetchWorkflowToolDetail(collection.id)
-      const payload = {
-        ...res,
-        parameters:
-          res.tool?.parameters.map((item) => {
-            return {
-              name: item.name,
-              description: item.llm_description,
-              form: item.form,
-              required: item.required,
-              type: item.type,
-            }
-          }) || [],
-        labels: res.tool?.labels || [],
-      }
-      setCustomCollection(payload)
-      // A failed load keeps the drawer hidden, so it never opens with an empty payload to save.
-      setIsDetailLoading(false)
-    } catch (error) {
-      reportRequestError(error)
-    }
-  }, [collection.id])
+  const getWorkflowToolProvider = useCallback(
+    (isActive: () => boolean = () => true) => {
+      return fetchWorkflowToolDetail(collection.id)
+        .then((res) => {
+          if (!isActive()) return
+          const payload = {
+            ...res,
+            parameters:
+              res.tool?.parameters.map((item) => {
+                return {
+                  name: item.name,
+                  description: item.llm_description,
+                  form: item.form,
+                  required: item.required,
+                  type: item.type,
+                }
+              }) || [],
+            labels: res.tool?.labels || [],
+          }
+          setCustomCollection(payload)
+        })
+        .catch((error: unknown) => {
+          if (isActive()) reportRequestError(error)
+        })
+    },
+    [collection.id],
+  )
   const updateWorkflowToolProvider = async (
     data: WorkflowToolProviderRequest &
       Partial<{
@@ -206,8 +221,13 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       consoleQuery.workspaces.current.toolProvider.workflow.tools.get.key(),
     ])
     onRefreshData()
-    getWorkflowToolProvider()
     setWorkflowToolDrawerOpen(false)
+    setIsRefreshingDetail(true)
+    try {
+      await getWorkflowToolProvider()
+    } finally {
+      setIsRefreshingDetail(false)
+    }
   }
   const { mutate: removeCustomTool, isPending: isDeletingCustomTool } = useMutation(
     consoleQuery.workspaces.current.toolProvider.api.delete.post.mutationOptions({
@@ -238,35 +258,50 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
 
   // ToolList
   const [toolList, setToolList] = useState<Tool[]>([])
-  const getProviderToolList = useCallback(async () => {
-    setIsDetailLoading(true)
-    try {
-      if (collection.type === CollectionType.builtIn) {
-        const list = await fetchBuiltInToolList(collection.name)
-        setToolList(list)
-      } else if (collection.type === CollectionType.workflow) {
-        setToolList([])
-      } else {
-        const list = await fetchCustomToolList(collection.name)
-        setToolList(list)
-      }
-    } catch (error) {
-      reportRequestError(error)
-    }
-    setIsDetailLoading(false)
-  }, [collection.name, collection.type])
+  const getProviderToolList = useCallback(
+    (isActive: () => boolean = () => true) => {
+      if (collection.type === CollectionType.workflow) return Promise.resolve()
+
+      const request =
+        collection.type === CollectionType.builtIn
+          ? fetchBuiltInToolList(collection.name)
+          : fetchCustomToolList(collection.name)
+      return request
+        .then((list) => {
+          if (isActive()) setToolList(list)
+        })
+        .catch((error: unknown) => {
+          if (isActive()) reportRequestError(error)
+        })
+    },
+    [collection.name, collection.type],
+  )
+  const visibleToolList = collection.type === CollectionType.workflow ? [] : toolList
 
   useEffect(() => {
-    if (collection.type === CollectionType.custom && canManageTools) getCustomProvider()
-    if (collection.type === CollectionType.workflow) getWorkflowToolProvider()
-    getProviderToolList()
+    let active = true
+    const isActive = () => active
+    const tasks: Promise<void>[] = []
+
+    if (collection.type === CollectionType.custom && canManageTools)
+      tasks.push(getCustomProvider(isActive))
+    if (collection.type === CollectionType.workflow) tasks.push(getWorkflowToolProvider(isActive))
+    tasks.push(getProviderToolList(isActive))
+
+    void Promise.all(tasks).finally(() => {
+      if (active) setSettledKey(requestKey)
+    })
+
+    return () => {
+      active = false
+    }
   }, [
     canManageTools,
-    collection.name,
     collection.type,
     getCustomProvider,
     getProviderToolList,
     getWorkflowToolProvider,
+    requestKey,
   ])
 
   return (
@@ -403,8 +438,8 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                             <div className="mb-1 flex h-6 items-center justify-between system-sm-semibold-uppercase text-text-secondary">
                               {t(($) => $['detailPanel.actionNum'], {
                                 ns: 'plugin',
-                                num: toolList.length,
-                                action: toolList.length > 1 ? 'actions' : 'action',
+                                num: visibleToolList.length,
+                                action: visibleToolList.length > 1 ? 'actions' : 'action',
                               })}
                               {isModel && (
                                 <Button
@@ -425,8 +460,8 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                               <span className="">
                                 {t(($) => $.includeToolNum, {
                                   ns: 'tools',
-                                  num: toolList.length,
-                                  action: toolList.length > 1 ? 'actions' : 'action',
+                                  num: visibleToolList.length,
+                                  action: visibleToolList.length > 1 ? 'actions' : 'action',
                                 }).toLocaleUpperCase()}
                               </span>
                               <span className="px-1">·</span>
@@ -449,8 +484,8 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                             <span className="">
                               {t(($) => $.includeToolNum, {
                                 ns: 'tools',
-                                num: toolList.length,
-                                action: toolList.length > 1 ? 'actions' : 'action',
+                                num: visibleToolList.length,
+                                action: visibleToolList.length > 1 ? 'actions' : 'action',
                               }).toLocaleUpperCase()}
                             </span>
                           </div>
@@ -467,7 +502,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                       </div>
                       <div className="mt-1 flex-1 overflow-y-auto py-2">
                         {collection.type !== CollectionType.workflow &&
-                          toolList.map((tool) => (
+                          visibleToolList.map((tool) => (
                             <ToolItem
                               key={tool.name}
                               disabled={false}
