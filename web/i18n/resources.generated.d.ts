@@ -3981,8 +3981,8 @@ export default interface Resources {
     'results.title': 'Test Details'
     title: 'Evaluation'
     unavailableUntilPublished: 'Publish first to set up evaluation.'
-    'upgradePreview.description': 'Upgrade to a Professional or Team plan to configure metrics and run batch tests on your own data.'
-    'upgradePreview.title': "You're previewing Evaluation with sample data"
+    'upgradePreview.description': 'Run batch tests with multiple metrics to assess and improve performance.'
+    'upgradePreview.title': 'Upgrade to evaluate your apps, knowledge bases, and agents'
   }
   explore: {
     'appCard.try': 'Details'

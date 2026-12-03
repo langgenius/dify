@@ -1,4 +1,5 @@
 import type { ExternalAgentWorkflowPreviewNodeData } from '../types'
+import { ORPCError } from '@orpc/client'
 import { describe, expect, it } from 'vite-plus/test'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
@@ -28,8 +29,14 @@ describe('external workflow validation', () => {
     const overview = toExternalAgentOverview(createExternalAgentDetail({ asset }))
     expect(getExternalAgentNodeIssues(node, overview, true, [], ['text/plain']).issues).toEqual([])
     expect(getExternalAgentNodeIssues(node, undefined, undefined, [], undefined).issues).toEqual([])
-    expect(getExternalAgentNodeIssues(node, undefined, true, [], [], true).issues).toEqual([
+    const forbidden = new ORPCError('FORBIDDEN')
+    expect(getExternalAgentNodeIssues(node, undefined, true, [], [], forbidden).issues).toEqual([
       'detailUnavailable',
+    ])
+    const notFound = new ORPCError('NOT_FOUND')
+    const staleOverview = { ...overview, asset: { ...asset, enabled: false } }
+    expect(getExternalAgentNodeIssues(node, staleOverview, true, [], [], notFound).issues).toEqual([
+      'unconnected',
     ])
     expect(
       getExternalAgentNodeIssues(

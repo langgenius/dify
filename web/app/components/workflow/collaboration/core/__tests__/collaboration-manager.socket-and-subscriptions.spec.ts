@@ -1,5 +1,8 @@
 import type { GraphReloadRequest, WorkflowSyncRequest } from '../../types/collaboration'
 import type { Node } from '@/app/components/workflow/types'
+import type { ExternalAgentWorkflowPreviewNodeData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import * as websocketManager from '../websocket-manager'
 import {
   createCollaborationTestEnvironment,
@@ -565,6 +568,73 @@ it('imports remote edits while retaining local selection and editor metadata', a
   expect(local.state.getEdges()).toEqual([edge])
   expect(imported).toHaveBeenLastCalledWith({ nodes: local.state.getNodes(), edges: [edge] })
 })
+
+it.each([
+  { change: 'a different agent', agentId: 'agent-2' },
+  { change: 'a new binding to the same agent', agentId: 'agent-1' },
+])(
+  'keeps a pending external run across task edits and clears it after switching to $change',
+  async ({ agentId }) => {
+    vi.useFakeTimers()
+    const start = createNode('start')
+    const node: Node<ExternalAgentWorkflowPreviewNodeData> = {
+      ...createNode('external-agent'),
+      data: {
+        type: BlockEnum.Agent,
+        title: 'External Agent',
+        desc: '',
+        version: '2',
+        agent_node_kind: 'external_a2a',
+        agent_task: 'Initial task',
+        agent_binding: {
+          binding_type: 'roster_agent',
+          agent_id: 'agent-1',
+          binding_epoch: 'epoch-1',
+        },
+      },
+    }
+    const pendingRun = {
+      _singleRunningStatus: NodeRunningStatus.Paused,
+      _isSingleRun: false,
+      _externalSingleRunExecutionId: 'execution-1',
+      _externalSingleRunCreatedAt: 1,
+    }
+    const remote = await createSession({ nodes: [start, node] })
+    const local = await createSession({
+      role: 'follower',
+      nodes: [start, { ...node, data: { ...node.data, ...pendingRun, selected: true } }],
+    })
+    const readExternalNode = () => {
+      const data = local.state.getNodes().find(({ id }) => id === node.id)?.data
+      if (!data || !isExternalAgentWorkflowPreviewData(data))
+        throw new Error('Expected the external agent node to remain in the workflow')
+      return data
+    }
+    local.receive('graph_update', remote.snapshot())
+
+    const edited = { ...node, data: { ...node.data, agent_task: 'Revised task' } }
+    remote.manager.setNodes(remote.manager.getNodes(), [start, edited])
+    local.receive('graph_update', remote.snapshot())
+    await vi.runAllTimersAsync()
+    expect(readExternalNode()).toMatchObject({ ...pendingRun, agent_task: 'Revised task' })
+
+    const binding = {
+      binding_type: 'roster_agent' as const,
+      agent_id: agentId,
+      binding_epoch: 'epoch-2',
+    }
+    const reboundNode = { ...edited, data: { ...edited.data, agent_binding: binding } }
+    remote.manager.setNodes(remote.manager.getNodes(), [start, reboundNode])
+    local.receive('graph_update', remote.snapshot())
+    await vi.runAllTimersAsync()
+    const rebound = readExternalNode()
+    expect(rebound).toMatchObject({ agent_binding: binding, selected: true })
+    expect(rebound._singleRunningStatus).toBeUndefined()
+    expect(rebound._isSingleRun).toBeUndefined()
+    expect(rebound._externalSingleRunExecutionId).toBeUndefined()
+    expect(rebound._externalSingleRunCreatedAt).toBeUndefined()
+  },
+)
 
 it('shares workflow connections and ignores old releases after switching workflows', async () => {
   const { manager, store, connectionId } = await createSession()

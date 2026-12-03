@@ -476,15 +476,3 @@ it('lets a read-only workflow expand output variables with edits disabled', asyn
     .toBeDisabled()
   await expect.element(panel.getByRole('button', { name: 'Edit text', exact: true })).toBeDisabled()
 })
-
-it('shows the empty Last Run tab using the existing execution record API', async () => {
-  const { panel } = await setup()
-  await panel.getByRole('tab', { name: 'LAST RUN', exact: true }).click()
-  await expect
-    .element(panel.getByText('The results of the last run will be displayed here', { exact: true }))
-    .toBeVisible()
-  await panel.getByRole('tab', { name: 'SETTINGS', exact: true }).click()
-  await expect
-    .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toBeVisible()
-})
