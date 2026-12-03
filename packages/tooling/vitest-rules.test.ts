@@ -190,11 +190,12 @@ it('enforces native Vitest correctness rules while allowing helper assertions, t
     )
     expect(valid.diagnostics).toEqual([])
 
-    // Keep sdks/nodejs-client exempted from vitest rules.
+    // Enforce vitest rules in sdks/nodejs-client as well.
     expect(
-      test.lint("it('no assertions', () => {})", 'sdks/nodejs-client/src/client.test.ts')
-        .diagnostics,
-    ).toEqual([])
+      test
+        .lint("it('no assertions', () => {})", 'sdks/nodejs-client/src/client.test.ts')
+        .diagnostics.map((d) => d.code),
+    ).toEqual(['vitest(expect-expect)'])
   } finally {
     test.close()
   }

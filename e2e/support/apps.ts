@@ -13,15 +13,14 @@ export const waitForAppsConsole = async (page: Page, timeout?: number) => {
 
 export const openBlankAppCreation = async (page: Page) => {
   const createFromBlankButton = page.getByRole('button', { name: 'Create from Blank' }).first()
-  const isDirectCreateVisible = await createFromBlankButton
-    .isVisible({ timeout: 3_000 })
-    .catch(() => false)
+  const createButton = page.getByRole('button', { name: 'Create', exact: true })
 
-  if (isDirectCreateVisible) {
+  await expect(createFromBlankButton.or(createButton)).toBeVisible()
+  if (await createFromBlankButton.isVisible()) {
     await createFromBlankButton.click()
     return
   }
 
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await createButton.click()
   await page.getByRole('menuitem', { name: 'Create from Blank' }).click()
 }
