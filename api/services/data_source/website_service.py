@@ -4,12 +4,13 @@ import datetime
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, NotRequired, Protocol, TypedDict, cast
 
 import httpx
 from flask_login import current_user
+from pydantic import ConfigDict, TypeAdapter, ValidationError, with_config
 
 from core.helper import encrypter
 from core.helper.http_client_pooling import get_pooled_http_client
@@ -61,31 +62,21 @@ _adaptive_http_client: httpx.Client = get_pooled_http_client(
 )
 
 
-def _firecrawl_document_from_cache(value: object) -> FirecrawlDocumentData:
-    """Validate one cached Firecrawl document without trusting decoded JSON types.
+@with_config(ConfigDict(extra="allow"))
+class _CachedFirecrawlDocument(TypedDict):
+    """Older cached documents can omit display fields. Return all fields present in storage."""
 
-    Preconditions: ``value`` is one element from the tenant-scoped crawl cache. Postconditions: return a fresh
-    four-field normalized document, accepting missing nullable fields; malformed objects raise ``ValueError``.
-    """
-    if not isinstance(value, dict):
-        raise ValueError("Invalid Firecrawl crawl cache document")
+    source_url: NotRequired[str | None]
+    title: NotRequired[str | None]
+    description: NotRequired[str | None]
+    markdown: NotRequired[str | None]
 
-    def optional_string(field: str) -> str | None:
-        """Return one nullable string field or reject an invalid cached value."""
-        field_value = value.get(field)
-        if field_value is not None and not isinstance(field_value, str):
-            raise ValueError(f"Invalid Firecrawl crawl cache field: {field}")
-        return field_value
 
-    document = FirecrawlDocumentData(
-        title=optional_string("title"),
-        source_url=optional_string("source_url"),
-    )
-    if "description" in value:
-        document["description"] = optional_string("description")
-    if "markdown" in value:
-        document["markdown"] = optional_string("markdown")
-    return document
+_FIRECRAWL_DOCUMENTS_ADAPTER = TypeAdapter(list[_CachedFirecrawlDocument])
+
+
+class FirecrawlScraper(Protocol):
+    def scrape_url(self, *, url: str, params: dict[str, Any]) -> FirecrawlDocumentData: ...
 
 
 @dataclass
@@ -206,8 +197,14 @@ class CrawlStatusDict(TypedDict):
 class WebsiteService:
     """Service class for website crawling operations using different providers."""
 
-    def __init__(self, *, providers: DatasourceProviderService) -> None:
+    def __init__(
+        self,
+        *,
+        providers: DatasourceProviderService,
+        firecrawl_scraper_factory: Callable[[str | None, str | None], FirecrawlScraper] = FirecrawlApp,
+    ) -> None:
         self._providers = providers
+        self._firecrawl_scraper_factory = firecrawl_scraper_factory
 
     def _get_credentials_and_config(self, tenant_id: str, provider: str) -> tuple[Any, Any]:
         """Get and validate credentials for a provider."""
@@ -680,7 +677,8 @@ class WebsiteService:
         api_key: str,
         config: dict[str, Any],
     ) -> dict[str, Any] | None:
-        crawl_data: list[FirecrawlDocumentData] | None = None
+        """Read the scoped job cache and return the matching document, or None if no URL matches."""
+        crawl_data: list[_CachedFirecrawlDocument] | list[FirecrawlDocumentData] | None = None
         file_key = website_crawl_cache_key(
             tenant_id=tenant_id,
             provider="firecrawl",
@@ -690,10 +688,10 @@ class WebsiteService:
         if storage.exists(file_key):
             stored_data = storage.load_once(file_key)
             if stored_data:
-                decoded = json.loads(stored_data.decode("utf-8"))
-                if not isinstance(decoded, list):
-                    raise ValueError("Invalid crawl cache data")
-                crawl_data = [_firecrawl_document_from_cache(item) for item in decoded]
+                try:
+                    crawl_data = _FIRECRAWL_DOCUMENTS_ADAPTER.validate_json(stored_data)
+                except ValidationError as e:
+                    raise ValueError(f"cached crawl data is not valid: {file_key}: {e}") from e
         else:
             firecrawl_app = FirecrawlApp(api_key=api_key, base_url=config.get("base_url"))
             result = firecrawl_app.check_crawl_status(job_id)
@@ -704,8 +702,8 @@ class WebsiteService:
 
         if crawl_data:
             for item in crawl_data:
-                if item["source_url"] == url:
-                    return dict(item)
+                if item.get("source_url") == url:
+                    return {"title": None, **item}
         return None
 
     @classmethod
@@ -943,11 +941,13 @@ class WebsiteService:
                     return dict(item.get("data", {}))
         return None
 
-    @classmethod
-    def _scrape_with_firecrawl(cls, request: ScrapeRequest, api_key: str, config: dict[str, Any]) -> dict[str, Any]:
-        firecrawl_app = FirecrawlApp(api_key=api_key, base_url=config.get("base_url"))
+    def _scrape_with_firecrawl(
+        self, request: ScrapeRequest, api_key: str | None, config: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return the scraper's document using tenant credentials, propagating client errors."""
+        scraper = self._firecrawl_scraper_factory(api_key, config.get("base_url"))
         params = {"onlyMainContent": request.only_main_content}
-        return dict(firecrawl_app.scrape_url(url=request.url, params=params))
+        return dict(scraper.scrape_url(url=request.url, params=params))
 
     @classmethod
     def _scrape_with_watercrawl(cls, request: ScrapeRequest, api_key: str, config: dict[str, Any]) -> dict[str, Any]:
