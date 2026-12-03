@@ -259,6 +259,11 @@ const ChatInputArea = ({
   const handleHideVoiceInput = useCallback(() => {
     setShowVoiceInput(false)
   }, [])
+  const shouldAutoFocusRef = useRef(Boolean(autoFocus && !disabled))
+  useLayoutEffect(() => {
+    if (shouldAutoFocusRef.current) textareaRef.current?.focus()
+  }, [textareaRef])
+
   useLayoutEffect(() => {
     const returnFocusElement = voiceInputReturnFocusRef.current
     if (showVoiceInput || !returnFocusElement) return
@@ -360,8 +365,6 @@ const ChatInputArea = ({
                         ),
                       )
                 }
-                // oxlint-disable-next-line jsx-a11y/no-autofocus -- Existing chat behavior focuses the composer as soon as it opens.
-                autoFocus={autoFocus && !disabled}
                 minRows={1}
                 value={query}
                 onChange={(e) => {

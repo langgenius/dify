@@ -140,8 +140,8 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
   const loadingVersions = requestedOpen && versionsQuery.isPending
 
   return (
-    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates plugin version trigger and modal clicks from enclosing card rows.
     <div
+      role="presentation"
       className={cn('flex w-fit items-center justify-center', className)}
       onClick={(e) => e.stopPropagation()}
     >

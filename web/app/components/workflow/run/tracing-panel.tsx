@@ -80,8 +80,8 @@ const TracingPanel: FC<TracingPanelProps> = ({
         renderTracingPanel={renderTracingPanel}
       />
     ) : (
-      // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates tracing panel pointer clicks from enclosing accordion triggers.
       <div
+        role="presentation"
         className={cn('py-2', className)}
         onClick={(e) => {
           e.stopPropagation()
