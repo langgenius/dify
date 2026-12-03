@@ -227,7 +227,6 @@ it('checks deprecations in all Web scopes while allowing test and script transpo
     for (const file of [
       'web/feature.spec.ts',
       'web/feature.test.tsx',
-      'web/feature.stories.tsx',
       'web/__tests__/http.ts',
       'web/__mocks__/http.ts',
       'web/scripts/check.ts',

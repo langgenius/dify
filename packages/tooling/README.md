@@ -199,7 +199,7 @@ Additional suppression guardrails enforced in `packages/tooling/lint.config.ts` 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:
 
 - `typescript/no-deprecated` rejects references to deprecated APIs across Web (including
-  tests, mocks, stories, and scripts); generated `consoleClient`, `consoleQuery`,
+  tests, mocks, and scripts); generated `consoleClient`, `consoleQuery`,
   `webAppClient`, `webAppQuery`, and marketplace clients remain allowed.
 - `no-restricted-globals` and `no-restricted-properties` reject direct global
   `fetch` / `XMLHttpRequest` references, including `window`, `globalThis`, `global`,
@@ -257,7 +257,7 @@ the translation calls.
   `mutationOptions({ onSuccess })` so `createPolicyQueryUtils` runs both the shared cache
   policy and caller side effects.
 - `dify/prefer-invalidate-query-keys` applies across `web/` (excluding tests, mocks,
-  stories, `web/service/query-invalidation.ts`, and
+  `web/service/query-invalidation.ts`, and
   `web/service/console/mutation-invalidation.ts`). It forbids direct
   `.invalidateQueries(...)` calls and directs callers to `invalidateQueryKeys`, which
   cancels in-flight first loads and unmounted/unobserved queries before invalidating
