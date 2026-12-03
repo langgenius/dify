@@ -1,6 +1,7 @@
 import type {
   LogExportCancellation,
   LogExportEmailNotification,
+  LogExportTaskProcedures,
   LogExportTaskStatus,
 } from './types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -21,13 +22,69 @@ import {
   ProgressTrack,
   ProgressValue,
 } from '@langgenius/dify-ui/progress'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { getIntlLocale } from '@/hooks/use-timestamp'
 import { describeRequestError } from '@/service/request-error-message'
+import {
+  retryLogExportTransientOnce,
+  useLogExportEmailNotification,
+  useLogExportProgressRefetchInterval,
+} from './use-log-export'
 
-export function LogExportProgressContent({
+export function LogExportProgress<TParams extends { task_id: string }, TError>({
+  byTaskId,
+  params,
+  appName,
+  initialTask,
+  fileUrl,
+  cancellation,
+}: {
+  byTaskId: LogExportTaskProcedures<TParams, TError>
+  params: TParams
+  appName: string
+  initialTask: LogExportTaskStatus
+  fileUrl?: string
+  cancellation: { forTask: (params: TParams) => LogExportCancellation }
+}) {
+  const refetchInterval = useLogExportProgressRefetchInterval()
+  const statusQuery = useQuery(
+    byTaskId.get.queryOptions({
+      input: { params },
+      meta: { errorToast: false },
+      placeholderData: initialTask,
+      staleTime: 0,
+      retry: retryLogExportTransientOnce,
+      refetchOnWindowFocus: false,
+      refetchInterval,
+    }),
+  )
+  const emailMutation = useMutation(byTaskId.put.mutationOptions({ meta: { errorToast: false } }))
+  const emailNotification = useLogExportEmailNotification({
+    task: statusQuery.data,
+    isPlaceholderData: statusQuery.isPlaceholderData,
+    taskId: params.task_id,
+    emailMutation,
+    onChange: (enabled) => emailMutation.mutate({ params, body: { enabled } }),
+  })
+
+  return (
+    <LogExportProgressContent
+      appName={appName}
+      task={statusQuery.data}
+      statusError={statusQuery.isError ? statusQuery.error : null}
+      fileUrl={fileUrl}
+      emailNotification={emailNotification}
+      cancellation={cancellation.forTask(params)}
+      onRetry={() => {
+        void statusQuery.refetch()
+      }}
+    />
+  )
+}
+
+function LogExportProgressContent({
   appName,
   task,
   statusError,
@@ -46,7 +103,7 @@ export function LogExportProgressContent({
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
-  const intlLocale = getIntlLocale(useLocale())
+  const intlLocale = useLocale()
   const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {

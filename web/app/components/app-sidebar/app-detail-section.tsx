@@ -20,9 +20,10 @@ import { getInitialWorkflowLogListQueryOptions } from '@/app/components/app/work
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { APP_PAGE_LIMIT } from '@/config'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useAccountTimezone, userProfileQueryOptions } from '@/features/account-profile/client'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getCloudSandboxPlanState } from '@/features/logs/filters/cloud-sandbox-retention'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { usePathname } from '@/next/navigation'
@@ -132,7 +133,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   )
   const isEvaluationVisible = workspaceFeatures?.isEvaluationVisible ?? false
   const currentUserId = profileQuery.data?.profile.id
-  const userTimezone = useAccountTimezone()
+  const userTimezone = useDisplayTimezone()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures?.rbac_enabled
   const appDetail = detailQuery.data

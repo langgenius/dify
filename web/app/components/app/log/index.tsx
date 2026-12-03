@@ -14,11 +14,11 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { useAccountTimezone } from '@/features/account-profile/client'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
+import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import PageTitle from '../log-annotation/page-title'
@@ -41,7 +41,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const page = Math.max(pageParam ?? 1, 1)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const filterOptions = useLogFilterOptions(appDetail.id, cloudSandboxPlanState)
-  const timezone = useAccountTimezone()
+  const timezone = useDisplayTimezone()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const cachedState = logsStateCache.get(appDetail.id)
   const [queryParams, setQueryParams] = useState<QueryParam>(

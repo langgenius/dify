@@ -1,5 +1,5 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { queryOptions } from '@tanstack/react-query'
 import { IS_DEV } from '@/config'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
@@ -37,20 +37,3 @@ export const userProfileQueryOptions = () =>
     },
     retry: (failureCount, error) => !isUnauthorizedError(error) && failureCount < 3,
   })
-
-export const getBrowserTimezone = () =>
-  new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-
-const userTimezoneQueryOptions = () =>
-  queryOptions({
-    ...userProfileQueryOptions(),
-    select: ({ profile }) => profile.timezone || getBrowserTimezone(),
-  })
-
-export function useAccountTimezone({ enabled = true }: { enabled?: boolean } = {}) {
-  const { data, isError } = useQuery({
-    ...userTimezoneQueryOptions(),
-    enabled,
-  })
-  return data ?? (isError ? getBrowserTimezone() : undefined)
-}

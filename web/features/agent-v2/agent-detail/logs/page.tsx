@@ -29,13 +29,13 @@ import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { useAccountTimezone } from '@/features/account-profile/client'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
+import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { AgentLogDetailPanel } from './components/log-detail-panel'
@@ -56,7 +56,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const timezone = useAccountTimezone()
+  const timezone = useDisplayTimezone()
   const planState = useCloudSandboxPlanStatus()
   const allowCustom = !isLogTimePeriodRestricted(planState)
   const [filters, setFilters] = useState(defaultAgentLogFilters)

@@ -20,7 +20,6 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
-import { getIntlLocale } from '@/hooks/use-timestamp'
 import { describeRequestError } from '@/service/request-error-message'
 
 function formatLocalizedDateTime(value: string, locale: string, timezone: string) {
@@ -51,7 +50,7 @@ function LastLogExport({
   timezone,
 }: LastLogExportDetails & { timezone: string }) {
   const { t } = useTranslation(['appLog', 'common'])
-  const intlLocale = getIntlLocale(useLocale())
+  const intlLocale = useLocale()
   const headingId = useId()
   const title = t(($) => $['export.last'], { ns: 'appLog' })
   const startLabel = start ? formatLocalizedDateTime(start, intlLocale, timezone) : undefined
@@ -184,7 +183,7 @@ export function LogExportFiltersForm({
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
-  const intlLocale = getIntlLocale(useLocale())
+  const intlLocale = useLocale()
 
   const retryMode = phase === 'retry-status'
   const noMatches = !pendingPreview && counts?.rows === 0

@@ -4,7 +4,7 @@ import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import { useCallback } from 'react'
 import { useLocale } from '#i18n'
-import { getBrowserTimezone, useAccountTimezone } from '@/features/account-profile/client'
+import { getFallbackTimezone, useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { formatToLocalTime } from '@/utils/format'
 
 dayjs.extend(utc)
@@ -14,12 +14,12 @@ type UseTimestampOptions = {
   timezone?: string
 }
 
-export const getIntlLocale = (locale: string) => locale.replace('_', '-')
+const getIntlLocale = (locale: string) => locale.replace('_', '-')
 
 const useTimestamp = ({ timezone: timezoneOverride }: UseTimestampOptions = {}) => {
   const locale = useLocale()
-  const accountTimezone = useAccountTimezone({ enabled: timezoneOverride === undefined })
-  const resolvedTimezone = timezoneOverride ?? accountTimezone ?? getBrowserTimezone()
+  const displayTimezone = useDisplayTimezone({ enabled: timezoneOverride === undefined })
+  const resolvedTimezone = timezoneOverride ?? displayTimezone ?? getFallbackTimezone()
 
   const formatTime = useCallback(
     (value: number, format: string) => {

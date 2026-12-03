@@ -1,13 +1,20 @@
 import type { MutationKey } from '@tanstack/react-query'
 import type { LogExportDownloadErrorCode } from './download-error'
 import type {
+  LogExportCancellation,
+  LogExportCancelProcedure,
   LogExportEmailNotification,
   LogExportKind,
   LogExportLatestTask,
   LogExportPhase,
   LogExportTaskStatus,
 } from './types'
-import { keepPreviousData, useIsMutating, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useIsMutating,
+  useMutation,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -91,7 +98,7 @@ export type LogExportDialogState = {
   closeCanceledTask: (taskId: string) => void
 }
 
-export function useLogExportDialogState({
+export function useLogExportDialog({
   kind,
   appId,
   createMutationKey,
@@ -131,6 +138,37 @@ export function useLogExportDialogState({
     handleOpenChange,
     handleOpenChangeComplete,
     closeCanceledTask,
+  }
+}
+
+export function useLogExportCancellation<TParams extends { task_id: string }, TError>({
+  cancel,
+  onCanceled,
+}: {
+  cancel: LogExportCancelProcedure<TParams, TError>
+  onCanceled: (taskId: string) => void
+}) {
+  const { t } = useTranslation(['appLog'])
+  const mutation = useMutation(
+    cancel.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: (_task, { params }) => {
+        onCanceled(params.task_id)
+        toast.success(t(($) => $['export.canceled'], { ns: 'appLog' }))
+      },
+    }),
+  )
+
+  return {
+    reset: mutation.reset,
+    forTask: (params: TParams): LogExportCancellation => {
+      const isCurrentTask = mutation.variables?.params.task_id === params.task_id
+      return {
+        pending: isCurrentTask && mutation.isPending,
+        error: isCurrentTask && mutation.isError ? mutation.error : null,
+        onCancel: () => mutation.mutate({ params }),
+      }
+    },
   }
 }
 

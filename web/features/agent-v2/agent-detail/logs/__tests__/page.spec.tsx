@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/hooks/use-timestamp', () => ({
-  getIntlLocale: (locale: string) => locale.replace('_', '-'),
   default: () => ({
     formatTime: (value: number) => `formatted-${value}`,
   }),

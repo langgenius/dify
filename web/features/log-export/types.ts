@@ -3,6 +3,8 @@ import type {
   LogExportProgressResponse,
   LogExportStatus,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { ProcedureUtils } from '@orpc/tanstack-query'
+import type { ConsoleClientContext } from '@/service/console'
 
 export type LogExportKind = 'conversation' | 'workflow' | 'agent'
 
@@ -50,4 +52,28 @@ export type LogExportEmailNotification = {
   pending: boolean
   updateError: unknown
   onChange: (enabled: boolean) => void
+}
+
+type LogExportTaskInput<TParams extends { task_id: string }> = { params: TParams }
+
+export type LogExportCancelProcedure<TParams extends { task_id: string }, TError> = ProcedureUtils<
+  ConsoleClientContext,
+  LogExportTaskInput<TParams>,
+  LogExportTaskStatus,
+  TError
+>
+
+export type LogExportTaskProcedures<TParams extends { task_id: string }, TError> = {
+  get: ProcedureUtils<
+    ConsoleClientContext,
+    LogExportTaskInput<TParams>,
+    LogExportTaskStatus,
+    TError
+  >
+  put: ProcedureUtils<
+    ConsoleClientContext,
+    LogExportTaskInput<TParams> & { body: { enabled: boolean } },
+    { email_notification: LogExportEmailState },
+    TError
+  >
 }

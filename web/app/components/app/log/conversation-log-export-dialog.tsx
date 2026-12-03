@@ -1,26 +1,19 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogFilterOptions, QueryParam } from './log-filters'
-import type {
-  LastLogExportDetails,
-  LogExportCancellation,
-  LogExportTaskStatus,
-} from '@/features/log-export/types'
+import type { LastLogExportDetails, LogExportTaskStatus } from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { LogExportDialogRoot, LogExportFiltersForm } from '@/features/log-export/dialog'
-import { LogExportProgressContent } from '@/features/log-export/progress-content'
+import { LogExportProgress } from '@/features/log-export/progress-content'
 import {
   logExportLatestQueryConfig,
   logExportPreviewQueryConfig,
-  retryLogExportTransientOnce,
-  useLogExportDialogState,
-  useLogExportEmailNotification,
+  useLogExportCancellation,
+  useLogExportDialog,
   useLogExportFiltersPhase,
-  useLogExportProgressRefetchInterval,
 } from '@/features/log-export/use-log-export'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
@@ -191,84 +184,23 @@ function ConversationLogExportFilters({
   )
 }
 
-function ConversationLogExportProgress({
-  appId,
-  appName,
-  initialTask,
-  fileUrl,
-  cancellation,
-}: {
-  appId: string
-  appName: string
-  initialTask: LogExportTaskStatus
-  fileUrl?: string
-  cancellation: LogExportCancellation
-}) {
-  const params = { app_id: appId, task_id: initialTask.task_id }
-  const refetchInterval = useLogExportProgressRefetchInterval()
-  const statusQuery = useQuery(
-    exportsApi.byTaskId.get.queryOptions({
-      input: { params },
-      meta: { errorToast: false },
-      placeholderData: initialTask,
-      staleTime: 0,
-      retry: retryLogExportTransientOnce,
-      refetchOnWindowFocus: false,
-      refetchInterval,
-    }),
-  )
-  const emailMutation = useMutation(
-    exportsApi.byTaskId.put.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const emailNotification = useLogExportEmailNotification({
-    task: statusQuery.data,
-    isPlaceholderData: statusQuery.isPlaceholderData,
-    taskId: initialTask.task_id,
-    emailMutation,
-    onChange: (enabled) => emailMutation.mutate({ params, body: { enabled } }),
-  })
-
-  return (
-    <LogExportProgressContent
-      appName={appName}
-      task={statusQuery.data}
-      statusError={statusQuery.isError ? statusQuery.error : null}
-      fileUrl={fileUrl}
-      emailNotification={emailNotification}
-      cancellation={cancellation}
-      onRetry={() => {
-        void statusQuery.refetch()
-      }}
-    />
-  )
-}
-
 export function ConversationLogExportDialog(props: ConversationLogExportDialogProps) {
-  const { t } = useTranslation(['appLog'])
-  const dialog = useLogExportDialogState({
+  const dialog = useLogExportDialog({
     kind: 'conversation',
     appId: props.appId,
     createMutationKey: exportsApi.post.mutationKey(),
   })
-  const cancelMutation = useMutation(
-    exportsApi.byTaskId.cancel.post.mutationOptions({
-      meta: { errorToast: false },
-      onSuccess: (_task, { params }) => {
-        dialog.closeCanceledTask(params.task_id)
-        toast.success(t(($) => $['export.canceled'], { ns: 'appLog' }))
-      },
-    }),
-  )
-
-  const progressTask = dialog.progressTask
+  const cancellation = useLogExportCancellation({
+    cancel: exportsApi.byTaskId.cancel.post,
+    onCanceled: dialog.closeCanceledTask,
+  })
+  const { progressTask } = dialog
 
   return (
     <LogExportDialogRoot
       state={dialog}
       planState={props.planState}
-      onOpen={cancelMutation.reset}
+      onOpen={cancellation.reset}
       filters={
         <ConversationLogExportFilters
           {...props}
@@ -278,25 +210,13 @@ export function ConversationLogExportDialog(props: ConversationLogExportDialogPr
       }
       progress={
         progressTask && (
-          <ConversationLogExportProgress
-            appId={props.appId}
+          <LogExportProgress
+            byTaskId={exportsApi.byTaskId}
+            params={{ app_id: props.appId, task_id: progressTask.task_id }}
             appName={props.appName}
             initialTask={progressTask}
             fileUrl={dialog.fileUrlForTask(progressTask.task_id)}
-            cancellation={{
-              pending:
-                cancelMutation.variables?.params.task_id === progressTask.task_id &&
-                cancelMutation.isPending,
-              error:
-                cancelMutation.variables?.params.task_id === progressTask.task_id &&
-                cancelMutation.isError
-                  ? cancelMutation.error
-                  : null,
-              onCancel: () =>
-                cancelMutation.mutate({
-                  params: { app_id: props.appId, task_id: progressTask.task_id },
-                }),
-            }}
+            cancellation={cancellation}
           />
         )
       }

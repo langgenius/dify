@@ -14,7 +14,6 @@ import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { APP_PAGE_LIMIT } from '@/config'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { useAccountTimezone } from '@/features/account-profile/client'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
@@ -23,6 +22,7 @@ import {
   resolveLogTimePeriod,
   TIME_PERIOD_MAPPING,
 } from '@/features/logs/filters/log-time-range'
+import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import PageTitle from '../log-annotation/page-title'
@@ -42,7 +42,7 @@ export type ILogsProps = {
 const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const { t } = useTranslation(['appLog', 'common'])
   useLogExportDownloadErrorNotice()
-  const timezone = useAccountTimezone()
+  const timezone = useDisplayTimezone()
   const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
   const [currPage, setCurrPage] = React.useState<number>(0)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
