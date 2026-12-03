@@ -202,18 +202,17 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
               {t(($) => $['metadata.metadata'], { ns: 'dataset' })}
             </Button>
           )}
-          {isShowEditMetadataModal && (
-            <DatasetMetadataDrawer
-              userMetadata={datasetMetaData ?? []}
-              onClose={hideEditMetadataModal}
-              onAdd={onAddMetaData}
-              onRename={onRenameMetaData}
-              onRemove={onDeleteMetaData}
-              builtInMetadata={builtInMetaData ?? []}
-              isBuiltInEnabled={builtInEnabled}
-              onIsBuiltInEnabledChange={onBuiltInEnabledChange}
-            />
-          )}
+          <DatasetMetadataDrawer
+            open={isShowEditMetadataModal}
+            userMetadata={datasetMetaData ?? []}
+            onClose={hideEditMetadataModal}
+            onAdd={onAddMetaData}
+            onRename={onRenameMetaData}
+            onRemove={onDeleteMetaData}
+            builtInMetadata={builtInMetaData ?? []}
+            isBuiltInEnabled={builtInEnabled}
+            onIsBuiltInEnabledChange={onBuiltInEnabledChange}
+          />
           {embeddingAvailable && canAddDocument && (
             <Button variant="primary" onClick={onAddDocument} className="shrink-0">
               <span className="i-heroicons-plus-solid size-4 stroke-current" />

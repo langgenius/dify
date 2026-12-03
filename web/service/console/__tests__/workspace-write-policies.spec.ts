@@ -108,7 +108,7 @@ describe('member invitation policies', () => {
     const variables = {
       params: { workspace_id: 'workspace-1' },
       body: { email: 'a@example.com' },
-    } as Parameters<NonNullable<ReturnType<typeof revoke.mutationOptions>['onSettled']>>[2]
+    }
 
     await revoke.mutationOptions().onSettled!(undefined, null, variables, undefined, context)
 
@@ -130,9 +130,7 @@ describe('member invitation policies', () => {
     await revoke.mutationOptions().onSettled!(
       undefined,
       new Error('gone'),
-      { params: { workspace_id: 'workspace-1' }, body: { email: 'a@example.com' } } as Parameters<
-        NonNullable<ReturnType<typeof revoke.mutationOptions>['onSettled']>
-      >[2],
+      { params: { workspace_id: 'workspace-1' }, body: { email: 'a@example.com' } },
       undefined,
       context,
     )
@@ -163,7 +161,7 @@ describe('workflow publish policies', () => {
 
     await publish.onSuccess!(
       {} as Parameters<NonNullable<typeof publish.onSuccess>>[0],
-      { params, body: {} } as Parameters<NonNullable<typeof publish.onSuccess>>[1],
+      { params, body: {} },
       undefined,
       context,
     )
@@ -178,7 +176,7 @@ describe('workflow publish policies', () => {
 
     await publish.onSuccess!(
       {} as Parameters<NonNullable<typeof publish.onSuccess>>[0],
-      { params, body: {} } as Parameters<NonNullable<typeof publish.onSuccess>>[1],
+      { params, body: {} },
       undefined,
       context,
     )
@@ -377,12 +375,10 @@ describe('evaluation config save policies', () => {
       let saved = false
       const options = evaluation().put.mutationOptions({
         mutationFn: async () => ({}) as never,
-      } as never) as MutationObserverOptions<unknown, Error, unknown, unknown>
-      const save = new MutationObserver(client, options)
-        .mutate({ params, body: {} } as never)
-        .then(() => {
-          saved = true
-        })
+      }) as MutationObserverOptions<unknown, Error, unknown, unknown>
+      const save = new MutationObserver(client, options).mutate({ params, body: {} }).then(() => {
+        saved = true
+      })
       await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2))
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(saved).toBe(false)
@@ -636,7 +632,7 @@ describe('creates that reveal a one-time secret', () => {
       () => consoleQuery.account.personalAccessTokens.post.mutationOptions,
       consoleQuery.account.personalAccessTokens.get.queryKey({
         input: { query: { page: 1 } },
-      } as never),
+      }),
       { body: { name: 'New token' } },
       { id: 'token-2', name: 'New token', secret: 'dpat_secret' },
     ],
@@ -659,14 +655,14 @@ describe('creates that reveal a one-time secret', () => {
     [
       'dataset API key',
       () => consoleQuery.datasets.apiKeys.post.mutationOptions,
-      consoleQuery.datasets.apiKeys.get.queryKey({} as never),
+      consoleQuery.datasets.apiKeys.get.queryKey({}),
       {},
       { id: 'key-2', token: 'dataset-secret' },
     ],
     [
       'environment API key',
       () => access().createEnvironmentApiKey.mutationOptions,
-      access().listEnvironmentApiKeys.queryKey({ input: { params: envParams } } as never),
+      access().listEnvironmentApiKeys.queryKey({ input: { params: envParams } }),
       { params: envParams },
       { id: 'key-2', token: 'env-secret' },
     ],

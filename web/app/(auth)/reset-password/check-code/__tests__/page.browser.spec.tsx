@@ -81,6 +81,6 @@ it('keeps native pattern failure associated with the focused code field', async 
   await expect.element(code).toHaveAttribute('aria-invalid', 'true')
   await expect.element(code).toHaveAccessibleDescription('login.checkCode.invalidCode')
   await expect.element(code).toHaveFocus()
-  expect(((await code.element()) as HTMLInputElement).validity.patternMismatch).toBe(true)
+  expect((code.element() as HTMLInputElement).validity.patternMismatch).toBe(true)
   expect(fake.console.forgotPassword.validity.post).not.toHaveBeenCalled()
 })

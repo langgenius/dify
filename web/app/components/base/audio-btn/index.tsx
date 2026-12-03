@@ -21,7 +21,7 @@ type AudioState = 'initial' | 'loading' | 'playing' | 'paused' | 'ended'
 export function AudioBtn({ id, voice, value, className, isAudition }: AudioBtnProps) {
   const [audioState, setAudioState] = useState<AudioState>('initial')
 
-  const params = useParams()
+  const params = useParams<{ agentId?: string; appId?: string; token?: string }>()
   const pathname = usePathname()
   const handleAudioEvent = (event: string): void => {
     switch (event) {

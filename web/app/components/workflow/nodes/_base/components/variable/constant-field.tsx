@@ -62,7 +62,7 @@ const ConstantField: FC<Props> = ({
   const handleSelectChange = useCallback(
     (value: string | number) => {
       value = value === null ? '' : value
-      onChange(value as string, VarKindType.constant)
+      onChange(value, VarKindType.constant)
     },
     [onChange],
   )

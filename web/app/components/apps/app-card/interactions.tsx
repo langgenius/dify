@@ -142,7 +142,7 @@ function AppCardOperationsMenuItems({
         },
       )
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : `${error}`
+      const message = error instanceof Error ? error.message : String(error)
       toast.error(message)
     }
   }

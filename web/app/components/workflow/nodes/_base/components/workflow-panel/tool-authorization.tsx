@@ -16,7 +16,7 @@ import {
   getToolAuthorizationTab,
   getWorkspaceAuthUpdate,
 } from '@/app/components/workflow/nodes/tool/authorization-config'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
 import { consoleQuery } from '@/service/console'

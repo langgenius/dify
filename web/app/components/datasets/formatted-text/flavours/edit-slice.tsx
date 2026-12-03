@@ -1,6 +1,8 @@
+// oxlint-disable-next-line no-restricted-imports -- Public prop type OffsetOptions mirrors the inline floating action offset contract.
 import type { OffsetOptions } from '@floating-ui/react'
 import type { FC, ReactNode } from 'react'
 import type { SliceProps } from './type'
+// oxlint-disable-next-line no-restricted-imports -- Inline chunk hover-action positioning uses Floating UI OffsetOptions and hover/focus management not exposed by Dify UI overlays.
 import {
   autoUpdate,
   flip,

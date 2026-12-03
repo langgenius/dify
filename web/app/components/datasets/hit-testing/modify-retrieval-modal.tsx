@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import type { IndexingType } from '../create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { DrawerTitle } from '@langgenius/dify-ui/drawer'

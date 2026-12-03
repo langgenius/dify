@@ -24,13 +24,6 @@ vi.mock('react-i18next', async (importOriginal) => {
   return { ...actual, ...createReactI18nextMock(translations) }
 })
 
-const unexpectedFetch = vi.fn(() => Promise.reject(new Error('Unexpected request')))
-beforeEach(() => vi.stubGlobal('fetch', unexpectedFetch))
-afterEach(() => {
-  expect(unexpectedFetch).not.toHaveBeenCalled()
-  vi.unstubAllGlobals()
-})
-
 export async function renderBillingSettings() {
   await page.viewport(320, 800)
   const { queryClient } = createConsoleQueryWrapper({

@@ -4,16 +4,17 @@ import type { Shape } from '@/app/components/workflow/store/workflow'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createRagPipelineSliceSlice } from '@/app/components/rag-pipeline/store'
 import { createNode, createWorkflowRunningData } from '@/app/components/workflow/__tests__/fixtures'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -138,8 +139,8 @@ function setup(initialStoreState: Partial<Shape> = {}) {
     <NuqsTestingAdapter>
       <FeaturesProvider>
         <EventEmitterContextProvider>
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- This use-context-selector context requires its Provider. */}
-          <DatasetDetailContext.Provider
+          <ContextSelectorProvider
+            context={DatasetDetailContext}
             value={{
               dataset: createDatasetFixture({ id: 'dataset-1', pipeline_id: 'pipeline-1' }),
             }}
@@ -149,7 +150,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
               <RagPipelinePanel />
               <AppToaster timeout={0} />
             </DatasetsDetailProvider>
-          </DatasetDetailContext.Provider>
+          </ContextSelectorProvider>
         </EventEmitterContextProvider>
       </FeaturesProvider>
     </NuqsTestingAdapter>,

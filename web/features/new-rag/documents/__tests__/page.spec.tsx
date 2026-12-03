@@ -67,7 +67,7 @@ const documentsQuery = vi.hoisted(() => ({
   data: undefined as
     | { pages: Array<{ items: LogicalDocument[]; nextCursor?: string }> }
     | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -77,7 +77,7 @@ const documentsQuery = vi.hoisted(() => ({
 
 const tasksQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: BackgroundTask[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -87,7 +87,7 @@ const tasksQuery = vi.hoisted(() => ({
 
 const sourcesQuery = vi.hoisted(() => ({
   data: undefined as { pages: Array<{ items: Source[]; nextCursor?: string }> } | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   isFetchNextPageError: false,
@@ -112,7 +112,7 @@ const renameMetadataField = vi.hoisted(() => vi.fn())
 const deleteMetadataField = vi.hoisted(() => vi.fn())
 const metadataFieldsQuery = vi.hoisted(() => ({
   data: undefined as DocumentMetadataField[] | undefined,
-  error: null as unknown,
+  error: null as Error | null,
   isPending: false,
   refetch: vi.fn(),
 }))
@@ -126,7 +126,7 @@ const streamProcessingTaskEvents = vi.hoisted(() => vi.fn())
 const getTaskSnapshot = vi.hoisted(() => vi.fn())
 const permissionStateMock = vi.hoisted(() => ({
   datasetKeys: ['dataset.acl.edit'],
-  error: null as unknown,
+  error: null as Error | null,
   loading: false,
   refreshAfterDenial: vi.fn(),
   spaceKeys: ['knowledge_space_document_write'] as KnowledgeFsProductPermission[],
@@ -294,7 +294,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
   type PagedState<Item> = {
     data: { pages: Array<{ items: Item[]; nextCursor?: string }> } | undefined
-    error: unknown
+    error: Error | null | undefined
     fetchNextPage: (...args: never[]) => unknown
     hasNextPage: boolean
     isFetchNextPageError: boolean
@@ -322,13 +322,19 @@ vi.mock('@/service/console', async (importOriginal) => {
               'error' in refreshed &&
               refreshed.error
             )
-              throw refreshed.error
+              throw refreshed.error instanceof Error
+                ? refreshed.error
+                : new Error(
+                    typeof refreshed.error === 'string'
+                      ? refreshed.error
+                      : JSON.stringify(refreshed.error),
+                  )
           }
           // Data with an error means cached rows whose latest refresh failed: answer the first
           // read with the rows, and let the follow-up refresh after render fail.
           const failing = state.error && (refetch || !state.data)
           server.served.set(resource, { data: state.data, error: failing ? state.error : null })
-          if (failing) throw state.error
+          if (failing && state.error) throw state.error
         }
         const pages = state.data?.pages ?? []
         const cursorIndex = pages.findIndex((_, i) => i > 0 && pages[i - 1]?.nextCursor === cursor)
@@ -355,7 +361,9 @@ vi.mock('@/service/console', async (importOriginal) => {
               )
                 return false
               const name = item.sourceId ? names.get(item.sourceId) : undefined
-              return `${item.title} ${name ?? item.userMetadata.sourceName ?? ''}`
+              const sourceName =
+                typeof item.userMetadata.sourceName === 'string' ? item.userMetadata.sourceName : ''
+              return `${item.title} ${name ?? sourceName}`
                 .toLowerCase()
                 .includes(input.query?.query?.toLowerCase() ?? '')
             },

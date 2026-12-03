@@ -83,7 +83,7 @@ describe('variable-assigner/use-config', () => {
       }),
     )
     act(() => result.current.config.handleAddGroup())
-    const added = result.current.config.inputs.advanced_settings!.groups[2]!
+    const added = result.current.config.inputs.advanced_settings.groups[2]!
     act(() => result.current.config.handleGroupRemoved('group-2')())
     expect(result.current.flow.getNode('node')?.data).toMatchObject({
       output_type: VarType.number,

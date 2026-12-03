@@ -3,6 +3,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -70,8 +71,8 @@ async function setup(ids: string[]) {
     <NavigationProvider>
       <QueryClientTestProvider queryClient={queryClient}>
         <NuqsTestingAdapter hasMemory>
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-          <DatasetDetailContext.Provider
+          <ContextSelectorProvider
+            context={DatasetDetailContext}
             value={{
               dataset: createDatasetFixture({
                 embedding_available: true,
@@ -86,7 +87,7 @@ async function setup(ids: string[]) {
             <div className="isolate h-screen">
               <Documents datasetId={TEST_DATASET_ID} />
             </div>
-          </DatasetDetailContext.Provider>
+          </ContextSelectorProvider>
         </NuqsTestingAdapter>
       </QueryClientTestProvider>
     </NavigationProvider>,

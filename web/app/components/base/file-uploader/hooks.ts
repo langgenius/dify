@@ -186,7 +186,7 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
         })
         setFiles(newFiles)
         const uploadParams: Parameters<typeof fileUpload>[0] = {
-          file: uploadingFile!.originalFile!,
+          file: uploadingFile.originalFile!,
           onProgressCallback: (progress) => {
             handleUpdateFile({ ...uploadingFile, progress })
           },

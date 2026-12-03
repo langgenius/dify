@@ -24,10 +24,11 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
-import { API_PREFIX } from '@/config'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 
 type Props = Readonly<{
+  open?: boolean
   provider: AgentStrategyProviderIdentity
   tenantId: string
   detail: AgentStrategyEntity
@@ -44,7 +45,7 @@ const getOutputType = (schema: unknown): string => {
   return schema.type.slice(0, 1).toLocaleUpperCase() + schema.type.slice(1)
 }
 
-const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
+const StrategyDetail: FC<Props> = ({ open = true, provider, tenantId, detail, onHide }) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['common', 'tools', 'plugin', 'workflow'])
 
@@ -71,11 +72,11 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
 
   return (
     <Drawer
-      open
+      open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onHide()
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onHide()
       }}
     >
       <DrawerPortal>
@@ -109,7 +110,9 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
                   <Icon
                     size="tiny"
                     className="size-6"
-                    src={`${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenantId}&filename=${provider.icon}`}
+                    src={getWorkspacePluginIconUrl(provider.icon, tenantId)}
+                    darkSrc={getWorkspacePluginIconUrl(provider.icon_dark, tenantId)}
+                    category="agent-strategy"
                   />
                   <div className="">{getValueFromI18nObject(provider.label)}</div>
                 </div>

@@ -732,7 +732,7 @@ describe('Form', () => {
     } else
       await user.click(
         screen.getByRole(type === FormTypeEnum.radio ? 'radio' : 'button', {
-          name: type === FormTypeEnum.any ? /workflow.common.setVarValuePlaceholder/ : control!,
+          name: type === FormTypeEnum.any ? /workflow.common.setVarValuePlaceholder/ : control,
         }),
       )
     if (type === FormTypeEnum.modelSelector)

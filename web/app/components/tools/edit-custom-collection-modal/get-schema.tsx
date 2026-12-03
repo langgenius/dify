@@ -67,7 +67,7 @@ const GetSchema: FC<Props> = ({ onChange }) => {
                 name="schemaUrl"
                 inputMode="url"
                 aria-label={t(($) => $['createTool.importFromUrl'], { ns: 'tools' })}
-                placeholder={t(($) => $['createTool.importFromUrlPlaceHolder'], { ns: 'tools' })!}
+                placeholder={t(($) => $['createTool.importFromUrlPlaceHolder'], { ns: 'tools' })}
                 value={importUrl}
                 onValueChange={(value) => setImportUrl(value)}
               />

@@ -119,7 +119,7 @@ describe('NodeActionsMenu', () => {
       description: 'Node description',
       author: 'Dify',
       helpLinkUri: 'https://docs.example.com/node',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
   })
 
   it('should open the dropdown and trigger single-run actions', async () => {
@@ -220,7 +220,7 @@ describe('NodeActionsMenu', () => {
 
     if (clipboard)
       expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(clipboard)
-    expect(canvasNodes()!.split(',').filter(Boolean)).toHaveLength(nodeCount)
+    expect(canvasNodes().split(',').filter(Boolean)).toHaveLength(nodeCount)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
@@ -236,7 +236,7 @@ describe('NodeActionsMenu', () => {
 
     if (clipboard)
       expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(clipboard)
-    expect(canvasNodes()!.split(',').filter(Boolean)).toHaveLength(nodeCount)
+    expect(canvasNodes().split(',').filter(Boolean)).toHaveLength(nodeCount)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 

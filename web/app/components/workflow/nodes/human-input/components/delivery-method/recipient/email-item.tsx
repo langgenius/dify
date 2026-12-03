@@ -24,7 +24,6 @@ const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) 
         'flex h-6 items-center gap-1 rounded-full border border-components-panel-border-subtle bg-components-badge-white-to-dark p-1 shadow-xs',
         isError && 'border-state-destructive-hover-alt bg-state-destructive-hover',
       )}
-      onClick={(e) => e.stopPropagation()}
     >
       {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
       {!isError && (

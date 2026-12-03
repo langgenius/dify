@@ -18,9 +18,9 @@ const Node: FC<NodeProps<DataSourceNodeType>> = ({ data }) => {
       <div className="pointer-events-auto absolute inset-e-3 -top-8 z-40">
         <InstallPluginButton
           size="small"
-          extraIdentifiers={[data.plugin_id, data.provider_name].filter(Boolean) as string[]}
+          extraIdentifiers={[data.plugin_id, data.provider_name].filter(Boolean)}
           className="font-medium! text-text-accent!"
-          uniqueIdentifier={uniqueIdentifier!}
+          uniqueIdentifier={uniqueIdentifier}
           onSuccess={onInstallSuccess}
         />
       </div>

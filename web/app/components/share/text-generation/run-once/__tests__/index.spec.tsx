@@ -53,8 +53,7 @@ beforeEach(() => {
   })
 })
 
-const getInputs = () =>
-  JSON.parse(screen.getByRole('status', { name: 'Input values' }).textContent!)
+const getInputs = () => JSON.parse(screen.getByRole('status', { name: 'Input values' }).textContent)
 
 const createPromptVariable = (overrides: Partial<PromptVariable>): PromptVariable => ({
   key: 'input',
@@ -190,7 +189,7 @@ describe('RunOnce', () => {
       })
     })
 
-    expect(screen.getByText('common.imageUploader.imageUpload'))!.toBeInTheDocument()
+    expect(screen.getByText('common.imageUploader.imageUpload')).toBeInTheDocument()
   })
 
   it('should update inputs when user edits fields', async () => {
@@ -289,7 +288,7 @@ describe('RunOnce', () => {
     const stopButton = screen.getByRole('button', {
       name: 'share.generation.stopRun:{"defaultValue":"Stop Run"}',
     })
-    expect(stopButton)!.toBeDisabled()
+    expect(stopButton).toBeDisabled()
   })
 
   describe('select input type', () => {
@@ -472,7 +471,7 @@ describe('RunOnce', () => {
           createPromptVariable({
             key: 'jsonInput',
             name: 'JSON Input',
-            type: 'json_object' as PromptVariable['type'],
+            type: 'json_object',
           }),
         ],
       }
@@ -523,7 +522,7 @@ describe('RunOnce', () => {
         expect(onInputsChange).toHaveBeenCalled()
       })
       expect(screen.queryByText('Hidden Input')).not.toBeInTheDocument()
-      expect(screen.getByText('Visible Input'))!.toBeInTheDocument()
+      expect(screen.getByText('Visible Input')).toBeInTheDocument()
     })
 
     it('should show optional label for non-required fields', async () => {
@@ -545,7 +544,7 @@ describe('RunOnce', () => {
       await waitFor(() => {
         expect(onInputsChange).toHaveBeenCalled()
       })
-      expect(screen.getByText('workflow.panel.optional'))!.toBeInTheDocument()
+      expect(screen.getByText('workflow.panel.optional')).toBeInTheDocument()
     })
   })
 
@@ -635,7 +634,7 @@ describe('RunOnce', () => {
         expect(onInputsChange).toHaveBeenCalled()
       })
       const input = screen.getByRole('textbox', { name: 'Text Input' })
-      expect(input)!.toHaveAttribute('maxLength', '100')
+      expect(input).toHaveAttribute('maxLength', '100')
     })
   })
 })
