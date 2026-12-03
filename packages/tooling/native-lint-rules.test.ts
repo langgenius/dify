@@ -12,7 +12,11 @@ type Diagnostic = {
   labels: { span: { line: number } }[]
 }
 
-const targetRules = new Set(['no-restricted-imports', 'node/no-top-level-await'])
+const targetRules = new Set([
+  'no-restricted-imports',
+  'node-js/no-restricted-require',
+  'node/no-top-level-await',
+])
 
 const selectTargetRules = (rules: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(rules).filter(([name]) => targetRules.has(name)))
@@ -26,7 +30,11 @@ function fixture() {
     join(directory, '.oxlintrc.json'),
     JSON.stringify({
       categories: { correctness: 'off' },
+      env: lintConfig.env,
       plugins: ['node'],
+      jsPlugins: lintConfig.jsPlugins.filter(
+        (plugin) => typeof plugin === 'object' && plugin.name === 'node-js',
+      ),
       rules: selectTargetRules(lintConfig.rules),
       overrides: lintConfig.overrides
         .map((override) => ({
@@ -152,6 +160,51 @@ it('preserves dist and node_modules import restrictions across web, service, the
     }
 
     expect(test.lint(source, 'packages/dev-proxy/bin/dev-proxy.js')).toEqual([])
+  } finally {
+    test.close()
+  }
+})
+
+it('blocks CommonJS require paths into node_modules and local dist in .cjs files while allowing normal packages and bin entrypoints', () => {
+  const test = fixture()
+  try {
+    const blocked = test.lint(
+      [
+        "const a = require('node_modules/foo')",
+        "const b = require('./node_modules/foo')",
+        "const c = require('../node_modules/foo')",
+        "const d = require('../../node_modules/foo/bar')",
+        "const e = require('/abs/path/node_modules/foo')",
+        "const f = require('./dist/index.cjs')",
+        "const g = require('../dist/helper')",
+        'void a; void b; void c; void d; void e; void f; void g',
+      ].join('\n'),
+      'packages/openapi-content-mapper/vscode/extension.cjs',
+    )
+    expect(
+      blocked.map((d) => [d.code, d.labels[0]!.span.line] as const).sort((a, b) => a[1] - b[1]),
+    ).toEqual(
+      Array.from({ length: 7 }, (_, index) => ['node-js(no-restricted-require)', index + 1]),
+    )
+
+    const allowed = test.lint(
+      [
+        "const fs = require('node:fs')",
+        "const pdfjs = require('pdfjs-dist')",
+        "const ajv = require('ajv/dist/2020')",
+        "const helper = require('../dist-utils/foo')",
+        'void fs; void pdfjs; void ajv; void helper',
+      ].join('\n'),
+      'packages/openapi-content-mapper/vscode/allowed.cjs',
+    )
+    expect(allowed).toEqual([])
+
+    expect(
+      test.lint(
+        "const entry = require('../dist/cli.cjs')\nvoid entry",
+        'packages/dev-proxy/bin/dev-proxy.cjs',
+      ),
+    ).toEqual([])
   } finally {
     test.close()
   }

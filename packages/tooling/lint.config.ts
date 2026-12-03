@@ -166,6 +166,37 @@ const defaultRestrictedImportPatterns: RestrictedImportPattern[] = [
   nodeModulesRestrictedImportPattern,
 ]
 
+const distRestrictedRequirePatterns = [
+  'dist',
+  'dist/**',
+  './dist',
+  './dist/**',
+  '../dist',
+  '../dist/**',
+  './**/dist',
+  './**/dist/**',
+  '../**/dist',
+  '../**/dist/**',
+]
+
+const nodeModulesRestrictedRequirePatterns = [
+  'node_modules',
+  'node_modules/**',
+  '**/node_modules',
+  '**/node_modules/**',
+]
+
+const defaultRestrictedRequires = [
+  {
+    name: distRestrictedRequirePatterns,
+    message: distRestrictedImportPattern.message,
+  },
+  {
+    name: nodeModulesRestrictedRequirePatterns,
+    message: nodeModulesRestrictedImportPattern.message,
+  },
+]
+
 const cliRelativeRestrictedImports: RestrictedImportOptions = {
   patterns: [
     {
@@ -1059,6 +1090,7 @@ export const lintConfig = {
     'node/no-path-concat': 'error',
     'node/no-top-level-await': 'error',
     'node-js/no-deprecated-api': 'error',
+    'node-js/no-restricted-require': ['error', defaultRestrictedRequires],
     'node-js/prefer-global/buffer': ['error', 'never'],
     'node-js/process-exit-as-throw': 'error',
     'jsdoc/check-access': 'error',
@@ -1282,6 +1314,15 @@ export const lintConfig = {
             patterns: [nodeModulesRestrictedImportPattern],
           },
         ],
+        'node-js/no-restricted-require': [
+          'error',
+          [
+            {
+              name: nodeModulesRestrictedRequirePatterns,
+              message: nodeModulesRestrictedImportPattern.message,
+            },
+          ],
+        ],
         'vitest/no-import-node-test': 'off',
       },
     },
@@ -1289,6 +1330,7 @@ export const lintConfig = {
       files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
       rules: {
         'no-restricted-imports': 'off',
+        'node-js/no-restricted-require': 'off',
         'node/no-top-level-await': 'off',
       },
     },
