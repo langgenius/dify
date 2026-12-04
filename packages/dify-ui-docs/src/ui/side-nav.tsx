@@ -11,13 +11,20 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import * as React from 'react'
 import { insetFocusRingClassName } from './focus'
 
+const scrollFadeMargin = 24
+
 function revealCurrent(viewport: HTMLElement | null, selector: string) {
   const item = viewport?.querySelector<HTMLElement>(selector)
   if (!viewport || !item) return
   const top = item.offsetTop
   const bottom = top + item.offsetHeight
-  if (top >= viewport.scrollTop && bottom <= viewport.scrollTop + viewport.clientHeight) return
-  viewport.scrollTop = top - viewport.clientHeight / 3
+  const topEdge = viewport.scrollTop > 0 ? viewport.scrollTop + scrollFadeMargin : 0
+  const bottomEdge =
+    viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1
+      ? viewport.scrollTop + viewport.clientHeight - scrollFadeMargin
+      : viewport.scrollTop + viewport.clientHeight
+  if (top >= topEdge && bottom <= bottomEdge) return
+  viewport.scrollTop = Math.max(0, top - viewport.clientHeight / 3)
 }
 
 type SideNavProps = Omit<React.ComponentProps<'nav'>, 'aria-label'> & {
@@ -37,11 +44,13 @@ function SideNav({ className, children, ...props }: SideNavProps) {
       <ScrollArea className="h-full">
         <ScrollAreaViewport
           ref={viewportRef}
-          className="relative data-has-overflow-y:overscroll-y-contain"
+          className="docs-scroll-fade relative data-has-overflow-y:overscroll-y-contain"
         >
-          <ScrollAreaContent className="px-3 pb-8">{children}</ScrollAreaContent>
+          <ScrollAreaContent style={{ minWidth: 0 }} className="ps-3 pe-7 pt-6 pb-10">
+            {children}
+          </ScrollAreaContent>
         </ScrollAreaViewport>
-        <ScrollAreaScrollbar orientation="vertical">
+        <ScrollAreaScrollbar orientation="vertical" className="me-1 py-2">
           <ScrollAreaThumb />
         </ScrollAreaScrollbar>
       </ScrollArea>
@@ -68,7 +77,7 @@ function SideNavLabel({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       id={id}
       className={cn(
-        'docs-label px-3 pt-6 pb-1.5 text-text-tertiary group-first/section:pt-4',
+        'docs-label px-3 pt-6 pb-1.5 text-text-tertiary group-first/section:pt-0',
         className,
       )}
       {...props}

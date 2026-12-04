@@ -111,12 +111,12 @@ function Toc({ entries, className }: { entries: TocEntry[]; className?: string }
       <TocTitleIdContext value={titleId}>
         <nav aria-labelledby={titleId} className={cn('flex min-h-0 flex-col', className)}>
           <TocTitle>On this page</TocTitle>
-          <ScrollArea className="min-h-0">
+          <ScrollArea className="min-h-0 flex-1">
             <ScrollAreaViewport
               ref={viewportRef}
-              className="relative data-has-overflow-y:overscroll-y-contain"
+              className="docs-scroll-fade relative data-has-overflow-y:overscroll-y-contain"
             >
-              <ScrollAreaContent className="py-1">
+              <ScrollAreaContent style={{ minWidth: 0 }} className="pe-6 pt-1 pb-6">
                 <TocList>
                   {nestEntries(entries).map((node) => (
                     <TocItem key={node.id}>
@@ -137,7 +137,7 @@ function Toc({ entries, className }: { entries: TocEntry[]; className?: string }
                 </TocList>
               </ScrollAreaContent>
             </ScrollAreaViewport>
-            <ScrollAreaScrollbar orientation="vertical">
+            <ScrollAreaScrollbar orientation="vertical" className="py-1">
               <ScrollAreaThumb />
             </ScrollAreaScrollbar>
           </ScrollArea>
@@ -174,7 +174,7 @@ function TocLink({ id, nested = false, children }: TocLinkProps) {
       aria-current={active === id ? 'location' : undefined}
       onClick={() => lock(id)}
       className={cn(
-        'docs-small relative block rounded-xs py-1 ps-3 text-text-tertiary hover:text-text-primary active:text-text-primary',
+        'docs-small relative block rounded-xs py-1 ps-3 wrap-break-word text-text-tertiary hover:text-text-primary active:text-text-primary',
         'aria-[current=location]:font-medium aria-[current=location]:text-text-primary aria-[current=location]:before:absolute aria-[current=location]:before:inset-y-1 aria-[current=location]:before:w-0.5 aria-[current=location]:before:bg-state-accent-solid forced-colors:aria-[current=location]:before:border-s-2 forced-colors:aria-[current=location]:before:border-[Highlight]',
         nested
           ? 'aria-[current=location]:before:-start-[calc(0.75rem+1px)]'

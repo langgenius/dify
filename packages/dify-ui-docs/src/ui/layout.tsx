@@ -96,7 +96,7 @@ function SiteLogo() {
         window.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' })
       }}
       className={cn(
-        '-mx-1.5 flex min-h-8 items-center rounded-lg px-1.5 hover:bg-state-base-hover active:bg-state-base-active',
+        '-mx-1.5 inline-flex min-h-8 items-center rounded-lg px-1.5 hover:bg-state-base-hover active:bg-state-base-active',
         focusRingClassName,
       )}
     >
@@ -224,36 +224,38 @@ function SiteHeader() {
   return (
     <header
       data-site-header=""
-      className="fixed inset-x-0 top-0 z-1 flex h-14 items-center gap-2 border-b border-divider-subtle bg-background-default/90 px-4 backdrop-blur-sm lg:px-6"
+      className="fixed inset-x-0 top-0 z-1 h-(--docs-header-height) border-b border-divider-subtle bg-background-default/90 backdrop-blur-sm"
     >
-      <div className="lg:hidden">
-        <MobileNav />
+      <div className="mx-auto flex h-full w-full max-w-(--docs-shell-max-width) items-center gap-2 px-4 lg:px-6">
+        <div className="lg:hidden">
+          <MobileNav />
+        </div>
+        <div className="lg:w-[calc(var(--docs-sidebar-width)-1.5rem)]">
+          <SiteLogo />
+        </div>
+        <div className="flex-1" />
+        <div className="lg:hidden">
+          <SearchTrigger variant="icon" />
+        </div>
+        <div className="max-lg:hidden">
+          <SearchTrigger variant="field" />
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <a
+                href={githubTree}
+                aria-label="GitHub repository"
+                className={cn(iconButtonVariants({ size: 'lg' }), 'max-lg:hidden')}
+              />
+            }
+          >
+            <span aria-hidden="true" className="i-ri-github-fill size-5" />
+          </TooltipTrigger>
+          <TooltipContent>GitHub repository</TooltipContent>
+        </Tooltip>
+        <ThemeToggle />
       </div>
-      <div className="lg:w-[calc(16rem-1.5rem)]">
-        <SiteLogo />
-      </div>
-      <div className="flex-1" />
-      <div className="lg:hidden">
-        <SearchTrigger variant="icon" />
-      </div>
-      <div className="max-lg:hidden">
-        <SearchTrigger variant="field" />
-      </div>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <a
-              href={githubTree}
-              aria-label="GitHub repository"
-              className={cn(iconButtonVariants({ size: 'lg' }), 'max-lg:hidden')}
-            />
-          }
-        >
-          <span aria-hidden="true" className="i-ri-github-fill size-5" />
-        </TooltipTrigger>
-        <TooltipContent>GitHub repository</TooltipContent>
-      </Tooltip>
-      <ThemeToggle />
     </header>
   )
 }
@@ -287,13 +289,15 @@ function DocsShell({ children }: { children: React.ReactNode }) {
           Skip to content
         </a>
         <SiteHeader />
-        <SideNav
-          aria-label="Documentation"
-          className="fixed start-0 top-14 bottom-0 w-64 border-e border-divider-subtle max-lg:hidden"
-        >
-          <DocsNavigation />
-        </SideNav>
-        <div className="pt-14 lg:ps-64">{children}</div>
+        <div className="mx-auto w-full max-w-(--docs-shell-max-width) pt-(--docs-header-height) lg:grid lg:grid-cols-[var(--docs-sidebar-width)_minmax(0,1fr)]">
+          <SideNav
+            aria-label="Documentation"
+            className="sticky top-(--docs-header-height) h-[calc(100dvh-var(--docs-header-height))] self-start border-e border-divider-subtle max-lg:hidden"
+          >
+            <DocsNavigation />
+          </SideNav>
+          <div className="min-w-0">{children}</div>
+        </div>
         <SearchDialog />
       </CopyToastProvider>
     </TooltipProvider>
@@ -307,17 +311,20 @@ type DocsMainProps = {
 
 function DocsMain({ toc = [], children }: DocsMainProps) {
   return (
-    <div className="px-4 sm:px-8 lg:px-10 xl:grid xl:grid-cols-[minmax(0,38rem)_13.5rem] xl:justify-center xl:gap-12 xl:px-12">
+    <div className="px-4 sm:px-8 lg:px-10 xl:grid xl:grid-cols-[minmax(0,1fr)_var(--docs-toc-width)] xl:gap-10 xl:ps-10 xl:pe-6">
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto max-w-[38rem] min-w-0 outline-hidden xl:mx-0"
+        className="mx-auto w-full max-w-(--docs-content-max-width) min-w-0 outline-hidden"
       >
         {children}
       </main>
       {toc.length >= 2 && (
         <div className="max-xl:hidden">
-          <Toc entries={toc} className="fixed top-14 bottom-0 w-54 pt-12 pb-6" />
+          <Toc
+            entries={toc}
+            className="sticky top-(--docs-header-height) h-[calc(100dvh-var(--docs-header-height))] pt-12 pb-6"
+          />
         </div>
       )}
     </div>

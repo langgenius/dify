@@ -290,7 +290,7 @@ function ApiPart({ part }: { part: ApiPartView }) {
   return (
     <div data-block="" className="flex flex-col gap-6">
       {(part.description.length > 0 || part.inherited) && (
-        <div className="flex max-w-[42rem] flex-col gap-2">
+        <div className="flex flex-col gap-2">
           <RichTextView value={part.description} />
           {part.inherited && (
             <p>
@@ -303,10 +303,10 @@ function ApiPart({ part }: { part: ApiPartView }) {
       )}
       <PropsTable part={part} />
       {part.props.length === 0 && !part.inherited && (
-        <p className="max-w-[42rem]">Accepts the props of the element it renders.</p>
+        <p>Accepts the props of the element it renders.</p>
       )}
       {part.combinations.length > 0 && (
-        <div className="flex max-w-[42rem] flex-col gap-2">
+        <div className="flex flex-col gap-2">
           <p>Valid prop combinations:</p>
           <ul className="list-disc ps-6">
             {part.combinations.map((combination) => (

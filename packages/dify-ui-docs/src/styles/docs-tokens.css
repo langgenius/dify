@@ -6,6 +6,11 @@
 }
 
 :root {
+  --docs-header-height: 3.5rem;
+  --docs-shell-max-width: 90rem;
+  --docs-sidebar-width: 16rem;
+  --docs-toc-width: 15rem;
+  --docs-content-max-width: 46rem;
   --docs-syntax-plain: var(--color-text-primary);
   --docs-syntax-punctuation: var(--color-text-secondary);
   --docs-syntax-comment: var(--color-text-tertiary);

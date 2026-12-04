@@ -67,10 +67,64 @@
   }
 }
 
+@property --docs-scroll-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --docs-scroll-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes docs-scroll-fade-reveal-start {
+  to {
+    --docs-scroll-fade-start: var(--docs-scroll-fade-size);
+  }
+}
+
+@keyframes docs-scroll-fade-hide-end {
+  from {
+    --docs-scroll-fade-end: var(--docs-scroll-fade-size);
+  }
+}
+
+@utility docs-scroll-fade {
+  --docs-scroll-fade-size: 1.5rem;
+  scroll-padding-block: var(--docs-scroll-fade-size);
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to bottom, black, transparent) 0 0 / 100% var(--docs-scroll-fade-start)
+      no-repeat no-clip,
+    linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--docs-scroll-fade-end)
+      no-repeat no-clip;
+  animation:
+    docs-scroll-fade-reveal-start linear both,
+    docs-scroll-fade-hide-end linear both;
+  animation-timeline: scroll(self block);
+  animation-range:
+    0 var(--docs-scroll-fade-size),
+    calc(100% - var(--docs-scroll-fade-size)) 100%;
+
+  @supports not (animation-timeline: scroll()) {
+    animation: none;
+    --docs-scroll-fade-start: min(
+      var(--docs-scroll-fade-size),
+      var(--scroll-area-overflow-y-start, 0px)
+    );
+    --docs-scroll-fade-end: min(
+      var(--docs-scroll-fade-size),
+      var(--scroll-area-overflow-y-end, 0px)
+    );
+  }
+}
+
 @layer base {
   html {
     @apply bg-background-default;
-    scroll-padding-top: 4.5rem;
+    scroll-padding-top: calc(var(--docs-header-height) + 1rem);
     scrollbar-gutter: stable;
   }
 
