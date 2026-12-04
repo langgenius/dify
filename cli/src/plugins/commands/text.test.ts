@@ -145,6 +145,21 @@ it('a missing positional prints as itself and a non-scalar one as json', () => {
   )
 })
 
+it('an optional positional at the end is left out when the example skips it', () => {
+  const one = (required: string[]): Descriptor => ({
+    id: 'thing do',
+    usage: 'difyctl thing do <version> [flags]',
+    summary: 'Do a thing',
+    input: { type: 'object', properties: { version: { type: 'string' } }, required },
+    positional: ['version'],
+    examples: [],
+  })
+  expect(exampleLine(one([]), { title: 't', input: {} })).toBe('difyctl thing do')
+  expect(exampleLine(one(['version']), { title: 't', input: {} })).toBe(
+    'difyctl thing do <version>',
+  )
+})
+
 it('a tagless header carries no empty styled cell', () => {
   const color = colorScheme(true)
   const bare: Descriptor = {

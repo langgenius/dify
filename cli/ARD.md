@@ -9,7 +9,7 @@ Onboarding ref for `dify/cli/` contributors. Cover canonical patterns, layer con
 ```
 src/
   kernel/       plugin + Context primitives — no CLI knowledge
-  plugins/      argv global-flags env config session token catalog http ops output io commands — the 12 services, one folder each; index.ts is the plugin and the only file anything outside the folder imports
+  plugins/      argv global-flags env config session token catalog http ops output io upgrade-notice commands — the 13 services, one folder each; index.ts is the plugin and the only file anything outside the folder imports
     argv/       the invocation's tokens as a context input, plus the argv parser (parse.ts, framework shared by global-flags and commands)
     global-flags/ flags any command accepts (`--verbose`, `--json`), parsed off argv before the command is resolved
     catalog/    the cached catalog document: types, parseCatalog, op lookup
@@ -17,6 +17,7 @@ src/
     ops/        the catalog as a command tree (refetched on request); command.ts adapts one op to a Command, tree.ts builds their command tree
     output/     output mode per stream: text on a terminal, JSON in a pipe; `--json` or `DIFY_OUTPUT` forces one
     io/         the one way anything is printed
+    upgrade-notice/ the update notice: owns upgrade.yml, prints one stderr line after a command when a newer build is known, and starts a detached hidden `refresh release` at most once a day
     commands/   command pipeline plus the command framework (command.ts, cancel.ts, registry.ts) every command imports; help.ts shapes the help views, text.ts renders them for a terminal
   protocol/     pure catalog-shape logic: kinds, bind, pins, fold, shape (a JSON Schema as one of ten shapes), op-id (dotted id and its spaced words) — no I/O
   discovery/    pure id tree and ranked search over commands and ops — no I/O
@@ -26,6 +27,7 @@ src/
   store/        config/session/token file and keychain persistence
   sys/          the process edges — env, argv, exit, platform paths; io/ holds streams.ts, color.ts and view.ts (a JSON value paired with its text form, the mode picks one)
   skills/       the one embedded difyctl skill (or a local folder) and its installer
+  upgrade/      self-upgrade: the ReleaseSource port and runUpgrade (upgrade.ts), the GitHub releases source (github.ts), the binary swap (install.ts)
 ```
 
 ---
@@ -42,7 +44,7 @@ State stays with its owner. A plugin's `build()` closes over its own state (an i
 
 There is no event bus and no listener registration. Plugins that need to react to something call `ctx.get` on the plugin that has it; there is no subscribe/publish path to keep in sync.
 
-The one `commands` plugin (`src/plugins/commands/index.ts`) needs `BASE_PLUGINS` (`global-flags env config session token catalog http ops io`) and its `build()` returns `{ run }`. `runPipeline` takes the argv left over by `global-flags`, resolves the typed `Command` from the generated tree, parses those tokens against that command's Zod `input` schema, and calls `run(input, ctx)` — the pipeline never branches on which command it is.
+The one `commands` plugin (`src/plugins/commands/index.ts`) needs `BASE_PLUGINS` (`global-flags env config session token catalog http ops io upgrade-notice`) and its `build()` returns `{ run }`. `runPipeline` takes the argv left over by `global-flags`, resolves the typed `Command` from the generated tree, parses those tokens against that command's Zod `input` schema, and calls `run(input, ctx)` — the pipeline never branches on which command it is.
 
 A plugin's folder is private. Code outside it imports only the plugin's `index.ts` (`@/plugins/<name>`) and reaches the plugin's behaviour through `ctx.get(plugin)`; a helper two plugins share is exposed on a service, and a helper only commands use lives outside `src/plugins/`. The two exceptions are contracts rather than services: the command framework in `plugins/commands/` (`Command`, `Outcome`, `runSignal`, the tree types) and the argv parser in `plugins/argv/parse.ts`.
 
@@ -60,6 +62,14 @@ Tests substitute one plugin's service directly: `new Context([[plugin, mockServi
 2. Write `index.ts`: a default-exported class extending `Command<typeof INPUT>` with static `summary`, `effect` (`'read' | 'write' | 'destructive'`, default `'read'`), `input` (a Zod object), optional `positional` and `examples`, and an instance `run(input, ctx)` that returns the value to print — or an `Outcome` when the command needs a non-zero exit or has already written its own output.
 3. Run `pnpm tree:gen` to add the command to `src/commands/tree.generated.ts`.
 4. Run `pnpm tree:check` (also gated in CI) to confirm the generated tree matches the command folders.
+
+---
+
+## Upgrade
+
+`difyctl upgrade` is `runUpgrade(request, deps)` in `src/upgrade/upgrade.ts`: resolve a `Release` from a `ReleaseSource`, decide, stage the download beside the binary, check its sha256, start it once (`version`, with a throwaway config dir and no `DIFY_SERVER`/`DIFY_TOKEN`), then swap it in. Every step before the swap leaves the installed binary untouched, and a staged file that is not committed is always removed. `releaseSource()` in `src/upgrade/source.ts` is the only place that names `githubReleases`; another release registry is one new file returning a `ReleaseSource` and that one line. Release requests use `src/net/` directly, never the `http` plugin, so no Dify token reaches the release host.
+
+The update notice is the `upgrade-notice` plugin, run by one `ctx.defer` in `main.ts` so it runs after the command and its failures are swallowed. It returns before reading any file unless stderr is in text mode; the decision itself is the pure `decide(state, current, now)`. `upgrade.notice false` and a non-empty `DIFYCTL_NO_UPDATE_NOTIFIER` both turn it off. It never talks to the release host: it stamps the check time, then starts the hidden `difyctl refresh release` detached, and that run records the latest version through the plugin's `record`. `difyctl upgrade` itself, `--dry-run` included, never writes `upgrade.yml`. `src/upgrade/source.ts` `releaseSource()` is the one place that picks the release source, for both commands.
 
 ---
 
