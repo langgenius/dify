@@ -22,7 +22,7 @@ from domain.website_crawl.errors import (
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id, parse_provider
 
 _JOB_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,255}")
-_STORED_JOB_ID_FORBIDDEN_CHARACTERS = "/\\\x00"
+_PATH_UNSAFE_CHARACTERS = "/\\\x00"
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +118,11 @@ def resolve_stored_ref_without_instance(*, tenant_id: str, provider: str, job_id
     raise StoredWebsiteSourceError("Crawl job provider instance is not recorded; crawl the source again")
 
 
+def has_path_unsafe_characters(value: str) -> bool:
+    """Whether an identifier could escape the storage path segment it is written into."""
+    return any(char in value for char in _PATH_UNSAFE_CHARACTERS)
+
+
 @dataclass(frozen=True, slots=True)
 class StoredSourceIdentity:
     """The identity fields of a persisted website source, type-checked but not yet resolved."""
@@ -139,9 +144,10 @@ def parse_stored_source_identity(source_info: Mapping[str, object]) -> StoredSou
         raise StoredWebsiteSourceError("Website source provider is not recorded")
     if not isinstance(job_id, str):
         raise StoredWebsiteSourceError("Website source job ID is invalid")
-    if provider_instance_id is not None and not is_provider_instance_id(provider_instance_id):
+    if provider_instance_id is None:
+        return StoredSourceIdentity(provider=provider, job_id=job_id, provider_instance_id=None)
+    if not isinstance(provider_instance_id, str) or not is_provider_instance_id(provider_instance_id):
         raise StoredWebsiteSourceError("Website source provider instance is invalid")
-    assert provider_instance_id is None or isinstance(provider_instance_id, str)
     return StoredSourceIdentity(provider=provider, job_id=job_id, provider_instance_id=provider_instance_id)
 
 
@@ -183,6 +189,6 @@ class StoredWebsiteSource:
         except WebsiteCrawlDomainError:
             return None
         job_id = identity.job_id
-        if not job_id or any(char in job_id for char in _STORED_JOB_ID_FORBIDDEN_CHARACTERS):
+        if not job_id or has_path_unsafe_characters(job_id):
             return None
         return cls(provider=provider, job_id=job_id, provider_instance_id=identity.provider_instance_id)

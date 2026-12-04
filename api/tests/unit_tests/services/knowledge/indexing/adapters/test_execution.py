@@ -95,14 +95,12 @@ BackendFixture = tuple[
 
 
 @pytest.fixture
-def website_service() -> WebsiteJobService:
+def website_jobs() -> WebsiteJobService:
     return create_autospec(WebsiteJobService, instance=True, spec_set=True)
 
 
 @pytest.fixture
-def backend(
-    sqlite_session_factory: sessionmaker[Session], website_service: WebsiteJobService
-) -> Iterator[BackendFixture]:
+def backend(sqlite_session_factory: sessionmaker[Session], website_jobs: WebsiteJobService) -> Iterator[BackendFixture]:
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [_dataset("dataset-1", "workspace-1"), _document("document-1", status=IndexingStatus.SPLITTING)]
@@ -117,7 +115,7 @@ def backend(
         segments=segments,
         sources=sources,
         files=MagicMock(),
-        website=website_service,
+        website=website_jobs,
     )
     ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
     document = documents.get_indexing_document(ref)
@@ -292,7 +290,7 @@ def test_keyword_io_releases_transactions_and_commits_before_unlocking(
 )
 def test_extract_attaches_document_metadata_and_forwards_source_context(
     backend: BackendFixture,
-    website_service: WebsiteJobService,
+    website_jobs: WebsiteJobService,
     mode: str,
     expected_is_automatic: bool,
 ) -> None:
@@ -305,7 +303,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
         assert is_automatic is expected_is_automatic
         assert kwargs["capture_source_version"] is True
         assert kwargs["image_writer"] is None
-        assert kwargs["website_pages"] is website_service
+        assert kwargs["website_pages"] is website_jobs
         return ExtractionResult(documents=[text])
 
     with patch(f"{MODULE}.ExtractProcessor.extract", side_effect=extract):
@@ -318,7 +316,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
 def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit(
     backend: BackendFixture,
     sqlite_session_factory: sessionmaker[Session],
-    website_service: WebsiteJobService,
+    website_jobs: WebsiteJobService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -329,7 +327,7 @@ def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit
         segments=segments,
         sources=sources,
         files=files,
-        website=website_service,
+        website=website_jobs,
     )
     artifacts: list[CreatedUploadArtifact] = []
 
@@ -379,7 +377,7 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
     backend: BackendFixture,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    website_service: WebsiteJobService,
+    website_jobs: WebsiteJobService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -393,7 +391,7 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
         segments=segments,
         sources=sources,
         files=files,
-        website=website_service,
+        website=website_jobs,
     )
     artifacts: list[CreatedUploadArtifact] = []
 

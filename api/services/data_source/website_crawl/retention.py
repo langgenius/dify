@@ -3,7 +3,7 @@
 import datetime
 import logging
 
-from domain.website_crawl.job_ref import WebsiteJobRef
+from domain.website_crawl.job_ref import StoredWebsiteSource, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.website_crawl.contracts import WebsiteCrawlJobStore, WebsiteSourceReferenceQuery
 
@@ -91,29 +91,33 @@ class WebsiteCrawlRetentionService:
         Storage failures propagate, so the document references survive for a later retry.
         """
         candidates = {
-            source
+            ref
             for source in self._references.list_website_source_refs(tenant_id, dataset_id=dataset_id)
-            if source.provider_instance_id is not None
+            if (ref := _recorded_ref(tenant_id, source)) is not None
         }
         if not candidates:
             return
         for other in self._references.list_website_source_refs(tenant_id, excluding_dataset_id=dataset_id):
-            if other.provider_instance_id is None:
+            other_ref = _recorded_ref(tenant_id, other)
+            if other_ref is None:
                 candidates = {
                     candidate
                     for candidate in candidates
                     if candidate.provider is not other.provider or candidate.job_id != other.job_id
                 }
             else:
-                candidates.discard(other)
-        ordered = sorted(candidates, key=lambda source: (source.provider, source.job_id, source.provider_instance_id))
-        for source in ordered:
-            assert source.provider_instance_id is not None
-            self._jobs.delete_job_records(
-                WebsiteJobRef(
-                    tenant_id=tenant_id,
-                    provider=source.provider,
-                    provider_instance_id=source.provider_instance_id,
-                    job_id=source.job_id,
-                )
-            )
+                candidates.discard(other_ref)
+        for ref in sorted(candidates, key=lambda ref: (ref.provider, ref.job_id, ref.provider_instance_id)):
+            self._jobs.delete_job_records(ref)
+
+
+def _recorded_ref(tenant_id: str, source: StoredWebsiteSource) -> WebsiteJobRef | None:
+    """Return the job a stored source identifies, or None when it recorded no provider instance."""
+    if source.provider_instance_id is None:
+        return None
+    return WebsiteJobRef(
+        tenant_id=tenant_id,
+        provider=source.provider,
+        provider_instance_id=source.provider_instance_id,
+        job_id=source.job_id,
+    )

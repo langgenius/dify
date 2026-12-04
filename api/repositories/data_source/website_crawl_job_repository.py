@@ -16,7 +16,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
+from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef, has_path_unsafe_characters
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlStorageError
@@ -310,7 +310,7 @@ def _instance_prefix(*, tenant_id: str, provider: WebsiteCrawlProvider, provider
 
 
 def _validate_owner_scope(*, tenant_id: str, provider_instance_id: str) -> None:
-    if not tenant_id or any(char in tenant_id for char in "/\\\x00"):
+    if not tenant_id or has_path_unsafe_characters(tenant_id):
         raise ValueError("Invalid tenant ID")
     if not is_provider_instance_id(provider_instance_id):
         raise ValueError("Invalid provider instance ID")
