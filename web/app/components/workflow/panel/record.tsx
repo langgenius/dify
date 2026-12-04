@@ -4,6 +4,7 @@ import { memo, useCallback } from 'react'
 import { editorAppIdAtom, editorResourceAtom } from '../editor-resource/state'
 import { useWorkflowUpdate } from '../hooks/use-workflow-update'
 import Run from '../run'
+import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
 import { useStore } from '../store'
 import { formatWorkflowRunIdentifier } from '../utils'
 
@@ -30,12 +31,14 @@ const Record = () => {
       <div className="flex items-center justify-between p-4 pb-0 system-xl-semibold text-text-primary">
         {`Test Run${formatWorkflowRunIdentifier(historyWorkflowData?.finished_at, historyWorkflowData?.status)}`}
       </div>
-      <Run
-        appId={appId}
-        runOwner={editorResource}
-        runId={historyWorkflowData?.id}
-        getResultCallback={handleResultCallback}
-      />
+      <AgentInputTruncationCanvasScope enabled={editorResource.kind === 'app'}>
+        <Run
+          appId={appId}
+          runOwner={editorResource}
+          runId={historyWorkflowData?.id}
+          getResultCallback={handleResultCallback}
+        />
+      </AgentInputTruncationCanvasScope>
     </div>
   )
 }

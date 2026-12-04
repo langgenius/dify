@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Parametre şemasını görüntülemek için tıklayın",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> {{original}} karakter içeriyor ve değişken başına {{limit}} karakter sınırını aşıyor. Ajan yalnızca ilk {{sent}} karakteri aldı.",
   "nodes.agent.installPlugin.cancel": "İptal",
   "nodes.agent.installPlugin.changelog": "Değişiklik günlüğü",
   "nodes.agent.installPlugin.desc": "Aşağıdaki entegrasyon yüklenmek üzere",
@@ -66,6 +67,7 @@
   "nodes.agent.task.learnMore": "Daha fazla bilgi edinin",
   "nodes.agent.task.mention": "Bahset",
   "nodes.agent.task.placeholder": "Bu ajanın ne yapması gerektiğini açıklayın...",
+  "nodes.agent.task.textVariableCharacterLimit": "Ajan, başvurulan her metin değişkeninin ilk {{limit}} karakterine kadarını alır.",
   "nodes.agent.task.tooltip": "Ajanın bu adımda yapması gerekenler.",
   "nodes.agent.toolbox": "Araç",
   "nodes.agent.unsupportedStrategy": "Desteklenmeyen strateji"

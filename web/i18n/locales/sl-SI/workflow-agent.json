@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Kliknite za prikaz sheme parametrov",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> vsebuje {{original}} znakov in presega omejitev {{limit}} znakov na spremenljivko. Agent je prejel samo prvih {{sent}} znakov.",
   "nodes.agent.installPlugin.cancel": "Prekliči",
   "nodes.agent.installPlugin.changelog": "Zapis sprememb",
   "nodes.agent.installPlugin.desc": "Namestitev naslednje integracije",
@@ -66,6 +67,7 @@
   "nodes.agent.task.learnMore": "Nauči se več",
   "nodes.agent.task.mention": "Omemba",
   "nodes.agent.task.placeholder": "Opišite, kaj naj ta agent počne…",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent prejme največ prvih {{limit}} znakov vsake sklicevane besedilne spremenljivke.",
   "nodes.agent.task.tooltip": "Kaj naj agent naredi v tem koraku.",
   "nodes.agent.toolbox": "delovna orodja",
   "nodes.agent.unsupportedStrategy": "Nepodprta strategija"

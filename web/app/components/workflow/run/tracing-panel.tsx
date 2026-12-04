@@ -5,10 +5,11 @@ import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
-import { use, useState } from 'react'
+import { use, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { BlockEnum } from '../types'
+import { AgentInputTruncationContext } from './agent-input-truncation-context'
 import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
 import TracingList from './tracing-list'
@@ -42,6 +43,15 @@ const TracingPanel: FC<TracingPanelProps> = ({
   workflowRun,
 }) => {
   const parentTracing = use(WorkflowToolTracingContext)
+  const resolveParentNodeTitle = use(AgentInputTruncationContext)
+  const resolveNodeTitle = useMemo(() => {
+    if (!resolveParentNodeTitle) return undefined
+    const titles = new Map<string, string>()
+    for (const { node_id, title } of list) {
+      if (title) titles.set(node_id, title)
+    }
+    return (nodeId: string) => titles.get(nodeId) ?? resolveParentNodeTitle(nodeId)
+  }, [list, resolveParentNodeTitle])
   const currentWorkflowRun = workflowRun ?? parentTracing?.workflowRun
   const [workflowTool, setWorkflowTool] = useState<NodeTracing | null>(null)
   const { t } = useTranslation(['workflow'])
@@ -111,7 +121,7 @@ const TracingPanel: FC<TracingPanelProps> = ({
           : null
       }
     >
-      {content}
+      <AgentInputTruncationContext value={resolveNodeTitle}>{content}</AgentInputTruncationContext>
     </WorkflowToolTracingContext>
   )
 }

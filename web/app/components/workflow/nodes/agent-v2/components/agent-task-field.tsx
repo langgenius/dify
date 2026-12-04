@@ -3,7 +3,7 @@ import type { AgentOutputTypeOptionValue } from '@/app/components/base/prompt-ed
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useBoolean } from 'ahooks'
@@ -89,6 +89,7 @@ export function AgentTaskField({
   value,
   readOnly,
   variant = 'native',
+  textVariableCharacterLimit,
   variableRules,
   onChange,
   outputs,
@@ -99,6 +100,7 @@ export function AgentTaskField({
   value: string
   readOnly?: boolean
   variant?: 'native' | 'external'
+  textVariableCharacterLimit?: number
   variableRules?: AgentTaskVariableRules
   onChange: (value: string) => void
   outputs: DeclaredOutputConfig[]
@@ -106,10 +108,11 @@ export function AgentTaskField({
   onEditOutput?: (name: string, outputType: AgentOutputTypeOptionValue) => void
 }) {
   const taskLabelId = useId()
+  const descriptionId = useId()
   const warningId = useId()
   const external = variant === 'external'
 
-  const { t } = useTranslation(['workflow', 'workflowAgent'])
+  const { t, i18n } = useTranslation(['workflow', 'workflowAgent'])
   const docLink = useDocLink()
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
@@ -144,6 +147,13 @@ export function AgentTaskField({
         return message ? [{ selector, message }] : []
       })
     : []
+  const describedBy =
+    [
+      textVariableCharacterLimit == null ? undefined : descriptionId,
+      warnings.length ? warningId : undefined,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
 
   const workflowNodesMap = availableNodesWithParent.reduce<WorkflowNodesMap>((acc, node) => {
     acc[node.id] = {
@@ -195,6 +205,14 @@ export function AgentTaskField({
           </InfotipContent>
         </Infotip>
       </div>
+      {textVariableCharacterLimit != null && (
+        <FieldDescription id={descriptionId} className="wrap-break-word">
+          {t(($) => $[`${i18nPrefix}.task.textVariableCharacterLimit`], {
+            ns: 'workflowAgent',
+            limit: new Intl.NumberFormat(i18n.language).format(textVariableCharacterLimit),
+          })}
+        </FieldDescription>
+      )}
       <div
         className={cn(
           'p-0.5',
@@ -221,7 +239,7 @@ export function AgentTaskField({
         >
           <PromptEditor
             aria-labelledby={taskLabelId}
-            aria-describedby={warnings.length ? warningId : undefined}
+            aria-describedby={describedBy}
             aria-invalid={warnings.length > 0 || undefined}
             wrapperClassName="flex h-full flex-col"
             value={value}

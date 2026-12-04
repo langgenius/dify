@@ -28,6 +28,7 @@ import {
   isSystemVar,
   toNodeOutputVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
 import DocumentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
@@ -436,16 +437,15 @@ const useOneStepRun = <T>({
 
   const { handleNodeDataUpdate }: { handleNodeDataUpdate: (data: any) => void } =
     useNodeDataUpdate()
+  const isNativeAgent = isAgentV2NodeData(data)
   const setRunResult = useCallback(
     async (data: NodeTracing | null) => {
       if (isPausedRef.current) return
-      if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded) {
-        doSetRunResult(data)
-        return
-      }
-      await refreshInspectVars(data)
+      const showResult = isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded
+      if (isNativeAgent || showResult) doSetRunResult(data)
+      if (isNativeAgent || !showResult) await refreshInspectVars(data)
     },
-    [isRunAfterSingleRun, runningStatus, refreshInspectVars],
+    [isNativeAgent, isRunAfterSingleRun, runningStatus, refreshInspectVars],
   )
   const externalRun = useExternalAgentSingleRun({
     resource,
@@ -823,6 +823,7 @@ const useOneStepRun = <T>({
 
   const handleRun = async (submitData: Record<string, any>) => {
     if (externalRun) return externalRun.run(submitData)
+    if (isNativeAgent) doSetRunResult(null)
     if (isWebhookTriggerNode) cancelWebhookSingleRun()
     if (isPluginTriggerNode) cancelPluginSingleRun()
 

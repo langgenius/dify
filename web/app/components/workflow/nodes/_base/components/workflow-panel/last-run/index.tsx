@@ -22,6 +22,7 @@ type Props = Readonly<{
   nodeId: string
   pendingExternalExecutionId?: string
   canSingleRun: boolean
+  isNativeAgent?: boolean
   isRunAfterSingleRun: boolean
   updateNodeRunningStatus: (status: NodeRunningStatus) => void
   nodeInfo?: NodeTracing
@@ -37,6 +38,7 @@ const LastRun: FC<Props> = ({
   nodeId,
   pendingExternalExecutionId,
   canSingleRun,
+  isNativeAgent,
   isRunAfterSingleRun,
   updateNodeRunningStatus,
   nodeInfo: _nodeInfo,
@@ -90,8 +92,21 @@ const LastRun: FC<Props> = ({
       ? !hasAuthoritativeLastRun && activeStatuses.includes(oneStepRunRunningStatus!)
       : isFetching && !hasExternalLastRun)
 
-  const noLastRun = lastRunResult === null && !expectedExecutionId
+  // The run response is available before the history store catches up.
+  const nativeAgentResult =
+    isNativeAgent && isRunAfterSingleRun && singleRunResult?.node_id === nodeId
+      ? singleRunResult
+      : undefined
+  const hasNewerSavedResult =
+    nativeAgentResult &&
+    lastRunResult &&
+    lastRunResult.id !== nativeAgentResult.id &&
+    lastRunResult.created_at != null &&
+    lastRunResult.created_at > nativeAgentResult.created_at
+  const currentNativeResult = hasNewerSavedResult ? undefined : nativeAgentResult
+  const noLastRun = lastRunResult === null && !expectedExecutionId && !currentNativeResult
   const runResult =
+    currentNativeResult ||
     (canRunLastRun ? lastRunResult : singleRunResult) ||
     lastRunResult ||
     (expectedExecutionId ? singleRunResult : undefined) ||

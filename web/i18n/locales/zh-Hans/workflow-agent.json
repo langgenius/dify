@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "点击查看参数 schema",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> 共 {{original}} 个字符，超过单个变量 {{limit}} 个字符的上限。Agent 仅收到前 {{sent}} 个字符。",
   "nodes.agent.installPlugin.cancel": "取消",
   "nodes.agent.installPlugin.changelog": "更新日志",
   "nodes.agent.installPlugin.desc": "即将安装以下集成",
@@ -68,6 +69,7 @@
   "nodes.agent.task.learnMore": "了解更多",
   "nodes.agent.task.mention": "提及",
   "nodes.agent.task.placeholder": "描述这个 Agent 要完成的任务...",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent 最多读取每个引用文本变量的前 {{limit}} 个字符。",
   "nodes.agent.task.tooltip": "Agent 在该步骤要完成的任务。",
   "nodes.agent.toolbox": "工具箱",
   "nodes.agent.unsupportedStrategy": "不支持的策略"

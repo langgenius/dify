@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Klik untuk melihat skema parameter",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> berisi {{original}} karakter dan melebihi batas {{limit}} karakter per variabel. Agen hanya menerima {{sent}} karakter pertama.",
   "nodes.agent.installPlugin.cancel": "Membatalkan",
   "nodes.agent.installPlugin.changelog": "Log perubahan",
   "nodes.agent.installPlugin.desc": "Akan menginstal integrasi berikut",
@@ -66,6 +67,7 @@
   "nodes.agent.task.learnMore": "Pelajari lebih lanjut",
   "nodes.agent.task.mention": "Sebut",
   "nodes.agent.task.placeholder": "Jelaskan apa yang harus dilakukan agen ini...",
+  "nodes.agent.task.textVariableCharacterLimit": "Agen menerima paling banyak {{limit}} karakter pertama dari setiap variabel teks yang dirujuk.",
   "nodes.agent.task.tooltip": "Tugas yang harus dilakukan agen pada langkah ini.",
   "nodes.agent.toolbox": "Toolbox",
   "nodes.agent.unsupportedStrategy": "Strategi yang tidak didukung"

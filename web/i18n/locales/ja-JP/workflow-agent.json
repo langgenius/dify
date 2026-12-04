@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "パラメータースキーマを見るにはクリックしてください",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> は全{{original}}文字で、変数ごとの上限（{{limit}}文字）を超えています。Agent に渡されたのは先頭の{{sent}}文字のみです。",
   "nodes.agent.installPlugin.cancel": "キャンセル",
   "nodes.agent.installPlugin.changelog": "変更ログ",
   "nodes.agent.installPlugin.desc": "次の連携をインストールしようとしています",
@@ -68,6 +69,7 @@
   "nodes.agent.task.learnMore": "詳細を見る",
   "nodes.agent.task.mention": "メンション",
   "nodes.agent.task.placeholder": "この Agent が行うべきことを記述してください...",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent に渡されるのは、参照するテキスト変数ごとに先頭から最大{{limit}}文字です。",
   "nodes.agent.task.tooltip": "このステップで Agent が行うべきこと。",
   "nodes.agent.toolbox": "ツールボックス",
   "nodes.agent.unsupportedStrategy": "サポートされていない戦略"

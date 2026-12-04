@@ -64,9 +64,9 @@ export type NodeTracing = {
   error?: string
   elapsed_time: number
   execution_metadata?: {
-    total_tokens: number
-    total_price: number
-    currency: string
+    total_tokens?: number
+    total_price?: number
+    currency?: string
     iteration_id?: string
     iteration_index?: number
     loop_id?: string
@@ -79,7 +79,7 @@ export type NodeTracing = {
     iteration_duration_map?: IterationDurationMap
     loop_duration_map?: LoopDurationMap
     error_strategy?: ErrorHandleTypeEnum
-    agent_log?: AgentLogItem[]
+    agent_log?: AgentLogItem[] | Record<string, unknown>
     tool_info?: {
       agent_strategy?: string
       icon?: string

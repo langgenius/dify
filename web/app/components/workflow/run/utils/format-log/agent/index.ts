@@ -125,12 +125,9 @@ const format = (list: NodeTracing[]): NodeTracing[] => {
   const result: NodeTracing[] = list.map((item) => {
     let treeList: AgentLogItemWithChildren[] = []
     let removedCircleTree: AgentLogItemWithChildren[] = []
-    if (
-      supportedAgentLogNodes.includes(item.node_type) &&
-      item.execution_metadata?.agent_log &&
-      item.execution_metadata?.agent_log.length > 0
-    )
-      treeList = listToTree(item.execution_metadata.agent_log)
+    const agentLog = item.execution_metadata?.agent_log
+    if (supportedAgentLogNodes.includes(item.node_type) && Array.isArray(agentLog))
+      treeList = listToTree(agentLog)
     // console.log(JSON.stringify(treeList))
     removedCircleTree = treeList.length > 0 ? treeList.map((t) => removeCircleLogItem(t)) : []
     item.agentLog = removedCircleTree

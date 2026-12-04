@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Nhấp để xem sơ đồ tham số",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> có {{original}} ký tự, vượt quá giới hạn {{limit}} ký tự cho mỗi biến. Tác nhân chỉ nhận được {{sent}} ký tự đầu tiên.",
   "nodes.agent.installPlugin.cancel": "Hủy",
   "nodes.agent.installPlugin.changelog": "Nhật ký thay đổi",
   "nodes.agent.installPlugin.desc": "Sắp cài đặt tích hợp sau",
@@ -66,6 +67,7 @@
   "nodes.agent.task.learnMore": "Tìm hiểu thêm",
   "nodes.agent.task.mention": "Đề cập",
   "nodes.agent.task.placeholder": "Mô tả tác nhân này nên làm gì...",
+  "nodes.agent.task.textVariableCharacterLimit": "Tác nhân nhận tối đa {{limit}} ký tự đầu tiên của mỗi biến văn bản được tham chiếu.",
   "nodes.agent.task.tooltip": "Nhiệm vụ Agent cần thực hiện ở bước này.",
   "nodes.agent.toolbox": "hộp công cụ",
   "nodes.agent.unsupportedStrategy": "Chiến lược không được hỗ trợ"
