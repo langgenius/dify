@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from fields.base import ResponseModel, SessionResponseSource
 from fields.end_user_fields import SimpleEndUser
 from fields.member_fields import SimpleAccount
-from libs.file_url_refresh import refresh_file_urls
+from libs.file_url_refresh import FileUrlPayloadValue, refresh_file_urls
 from libs.helper import to_timestamp
 
 
@@ -136,7 +136,7 @@ class WorkflowRunDetailResponse(ResponseModel):
 
     @field_validator("inputs", "outputs", mode="before")
     @classmethod
-    def _refresh_file_urls(cls, value: Any) -> Any:
+    def _refresh_file_urls(cls, value: FileUrlPayloadValue) -> FileUrlPayloadValue:
         # Persisted payloads embed signed preview URLs that expire; re-sign them
         # so log/trace views render files from older runs.
         return refresh_file_urls(value)
@@ -181,7 +181,7 @@ class WorkflowRunNodeExecutionResponse(ResponseModel):
 
     @field_validator("inputs", "process_data", "outputs", mode="before")
     @classmethod
-    def _refresh_file_urls(cls, value: Any) -> Any:
+    def _refresh_file_urls(cls, value: FileUrlPayloadValue) -> FileUrlPayloadValue:
         # Persisted payloads embed signed preview URLs that expire; re-sign them
         # so log/trace views render files from older runs.
         return refresh_file_urls(value)
