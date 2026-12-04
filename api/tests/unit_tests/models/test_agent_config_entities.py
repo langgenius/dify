@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from pydantic import ValidationError
 
@@ -26,6 +28,29 @@ def _dify_tool_config(**overrides: object) -> dict[str, object]:
         "credential_type": "unauthorized",
         **overrides,
     }
+
+
+def test_legacy_soul_defaults_to_no_delegation_and_round_trips_temporary_creation() -> None:
+    legacy = AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Existing prompt"}})
+    assert legacy.call_agents == []
+    assert legacy.allow_temporary_agents is False
+
+    configured = legacy.model_copy(update={"allow_temporary_agents": True})
+    assert AgentSoulConfig.model_validate_json(configured.model_dump_json()) == configured
+
+
+def test_call_agent_candidate_ids_are_unique_after_uuid_normalization() -> None:
+    candidate_id = str(uuid4())
+
+    with pytest.raises(ValidationError, match="distinct Agent IDs"):
+        AgentSoulConfig.model_validate(
+            {
+                "call_agents": [
+                    {"agent_id": candidate_id, "kind": "dify"},
+                    {"agent_id": candidate_id.upper(), "kind": "dify"},
+                ]
+            }
+        )
 
 
 @pytest.mark.parametrize("quota", [{}, {"max_calls_per_run": None}])

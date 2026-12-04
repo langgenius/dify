@@ -814,6 +814,7 @@ class DifyNodeFactory(NodeFactory):
             from core.workflow.nodes.agent_v2.output_file_rebacker import reback_tool_file_output
             from core.workflow.nodes.agent_v2.output_type_checker import PerOutputTypeChecker
             from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
+            from extensions.ext_application_services import application_agent_call_launch
 
             return {
                 "root_runtime_state": self._root_runtime_state,
@@ -821,6 +822,7 @@ class DifyNodeFactory(NodeFactory):
                 "binding_resolver": WorkflowAgentBindingResolver(),
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),
+                    call_launch=application_agent_call_launch(),
                 ),
                 "agent_backend_client": create_agent_backend_run_client(
                     base_url=dify_config.AGENT_BACKEND_BASE_URL,

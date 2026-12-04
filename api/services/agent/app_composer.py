@@ -64,9 +64,16 @@ class AgentAppComposer:
         return self._store.get_composer(tenant_id=context.active_workspace_id, agent_id=agent_id)
 
     def save(self, context: RequestContext, agent_id: str, payload: ComposerSavePayload) -> AgentComposerSaveResult:
-        """Validate the requested normal-draft save before writing the shared draft."""
+        """Save a full draft or incrementally add a candidate in the admitted scope.
+
+        The caller has current edit access. Full saves authorize supplied
+        knowledge and use the expected revision; Add requests mutate only the
+        candidate list. Conflicts and invalid Add requests preserve draft state.
+        """
         if payload.variant != ComposerVariant.AGENT_APP:
             raise ValueError("Agent composer endpoint only accepts agent_app variant")
+        if payload.save_strategy == ComposerSaveStrategy.ADD_CALL_AGENT:
+            return self._add_call_agent(context, agent_id, payload)
         if payload.save_strategy != ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION:
             raise InvalidComposerConfigError(
                 "Agent composer only saves the normal draft. Use the publish endpoint to create a version."
@@ -79,7 +86,46 @@ class AgentAppComposer:
         self._authorize_knowledge(tenant_id=context.active_workspace_id, account_id=context.account_id, soul=soul)
         validation = composer_validation_findings(payload)
         state = self._store.save_composer(
-            tenant_id=context.active_workspace_id, agent_id=agent_id, account_id=context.account_id, soul=soul
+            tenant_id=context.active_workspace_id,
+            agent_id=agent_id,
+            account_id=context.account_id,
+            soul=soul,
+            expected_config_revision=payload.expected_config_revision,
+        )
+        return AgentComposerSaveResult(state, validation)
+
+    def _add_call_agent(
+        self, context: RequestContext, agent_id: str, payload: ComposerSavePayload
+    ) -> AgentComposerSaveResult:
+        """Add one explicit target without accepting or writing a full Soul.
+
+        The admitted payload identifies an operation and its read revision.
+        Persistence validates or replays it under the Agent lock. The response
+        always reflects the latest committed draft, including after a removal.
+        """
+        if (
+            payload.candidate_agent_id is None
+            or not payload.idempotency_key
+            or payload.expected_config_revision is None
+        ):
+            raise InvalidComposerConfigError(
+                "Adding a Call agent requires a target, operation key, and config revision."
+            )
+        state = self._store.add_call_agent(
+            tenant_id=context.active_workspace_id,
+            agent_id=agent_id,
+            account_id=context.account_id,
+            candidate_agent_id=str(payload.candidate_agent_id),
+            operation_key=payload.idempotency_key,
+            expected_revision=payload.expected_config_revision,
+            candidate_kind=payload.candidate_kind,
+        )
+        validation = composer_validation_findings(
+            ComposerSavePayload(
+                variant=ComposerVariant.AGENT_APP,
+                save_strategy=ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,
+                agent_soul=AgentSoulConfig.model_validate(state.agent_soul),
+            )
         )
         return AgentComposerSaveResult(state, validation)
 
@@ -103,7 +149,12 @@ class AgentAppComposer:
                 )
 
     def publish(self, context: RequestContext, agent_id: str, version_note: str | None) -> AgentPublication:
-        """Validate and authorize a detached draft before attempting to publish it atomically."""
+        """Validate and authorize a detached draft before attempting to publish it atomically.
+
+        Persistence rechecks the exact source and direct Call references under
+        the publication lock. Rejected or incomplete delegation checks preserve
+        both the editable draft and all existing published versions.
+        """
         tenant_id = context.active_workspace_id
         source = self._store.prepare_publication(tenant_id=tenant_id, agent_id=agent_id)
         soul = AgentSoulConfig.model_validate(source.soul)

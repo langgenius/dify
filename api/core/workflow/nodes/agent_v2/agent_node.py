@@ -425,81 +425,95 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             )
 
             try:
-                create_response = self._agent_backend_client.create_run(runtime_request.request)
-            except AgentBackendError as error:
-                yield self._failure_event(
+                try:
+                    create_response = self._agent_backend_client.create_run(runtime_request.request)
+                except AgentBackendError as error:
+                    if runtime_request.delegation is not None:
+                        runtime_request.delegation.close()
+                    yield self._failure_event(
+                        inputs=inputs,
+                        process_data=process_data,
+                        metadata=metadata,
+                        error=str(error),
+                        error_type=self._agent_backend_error_type(error),
+                    )
+                    return
+
+                metadata["agent_backend"] = {
+                    **dict(metadata.get("agent_backend") or {}),
+                    "run_id": create_response.run_id,
+                    "status": create_response.status,
+                }
+
+                terminal_event, exhausted = yield from self._consume_event_stream(
+                    create_response.run_id,
                     inputs=inputs,
                     process_data=process_data,
                     metadata=metadata,
-                    error=str(error),
-                    error_type=self._agent_backend_error_type(error),
+                    stream_text=not custom_outputs
+                    and not node_job.output_routes.enabled
+                    and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
+                    evaluation_trace_collector=evaluation_trace_collector,
+                    tool_labels=runtime_request.tool_labels,
                 )
-                return
+                if metadata.get("knowledge_fs_sources"):
+                    yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
+                # None means no post-exit snapshot was produced; leave the previously stored session snapshot untouched.
+                if (
+                    isinstance(
+                        terminal_event, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent
+                    )
+                    and terminal_event.session_snapshot is not None
+                ):
+                    self._save_session_snapshot(
+                        session_scope=session_scope,
+                        binding_id=stored_session.binding_id,
+                        snapshot=terminal_event.session_snapshot,
+                        metadata=metadata,
+                    )
+                if runtime_request.delegation is not None and not isinstance(
+                    terminal_event, AgentBackendRunSucceededInternalEvent
+                ):
+                    runtime_request.delegation.close()
+                if exhausted is not None:
+                    # Streaming error / unexpected end — surface immediately without
+                    # retrying because the failure is transport-level.
+                    yield exhausted
+                    return
+                if terminal_event is None:
+                    yield StreamCompletedEvent(
+                        node_run_result=self._output_adapter.build_stream_exhausted_result(
+                            inputs=inputs,
+                            process_data=process_data,
+                            metadata=metadata,
+                        )
+                    )
+                    return
 
-            metadata["agent_backend"] = {
-                **dict(metadata.get("agent_backend") or {}),
-                "run_id": create_response.run_id,
-                "status": create_response.status,
-            }
+                # A failed attempt does not retire the product-owned Binding. The
+                # Workflow Run terminal lifecycle event owns that transition.
+                if not isinstance(terminal_event, AgentBackendRunSucceededInternalEvent):
+                    yield StreamCompletedEvent(
+                        node_run_result=self._output_adapter.build_failure_result(
+                            event=terminal_event,
+                            inputs=inputs,
+                            process_data=process_data,
+                            metadata=metadata,
+                        )
+                    )
+                    return
 
-            terminal_event, exhausted = yield from self._consume_event_stream(
-                create_response.run_id,
-                inputs=inputs,
-                process_data=process_data,
-                metadata=metadata,
-                stream_text=not custom_outputs
-                and not node_job.output_routes.enabled
-                and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
-                evaluation_trace_collector=evaluation_trace_collector,
-                tool_labels=runtime_request.tool_labels,
-            )
-            if metadata.get("knowledge_fs_sources"):
-                yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
-            # None means no post-exit snapshot was produced; leave the previously stored session snapshot untouched.
-            if (
-                isinstance(terminal_event, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent)
-                and terminal_event.session_snapshot is not None
-            ):
-                self._save_session_snapshot(
+                persisted = self._save_session_snapshot(
                     session_scope=session_scope,
                     binding_id=stored_session.binding_id,
                     snapshot=terminal_event.session_snapshot,
                     metadata=metadata,
                 )
-            if exhausted is not None:
-                # Streaming error / unexpected end — surface immediately without
-                # retrying because the failure is transport-level.
-                yield exhausted
-                return
-            if terminal_event is None:
-                yield StreamCompletedEvent(
-                    node_run_result=self._output_adapter.build_stream_exhausted_result(
-                        inputs=inputs,
-                        process_data=process_data,
-                        metadata=metadata,
-                    )
-                )
-                return
-
-            # A failed attempt does not retire the product-owned Binding. The
-            # Workflow Run terminal lifecycle event owns that transition.
-            if not isinstance(terminal_event, AgentBackendRunSucceededInternalEvent):
-                yield StreamCompletedEvent(
-                    node_run_result=self._output_adapter.build_failure_result(
-                        event=terminal_event,
-                        inputs=inputs,
-                        process_data=process_data,
-                        metadata=metadata,
-                    )
-                )
-                return
-
-            self._save_session_snapshot(
-                session_scope=session_scope,
-                binding_id=stored_session.binding_id,
-                snapshot=terminal_event.session_snapshot,
-                metadata=metadata,
-            )
+                if persisted and runtime_request.delegation is not None:
+                    runtime_request.delegation.acknowledge(create_response.run_id, terminal_event.session_snapshot)
+            finally:
+                if runtime_request.delegation is not None:
+                    runtime_request.delegation.close()
 
             success_event = terminal_event
             if custom_outputs:
@@ -853,7 +867,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         binding_id: str,
         snapshot: SessionSnapshot | None,
         metadata: dict[str, Any],
-    ) -> None:
+    ) -> bool:
         try:
             self._session_store.save_active_snapshot(
                 scope=session_scope,
@@ -863,6 +877,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             agent_backend = dict(metadata.get("agent_backend") or {})
             agent_backend["session_snapshot_persisted"] = snapshot is not None
             metadata["agent_backend"] = agent_backend
+            return snapshot is not None
         except Exception:
             logger.warning(
                 "Failed to persist workflow Agent Binding session snapshot: "
@@ -878,6 +893,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             agent_backend["session_snapshot_persisted"] = False
             agent_backend["session_snapshot_persist_error"] = "workflow_agent_workspace_store_error"
             metadata["agent_backend"] = agent_backend
+            return False
 
     @staticmethod
     def _patch_event_with_defaults(

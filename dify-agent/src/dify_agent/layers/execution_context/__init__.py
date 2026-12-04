@@ -13,6 +13,7 @@ from dify_agent.layers.execution_context.configs import (
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
     DifyExecutionContextUserFrom,
+    TemporaryCallCapability,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "DifyExecutionContextInvokeFrom",
     "DifyExecutionContextLayerConfig",
     "DifyExecutionContextUserFrom",
+    "TemporaryCallCapability",
 ]

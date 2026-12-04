@@ -265,6 +265,44 @@ def test_guest_connection_cleanup_schedule_and_worker_queue(
 
 
 @pytest.mark.parametrize(
+    ("enabled", "fake", "backend_url", "expected"),
+    [
+        (True, False, "http://agent.test", True),
+        (False, False, "http://agent.test", False),
+        (True, True, "http://agent.test", False),
+        (True, False, None, False),
+    ],
+)
+def test_native_call_recovery_beat_requires_a_real_native_backend(
+    enabled: bool, fake: bool, backend_url: str | None, expected: bool
+) -> None:
+    """Schedule durable recovery in the existing queue only when the Native runtime can consume it."""
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            ENABLE_AGENT_CALL_RECOVERY_TASK=enabled,
+            AGENT_BACKEND_USE_FAKE=fake,
+            AGENT_BACKEND_BASE_URL=backend_url,
+            AGENT_CALL_RECOVERY_INTERVAL_SECONDS=20,
+        ),
+        init_app(DifyApp(__name__)) as app,
+    ):
+        schedule = app.conf.beat_schedule.get("native-agent-call-recovery")
+        assert schedule == (
+            {
+                "task": "tasks.native_agent_call_task.recover_native_agent_calls",
+                "schedule": timedelta(seconds=20),
+                "options": {"queue": "conversation", "expires": 40},
+            }
+            if expected
+            else None
+        )
+
+
+@pytest.mark.parametrize(
     ("enabled", "drain_while_disabled", "command_interval"),
     [
         pytest.param(False, False, None, id="disabled"),

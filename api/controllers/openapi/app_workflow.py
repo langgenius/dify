@@ -13,6 +13,10 @@ from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 from constants import HIDDEN_VALUE
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    call_agent_publication_http_error,
+)
 from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACPermission
@@ -72,6 +76,7 @@ from libs.external_api import error_responses
 from libs.helper import to_timestamp
 from models import App, AppMode
 from models.workflow import Workflow, WorkflowDataError, WorkflowRun
+from services.agent_call_publication import CallAgentPublicationError
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.evaluation import (
@@ -193,7 +198,7 @@ class AppRunNodeListApi(Resource):
 
 @openapi_ns.route("/apps/<string:app_id>:publish")
 class AppPublishApi(Resource):
-    @error_responses(PaidPlanRequiredError, ServiceApiDisabled)
+    @error_responses(PaidPlanRequiredError, ServiceApiDisabled, *CALL_AGENT_PUBLICATION_ERRORS)
     @endpoint(
         op="publish.console_app",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
@@ -219,6 +224,8 @@ class AppPublishApi(Resource):
                 marked_name=body.marked_name,
                 marked_comment=body.marked_comment,
             )
+        except CallAgentPublicationError as exc:
+            raise call_agent_publication_http_error(exc, ctx.request_context) from exc
         except WorkflowToolEndUserAuthError as exc:
             raise EndUserAuthInWorkflowTool(str(exc)) from exc
         except WorkflowTriggerEndUserAuthError as exc:

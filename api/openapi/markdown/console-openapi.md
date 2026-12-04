@@ -904,6 +904,64 @@ Stop a running Agent App chat message generation
 | 200 | Agent app composer saved | **application/json**: [AgentAppComposerResponse](#agentappcomposerresponse)<br> |
 | 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents
+**List targets for an owned Agent App configuration**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/references
+**Check the saved references independently of the candidate list**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/composer/call-agents/{kind}/{target_id}/card
+**Read an available candidate's Card and independent edit capability**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/composer/candidates
@@ -1651,10 +1709,11 @@ Get Agent App message details by ID
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Agent draft published | **application/json**: [AgentPublishResponse](#agentpublishresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentModelNotConfiguredError](#agentmodelnotconfigurederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentModelNotConfiguredError](#agentmodelnotconfigurederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/referencing-workflows
@@ -5560,6 +5619,23 @@ Sync draft workflow configuration
 | 409 | Conflict | **application/json**: [DraftWorkflowNotSyncError](#draftworkflownotsyncerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflows/draft/call-agent-checklist
+**Check the current draft without publishing it or modifying saved references**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent reference checklist | **application/json**: [CallAgentChecklistResponse](#callagentchecklistresponse)<br> |
+| 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /apps/{app_id}/workflows/draft/conversation-variables
 Get conversation variables for workflow
 
@@ -5878,9 +5954,70 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents
+**List targets for an owned Workflow Agent node**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
+| kind | query |  | No | string, <br>**Available values:** "dify", "external" |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Selectable Call Agents | **application/json**: [CallTargetListResponse](#calltargetlistresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references
+**Check the node's effective saved references exactly**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved Call Agent references | **application/json**: [CallTargetReferencesResponse](#calltargetreferencesresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/{kind}/{target_id}/card
+**Read a safe version Card for the node's admitted target**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| kind | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Call Agent Card | **application/json**: [CallTargetCardResponse](#calltargetcardresponse)<br> |
+| 404 | Not Found | **application/json**: [NotFoundError](#notfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -5972,9 +6109,10 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow agent composer saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
@@ -6449,8 +6587,10 @@ Get published workflow for an application
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[TriggerNodeLimitExceededError](#triggernodelimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/publish/evaluation
@@ -6473,8 +6613,10 @@ Publish the draft as a reusable evaluation workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Evaluation workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/published/runs/{run_id}/node-outputs
@@ -15520,9 +15662,10 @@ Returns an SSE event stream with loop progress and results.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Snippet agent composer saved | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates
@@ -15612,9 +15755,10 @@ Returns an SSE event stream with loop progress and results.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Snippet agent saved to roster | **application/json**: [WorkflowAgentComposerResponse](#workflowagentcomposerresponse)<br> |
-| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [AgentSoulLockedError](#agentsoullockederror)<br>[BadRequestError](#badrequesterror)<br>[InvalidComposerConfigError](#invalidcomposerconfigerror)<br>[PlaintextSecretNotAllowedError](#plaintextsecretnotallowederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AgentVersionNotFoundError](#agentversionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[AgentVersionConflictError](#agentversionconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/validate
@@ -15919,7 +16063,8 @@ Reset a draft workflow variable to its default value (snippet scope)
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workflow published successfully | **application/json**: [WorkflowPublishResponse](#workflowpublishresponse)<br> |
-| 400 | No draft workflow found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 400 | No draft workflow found | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /snippets/{snippet_id}/workflows/{workflow_id}
@@ -22381,9 +22526,12 @@ Response body for adding platform contacts.
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) |  | Yes |
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string |  | No |
 | draft | [AgentConfigDraftSummaryResponse](#agentconfigdraftsummaryresponse) |  | No |
 | hidden_app_backed | boolean |  | No |
+| invalid_call_agent_ids | [ string ] |  | No |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |
 | validation | [ComposerValidationFindingsResponse](#composervalidationfindingsresponse) |  | No |
 | variant | string |  | Yes |
@@ -22615,6 +22763,21 @@ The retained Build Sandbox is no longer available.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | AgentBuildSandboxNotFoundError |  | The retained Build Sandbox is no longer available. |  |
+
+#### AgentCallCandidateKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentCallCandidateKind | string |  |  |
+
+#### AgentCallCandidateRef
+
+A stable candidate reference inside one Agent configuration.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
 
 #### AgentCliToolAuthorizationStatus
 
@@ -24038,8 +24201,10 @@ Visibility and lifecycle scope of an Agent record.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| allow_temporary_agents | boolean |  | No |
 | app_features | [AgentSoulAppFeaturesConfig](#agentsoulappfeaturesconfig) |  | No |
 | app_variables | [ [AppVariableConfig](#appvariableconfig) ] |  | No |
+| call_agents | [ [AgentCallCandidateRef](#agentcallcandidateref) ] |  | No |
 | config_files | [ [AgentConfigFileRefConfig](#agentconfigfilerefconfig) ] |  | No |
 | config_note | string |  | No |
 | config_skills | [ [AgentConfigSkillRefConfig](#agentconfigskillrefconfig) ] |  | No |
@@ -26305,11 +26470,11 @@ Invalid email or password.
 
 #### BadRequestError
 
-annotation_ids are required if the parameter is provided.
+An Agent referenced by this configuration is unavailable. Fix the references before publishing.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BadRequestError |  | annotation_ids are required if the parameter is provided. |  |
+| BadRequestError |  | An Agent referenced by this configuration is unavailable. Fix the references before publishing. |  |
 
 #### BannerContentResponse
 
@@ -26578,6 +26743,104 @@ Button styles for user actions.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ButtonStyle | string | Button styles for user actions. |  |
+
+#### CallAgentChecklistResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| findings | [ [PublicationFindingResponse](#publicationfindingresponse) ] |  | Yes |
+| status | [PublicationCheckStatus](#publicationcheckstatus) |  | Yes |
+
+#### CallAgentFindingReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallAgentFindingReason | string |  |  |
+
+#### CallAgentFixKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallAgentFixKind | string |  |  |
+
+#### CallTargetCard
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| inputs | [ [CallTargetInputResponse](#calltargetinputresponse) ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
+| skills | [ [CallTargetSkillResponse](#calltargetskillresponse) ] |  | Yes |
+| version | string |  | No |
+| version_id | string |  | Yes |
+
+#### CallTargetCardResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_edit | boolean |  | Yes |
+| card | [CallTargetCard](#calltargetcard) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+
+#### CallTargetIdentity
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
+
+#### CallTargetInputResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| required | boolean |  | Yes |
+| type | string |  | Yes |
+
+#### CallTargetListItem
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | Yes |
+
+#### CallTargetListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_connect_external | boolean |  | Yes |
+| has_more | boolean |  | Yes |
+| items | [ [CallTargetListItem](#calltargetlistitem) ] |  | Yes |
+
+#### CallTargetReferenceStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | No |
+| state | [TargetState](#targetstate) |  | Yes |
+| target | [CallTargetIdentity](#calltargetidentity) |  | Yes |
+| version_id | string |  | No |
+
+#### CallTargetReferencesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [CallTargetReferenceStatus](#calltargetreferencestatus) ] |  | Yes |
+
+#### CallTargetSkillResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| examples | [ string ] |  | Yes |
+| id | string |  | Yes |
+| input_modes | [ string ] |  | Yes |
+| name | string |  | Yes |
+| output_modes | [ string ] |  | Yes |
 
 #### CannotOperateSelfError
 
@@ -27055,6 +27318,18 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | human_roster_available | boolean |  | No |
 
+#### ComposerCandidateReceipt
+
+Original outcome of one candidate addition, separate from current draft state.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| applied | boolean |  | Yes |
+| candidate_agent_id | string |  | Yes |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
+| config_revision | string |  | Yes |
+| idempotency_key | string |  | Yes |
+
 #### ComposerKnowledgePlaceholderResponse
 
 | Name | Type | Description | Required |
@@ -27068,8 +27343,11 @@ Rate limit exceeded for downloading compliance report.
 | ---- | ---- | ----------- | -------- |
 | agent_soul | [AgentSoulConfig](#agentsoulconfig) | For Agent draft saves and workflow node_job_only updates, omit config_files to preserve the latest server-managed files. An explicit list replaces the files, including an empty list to clear them. | No |
 | binding | [ComposerBindingPayload](#composerbindingpayload) |  | No |
+| candidate_agent_id | string |  | No |
+| candidate_kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
 | client_revision_id | string |  | No |
 | description | string |  | No |
+| expected_config_revision | string |  | No |
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | [AgentIconType](#agenticontype) |  | No |
@@ -33142,6 +33420,14 @@ The app is not available in this app library.
 | id | string (uuid) |  | No |
 | type | string, <br>**Default:** webapp |  | No |
 
+#### InternalServerError
+
+Unable to read Call Agent targets. Try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InternalServerError |  | Unable to read Call Agent targets. Try again. |  |
+
 #### InvalidAccountDeletionCodeError
 
 Invalid account deletion code.
@@ -38175,6 +38461,14 @@ Not Completion App
 | ---- | ---- | ----------- | -------- |
 | NotCompletionAppError |  | Not Completion App |  |
 
+#### NotFoundError
+
+Call Agent target not found.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| NotFoundError |  | Call Agent target not found. |  |
+
 #### NotOwnerError
 
 You are not the owner of the workspace.
@@ -40104,6 +40398,43 @@ Model class for provider with models response.
 | provider | string |  | Yes |
 | status | [CustomConfigurationStatus](#customconfigurationstatus) | Provider status. `active` when credentials are configured and valid. | Yes |
 | tenant_id | string |  | Yes |
+
+#### PublicationCheckStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PublicationCheckStatus | string |  |  |
+
+#### PublicationFindingResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| can_edit | boolean |  | Yes |
+| fix | [PublicationFixResponse](#publicationfixresponse) |  | Yes |
+| node_id | string |  | No |
+| node_title | string |  | No |
+| reason | [CallAgentFindingReason](#callagentfindingreason) |  | Yes |
+| reference | [PublicationReferenceResponse](#publicationreferenceresponse) |  | No |
+| source_agent_id | string |  | No |
+| source_agent_name | string |  | No |
+| source_snapshot_id | string |  | No |
+
+#### PublicationFixResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
+| kind | [CallAgentFixKind](#callagentfixkind) |  | Yes |
+| maintainer_id | string |  | No |
+| node_id | string |  | No |
+
+#### PublicationReferenceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | No |
+| name | string |  | No |
 
 #### PublishWorkflowPayload
 
@@ -42387,6 +42718,12 @@ Tag type
 | ---- | ---- | ----------- | -------- |
 | name | string | Tag name | Yes |
 
+#### TargetState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TargetState | string |  |  |
+
 #### TaskSummary
 
 | Name | Type | Description | Required |
@@ -44079,13 +44416,16 @@ How a workflow node is bound to an Agent.
 | app_id | string |  | No |
 | backing_app_id | string |  | No |
 | binding | [AgentComposerBindingResponse](#agentcomposerbindingresponse) |  | No |
+| candidate_operation | [ComposerCandidateReceipt](#composercandidatereceipt) |  | No |
 | chat_endpoint | string |  | No |
+| config_revision | string |  | No |
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | No |
 | debug_conversation_message_count | integer |  | No |
 | effective_declared_outputs | [ [DeclaredOutputConfig](#declaredoutputconfig) ] |  | No |
 | hidden_app_backed | boolean |  | No |
 | impact_summary | [AgentComposerImpactResponse](#agentcomposerimpactresponse) |  | No |
+| invalid_call_agent_ids | [ string ] |  | No |
 | node_id | string |  | No |
 | node_job | [WorkflowNodeJobConfig](#workflownodejobconfig) |  | Yes |
 | save_options | [ [ComposerSaveStrategy](#composersavestrategy) ] |  | Yes |

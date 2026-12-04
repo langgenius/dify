@@ -14,8 +14,7 @@ and therefore do not appear in this public schema.
 from typing import Annotated, ClassVar, Literal, TypeAlias
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 DifyExecutionContextAgentMode: TypeAlias = Literal[
     "workflow_run",
@@ -64,6 +63,16 @@ class ApplicationTracingContext(BaseModel):
         return value
 
 
+class TemporaryCallCapability(BaseModel):
+    """Private attempt authority, bound to the actual run before Stub token signing."""
+
+    call_id: UUID = Field(repr=False)
+    dispatch_token: UUID = Field(repr=False)
+    run_id: UUID | None = Field(default=None, repr=False)
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+
 class DifyExecutionContextLayerConfig(BaseModel):
     """Public config for Dify execution identity and daemon transport context."""
 
@@ -83,8 +92,21 @@ class DifyExecutionContextLayerConfig(BaseModel):
     invoke_from: DifyExecutionContextInvokeFrom
     trace_id: str | None = None
     tracing: ApplicationTracingContext | None = None
+    temporary_call: TemporaryCallCapability | None = Field(
+        default=None, repr=False, exclude_if=lambda value: value is None
+    )
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="forbid", arbitrary_types_allowed=True, hide_input_in_errors=True
+    )
+
+    @model_validator(mode="after")
+    def restrict_temporary_config_scope(self) -> "DifyExecutionContextLayerConfig":
+        if self.temporary_call is not None and (
+            self.agent_config_version_id is not None or self.agent_config_version_kind is not None
+        ):
+            raise ValueError("Temporary execution must not expose an Agent configuration version")
+        return self
 
 
 __all__ = [
@@ -92,6 +114,7 @@ __all__ = [
     "DifyExecutionContextAgentConfigVersionKind",
     "DifyExecutionContextAgentMode",
     "DifyExecutionContextInvokeFrom",
-    "DifyExecutionContextUserFrom",
     "DifyExecutionContextLayerConfig",
+    "DifyExecutionContextUserFrom",
+    "TemporaryCallCapability",
 ]

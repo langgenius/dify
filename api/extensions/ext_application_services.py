@@ -12,10 +12,15 @@ from typing import cast
 from uuid import uuid4
 
 import httpx
-from flask import Flask, current_app
+from flask import Flask, current_app, has_app_context
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_launch import AgentCallLaunchGateway
+from adapters.agent_call_material_access import RuntimeCallMaterialAccess
+from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from adapters.agent_call_runtime_access import RuntimeAgentCallAccess
+from adapters.agent_call_target_access import ConsoleAgentCallTargetAccess
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
@@ -60,6 +65,7 @@ from extensions.application_services.knowledge import (
     build_knowledge_services,
 )
 from extensions.application_services.moderation import build_moderation_service
+from extensions.application_services.native_agent_calls import build_native_agent_calls
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
@@ -82,6 +88,9 @@ from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -151,6 +160,11 @@ from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
+from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
+from services.agent_calls.native_execution import NativeAgentCallWorker
+from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
+from services.agent_calls.scheduling import DispatchLimits
+from services.agent_calls.service import AgentCallService
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
@@ -262,6 +276,7 @@ from services.plugin.node_invocation import PluginNodeInvocationService
 from services.plugin.tool_invocation import PluginToolInvocationService
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
+from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.recommended_app_catalog_gateway import (
     BuiltinRecommendedAppCatalogGateway,
     RecommendedAppCatalogRouter,
@@ -417,6 +432,12 @@ class ApplicationServices:
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposer
+    call_target_catalog: CallTargetCatalog
+    agent_calls: AgentCallService
+    agent_call_parents: AgentCallParentRuntime
+    agent_call_launch: AgentCallLaunchGateway
+    native_agent_calls: NativeAgentCallWorker | None
+    native_call_work: AgentCallRuntimeRegistration
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
@@ -736,6 +757,63 @@ def build_application_services(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
         queries=AppScopedEndUserQueryService(end_users=app_scoped_end_user_repository),
     )
+    call_target_store = SQLAlchemyAgentCallTargetStore(session_factory=database_client)
+    call_repository = SqlAlchemyAgentCallRepository(
+        session_factory=database_client,
+        dispatch_limits=lambda tenant_id: DispatchLimits(FeatureService.get_agent_call_concurrent_limit(tenant_id)),
+        call_timeout=timedelta(seconds=dify_config.AGENT_CALL_EXECUTION_TIMEOUT_SECONDS),
+        submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
+        retry_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+    )
+    call_access = RuntimeAgentCallAccess(
+        parents=call_repository,
+        apps=console_apps,
+        workspaces=workspace_repository,
+        end_users=app_scoped_end_user_repository,
+        webapp_access=webapp_access,
+        resources=rbac.queries,
+        rbac_enabled=dify_config.RBAC_ENABLED,
+        external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
+    )
+    call_targets = RuntimeTargetResolver(store=call_target_store, access=call_access)
+    call_policy = RuntimeAgentCallPolicy(
+        parents=call_repository,
+        access=call_access,
+        targets=call_targets,
+        materials=RuntimeCallMaterialAccess(session_factory=database_client),
+    )
+    from tasks.native_agent_call_task import enqueue_native_call
+
+    native_backend = None if dify_config.AGENT_BACKEND_USE_FAKE else dify_config.AGENT_BACKEND_BASE_URL
+    agent_calls = AgentCallService(
+        call_repository,
+        call_policy,
+        on_admitted=enqueue_native_call if native_backend else None,
+    )
+    call_parents = AgentCallParentRuntime(agent_calls)
+    call_registrations = AgentCallRuntimeRegistration(database_client)
+    call_launch = AgentCallLaunchGateway(
+        calls=agent_calls,
+        parents=call_parents,
+        configurations=call_repository,
+        registrations=call_registrations,
+        targets=call_targets,
+        secret=dify_config.SECRET_KEY,
+        app_timeout=60 * 60,
+        workflow_timeout=dify_config.WORKFLOW_MAX_EXECUTION_TIME,
+    )
+    native_agent_calls = (
+        build_native_agent_calls(
+            database_client=database_client,
+            calls=agent_calls,
+            registrations=call_registrations,
+            launches=call_launch,
+            policy=call_policy,
+            backend_url=native_backend,
+        )
+        if native_backend
+        else None
+    )
     remote_file_service = RemoteFileService(files=file_service)
     passwords = DefaultAccountPasswordHasher()
     web_identity = WebIdentityService(
@@ -972,6 +1050,20 @@ def build_application_services(
         app_generation=app_generation,
         workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
+        call_target_catalog=CallTargetCatalog(
+            store=call_target_store,
+            access=ConsoleAgentCallTargetAccess(
+                workspaces=workspace_repository,
+                visibility=AgentListVisibilityGateway(members=rbac.members),
+                queries=rbac.queries,
+                external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
+            ),
+        ),
+        agent_calls=agent_calls,
+        agent_call_parents=call_parents,
+        agent_call_launch=call_launch,
+        native_agent_calls=native_agent_calls,
+        native_call_work=call_registrations,
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(
@@ -1307,3 +1399,11 @@ def init_app(app: Flask) -> None:
 def application_services() -> ApplicationServices:
     """Return the application services bound to the current Flask app."""
     return cast(ApplicationServices, current_app.extensions[_EXTENSION_KEY])
+
+
+def application_agent_call_launch() -> AgentCallLaunchGateway | None:
+    """Resolve the actual runtime wiring without requiring an app in standalone builders."""
+    if not has_app_context() or dify_config.AGENT_BACKEND_USE_FAKE:
+        return None
+    services = current_app.extensions.get(_EXTENSION_KEY)
+    return services.agent_call_launch if isinstance(services, ApplicationServices) else None

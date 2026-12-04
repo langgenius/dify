@@ -112,6 +112,7 @@ from models.workflow import (
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.agent_call_publication import PublicationCheckResult, incomplete_publication_check
 from services.app.access import AppRunAccessFilter
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import (
@@ -311,6 +312,22 @@ class WorkflowService:
             )
             .limit(1)
         )
+
+    def call_agent_checklist(self, *, app_model: App) -> PublicationCheckResult:
+        """Read one admitted draft using the same direct-reference check as publication."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from core.db.session_factory import get_session_maker
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+        try:
+            with get_session_maker()() as session:
+                draft = self.get_draft_workflow(app_model, session=session)
+                if draft is None:
+                    raise WorkflowNotFoundError("No workflow draft found.")
+                return WorkflowAgentPublishService.check_call_agent_references(session=session, draft_workflow=draft)
+        except SQLAlchemyError:
+            return incomplete_publication_check()
 
     def get_draft_workflow_for_update(self, app_model: App, *, session: Session) -> Workflow | None:
         """Lock and refresh the admitted App's draft for the caller's transaction.

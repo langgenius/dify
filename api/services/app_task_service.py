@@ -36,6 +36,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     WorkflowTaskOwnerMismatchError,
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.agent_calls.contracts import PrincipalKind
 from services.file_adapters import build_file_service
 
 logger = logging.getLogger(__name__)
@@ -283,16 +284,22 @@ class AppTaskService:
         app_mode: AppMode,
         redis: RedisClientWrapper | None,
     ) -> bool:
-        if run is not None and run.status == WorkflowExecutionStatus.RUNNING:
+        if run is None:
+            return False
+        # The durable Workflow stop already verified app and caller. Close the
+        # exact run's delegate tree even if the graph worker is paused or gone.
+        from extensions.ext_application_services import application_agent_call_launch
+
+        launch = application_agent_call_launch()
+        if launch is not None:
+            launch.close_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id)
+        if run.status == WorkflowExecutionStatus.RUNNING:
             # Resume has claimed the pause, but may not have opened its queue.
             # The repository has already checked the complete app/user owner.
             AppTaskControlService(
                 redis_client=redis if redis is not None else redis_client
             ).stop_workflow_task_no_user_check(task_id=task_id)
             return True
-        if run is None:
-            return False
-
         AppTaskService._persist_stopped_history(run)
 
         # The paused engine cannot execute its terminal Workspace layer. Keep
@@ -423,8 +430,20 @@ class AppTaskService:
                 owner=(role, user_id),
             )
             return
-        AppTaskControlService(redis_client=redis_client).stop_task(
+        accepted = AppTaskControlService(redis_client=redis_client).stop_task(
             task_id=task_id,
             invoke_from=invoke_from,
             user_id=user_id,
         )
+        if accepted and app_mode == AppMode.AGENT:
+            from extensions.ext_application_services import application_agent_call_launch
+
+            launch = application_agent_call_launch()
+            if launch is not None:
+                launch.close_app_task(
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    task_id=task_id,
+                    principal_kind=PrincipalKind.ACCOUNT if invoke_from.runs_as_account() else PrincipalKind.END_USER,
+                    principal_id=user_id,
+                )

@@ -1,0 +1,268 @@
+"""Native child mailbox: scoped supplements and questions at existing model/tool boundaries.
+
+The API binds this private configuration to one durable Call and the actual
+backend run. No model argument can select authority, run identity or endpoints.
+Reading mail never creates a model request or acknowledges a terminal result.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from hashlib import sha256
+import json
+from typing import Literal, cast, override
+from uuid import UUID
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
+from pydantic_ai import RunContext, Tool
+from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.messages import UserPromptPart
+from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.toolsets import FunctionToolset
+
+from dify_agent.runtime.cancellation import RunScopeClosed
+from dify_agent.runtime.context import Deps
+
+# Give a fresh child one recovery tick to confirm an accepted run whose
+# create receipt was lost. Subsequent mailbox operations keep a short budget.
+_BINDING_SECONDS = 12.0
+_MAIL_SECONDS = 2.0
+_POLL_SECONDS = 0.1
+_MAX_PAGES = 32
+_PREFIX = "Parent Agent supplement:\n"
+
+
+class Config(BaseModel):
+    """API-issued attempt identity; secrets never enter repr, errors, tool schemas or saved State."""
+
+    call_id: str = Field(repr=False)
+    dispatch_token: str = Field(repr=False)
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, frozen=True)
+
+    @field_validator("call_id", "dispatch_token")
+    @classmethod
+    def canonical_identity(cls, value: str) -> str:
+        if str(UUID(value)) != value:
+            raise ValueError("Invalid child runtime identity")
+        return value
+
+
+class State(BaseModel):
+    """A cursor belongs to this actual run only; continuation runs start a new Call mailbox."""
+
+    run_id: str | None = None
+    after_sequence: int = Field(default=0, ge=0)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ChildMailboxError(RuntimeError):
+    """A fixed safe error, without peer bodies, URLs or private attempt values."""
+
+
+class _Message(BaseModel):
+    sequence: int = Field(gt=0, strict=True)
+    payload: JsonValue
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Ready(BaseModel):
+    kind: Literal["ready"]
+    messages: list[_Message]
+    next_sequence: int = Field(ge=0, strict=True)
+    has_more: bool = Field(strict=True)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Question(BaseModel):
+    question: str = Field(min_length=1, max_length=2048)
+    artifacts: list[JsonValue] = Field(default_factory=list, max_length=100)
+    timeout_seconds: float = Field(default=30, ge=0, le=60, allow_inf_nan=False)
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    @field_validator("question")
+    @classmethod
+    def nonblank_question(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Question must not be blank")
+        return value
+
+
+class Capability(AbstractCapability[Deps]):
+    """Drain mail only before natural requests; question tools wait for supplements after their own event."""
+
+    def __init__(self, name: str) -> None:
+        self.id = name
+        self.name = name
+        self._run_id: str | None = None
+        self._closed = False
+        self._assignment_verified = False
+        self._toolset = FunctionToolset[Deps](id=name)
+        self._toolset.add_tool(
+            Tool.from_schema(
+                self.request_parent_input,
+                name="request_parent_input",
+                description=(
+                    "Ask the calling Parent Agent a question, preserving any partial artifacts, and wait for its "
+                    "supplement. A timeout does not cancel this Call or imply a Parent answer."
+                ),
+                json_schema=_Question.model_json_schema(),
+                takes_ctx=True,
+                sequential=True,
+            )
+        )
+
+    def _bind(self, deps: Deps) -> State:
+        if self._run_id is not None and self._run_id != deps.run_id:
+            raise ChildMailboxError("agent_call_child_runtime_reuse")
+        self._run_id = deps.run_id
+        state = State.model_validate(deps.layers[self.name]["state"])
+        if state.run_id != deps.run_id:
+            state = State(run_id=deps.run_id)
+            deps.layers[self.name]["state"] = state.model_dump(mode="json")
+        return state
+
+    def _advance(self, deps: Deps, sequence: int) -> None:
+        state = self._bind(deps)
+        state.after_sequence = max(state.after_sequence, sequence)
+        deps.layers[self.name]["state"] = state.model_dump(mode="json")
+
+    @override
+    def get_toolset(self) -> FunctionToolset[Deps]:
+        return self._toolset
+
+    async def _post(
+        self, deps: Deps, action: Literal["read", "request_input"], arguments: dict[str, JsonValue], *, timeout: float
+    ) -> dict[str, JsonValue]:
+        self._bind(deps)
+        config = Config.model_validate(deps.layers[self.name]["config"])
+        services = deps.services
+        if not services.inner_api_url or not services.inner_api_key or services.dify_api_http_client.is_closed:
+            raise ChildMailboxError("agent_call_child_configuration_unavailable")
+        try:
+            async with asyncio.timeout(timeout):
+                response = await services.dify_api_http_client.post(
+                    services.inner_api_url.rstrip("/") + "/inner/api/agent-call/child-runtime",
+                    headers={"X-Inner-Api-Key": services.inner_api_key},
+                    json={
+                        **arguments,
+                        "call_id": config.call_id,
+                        "dispatch_token": config.dispatch_token,
+                        "run_id": deps.run_id,
+                        "action": action,
+                    },
+                    timeout=timeout,
+                )
+        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError):
+            raise ChildMailboxError("agent_call_child_transport_unavailable") from None
+        if response.status_code >= 400:
+            raise ChildMailboxError("agent_call_child_denied")
+        try:
+            payload = response.json()
+        except ValueError:
+            raise ChildMailboxError("agent_call_child_protocol_error") from None
+        if not isinstance(payload, dict):
+            raise ChildMailboxError("agent_call_child_protocol_error")
+        return cast(dict[str, JsonValue], payload)
+
+    async def _assigned(
+        self, deps: Deps, action: Literal["read", "request_input"], arguments: dict[str, JsonValue], *, budget: float
+    ) -> dict[str, JsonValue]:
+        """Retry only an explicit unassigned reply, bounded before any unconfirmed model/child effect."""
+        deadline = asyncio.get_running_loop().time() + budget
+        while not self._closed:
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise ChildMailboxError("agent_call_child_run_unconfirmed")
+            payload = await self._post(deps, action, arguments, timeout=remaining)
+            if payload.get("kind") == "closed":
+                self._closed = True
+                raise RunScopeClosed("Agent Call child is closed")
+            if payload.get("kind") != "pending":
+                self._assignment_verified = True
+                return payload
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining > 0:
+                await asyncio.sleep(min(_POLL_SECONDS, remaining))
+        raise RunScopeClosed("Agent Call child is closed")
+
+    async def _drain(self, deps: Deps, *, budget: float = _MAIL_SECONDS) -> tuple[list[JsonValue], int]:
+        """Validate increasing pages before committing a cursor; malformed pages cannot skip unseen mail."""
+        cursor = self._bind(deps).after_sequence
+        messages: list[JsonValue] = []
+        deadline = asyncio.get_running_loop().time() + budget
+        has_more = True
+        pages = 0
+        while has_more and pages < _MAX_PAGES:
+            payload = await self._assigned(
+                deps,
+                "read",
+                {"after_sequence": cursor},
+                budget=max(0.001, deadline - asyncio.get_running_loop().time()),
+            )
+            try:
+                page = _Ready.model_validate(payload)
+            except ValidationError:
+                raise ChildMailboxError("agent_call_child_protocol_error") from None
+            expected = cursor
+            for message in page.messages:
+                if message.sequence <= expected:
+                    raise ChildMailboxError("agent_call_child_protocol_error")
+                expected = message.sequence
+                messages.append(message.model_dump(mode="json"))
+            if page.next_sequence != expected or (page.has_more and not page.messages):
+                raise ChildMailboxError("agent_call_child_protocol_error")
+            cursor, has_more = page.next_sequence, page.has_more
+            pages += 1
+        return messages, cursor
+
+    @override
+    async def before_model_request(
+        self, ctx: RunContext[Deps], request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        budget = _MAIL_SECONDS if self._assignment_verified else _BINDING_SECONDS
+        messages, cursor = await self._drain(ctx.deps, budget=budget)
+        if messages:
+            ctx.enqueue(UserPromptPart(content=_PREFIX + json.dumps(messages, ensure_ascii=False)))
+        self._advance(ctx.deps, cursor)
+        return request_context
+
+    async def request_parent_input(self, ctx: RunContext[Deps], **kwargs: object) -> dict[str, JsonValue]:
+        """Persist one actual-tool question then wait for later supplements; preserve earlier unread mail too."""
+        try:
+            question = _Question.model_validate(kwargs)
+            if not ctx.tool_call_id:
+                raise ChildMailboxError("agent_call_child_tool_identity_missing")
+            key = sha256(f"{ctx.deps.run_id}:{ctx.tool_call_id}:request_parent_input".encode()).hexdigest()
+            payload = await self._assigned(
+                ctx.deps,
+                "request_input",
+                {"message_key": key, "question": question.question, "artifacts": question.artifacts},
+                budget=_MAIL_SECONDS,
+            )
+            sequence = payload.get("sequence")
+            if payload.get("kind") != "accepted" or type(sequence) is not int or sequence <= 0:
+                raise ChildMailboxError("agent_call_child_protocol_error")
+            deadline = asyncio.get_running_loop().time() + question.timeout_seconds
+            messages: list[JsonValue] = []
+            while not self._closed:
+                remaining = deadline - asyncio.get_running_loop().time()
+                received, cursor = await self._drain(ctx.deps, budget=max(0.05, min(_MAIL_SECONDS, remaining)))
+                messages.extend(received)
+                self._advance(ctx.deps, cursor)
+                if any(isinstance(message, dict) and cast(int, message["sequence"]) > sequence for message in received):
+                    return {"kind": "ready", "messages": messages, "next_sequence": cursor}
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    return {"kind": "timeout", "messages": messages, "next_sequence": cursor}
+                await asyncio.sleep(min(_POLL_SECONDS, remaining))
+            raise RunScopeClosed("Agent Call child is closed")
+        except ValidationError:
+            return {"kind": "rejected", "reason": "invalid_parent_input_arguments"}
+        except ChildMailboxError as exc:
+            return {"kind": "unavailable", "reason": str(exc)}

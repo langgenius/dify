@@ -1,0 +1,449 @@
+"""Authorize the actual inner transport and its one-run Call capability."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from uuid import uuid4
+
+import pytest
+from dify_agent.protocol.snapshot import SessionSnapshot
+from flask import Flask
+from flask.testing import FlaskClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.test import TestResponse
+
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from controllers.inner_api import bp
+from controllers.inner_api.agent import calls as calls_module
+from controllers.inner_api.agent import child_calls as child_calls_module
+from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from models.agent_call import AgentCall
+from models.agent_config_entities import AgentSoulConfig
+from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from services.agent_call_targets.service import RuntimeTargetResolver
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    MessageKind,
+    ParentScope,
+    PolicyDecision,
+    QueuedCall,
+    Target,
+    TargetKind,
+    TemporaryCallConfiguration,
+    TerminalResult,
+)
+from services.agent_calls.service import AgentCallService
+from tests.helpers.unit.config_override import config_overrides_context
+
+_URL = "/inner/api/agent-call/runtime"
+_HEADERS = {"X-Inner-Api-Key": "runtime-transport-key"}
+
+
+def _id() -> str:
+    return str(uuid4())
+
+
+class _Policy:
+    allow_native = False
+
+    def can_use(self, scope: ParentScope, target: Target) -> bool:
+        return bool(scope.principal_id and target.id)
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        assert scope.parent_run_id
+        assert request.idempotency_key
+        if request.target.kind != TargetKind.TEMPORARY and not self.allow_native:
+            return PolicyDecision(False, reason="target_not_configured")
+        return PolicyDecision(
+            True,
+            pinned_snapshot_id
+            or (scope.parent_run_id if request.target.kind == TargetKind.TEMPORARY else "test-snapshot"),
+        )
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        assert scope.parent_run_id
+        return PolicyDecision(True, queued.pinned_snapshot_id or "test-snapshot")
+
+
+@dataclass(frozen=True)
+class _Services:
+    agent_calls: AgentCallService
+    agent_call_launch: AgentCallLaunchGateway
+    native_call_work: AgentCallRuntimeRegistration
+
+
+@dataclass(frozen=True)
+class _Transport:
+    client: FlaskClient
+    services: _Services
+    policy: _Policy
+
+    def launch(
+        self,
+        *,
+        tenant_id: str | None = None,
+        prior: AgentCallLaunch | None = None,
+        allow_temporary: bool = True,
+        trusted_capture: bool = True,
+    ) -> AgentCallLaunch:
+        previous = prior.scope if prior is not None else None
+        configuration_id = _id()
+        context = AgentAppRuntimeBuildContext(
+            dify_context=DifyRunContext(
+                tenant_id=tenant_id or (previous.tenant_id if previous else _id()),
+                app_id=previous.app_id if previous else _id(),
+                user_id=previous.principal_id if previous else _id(),
+                user_from=UserFrom.ACCOUNT,
+                invoke_from=InvokeFrom.DEBUGGER,
+            ),
+            agent_id=previous.parent_agent_id if previous else _id(),
+            agent_config_snapshot_id=configuration_id,
+            agent_soul=AgentSoulConfig(
+                allow_temporary_agents=allow_temporary,
+                call_agents=[] if allow_temporary else [{"kind": "dify", "agent_id": _id()}],
+            ),
+            conversation_id=previous.conversation_id if previous and previous.conversation_id is not None else _id(),
+            user_query="Parent",
+            idempotency_key=_id(),
+            binding_id=_id(),
+            backend_binding_ref="runtime-fixture",
+        )
+        launch = self.services.agent_call_launch.agent_app(
+            context,
+            granted_upload_ids=frozenset(),
+            temporary_configuration=TemporaryCallConfiguration(configuration_id, "snapshot", {"fixture": "transport"})
+            if trusted_capture
+            else None,
+        )
+        assert launch is not None
+        return launch
+
+    def post(self, launch: AgentCallLaunch, run_id: str, action: str, **fields: object) -> TestResponse:
+        return self.client.post(
+            _URL,
+            headers=_HEADERS,
+            json={"capability": launch.layer.config["capability"], "run_id": run_id, "action": action, **fields},
+        )
+
+
+@pytest.fixture
+def transport(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Iterator[_Transport]:
+    repository = SqlAlchemyAgentCallRepository(sqlite_session_factory)
+    policy = _Policy()
+    service = AgentCallService(repository, policy)
+    registrations = AgentCallRuntimeRegistration(sqlite_session_factory)
+    gateway = AgentCallLaunchGateway(
+        calls=service,
+        parents=AgentCallParentRuntime(service),
+        configurations=repository,
+        registrations=registrations,
+        targets=RuntimeTargetResolver(
+            store=SQLAlchemyAgentCallTargetStore(session_factory=sqlite_session_factory), access=policy
+        ),
+        secret="runtime-signing-secret",
+        app_timeout=120,
+        workflow_timeout=120,
+    )
+    services = _Services(service, gateway, registrations)
+    monkeypatch.setattr(calls_module, "application_services", lambda: services)
+    monkeypatch.setattr(child_calls_module, "application_services", lambda: services)
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    with config_overrides_context(PLUGIN_DAEMON_KEY="fixture", INNER_API_KEY_FOR_PLUGIN=_HEADERS["X-Inner-Api-Key"]):
+        yield _Transport(app.test_client(), services, policy)
+
+
+def test_runtime_transport_requires_private_key_and_rejects_run_substitution(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    body = {"capability": launch.layer.config["capability"], "run_id": run, "action": "pending"}
+    assert transport.client.post(_URL, json=body).status_code == 404
+    response = transport.client.post(_URL, headers=_HEADERS, json={**body, "principal_id": _id()})
+    assert response.status_code == 400
+    assert str(body["capability"]) not in response.get_data(as_text=True)
+    assert transport.client.post(_URL, headers=_HEADERS, json={**body, "capability": "a" * 101}).status_code == 404
+    assert transport.post(launch, run, "pending").get_json() == {"results": []}
+    assert transport.post(launch, uuid4().hex, "pending").status_code == 404
+    assert transport.post(transport.launch(), run, "pending").status_code == 404
+
+
+def test_inner_calls_share_and_acknowledge_the_same_terminal_after_matching_checkpoint(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    created = transport.post(
+        launch, run, "start", target_id=_id(), target_kind="temporary", idempotency_key="once", input="original"
+    ).get_json()
+    call_id = created["call_id"]
+    service = transport.services.agent_calls
+    grant = service.dispatch(launch.scope, call_id)
+    assert grant is not None
+    service.record_started(launch.scope, call_id, grant.dispatch_token, _id())
+    for index in range(100):
+        service.append_child_message(
+            launch.scope, call_id, grant.dispatch_token, f"progress-{index}", MessageKind.PROGRESS, "progress"
+        )
+    service.append_child_message(
+        launch.scope, call_id, grant.dispatch_token, "question", MessageKind.NEEDS_INPUT, {"question": "Which one?"}
+    )
+    progress = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert progress == {"kind": "pending", "call_id": call_id, "sequence": 100}
+    action = transport.post(launch, run, "wait", call_id=call_id, after_sequence=progress["sequence"]).get_json()
+    assert action["kind"] == "actionable"
+    assert action["payload"] == {"question": "Which one?"}
+    assert (
+        transport.post(
+            launch, run, "supplement", call_id=call_id, input="one", idempotency_key="supplement"
+        ).get_json()["kind"]
+        == "accepted"
+    )
+    service.finish_call(launch.scope, call_id, grant.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "ok"))
+    terminal = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert terminal == transport.post(launch, run, "pending").get_json()["results"][0]
+    foreign = transport.launch()
+    assert transport.post(foreign, uuid4().hex, "wait", call_id=call_id).get_json() == {
+        "kind": "error",
+        "reason": "call_unavailable",
+    }
+    query = transport.post(launch, run, "query", call_id=call_id).get_json()
+    assert query["input"] == "original"
+    assert not query["consumed"]
+    assert "delivery_token" not in query
+    snapshot = SessionSnapshot(
+        layers={
+            "agent_call": {
+                "run_id": run,
+                "receipts": [{"call_id": call_id, "delivery_token": terminal["delivery_token"]}],
+            }
+        }
+    )
+    launch.acknowledge(uuid4().hex, snapshot)
+    assert not transport.post(launch, run, "query", call_id=call_id).get_json()["consumed"]
+    launch.acknowledge(run, snapshot)
+    assert transport.post(launch, run, "query", call_id=call_id).get_json()["consumed"]
+    assert transport.post(launch, run, "wait", call_id=call_id).get_json()["kind"] == "already_in_context"
+    assert transport.post(launch, run, "pending").get_json() == {"results": []}
+
+
+def test_call_deadline_ends_the_wait_without_confirming_cancellation(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    accepted = transport.post(
+        launch, run, "start", target_id=_id(), target_kind="temporary", idempotency_key="deadline"
+    ).get_json()
+    call_id = accepted["call_id"]
+    service = transport.services.agent_calls
+    permit = service.dispatch(launch.scope, call_id)
+    assert permit is not None
+    service.record_started(launch.scope, call_id, permit.dispatch_token, _id())
+    service.append_child_message(
+        launch.scope, call_id, permit.dispatch_token, "progress-1", MessageKind.PROGRESS, {"text": "Draft"}
+    )
+
+    assert service.request_stop(launch.scope, call_id, reason="deadline_exceeded") == (call_id,)
+    ended = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert ended == {
+        "kind": "ended",
+        "call_id": call_id,
+        "reason": "deadline_exceeded",
+        "status": "running",
+        "partial_events": [{"kind": "progress", "sequence": 1, "payload": {"text": "Draft"}}],
+    }
+    service.record_cancel_dispatched(launch.scope, call_id, permit.dispatch_token)
+    query = transport.post(launch, run, "query", call_id=call_id).get_json()
+    assert query["status"] == "running"
+    details = query["status_details"]
+    assert details["last_execution_state"] == "running"
+    assert details["wait_ended_reason"] == details["stop_requested_reason"] == "deadline_exceeded"
+    assert details["cancel_dispatched_at"]
+    assert "stop_confirmed_at" not in details
+
+    service.finish_call(
+        launch.scope,
+        call_id,
+        permit.dispatch_token,
+        TerminalResult(
+            "cancelled-1", CallStatus.STOPPED, reason="native_cancelled", confirmation_source="native_run_event"
+        ),
+    )
+    settled = transport.post(launch, run, "query", call_id=call_id).get_json()
+    assert settled["status"] == "stopped"
+    assert settled["status_details"]["stop_confirmed_source"] == "native_run_event"
+    assert settled["status_details"]["wait_ended_at"] == details["wait_ended_at"]
+    assert settled["status_details"]["cancel_dispatched_at"] == details["cancel_dispatched_at"]
+    result = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert result["kind"] == "terminal"
+    assert result["result"]["partial_events"] == ended["partial_events"]
+
+
+def test_pending_offer_pages_use_an_owned_stable_terminal_cursor(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    service = transport.services.agent_calls
+    for number in range(2):
+        receipt = transport.post(
+            launch, run, "start", target_id=_id(), target_kind="temporary", idempotency_key=f"page-{number}"
+        ).get_json()
+        grant = service.dispatch(launch.scope, receipt["call_id"])
+        assert grant is not None
+        service.finish_call(
+            launch.scope, grant.call_id, grant.dispatch_token, TerminalResult(f"done-{number}", CallStatus.SUCCEEDED)
+        )
+
+    (head,) = service.pending_result_offers(launch.scope, limit=1)
+    (tail,) = service.pending_result_offers(launch.scope, limit=1, after_call_id=head.call_id)
+    assert head.call_id != tail.call_id
+    assert service.pending_result_offers(launch.scope, after_call_id=tail.call_id) == ()
+    foreign = transport.launch()
+    response = transport.post(foreign, uuid4().hex, "pending", after_call_id=head.call_id)
+    assert response.get_json() == {"kind": "error", "reason": "call_unavailable"}
+
+
+def test_same_tenant_tools_cannot_change_another_parents_running_call(transport: _Transport) -> None:
+    owner = transport.launch()
+    run_id = uuid4().hex
+    parent = owner.scope
+    other = transport.launch(tenant_id=parent.tenant_id)
+    assert transport.post(owner, run_id, "start", idempotency_key="missing-target").get_json() == {
+        "kind": "error",
+        "reason": "invalid_operation",
+    }
+    assert transport.post(
+        owner, run_id, "start", target_id=_id(), target_kind="dify", idempotency_key="unconfigured-target"
+    ).get_json() == {"kind": "error", "reason": "target_not_configured"}
+    receipt = transport.post(
+        owner, run_id, "start", target_id=_id(), target_kind="temporary", idempotency_key="start"
+    ).get_json()
+    call_id = receipt["call_id"]
+    service = transport.services.agent_calls
+    permit = service.dispatch(parent, call_id)
+    assert permit is not None
+    service.record_started(parent, call_id, permit.dispatch_token, _id())
+
+    other_run = uuid4().hex
+    for operation in ("query", "wait", "supplement", "stop"):
+        response = transport.post(other, other_run, operation, call_id=call_id, idempotency_key="foreign", input="x")
+        assert response.get_json() == {"kind": "error", "reason": "call_unavailable"}
+    assert service.list_messages(parent, call_id) == ()
+    assert service.get_call(parent, call_id).stop_requested_at is None
+
+    assert transport.post(owner, run_id, "stop", call_id=call_id).get_json() == {
+        "kind": "stop_requested",
+        "call_ids": [call_id],
+    }
+    assert service.get_call(parent, call_id).stop_requested_at is not None
+    assert transport.post(owner, run_id, "close").get_json() == {"kind": "closed"}
+    assert transport.post(owner, run_id, "wait", call_id=call_id).get_json() == {"kind": "closed", "call_id": call_id}
+
+
+def test_legacy_parent_without_capture_cannot_start_temporary_call(
+    transport: _Transport, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    launch = transport.launch(trusted_capture=False)
+
+    response = transport.post(
+        launch, uuid4().hex, "start", target_kind="temporary", target_id=_id(), idempotency_key="legacy"
+    )
+
+    assert response.get_json() == {"kind": "error", "reason": "temporary_configuration_unavailable"}
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AgentCall)) == 0
+
+
+def test_current_parent_opt_out_refuses_temporary_continuation_without_changing_old_call(
+    transport: _Transport, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    original = transport.launch()
+    target_id = _id()
+    receipt = transport.post(
+        original, uuid4().hex, "start", target_kind="temporary", target_id=target_id, idempotency_key="first"
+    ).get_json()
+    calls = transport.services.agent_calls
+    permit = calls.dispatch(original.scope, receipt["call_id"])
+    assert permit is not None
+    calls.record_started(original.scope, permit.call_id, permit.dispatch_token, _id())
+    calls.finish_call(
+        original.scope, permit.call_id, permit.dispatch_token, TerminalResult("partial", CallStatus.FAILED, "preserved")
+    )
+    current = transport.launch(prior=original, allow_temporary=False)
+
+    response = transport.post(
+        current,
+        uuid4().hex,
+        "continue",
+        target_kind="temporary",
+        target_id=target_id,
+        previous_call_id=permit.call_id,
+        idempotency_key="disabled-continuation",
+    )
+
+    assert response.get_json() == {"kind": "error", "reason": "temporary_configuration_unavailable"}
+    saved = calls.get_call(original.scope, permit.call_id)
+    assert saved.status == CallStatus.FAILED
+    assert saved.output_data == "preserved"
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AgentCall)) == 1
+
+
+def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _Transport) -> None:
+    transport.policy.allow_native = True
+    parent = transport.launch().scope
+    calls = transport.services.agent_calls
+    receipt = calls.admit(parent, AdmissionRequest("child", Target(TargetKind.DIFY, _id()), "original"))
+    permit = calls.dispatch(parent, receipt.call_id)
+    assert permit is not None
+    child_run = uuid4().hex
+    credentials = {
+        "call_id": receipt.call_id,
+        "dispatch_token": permit.dispatch_token,
+        "run_id": child_run,
+        "action": "read",
+    }
+    path = "/inner/api/agent-call/child-runtime"
+    assert transport.client.post(path, json=credentials).status_code == 404
+    assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "pending"}
+    calls.record_uncertain(
+        parent, receipt.call_id, permit.dispatch_token, "native_submission_unknown", submission_only=True
+    )
+    assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "pending"}
+    calls.record_started(parent, receipt.call_id, permit.dispatch_token, child_run)
+    recovered = calls.get_call(parent, receipt.call_id)
+    assert recovered.status == CallStatus.RUNNING
+    assert recovered.wait_ended_reason == "native_submission_unknown"
+    calls.record_uncertain(parent, receipt.call_id, permit.dispatch_token, "native_observation_unavailable")
+    assert calls.get_call(parent, receipt.call_id).status == CallStatus.OUTCOME_UNKNOWN
+    # Exact established execution can still read supplements after probe uncertainty.
+    for field in ("dispatch_token", "run_id"):
+        response = transport.client.post(path, headers=_HEADERS, json={**credentials, field: _id()})
+        assert response.status_code == 404
+
+    question = {
+        **credentials,
+        "action": "request_input",
+        "message_key": "question",
+        "question": "Which unit?",
+        "artifacts": [{"name": "measurements"}],
+    }
+    accepted = transport.client.post(path, headers=_HEADERS, json=question).get_json()
+    assert accepted == {"kind": "accepted", "sequence": 1}
+    assert transport.client.post(path, headers=_HEADERS, json=question).get_json() == accepted
+    calls.append_supplement(parent, receipt.call_id, "answer", {"unit": "kg"})
+    delivered = transport.client.post(
+        path, headers=_HEADERS, json={**credentials, "after_sequence": accepted["sequence"]}
+    ).get_json()
+    assert delivered == {
+        "kind": "ready",
+        "messages": [{"sequence": 2, "payload": {"unit": "kg"}}],
+        "next_sequence": 2,
+        "has_more": False,
+    }
+    assert calls.get_call(parent, receipt.call_id).input_data == "original"
+    calls.close_parent(parent)
+    assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "closed"}

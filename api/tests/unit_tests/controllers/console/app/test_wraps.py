@@ -91,27 +91,35 @@ def test_get_app_model_prefers_injected_session(
         assert decorated(sqlite_session, app_id=app_model.id) == app_model.id
 
 
-@pytest.mark.parametrize("scope", [AgentScope.ROSTER, AgentScope.WORKFLOW_ONLY])
+@pytest.mark.parametrize(
+    ("scope", "source", "has_public_app"),
+    [
+        (AgentScope.ROSTER, AgentSource.AGENT_APP, True),
+        (AgentScope.ROSTER, AgentSource.ROSTER, False),
+        (AgentScope.WORKFLOW_ONLY, AgentSource.WORKFLOW, False),
+    ],
+)
 @pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
 @pytest.mark.parametrize("inject_session", [False, True])
-def test_get_app_model_hides_only_workflow_backing_apps(
+def test_get_app_model_hides_internal_backing_apps(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     scope: AgentScope,
+    source: AgentSource,
+    has_public_app: bool,
     status: AgentStatus,
     inject_session: bool,
 ) -> None:
     app_model = _persist_app(sqlite_session, mode=AppMode.AGENT)
-    workflow_only = scope == AgentScope.WORKFLOW_ONLY
     sqlite_session.add(
         Agent(
             tenant_id=app_model.tenant_id,
             name="Bound agent",
             scope=scope,
-            source=AgentSource.WORKFLOW if workflow_only else AgentSource.AGENT_APP,
+            source=source,
             status=status,
-            app_id=None if workflow_only else app_model.id,
-            backing_app_id=app_model.id if workflow_only else None,
+            app_id=app_model.id if has_public_app else None,
+            backing_app_id=app_model.id,
         )
     )
     sqlite_session.commit()
@@ -125,7 +133,7 @@ def test_get_app_model_hides_only_workflow_backing_apps(
 
     args = (sqlite_session,) if inject_session else ()
     decorated: Callable[..., str] = Handler().get
-    if workflow_only:
+    if not has_public_app:
         with pytest.raises(AppNotFoundError):
             decorated(*args, app_id=app_model.id)
     else:

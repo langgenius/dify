@@ -4,7 +4,9 @@ import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
   zAlreadySubmittedError,
+  zBadRequestError,
   zExpiredError,
+  zInternalServerError,
   zInvalidInputError,
   zPaidPlanRequiredError,
   zServiceApiDisabledError,
@@ -1803,6 +1805,8 @@ export const post18 = oc
   .input(z.object({ body: zPostAppsByAppIdPublishBody, params: zPostAppsByAppIdPublishPath }))
   .output(zPostAppsByAppIdPublishResponse)
   .errors({
+    bad_request: { status: 400, data: zBadRequestError },
+    internal_server_error: { status: 503, data: zInternalServerError },
     paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
     service_api_disabled: { status: 403, data: zServiceApiDisabledError },
   })

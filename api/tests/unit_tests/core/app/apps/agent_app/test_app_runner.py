@@ -7,10 +7,12 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, override
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 from dify_agent.protocol import (
@@ -24,6 +26,7 @@ from dify_agent.protocol import (
     RunFailedEvent,
     RunFailedEventData,
     RunFailureType,
+    RunLayerSpec,
     RunStartedEvent,
     RunSucceededEvent,
     RunSucceededEventData,
@@ -50,8 +53,9 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_launch import AgentCallLaunch
 from clients.agent_backend import (
     AgentBackendError,
     AgentBackendRunCancelledInternalEvent,
@@ -91,6 +95,7 @@ from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLayers
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError
+from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import (
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
@@ -99,6 +104,23 @@ from models.agent_config_entities import (
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageAgentThought
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    ResultOffer,
+    Target,
+    TargetKind,
+    TemporaryCallConfiguration,
+    TerminalResult,
+)
+from services.agent_calls.service import AgentCallService
 
 
 @pytest.fixture(autouse=True)
@@ -2356,3 +2378,134 @@ def test_preview_merges_thinking_and_replaces_fragmented_tool_input_on_the_same_
     assert activity.tool_name == "search"
     assert activity.status == "succeeded"
     assert activity.call_limit is None
+
+
+class _DelegationCallPolicy:
+    """The Child target is authorized in this isolated App lifecycle fixture."""
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        return PolicyDecision(True, pinned_snapshot_id)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        return PolicyDecision(True, queued.pinned_snapshot_id or "published-fixture")
+
+
+@pytest.fixture
+def delegated_app_turn(sqlite_session_factory: sessionmaker[Session]) -> tuple[AgentCallLaunch, ResultOffer, str]:
+    repository = SqlAlchemyAgentCallRepository(sqlite_session_factory)
+    service = AgentCallService(repository, _DelegationCallPolicy())
+    run = str(uuid4())
+    scope = ParentScope(
+        tenant_id=str(uuid4()),
+        app_id=str(uuid4()),
+        root_run_id=run,
+        parent_run_id=run,
+        parent_agent_id=str(uuid4()),
+        principal_kind=PrincipalKind.END_USER,
+        principal_id=str(uuid4()),
+        surface=ParentSurface.AGENT_APP,
+        conversation_id=str(uuid4()),
+    )
+    service.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=1)))
+    target = Target(TargetKind.DIFY, str(uuid4()))
+    finished = service.admit(scope, AdmissionRequest("finished", target, "prepare the data"))
+    dispatch = service.dispatch(scope, finished.call_id)
+    assert dispatch is not None
+    service.record_started(scope, finished.call_id, dispatch.dispatch_token, str(uuid4()))
+    service.finish_call(scope, finished.call_id, dispatch.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED))
+    offer = service.offer_result(scope, finished.call_id)
+    assert offer is not None
+    queued = service.admit(scope, AdmissionRequest("queued", target, "a second part"))
+    return AgentCallLaunch(scope, service, RunLayerSpec(name="agent_call"), {}), offer, queued.call_id
+
+
+class _DelegatingRequestBuilder(AgentAppRuntimeRequestBuilder):
+    def __init__(self, launch: AgentCallLaunch) -> None:
+        super().__init__(dify_tools_builder=_NoToolsBuilder())
+        self._launch = launch
+
+    def _prepare_delegation(self, capture: TemporaryCallConfiguration | None) -> AgentCallLaunch:
+        return self._launch
+
+    @override
+    def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
+        return super().build(replace(context, prepare_child_delegation=self._prepare_delegation))
+
+
+class _CheckpointedDelegationClient(FakeAgentBackendRunClient):
+    def __init__(self, offer: ResultOffer) -> None:
+        super().__init__()
+        self._offer = offer
+
+    @override
+    def stream_events(
+        self, run_id: str, *, after: str | None = None, should_stop: Callable[[], bool] | None = None
+    ) -> Iterator[RunEvent]:
+        for frame in super().stream_events(run_id, after=after, should_stop=should_stop):
+            if isinstance(frame, RunSucceededEvent):
+                snapshot = SessionSnapshot(
+                    layers={
+                        "agent_call": {
+                            "run_id": run_id,
+                            "receipts": [
+                                {"call_id": self._offer.call_id, "delivery_token": self._offer.delivery_token}
+                            ],
+                        }
+                    }
+                )
+                frame = frame.model_copy(update={"data": frame.data.model_copy(update={"session_snapshot": snapshot})})
+            yield frame
+
+
+@pytest.mark.parametrize("when", ["terminal-publication", "before-submit", "terminal-flush-race"])
+def test_delegated_app_turn_closes_its_children_at_the_earliest_safe_boundary(
+    delegated_app_turn: tuple[AgentCallLaunch, ResultOffer, str], when: str
+) -> None:
+    launch, finished, queued_id = delegated_app_turn
+    storage = _FakeSessionStore()
+
+    def assert_stopped_calls() -> None:
+        queued = launch.calls.get_call(launch.scope, queued_id)
+        assert queued.parent_closed_at is not None
+        assert queued.status == CallStatus.NOT_EXECUTED
+
+    class InspectTerminalQueue(_FakeQueueManager):
+        @override
+        def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+            if isinstance(event, QueueMessageEndEvent):
+                assert storage.saved
+                view = launch.calls.get_call(launch.scope, finished.call_id)
+                assert view.delivery_consumed_at is not None
+                assert_stopped_calls()
+            super().publish(event, pub_from)
+
+    queue = InspectTerminalQueue(reject_when_stopped=True)
+    client: FakeAgentBackendRunClient = _CheckpointedDelegationClient(finished)
+    if when == "before-submit":
+        queue.request_stop()
+    elif when == "terminal-flush-race":
+        client = _ActivityEventClient(terminal_status="succeeded", stop_queue=queue, pending_text=True)
+    runner = AgentAppRunner(
+        request_builder=_DelegatingRequestBuilder(launch),
+        agent_backend_client=client,
+        event_adapter=AgentBackendRunEventAdapter(),
+        session_store=storage,
+        text_delta_debounce_seconds=60,
+    )
+
+    if when == "terminal-publication":
+        _run(runner, queue)
+        assert _message_end(queue)
+    else:
+        with pytest.raises(GenerateTaskStoppedError):
+            _run(runner, queue)
+        assert not any(isinstance(event, QueueMessageEndEvent) for event in queue.events)
+        if when == "before-submit":
+            assert client.request is None
+        else:
+            assert client.request is not None
+            assert isinstance(client, _ActivityEventClient)
+            assert client.cancelled_run_ids == []
+    assert_stopped_calls()

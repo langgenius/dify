@@ -18,6 +18,10 @@ from tests.helpers.builder_migration import (
 
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
 _MAIN_HEAD = "d6b9e2f1a407"
+_CALL_CONFIG_REVISION = "e4b3084c1204"
+_CALL_DELIVERY_REVISION = "b4087c1204ab"
+_TEMPORARY_CHECKPOINT_REVISION = "c7086temp1204"
+_CALL_SCHEDULING_REVISION = "d7089be81204"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
 _KNOWLEDGE_FS_CHAIN = [
     "a4e7c2f91b30",
@@ -44,7 +48,16 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
+    assert scripts.get_heads() == [_CALL_SCHEDULING_REVISION]
+    scheduling = scripts.get_revision(_CALL_SCHEDULING_REVISION)
+    assert scheduling is not None
+    assert scheduling.down_revision == _TEMPORARY_CHECKPOINT_REVISION
+    temporary = scripts.get_revision(_TEMPORARY_CHECKPOINT_REVISION)
+    assert temporary is not None
+    assert temporary.down_revision == _CALL_DELIVERY_REVISION
+    delivery = scripts.get_revision(_CALL_DELIVERY_REVISION)
+    assert delivery is not None
+    assert delivery.down_revision == (_CALL_CONFIG_REVISION, FINAL_MERGE_REVISION)
     head = scripts.get_revision(FINAL_MERGE_REVISION)
     assert head is not None
     assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
@@ -62,6 +75,24 @@ def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     assert builder.down_revision == BUILDER_MAIN_REVISION
     main_ancestors = {revision.revision for revision in scripts.iterate_revisions(BUILDER_MAIN_REVISION, "base")}
     assert set(_KNOWLEDGE_FS_CHAIN) <= main_ancestors
+
+
+def test_call_scheduling_applies_the_missing_branch_from_either_previous_head() -> None:
+    scripts = _scripts()
+    for starting, pending in (
+        (
+            _CALL_CONFIG_REVISION,
+            [BUILDER_REVISION, BUILDER_MERGE_REVISION, END_USER_AUTH_MERGE_REVISION, FINAL_MERGE_REVISION],
+        ),
+        (FINAL_MERGE_REVISION, ["a684d8c71f20", "c3082comp1202", _CALL_CONFIG_REVISION]),
+    ):
+        plan = scripts.iterate_revisions(_CALL_SCHEDULING_REVISION, starting, implicit_base=True)
+        assert [revision.revision for revision in reversed(list(plan))] == [
+            *pending,
+            _CALL_DELIVERY_REVISION,
+            _TEMPORARY_CHECKPOINT_REVISION,
+            _CALL_SCHEDULING_REVISION,
+        ]
 
 
 def test_upgrade_from_main_head_applies_knowledge_fs_chain_linearly() -> None:

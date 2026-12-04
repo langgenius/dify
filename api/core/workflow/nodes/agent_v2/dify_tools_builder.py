@@ -18,6 +18,7 @@ from dify_agent.layers.dify_plugin import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_temporary_plan import InheritedToolGrant
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
@@ -90,6 +91,7 @@ class WorkflowAgentToolLayers:
     core_tools: DifyCoreToolsLayerConfig | None = None
     # API-owned display snapshots; never sent in credential-bearing runtime configs.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    inherited_tool_grants: tuple[InheritedToolGrant, ...] = ()
 
     def exposed_tool_names(self) -> list[str]:
         names: list[str] = []
@@ -246,6 +248,7 @@ class WorkflowAgentDifyToolsBuilder:
         prepared_core: list[DifyCoreToolConfig] = []
         tool_labels: dict[str, I18nObjectDict] = {}
         seen_names: set[str] = set()
+        inherited_tool_grants: list[InheritedToolGrant] = []
 
         for tool_config in self._expand_provider_entries(tenant_id=tenant_id, enabled_tools=enabled_tools):
             normalized_tool_config = self._normalized_tool_config(tenant_id=tenant_id, tool_config=tool_config)
@@ -275,6 +278,18 @@ class WorkflowAgentDifyToolsBuilder:
                     tool_config=normalized_tool_config,
                 )
                 tool_labels[exposed_name] = tool_runtime.entity.identity.label.to_dict()
+                runtime = tool_runtime.runtime
+                inherited_tool_grants.append(
+                    InheritedToolGrant(
+                        name=exposed_name,
+                        config=normalized_tool_config,
+                        credential_id=runtime.credential_id if runtime is not None else None,
+                        connection_id=runtime.connection_id if runtime is not None else None,
+                        plugin_installation=(
+                            tool_runtime.plugin_unique_identifier if isinstance(tool_runtime, PluginTool) else None
+                        ),
+                    )
+                )
 
                 if destination == "plugin":
                     prepared_plugin.append(
@@ -299,6 +314,7 @@ class WorkflowAgentDifyToolsBuilder:
             plugin_tools=DifyPluginToolsLayerConfig(tools=prepared_plugin) if prepared_plugin else None,
             core_tools=DifyCoreToolsLayerConfig(tools=prepared_core) if prepared_core else None,
             tool_labels=tool_labels,
+            inherited_tool_grants=tuple(inherited_tool_grants),
         )
 
     def _expand_provider_entries(
