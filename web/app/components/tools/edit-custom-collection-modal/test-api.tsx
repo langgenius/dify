@@ -146,7 +146,7 @@ function TestApiContent({
             </div>
             <button
               type="button"
-              className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => setCredentialsModalShow(true)}
             >
               <span className="system-xs-regular text-text-primary">

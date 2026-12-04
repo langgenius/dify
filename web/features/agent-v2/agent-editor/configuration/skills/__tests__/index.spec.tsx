@@ -1907,7 +1907,7 @@ describe('AgentSkills', () => {
     const image = await screen.findByRole('img', { name: 'icon.png' })
     expect(image).toHaveAttribute('src', 'blob:skill-image')
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
-    await expect((createObjectURL.mock.calls[0]?.[0] as Blob).text()).resolves.toBe(
+    await expect((createObjectURL.mock.calls[0]?.[0] as Blob | undefined)?.text()).resolves.toBe(
       'current skill image',
     )
 

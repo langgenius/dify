@@ -194,6 +194,7 @@
   "operation.noSearchResults": "कोई {{content}} नहीं मिला",
   "operation.ok": "ठीक है",
   "operation.openInNewTab": "नए टैब में खोलें",
+  "operation.opensInNewTab": "(नए टैब में खुलता है)",
   "operation.params": "पैरामीटर",
   "operation.pause": "रोकें",
   "operation.play": "चलाएं",

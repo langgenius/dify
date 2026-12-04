@@ -1,7 +1,7 @@
 import logging
 import ssl
 from datetime import timedelta
-from typing import Any, NotRequired
+from typing import Any, Final, NotRequired
 from zoneinfo import ZoneInfo
 
 from celery import Celery, Task
@@ -35,6 +35,10 @@ DATASET_TASK_MODULES = (
     "tasks.retry_document_indexing_task",
     "tasks.sync_website_document_indexing_task",
 )
+
+FILE_TRANSFER_CLEAN_INTERVAL: Final = timedelta(minutes=10)
+# Lists every stored transfer file, so it runs rarely; it only catches bytes a failed write left behind.
+FILE_TRANSFER_SWEEP_INTERVAL: Final = timedelta(days=1)
 
 _celery_application_factory: type[Celery] = Celery
 _celery_application_created = False
@@ -264,6 +268,8 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.install_default_plugins_task",  # tenant default plugin installation
         "tasks.refresh_billing_vector_space_task",  # billing vector-space cache refresh
         "tasks.workflow_run_archive_download_tasks",  # workflow-run archive download preparation
+        "tasks.log_export_tasks",  # CSV log export preparation
+        "tasks.mail_log_export_task",  # CSV log export email
         "tasks.im_message_inbox_tasks",  # durable IM callback processing
         "tasks.human_input_im_card_tasks",  # post-submission IM card updates
         "tasks.im_contact_sync_tasks",  # durable IM Contact directory synchronization
@@ -282,6 +288,12 @@ def init_app(app: DifyApp) -> Celery:
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
+    if dify_config.ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK:
+        beat_schedule["log-export-queue-recovery"] = {
+            "task": "tasks.log_export_tasks.recover_log_export_queues",
+            "schedule": timedelta(minutes=5),
+            "options": {"expires": 240},
+        }
     if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
         beat_schedule["external_agent_commands"] = {
             "task": "tasks.external_agent_task.drain_external_commands",
@@ -451,6 +463,16 @@ def init_app(app: DifyApp) -> Celery:
         beat_schedule["clean_oauth_access_tokens_task"] = {
             "task": "schedule.clean_oauth_access_tokens_task.clean_oauth_access_tokens_task",
             "schedule": crontab(minute="0", hour="5", day_of_month=f"*/{day}"),
+        }
+    if dify_config.OPENAPI_MCP_ENABLED:
+        imports.append("schedule.clean_file_transfers_task")
+        beat_schedule["clean_file_transfers_task"] = {
+            "task": "schedule.clean_file_transfers_task.clean_file_transfers_task",
+            "schedule": FILE_TRANSFER_CLEAN_INTERVAL,
+        }
+        beat_schedule["sweep_file_transfers_task"] = {
+            "task": "schedule.clean_file_transfers_task.sweep_file_transfers_task",
+            "schedule": FILE_TRANSFER_SWEEP_INTERVAL,
         }
     if dify_config.ENABLE_WORKFLOW_SCHEDULE_POLLER_TASK:
         imports.append("schedule.workflow_schedule_task")

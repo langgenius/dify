@@ -244,25 +244,45 @@ it('disables the composer without test/run permission while keeping configuratio
   expect(api.stream).not.toHaveBeenCalled()
 })
 
-it.each([true, false])(
-  'uses the enabled state of opening features in the chat and request (%s)',
-  async (enabled) => {
-    const user = setup({
-      features: {
-        opening: { enabled, opening_statement: 'Hello!', suggested_questions: ['First question'] },
+it('renders opening statement and sends opening features when enabled', async () => {
+  const user = setup({
+    features: {
+      opening: {
+        enabled: true,
+        opening_statement: 'Hello!',
+        suggested_questions: ['First question'],
       },
-    })
-    if (enabled) expect(await screen.findByText('Hello!')).toBeVisible()
-    else expect(screen.queryByText('Hello!')).not.toBeInTheDocument()
-    await send(user)
-    expect(api.stream.mock.lastCall![1].body).toMatchObject({
-      model_config: {
-        opening_statement: enabled ? 'Hello!' : '',
-        suggested_questions: enabled ? ['First question'] : [],
+    },
+  })
+  expect(await screen.findByText('Hello!')).toBeVisible()
+  await send(user)
+  expect(api.stream.mock.lastCall![1].body).toMatchObject({
+    model_config: {
+      opening_statement: 'Hello!',
+      suggested_questions: ['First question'],
+    },
+  })
+})
+
+it('hides opening statement and omits opening features when disabled', async () => {
+  const user = setup({
+    features: {
+      opening: {
+        enabled: false,
+        opening_statement: 'Hello!',
+        suggested_questions: ['First question'],
       },
-    })
-  },
-)
+    },
+  })
+  expect(screen.queryByText('Hello!')).not.toBeInTheDocument()
+  await send(user)
+  expect(api.stream.mock.lastCall![1].body).toMatchObject({
+    model_config: {
+      opening_statement: '',
+      suggested_questions: [],
+    },
+  })
+})
 
 it('stops the current task through the real stop control', async () => {
   const user = setup()

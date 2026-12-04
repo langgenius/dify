@@ -278,7 +278,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
               ns: 'share',
             })}
             className={cn(
-              'border-0 bg-transparent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              'border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               isShowResultPanel
                 ? 'flex w-full items-center justify-center p-2 pt-6'
                 : 'absolute inset-s-0 top-0 z-10 flex w-full items-center justify-center px-2 pt-0.75 pb-14.25',

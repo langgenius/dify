@@ -1,6 +1,6 @@
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { ACCEPT_TYPES } from '../constants'
 import { useUpload } from '../hooks/use-upload'
 
@@ -22,7 +22,7 @@ const ImageUploader = () => {
           <span aria-hidden="true" className="i-ri-upload-cloud-2-line size-5 text-text-tertiary" />
           <div>
             <span>{t(($) => $['imageUploader.button'], { ns: 'dataset' })}</span>
-            <FileDropTrigger className="ms-1 rounded-sm text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+            <FileDropTrigger className="ms-1 rounded-sm text-text-accent">
               {t(($) => $['imageUploader.browse'], { ns: 'dataset' })}
             </FileDropTrigger>
           </div>

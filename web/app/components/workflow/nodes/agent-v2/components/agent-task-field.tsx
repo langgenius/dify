@@ -13,6 +13,7 @@ import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { $createCustomTextNode } from '@/app/components/base/prompt-editor/plugins/custom-text/node'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
@@ -56,7 +57,7 @@ function AgentTaskToolbar({
             'flex items-center gap-1 system-xs-medium',
             external
               ? 'invisible rounded-sm group-focus-within/task:visible focus-visible:outline-2 focus-visible:outline-state-accent-solid'
-              : 'hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              : 'hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
           onMouseDown={(event) => event.preventDefault()}
           onClick={handleInsert}
@@ -181,15 +182,9 @@ export function AgentTaskField({
             {!external && (
               <>
                 {' '}
-                <a
-                  href={docLink('/use-dify/nodes/agent#give-it-a-task')}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                >
+                <TextLink href={docLink('/use-dify/nodes/agent#give-it-a-task')} target="_blank">
                   {t(($) => $[`${i18nPrefix}.task.learnMore`], { ns: 'workflowAgent' })}
-                  <span aria-hidden className="i-ri-external-link-line size-3" />
-                </a>
+                </TextLink>
               </>
             )}
           </InfotipContent>

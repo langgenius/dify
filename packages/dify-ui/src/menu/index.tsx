@@ -23,6 +23,13 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a dropdown menu supporting items, submenus, checkboxes, radios, and
+ * filtering.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Menu](https://base-ui.com/react/components/menu)
+ */
 const Menu = BaseMenu.Root
 const MenuPortal = BaseMenu.Portal
 const MenuSubmenu = BaseMenu.SubmenuRoot
@@ -70,11 +77,16 @@ type MenuInputGroupProps = InputGroupProps
 // ring; this group withholds it while the focused input lacks Base UI's `data-highlighted`, so the
 // ring shows while the input holds the keyboard highlight and gives way to the item highlight once
 // the arrow keys move into the list.
+/**
+ * Wraps `MenuInput` and `MenuClear` on an `InputGroup` surface for filterable menus inside
+ * `MenuFilterProvider`.
+ * Renders a `<div>` element.
+ */
 function MenuInputGroup({ className, ...props }: MenuInputGroupProps) {
   return (
     <InputGroup
       className={cn(
-        'mx-1 mb-1 w-auto min-w-48 gap-0.5 px-2 has-[>input:focus:not([data-highlighted])]:ring-0',
+        'mx-1 mb-1 w-auto min-w-48 gap-0.5 px-2 has-[>input:focus:not([data-highlighted])]:outline-none',
         className,
       )}
       {...props}
@@ -157,8 +169,21 @@ type MenuRadioGroupProps<Value = unknown> = Omit<
   BaseMenu.RadioGroup.Props,
   'defaultValue' | 'onValueChange' | 'value'
 > & {
+  /**
+   * The uncontrolled value of the radio item that should be initially selected.
+   *
+   * To render a controlled radio group, use the `value` prop instead.
+   */
   defaultValue?: Value
+  /**
+   * Callback fired when the selected value changes.
+   */
   onValueChange?: (value: Value, eventDetails: MenuRadioGroupChangeEventDetails) => void
+  /**
+   * The controlled value of the radio item that should be currently selected.
+   *
+   * To render an uncontrolled radio group, use the `defaultValue` prop instead.
+   */
   value?: Value
 }
 type MenuItemVariant = SharedMenuItemVariant
@@ -168,6 +193,9 @@ function MenuRadioGroup<Value = unknown>(props: MenuRadioGroupProps<Value>): Rea
 }
 
 type MenuRadioItemProps<Value = unknown> = Omit<BaseMenu.RadioItem.Props, 'value'> & {
+  /**
+   * The value set on the surrounding radio group when this item is selected.
+   */
   value: Value
 }
 
@@ -264,10 +292,23 @@ function MenuPopup({ className, ...props }: MenuPopupProps) {
 }
 
 type MenuContentProps = Omit<MenuPopupProps, 'children'> &
-  Pick<MenuPositionerProps, 'side' | 'align' | 'alignOffset' | 'sideOffset'> & {
+  Pick<MenuPositionerProps, 'side' | 'align' | 'alignOffset'> & {
+    /**
+     * Distance between the anchor and the popup in pixels.
+     * Also accepts a function that returns the distance.
+     * @default 4
+     */
+    sideOffset?: MenuPositionerProps['sideOffset']
+    /**
+     * The menu items, rendered inside the popup.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled menu popup bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function MenuContent({
   children,
   side,
@@ -292,6 +333,10 @@ function MenuContent({
 }
 
 type MenuSubmenuTriggerProps = BaseMenu.SubmenuTrigger.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: MenuItemVariant
 }
 
@@ -319,6 +364,10 @@ function MenuSubmenuTrigger({
 }
 
 type MenuItemProps = BaseMenu.Item.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: MenuItemVariant
 }
 
@@ -334,8 +383,17 @@ function MenuItem({ className, variant = 'default', ...props }: MenuItemProps) {
   )
 }
 
-type MenuLinkItemProps = BaseMenu.LinkItem.Props & {
+type MenuLinkItemProps = Omit<BaseMenu.LinkItem.Props, 'closeOnClick'> & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: MenuItemVariant
+  /**
+   * Whether to close the menu when the item is clicked.
+   * @default true
+   */
+  closeOnClick?: BaseMenu.LinkItem.Props['closeOnClick']
 }
 
 function MenuLinkItem({

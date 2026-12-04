@@ -307,7 +307,6 @@ jobs:
               - 'eslint.config.mjs'
               - 'knip.config.ts'
               - 'oxlint-suppressions.json'
-              - 'eslint-suppressions.json'
               - '.vscode/**'
               - '.github/**'
             superlinter:

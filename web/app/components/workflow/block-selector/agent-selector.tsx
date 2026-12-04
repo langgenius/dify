@@ -1,10 +1,11 @@
+import type { PopoverActions, PopoverProps } from '@langgenius/dify-ui/popover'
 import type { NodeDefault } from '../types'
 import type { AgentRosterNodeData } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -13,10 +14,11 @@ import { WorkflowAgentSelectorContent } from './workflow-agent-selector'
 
 export function AgentBlockItem({
   block,
+  onOpenChange,
   onSelect,
   onSelectExternal,
   onStartFromScratch,
-}: {
+}: Pick<PopoverProps, 'onOpenChange'> & {
   block: NodeDefault
   onSelect: (agent: AgentRosterNodeData) => void
   onSelectExternal?: (agent: ExternalAgentWorkflowPreviewAgent) => void
@@ -25,10 +27,10 @@ export function AgentBlockItem({
   const { t } = useTranslation(['navigation'])
   const { t: tAgentRoster } = useTranslation(['agentRoster'])
   const resourceKind = useAtomValue(editorResourceKindAtom)
-  const [open, setOpen] = useState(false)
+  const actionsRef = useRef<PopoverActions>(null)
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover actionsRef={actionsRef} onOpenChange={onOpenChange}>
       <PopoverTrigger
         openOnHover
         render={
@@ -66,7 +68,7 @@ export function AgentBlockItem({
           onSelect={onSelect}
           onSelectExternal={resourceKind === 'app' ? onSelectExternal : undefined}
           onStartFromScratch={onStartFromScratch}
-          onRequestClose={() => setOpen(false)}
+          onRequestClose={() => actionsRef.current?.close()}
         />
       </PopoverContent>
     </Popover>

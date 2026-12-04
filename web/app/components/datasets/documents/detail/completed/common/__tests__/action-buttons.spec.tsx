@@ -113,55 +113,52 @@ describe('ActionButtons', () => {
     expect(handleSave).toHaveBeenCalledTimes(2)
   })
 
+  function renderRegenerationActionButtons(props: {
+    actionType: 'add' | 'edit'
+    isChildChunk: boolean
+    showRegenerationButton: boolean
+  }) {
+    const handleRegeneration = vi.fn()
+    render(
+      <DocumentContext.Provider
+        value={{ docForm: ChunkingMode.parentChild, parentMode: 'paragraph' }}
+      >
+        <Editor
+          {...props}
+          handleSave={vi.fn()}
+          handleCancel={vi.fn()}
+          handleRegeneration={handleRegeneration}
+          loading={false}
+        />
+      </DocumentContext.Provider>,
+    )
+    return handleRegeneration
+  }
+
+  it('offers regeneration for eligible parent chunks', async () => {
+    const user = userEvent.setup()
+    const handleRegeneration = renderRegenerationActionButtons({
+      actionType: 'edit',
+      isChildChunk: false,
+      showRegenerationButton: true,
+    })
+    const button = screen.getByRole('button', { name: /operation.saveAndRegenerate/ })
+    expect(button).toBeInTheDocument()
+    await user.click(button)
+    expect(handleRegeneration).toHaveBeenCalledOnce()
+  })
+
   it.each([
-    {
-      actionType: 'edit' as const,
-      isChildChunk: false,
-      showRegenerationButton: true,
-      visible: true,
-    },
-    {
-      actionType: 'add' as const,
-      isChildChunk: false,
-      showRegenerationButton: true,
-      visible: false,
-    },
-    {
-      actionType: 'edit' as const,
-      isChildChunk: true,
-      showRegenerationButton: true,
-      visible: false,
-    },
-    {
-      actionType: 'edit' as const,
-      isChildChunk: false,
-      showRegenerationButton: false,
-      visible: false,
-    },
+    { actionType: 'add' as const, isChildChunk: false, showRegenerationButton: true },
+    { actionType: 'edit' as const, isChildChunk: true, showRegenerationButton: true },
+    { actionType: 'edit' as const, isChildChunk: false, showRegenerationButton: false },
   ])(
-    'offers regeneration only for eligible parent chunks: $actionType / $isChildChunk / $showRegenerationButton',
-    async ({ visible, ...props }) => {
-      const user = userEvent.setup()
-      const handleRegeneration = vi.fn()
-      render(
-        <DocumentContext.Provider
-          value={{ docForm: ChunkingMode.parentChild, parentMode: 'paragraph' }}
-        >
-          <Editor
-            {...props}
-            handleSave={vi.fn()}
-            handleCancel={vi.fn()}
-            handleRegeneration={handleRegeneration}
-            loading={false}
-          />
-        </DocumentContext.Provider>,
-      )
-      const button = screen.queryByRole('button', { name: /operation.saveAndRegenerate/ })
-      expect(Boolean(button)).toBe(visible)
-      if (button) {
-        await user.click(button)
-        expect(handleRegeneration).toHaveBeenCalledOnce()
-      }
+    'hides regeneration when ineligible: $actionType / $isChildChunk / $showRegenerationButton',
+    (props) => {
+      renderRegenerationActionButtons(props)
+      expect(
+        screen.queryByRole('button', { name: /operation.saveAndRegenerate/ }),
+      ).not.toBeInTheDocument()
     },
   )
 })

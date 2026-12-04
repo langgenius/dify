@@ -142,7 +142,7 @@ const Citation: FC<CitationProps> = ({
             type="button"
             aria-expanded={showMore}
             aria-label={citationToggleLabel}
-            className="flex h-7 appearance-none items-center rounded-lg bg-components-panel-bg px-2 system-xs-medium text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex h-7 appearance-none items-center rounded-lg bg-components-panel-bg px-2 system-xs-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setShowMore((v) => !v)}
           >
             {!showMore ? (

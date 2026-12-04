@@ -18,6 +18,10 @@ const switchRootVariants = cva(
   ],
   {
     variants: {
+      /**
+       * The size of the switch.
+       * @default 'md'
+       */
       size: {
         xs: 'h-2.5 w-3.5 rounded-xs p-0.5',
         sm: 'h-3 w-5 rounded-[3.5px] p-0.5',
@@ -60,14 +64,12 @@ const switchSpinnerVariants = cva(
   },
 )
 
-type ControlledSwitchProps = {
-  checked: boolean
+type ControlledSwitchProps = Required<Pick<BaseSwitch.Root.Props, 'checked'>> & {
   defaultChecked?: never
 }
 
-type UncontrolledSwitchProps = {
+type UncontrolledSwitchProps = Pick<BaseSwitch.Root.Props, 'defaultChecked'> & {
   checked?: never
-  defaultChecked?: boolean
 }
 
 type SwitchControlProps = ControlledSwitchProps | UncontrolledSwitchProps
@@ -77,9 +79,23 @@ type SwitchChangeEventDetails = BaseSwitch.Root.ChangeEventDetails
 type SwitchProps = Omit<BaseSwitch.Root.Props, 'checked' | 'children' | 'defaultChecked' | 'size'> &
   NonNullableVariantProps<typeof switchRootVariants> &
   SwitchControlProps & {
+    /**
+     * Whether the switch shows a pending state.
+     * Disables interaction and sets `aria-busy`; a spinner shows at the `md` and `lg` sizes.
+     * @default false
+     */
     loading?: boolean
   }
 
+/**
+ * A toggle switch control supporting controlled, uncontrolled, and loading states.
+ * Renders a `<span>` element and a hidden `<input>` beside.
+ *
+ * Pair with a visible `FieldLabel` or `<label>`; setting `loading` disables interaction, sets
+ * `aria-busy`, and shows a spinner at `md` and `lg` sizes.
+ *
+ * Upstream: [Base UI Switch](https://base-ui.com/react/components/switch)
+ */
 function Switch({
   checked,
   size = 'md',
@@ -110,6 +126,10 @@ function Switch({
 
 const switchSkeletonVariants = cva('bg-text-quaternary opacity-20', {
   variants: {
+    /**
+     * The size of the switch the skeleton stands in for.
+     * @default 'md'
+     */
     size: {
       xs: 'h-2.5 w-3.5 rounded-xs',
       sm: 'h-3 w-5 rounded-[3.5px]',

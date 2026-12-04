@@ -101,90 +101,96 @@ const activeToken: PersonalAccessTokenResponse = {
   version: 1,
 }
 
-it.each(['create', 'duplicate'] as const)(
-  'keeps the %s dialog open during submission and displays the one-time secret',
-  async (entry) => {
-    let resolveCreation!: (value: PersonalAccessTokenCreatedResponse) => void
-    const creation = new Promise<PersonalAccessTokenCreatedResponse>((resolve) => {
-      resolveCreation = resolve
-    })
-    const previousRows =
-      entry === 'duplicate'
-        ? [
-            ...Array.from({ length: 19 }, (_, index) => ({
-              ...activeToken,
-              id: `019a0000-0000-7000-8000-${String(index + 10).padStart(12, '0')}`,
-              name: `Other token ${index + 1}`,
-            })),
-            activeToken,
-          ]
-        : []
-    const createdToken = {
-      ...activeToken,
-      id: '019a0000-0000-7000-8000-000000000999',
-      name: 'Pending creation',
-    }
-    let created = false
-    onTestFinished(
-      installFakeApi({
-        console: {
-          account: {
-            personalAccessTokens: {
-              get: () => ({
-                data: created ? [createdToken, ...previousRows].slice(0, 20) : previousRows,
-                page: 1,
-                limit: 20,
-                total: previousRows.length + Number(created),
-                has_more: previousRows.length + Number(created) > 20,
-              }),
-              post: async () => {
-                const result = await creation
-                created = true
-                return result
-              },
-              byTokenId: { get: () => ({ token: activeToken, resources: [], workspaces: [] }) },
+async function expectPendingDialogAndSecret(entry: 'create' | 'duplicate') {
+  let resolveCreation!: (value: PersonalAccessTokenCreatedResponse) => void
+  const creation = new Promise<PersonalAccessTokenCreatedResponse>((resolve) => {
+    resolveCreation = resolve
+  })
+  const previousRows =
+    entry === 'duplicate'
+      ? [
+          ...Array.from({ length: 19 }, (_, index) => ({
+            ...activeToken,
+            id: `019a0000-0000-7000-8000-${String(index + 10).padStart(12, '0')}`,
+            name: `Other token ${index + 1}`,
+          })),
+          activeToken,
+        ]
+      : []
+  const createdToken = {
+    ...activeToken,
+    id: '019a0000-0000-7000-8000-000000000999',
+    name: 'Pending creation',
+  }
+  let created = false
+  onTestFinished(
+    installFakeApi({
+      console: {
+        account: {
+          personalAccessTokens: {
+            get: () => ({
+              data: created ? [createdToken, ...previousRows].slice(0, 20) : previousRows,
+              page: 1,
+              limit: 20,
+              total: previousRows.length + Number(created),
+              has_more: previousRows.length + Number(created) > 20,
+            }),
+            post: async () => {
+              const result = await creation
+              created = true
+              return result
             },
+            byTokenId: { get: () => ({ token: activeToken, resources: [], workspaces: [] }) },
           },
         },
-      }),
-    )
-    const queryClient = createTestQueryClient()
-    seedSystemFeatures(queryClient)
-    const screen = await render(
-      <QueryClientTestProvider queryClient={queryClient}>
-        <NuqsTestingAdapter>
-          <PersonalAccessTokens />
-        </NuqsTestingAdapter>
-      </QueryClientTestProvider>,
-    )
-    if (entry === 'create') await screen.getByRole('button', { name: 'Create token' }).click()
-    else
-      await screen
-        .getByRole('row', { name: /release-pipeline/ })
-        .getByRole('button', { name: 'Duplicate', exact: true })
-        .click()
-    const dialog = screen.getByRole('dialog')
-    await dialog.getByRole('textbox', { name: 'Name' }).fill('Pending creation')
-    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
-    await expect.element(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
-    await expect.element(dialog.getByRole('button', { name: 'Close' })).toBeDisabled()
-    await userEvent.keyboard('{Escape}')
-    await expect.element(dialog).toBeVisible()
-    await userEvent.click(document.body, { position: { x: 4, y: 4 } })
-    await expect.element(dialog).toBeVisible()
-    resolveCreation({ ...createdToken, secret: 'dpat_fixture_secret' })
-    await expect
-      .element(dialog.getByRole('textbox', { name: 'Token', exact: true }))
-      .toHaveValue('dpat_fixture_secret')
-    await dialog.getByRole('button', { name: 'Done' }).click()
-    await expect.element(dialog).not.toBeInTheDocument()
-    if (entry === 'duplicate')
-      await expect
-        .element(screen.getByRole('row', { name: /release-pipeline/ }))
-        .not.toBeInTheDocument()
-    await expect.element(screen.getByRole('button', { name: 'Create token' })).toHaveFocus()
-  },
-)
+      },
+    }),
+  )
+  const queryClient = createTestQueryClient()
+  seedSystemFeatures(queryClient)
+  const screen = await render(
+    <QueryClientTestProvider queryClient={queryClient}>
+      <NuqsTestingAdapter>
+        <PersonalAccessTokens />
+      </NuqsTestingAdapter>
+    </QueryClientTestProvider>,
+  )
+  if (entry === 'create') await screen.getByRole('button', { name: 'Create token' }).click()
+  else
+    await screen
+      .getByRole('row', { name: /release-pipeline/ })
+      .getByRole('button', { name: 'Duplicate', exact: true })
+      .click()
+  const dialog = screen.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Pending creation')
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect.element(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await expect.element(dialog.getByRole('button', { name: 'Close' })).toBeDisabled()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog).toBeVisible()
+  await userEvent.click(document.body, { position: { x: 4, y: 4 } })
+  await expect.element(dialog).toBeVisible()
+  resolveCreation({ ...createdToken, secret: 'dpat_fixture_secret' })
+  await expect
+    .element(dialog.getByRole('textbox', { name: 'Token', exact: true }))
+    .toHaveValue('dpat_fixture_secret')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  return screen
+}
+
+it('keeps the create dialog open during submission and displays the one-time secret', async () => {
+  const screen = await expectPendingDialogAndSecret('create')
+  await expect.element(screen.getByRole('button', { name: 'Create token' })).toHaveFocus()
+})
+
+it('keeps the duplicate dialog open during submission and displays the one-time secret', async () => {
+  const screen = await expectPendingDialogAndSecret('duplicate')
+  await expect
+    .element(screen.getByRole('row', { name: /release-pipeline/ }))
+    .not.toBeInTheDocument()
+  await expect.element(screen.getByRole('button', { name: 'Create token' })).toHaveFocus()
+})
 
 it('pages app resources and preserves selections across search and load more', async () => {
   const base = {

@@ -181,13 +181,25 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # SINGLE_CHUNK_ATTACHMENT_LIMIT=10
 
 # ------------------------------
-# Agents on /openapi/v1: the MCP endpoint and run jobs
+# Agents on /openapi/v1: the MCP endpoint, run jobs and file transfers
 # ------------------------------
 # OPENAPI_MCP_ENABLED=true
 # How long a job's state is kept after its last change.
 # RUN_JOB_TTL_SECONDS=86400
 # Characters of one MCP tool result.
 # OPENAPI_MCP_RESULT_MAX_CHARS=40000
+# File transfers are on exactly while OPENAPI_MCP_ENABLED is true.
+# FILE_TRANSFER_TTL_SECONDS=1800
+# The operation that uses the file applies its own limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT
+# and the image, audio and video limits. One upload request must also fit the reverse proxy's body limit
+# (100 MB in the bundled nginx).
+# FILE_TRANSFER_MAX_BYTES=33554432
+# FILE_TRANSFER_MAX_PER_OWNER=20
+# Each request holding transfer bytes takes one of SERVER_WORKER_CONNECTIONS and the file in memory.
+# At worst one process holds FILE_TRANSFER_MAX_ACTIVE x 3 x FILE_TRANSFER_MAX_BYTES for folders (the zip,
+# its unpacked files and the copy being stored) and x 2 for single files: about 192 MiB with the defaults.
+# Each of the SERVER_WORKER_AMOUNT processes has its own slots.
+# FILE_TRANSFER_MAX_ACTIVE=2
 
 # ------------------------------
 # File malware scanning

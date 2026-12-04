@@ -61,13 +61,13 @@ export default function TemplateCard({ template, className, partnerText }: Templ
             target="_blank"
             rel="noopener noreferrer"
             aria-label={template.template_name}
-            className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           />
         ) : (
           <button
             type="button"
             aria-label={template.template_name}
-            className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={openDetail}
           />
         )}

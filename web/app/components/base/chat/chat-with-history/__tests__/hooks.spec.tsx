@@ -2165,14 +2165,7 @@ describe('useChatWithHistory', () => {
   })
 
   describe('file input readiness', () => {
-    it.each([
-      ['file-list', [], false],
-      ['file-list', [{ transferMethod: 'local_file', uploadedId: null }], false],
-      ['file', { transferMethod: 'local_file', uploadedId: null }, false],
-      ['file-list', [{ transferMethod: 'local_file', uploadedId: 'uploaded-1' }], true],
-      ['file', { transferMethod: 'local_file', uploadedId: 'uploaded-1' }, true],
-      ['file', { transferMethod: 'remote_url', url: 'https://example.com/file.txt' }, true],
-    ])('validates %s value %j before starting chat', async (type, value, ready) => {
+    async function startChatWithFileValue(type: 'file' | 'file-list', value: unknown) {
       initialAppState.appParams = createChatConfig({
         user_input_form: [
           type === 'file-list'
@@ -2186,9 +2179,27 @@ describe('useChatWithHistory', () => {
         result.current.handleNewConversationInputsChange({ upload: value })
         result.current.handleStartChat(callback)
       })
-      expect(callback).toHaveBeenCalledTimes(ready ? 1 : 0)
-      if (ready) expect(result.current.conversationList[0]!.id).toBe('')
-      else expect(result.current.conversationList.every((item) => item.id !== '')).toBe(true)
+      return { result, callback }
+    }
+
+    it.each([
+      ['file-list', []],
+      ['file-list', [{ transferMethod: 'local_file', uploadedId: null }]],
+      ['file', { transferMethod: 'local_file', uploadedId: null }],
+    ] as const)('blocks starting chat for unready %s value %j', async (type, value) => {
+      const { result, callback } = await startChatWithFileValue(type, value)
+      expect(callback).not.toHaveBeenCalled()
+      expect(result.current.conversationList.every((item) => item.id !== '')).toBe(true)
+    })
+
+    it.each([
+      ['file-list', [{ transferMethod: 'local_file', uploadedId: 'uploaded-1' }]],
+      ['file', { transferMethod: 'local_file', uploadedId: 'uploaded-1' }],
+      ['file', { transferMethod: 'remote_url', url: 'https://example.com/file.txt' }],
+    ] as const)('starts chat for ready %s value %j', async (type, value) => {
+      const { result, callback } = await startChatWithFileValue(type, value)
+      expect(callback).toHaveBeenCalledOnce()
+      expect(result.current.conversationList[0]!.id).toBe('')
     })
   })
 
@@ -2852,102 +2863,112 @@ describe('useChatWithHistory', () => {
       )
     })
 
-    it.each(['pin-first', 'unpin-first'] as const)(
-      'restores committed unpinned state and reconciles when overlapping pin and unpin both fail (%s)',
-      async (failureOrder) => {
-        const pendingPin = createDeferred<void>()
-        const pendingUnpin = createDeferred<void>()
-        const otherConv = createConversationItem({ id: 'conversation-0', name: 'Conv 0' })
-        const targetConv = createConversationItem({ id: 'conversation-1', name: 'Conv 1' })
-        mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
-          createConversationData({
-            data: pinned ? [] : [otherConv, targetConv],
-          }),
+    async function setupOverlappingPinAndUnpin() {
+      const pendingPin = createDeferred<void>()
+      const pendingUnpin = createDeferred<void>()
+      const otherConv = createConversationItem({ id: 'conversation-0', name: 'Conv 0' })
+      const targetConv = createConversationItem({ id: 'conversation-1', name: 'Conv 1' })
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({
+          data: pinned ? [] : [otherConv, targetConv],
+        }),
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockPinConversation.mockReturnValueOnce(pendingPin.promise)
+      mockUnpinConversation.mockReturnValueOnce(pendingUnpin.promise)
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conversation-0',
+          'conversation-1',
+        ])
+      })
+
+      act(() => {
+        void result.current.handlePinConversation('conversation-1')
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'conversation-1',
+        ])
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conversation-0'])
+      })
+
+      act(() => {
+        void result.current.handleUnpinConversation('conversation-1')
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([])
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conversation-1',
+          'conversation-0',
+        ])
+      })
+
+      mockFetchConversations.mockClear()
+      return { result, pendingPin, pendingUnpin }
+    }
+
+    async function expectPinAndUnpinReconciled(result: {
+      current: ReturnType<typeof useChatWithHistory>
+    }) {
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([])
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conversation-0',
+          'conversation-1',
+        ])
+        expect(mockFetchConversations).toHaveBeenCalledWith(
+          AppSourceType.webApp,
+          'app-1',
+          undefined,
+          true,
+          100,
         )
-        mockFetchChatList.mockResolvedValue({ data: [] })
-        mockPinConversation.mockReturnValueOnce(pendingPin.promise)
-        mockUnpinConversation.mockReturnValueOnce(pendingUnpin.promise)
+        expect(mockFetchConversations).toHaveBeenCalledWith(
+          AppSourceType.webApp,
+          'app-1',
+          undefined,
+          false,
+          100,
+        )
+      })
+    }
 
-        const { result } = await renderWithClient(() => useChatWithHistory())
-        await waitFor(() => {
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual([
-            'conversation-0',
-            'conversation-1',
-          ])
-        })
+    it('restores committed unpinned state and reconciles when overlapping pin and unpin both fail (pin-first)', async () => {
+      const { result, pendingPin, pendingUnpin } = await setupOverlappingPinAndUnpin()
 
-        act(() => {
-          void result.current.handlePinConversation('conversation-1')
-        })
-        await waitFor(() => {
-          expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
-            'conversation-1',
-          ])
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conversation-0'])
-        })
+      await act(async () => {
+        pendingPin.reject(new Error('Pin failed'))
+      })
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+      expect(result.current.pinnedConversationList).toEqual([])
 
-        act(() => {
-          void result.current.handleUnpinConversation('conversation-1')
-        })
-        await waitFor(() => {
-          expect(result.current.pinnedConversationList).toEqual([])
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual([
-            'conversation-1',
-            'conversation-0',
-          ])
-        })
+      await act(async () => {
+        pendingUnpin.reject(new Error('Unpin failed'))
+      })
+      await expectPinAndUnpinReconciled(result)
+    })
 
-        mockFetchConversations.mockClear()
+    it('restores committed unpinned state and reconciles when overlapping pin and unpin both fail (unpin-first)', async () => {
+      const { result, pendingPin, pendingUnpin } = await setupOverlappingPinAndUnpin()
 
-        if (failureOrder === 'pin-first') {
-          await act(async () => {
-            pendingPin.reject(new Error('Pin failed'))
-          })
-          expect(mockFetchConversations).not.toHaveBeenCalled()
-          expect(result.current.pinnedConversationList).toEqual([])
+      await act(async () => {
+        pendingUnpin.reject(new Error('Unpin failed'))
+      })
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'conversation-1',
+        ])
+      })
 
-          await act(async () => {
-            pendingUnpin.reject(new Error('Unpin failed'))
-          })
-        } else {
-          await act(async () => {
-            pendingUnpin.reject(new Error('Unpin failed'))
-          })
-          expect(mockFetchConversations).not.toHaveBeenCalled()
-          await waitFor(() => {
-            expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
-              'conversation-1',
-            ])
-          })
-
-          await act(async () => {
-            pendingPin.reject(new Error('Pin failed'))
-          })
-        }
-
-        await waitFor(() => {
-          expect(result.current.pinnedConversationList).toEqual([])
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual([
-            'conversation-0',
-            'conversation-1',
-          ])
-          expect(mockFetchConversations).toHaveBeenCalledWith(
-            AppSourceType.webApp,
-            'app-1',
-            undefined,
-            true,
-            100,
-          )
-          expect(mockFetchConversations).toHaveBeenCalledWith(
-            AppSourceType.webApp,
-            'app-1',
-            undefined,
-            false,
-            100,
-          )
-        })
-      },
-    )
+      await act(async () => {
+        pendingPin.reject(new Error('Pin failed'))
+      })
+      await expectPinAndUnpinReconciled(result)
+    })
 
     it('does not resurrect a deleted conversation when an in-flight pin or unpin fails after deletion', async () => {
       const pendingPin = createDeferred<void>()
@@ -3213,93 +3234,101 @@ describe('useChatWithHistory', () => {
       },
     )
 
-    it.each(['first-fails-first', 'second-fails-first'] as const)(
-      'restores original unpinned order [A, B, C] when pinning A then B both fail (%s)',
-      async (failureOrder) => {
-        const pendingPinA = createDeferred<void>()
-        const pendingPinB = createDeferred<void>()
-        const convA = createConversationItem({ id: 'conv-a', name: 'Conv A' })
-        const convB = createConversationItem({ id: 'conv-b', name: 'Conv B' })
-        const convC = createConversationItem({ id: 'conv-c', name: 'Conv C' })
-        mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
-          createConversationData({
-            data: pinned ? [] : [convA, convB, convC],
-          }),
-        )
-        mockFetchChatList.mockResolvedValue({ data: [] })
-        mockPinConversation.mockImplementation(async (_source, _appId, conversationId) =>
-          conversationId === 'conv-a' ? pendingPinA.promise : pendingPinB.promise,
-        )
+    async function setupTwoPendingPins() {
+      const pendingPinA = createDeferred<void>()
+      const pendingPinB = createDeferred<void>()
+      const convA = createConversationItem({ id: 'conv-a', name: 'Conv A' })
+      const convB = createConversationItem({ id: 'conv-b', name: 'Conv B' })
+      const convC = createConversationItem({ id: 'conv-c', name: 'Conv C' })
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({
+          data: pinned ? [] : [convA, convB, convC],
+        }),
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockPinConversation.mockImplementation(async (_source, _appId, conversationId) =>
+        conversationId === 'conv-a' ? pendingPinA.promise : pendingPinB.promise,
+      )
 
-        const { result } = await renderWithClient(() => useChatWithHistory())
-        await waitFor(() => {
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual([
-            'conv-a',
-            'conv-b',
-            'conv-c',
-          ])
-        })
+      const { result } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conv-a',
+          'conv-b',
+          'conv-c',
+        ])
+      })
 
-        act(() => {
-          void result.current.handlePinConversation('conv-a')
-        })
-        await waitFor(() => {
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-b', 'conv-c'])
-          expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual(['conv-a'])
-        })
+      act(() => {
+        void result.current.handlePinConversation('conv-a')
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-b', 'conv-c'])
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual(['conv-a'])
+      })
 
-        act(() => {
-          void result.current.handlePinConversation('conv-b')
-        })
-        await waitFor(() => {
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-c'])
-          expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
-            'conv-a',
-            'conv-b',
-          ])
-        })
+      act(() => {
+        void result.current.handlePinConversation('conv-b')
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-c'])
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'conv-a',
+          'conv-b',
+        ])
+      })
 
-        mockFetchConversations.mockClear()
+      mockFetchConversations.mockClear()
+      return { result, pendingPinA, pendingPinB }
+    }
 
-        if (failureOrder === 'first-fails-first') {
-          await act(async () => {
-            pendingPinA.reject(new Error('Pin A failed'))
-          })
-          await waitFor(() => {
-            expect(result.current.conversationList.map(({ id }) => id)).toEqual([
-              'conv-a',
-              'conv-c',
-            ])
-          })
-          await act(async () => {
-            pendingPinB.reject(new Error('Pin B failed'))
-          })
-        } else {
-          await act(async () => {
-            pendingPinB.reject(new Error('Pin B failed'))
-          })
-          await waitFor(() => {
-            expect(result.current.conversationList.map(({ id }) => id)).toEqual([
-              'conv-b',
-              'conv-c',
-            ])
-          })
-          await act(async () => {
-            pendingPinA.reject(new Error('Pin A failed'))
-          })
-        }
+    it('restores original unpinned order [A, B, C] when pinning A then B both fail (first-fails-first)', async () => {
+      const { result, pendingPinA, pendingPinB } = await setupTwoPendingPins()
 
-        await waitFor(() => {
-          expect(result.current.pinnedConversationList).toEqual([])
-          expect(result.current.conversationList.map(({ id }) => id)).toEqual([
-            'conv-a',
-            'conv-b',
-            'conv-c',
-          ])
-        })
-        expect(mockFetchConversations).not.toHaveBeenCalled()
-      },
-    )
+      await act(async () => {
+        pendingPinA.reject(new Error('Pin A failed'))
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-a', 'conv-c'])
+      })
+      await act(async () => {
+        pendingPinB.reject(new Error('Pin B failed'))
+      })
+
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([])
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conv-a',
+          'conv-b',
+          'conv-c',
+        ])
+      })
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+    })
+
+    it('restores original unpinned order [A, B, C] when pinning A then B both fail (second-fails-first)', async () => {
+      const { result, pendingPinA, pendingPinB } = await setupTwoPendingPins()
+
+      await act(async () => {
+        pendingPinB.reject(new Error('Pin B failed'))
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual(['conv-b', 'conv-c'])
+      })
+      await act(async () => {
+        pendingPinA.reject(new Error('Pin A failed'))
+      })
+
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([])
+        expect(result.current.conversationList.map(({ id }) => id)).toEqual([
+          'conv-a',
+          'conv-b',
+          'conv-c',
+        ])
+      })
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+    })
 
     it('restores original unpinned order [A, B, C] when pinning non-adjacent A then C both fail', async () => {
       const pendingPinA = createDeferred<void>()
@@ -3431,106 +3460,141 @@ describe('useChatWithHistory', () => {
       expect(mockFetchConversations).not.toHaveBeenCalled()
     })
 
-    it.each(['success', 'error'] as const)(
-      'restarts cancelled pin reconciliation list reload after rename settles (%s)',
-      async (outcome) => {
-        const initialPinnedList = createDeferred<AppConversationData>()
-        const cancelledPinnedReload = createDeferred<AppConversationData>()
-        const pendingPin = createDeferred<void>()
-        const pendingRename = createDeferred<void>()
-        const unpinnedConv = createConversationItem({
-          id: 'conversation-1',
-          name: 'Original Name',
-        })
-        const pinnedConv = createConversationItem({ id: 'pinned-1', name: 'Pinned Name' })
-        let serverPinned = false
-        let serverName = 'Original Name'
-        let pinnedCallCount = 0
+    async function setupCancelledPinReloadDuringRename() {
+      const initialPinnedList = createDeferred<AppConversationData>()
+      const cancelledPinnedReload = createDeferred<AppConversationData>()
+      const pendingPin = createDeferred<void>()
+      const pendingRename = createDeferred<void>()
+      const unpinnedConv = createConversationItem({
+        id: 'conversation-1',
+        name: 'Original Name',
+      })
+      const pinnedConv = createConversationItem({ id: 'pinned-1', name: 'Pinned Name' })
+      let serverPinned = false
+      let serverName = 'Original Name'
+      let pinnedCallCount = 0
 
-        mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
-          if (!pinned) {
-            return createConversationData({
-              data: serverPinned ? [] : [{ ...unpinnedConv, name: serverName }],
-            })
-          }
-          pinnedCallCount += 1
-          if (pinnedCallCount === 1) return initialPinnedList.promise
-          if (pinnedCallCount === 2) return cancelledPinnedReload.promise
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
+        if (!pinned) {
           return createConversationData({
-            data: [pinnedConv, { ...unpinnedConv, name: serverName }],
+            data: serverPinned ? [] : [{ ...unpinnedConv, name: serverName }],
           })
+        }
+        pinnedCallCount += 1
+        if (pinnedCallCount === 1) return initialPinnedList.promise
+        if (pinnedCallCount === 2) return cancelledPinnedReload.promise
+        return createConversationData({
+          data: [pinnedConv, { ...unpinnedConv, name: serverName }],
         })
-        mockFetchChatList.mockResolvedValue({ data: [] })
-        mockPinConversation.mockReturnValueOnce(pendingPin.promise)
-        mockRenameConversation.mockReturnValueOnce(pendingRename.promise)
+      })
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockPinConversation.mockReturnValueOnce(pendingPin.promise)
+      mockRenameConversation.mockReturnValueOnce(pendingRename.promise)
 
-        useWebAppStore.setState(initialAppState)
-        const queryClient = createQueryClient()
-        const { result } = renderHook(() => useChatWithHistory(), {
-          wrapper: createWrapper(queryClient),
-        })
+      useWebAppStore.setState(initialAppState)
+      const queryClient = createQueryClient()
+      const { result } = renderHook(() => useChatWithHistory(), {
+        wrapper: createWrapper(queryClient),
+      })
 
-        await waitFor(() => {
-          expect(result.current.conversationList).toEqual([unpinnedConv])
-        })
-        expect(pinnedCallCount).toBe(1)
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([unpinnedConv])
+      })
+      expect(pinnedCallCount).toBe(1)
 
-        // Pinning seeds the still-loading pinned list.
-        act(() => {
-          void result.current.handlePinConversation('conversation-1')
-        })
-        await waitFor(() => {
-          expect(result.current.pinnedConversationList).toEqual([unpinnedConv])
-          expect(result.current.conversationList).toEqual([])
-        })
-
-        // Pin settlement starts the reconciliation reload to recover remaining pinned items.
-        await act(async () => {
-          serverPinned = true
-          pendingPin.resolve()
-        })
-        await waitFor(() => {
-          expect(pinnedCallCount).toBe(2)
-        })
-
-        // Renaming before the reload finishes cancels that in-flight read.
-        const onSuccess = vi.fn()
-        act(() => {
-          void result.current.handleRenameConversation('conversation-1', 'Updated Name', {
-            onSuccess,
-          })
-        })
-        await waitFor(() => {
-          expect(result.current.pinnedConversationList[0]!.name).toBe('Updated Name')
-        })
-
-        // Settling the cancelled read after cancellation must not overwrite or stop the restart.
-        await act(async () => {
-          cancelledPinnedReload.resolve(createConversationData({ data: [] }))
-          await new Promise((resolve) => setTimeout(resolve, 0))
-        })
-
-        await act(async () => {
-          if (outcome === 'success') {
-            serverName = 'Updated Name'
-            pendingRename.resolve()
-          } else {
-            pendingRename.reject(new Error('Rename failed'))
-          }
-        })
-
-        await waitFor(() => {
-          expect(pinnedCallCount).toBe(3)
-          expect(result.current.pinnedConversationList).toEqual([
-            pinnedConv,
-            { ...unpinnedConv, name: outcome === 'success' ? 'Updated Name' : 'Original Name' },
-          ])
-        })
+      // Pinning seeds the still-loading pinned list.
+      act(() => {
+        void result.current.handlePinConversation('conversation-1')
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toEqual([unpinnedConv])
         expect(result.current.conversationList).toEqual([])
-        if (outcome === 'success') expect(onSuccess).toHaveBeenCalledOnce()
-        else expect(onSuccess).not.toHaveBeenCalled()
-      },
-    )
+      })
+
+      // Pin settlement starts the reconciliation reload to recover remaining pinned items.
+      await act(async () => {
+        serverPinned = true
+        pendingPin.resolve()
+      })
+      await waitFor(() => {
+        expect(pinnedCallCount).toBe(2)
+      })
+
+      // Renaming before the reload finishes cancels that in-flight read.
+      const onSuccess = vi.fn()
+      act(() => {
+        void result.current.handleRenameConversation('conversation-1', 'Updated Name', {
+          onSuccess,
+        })
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList[0]!.name).toBe('Updated Name')
+      })
+
+      // Settling the cancelled read after cancellation must not overwrite or stop the restart.
+      await act(async () => {
+        cancelledPinnedReload.resolve(createConversationData({ data: [] }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      return {
+        result,
+        onSuccess,
+        pendingRename,
+        pinnedConv,
+        unpinnedConv,
+        getPinnedCallCount: () => pinnedCallCount,
+        setServerName: (name: string) => {
+          serverName = name
+        },
+      }
+    }
+
+    it('restarts cancelled pin reconciliation list reload after rename settles (success)', async () => {
+      const {
+        result,
+        onSuccess,
+        pendingRename,
+        pinnedConv,
+        unpinnedConv,
+        getPinnedCallCount,
+        setServerName,
+      } = await setupCancelledPinReloadDuringRename()
+
+      await act(async () => {
+        setServerName('Updated Name')
+        pendingRename.resolve()
+      })
+
+      await waitFor(() => {
+        expect(getPinnedCallCount()).toBe(3)
+        expect(result.current.pinnedConversationList).toEqual([
+          pinnedConv,
+          { ...unpinnedConv, name: 'Updated Name' },
+        ])
+      })
+      expect(result.current.conversationList).toEqual([])
+      expect(onSuccess).toHaveBeenCalledOnce()
+    })
+
+    it('restarts cancelled pin reconciliation list reload after rename settles (error)', async () => {
+      const { result, onSuccess, pendingRename, pinnedConv, unpinnedConv, getPinnedCallCount } =
+        await setupCancelledPinReloadDuringRename()
+
+      await act(async () => {
+        pendingRename.reject(new Error('Rename failed'))
+      })
+
+      await waitFor(() => {
+        expect(getPinnedCallCount()).toBe(3)
+        expect(result.current.pinnedConversationList).toEqual([
+          pinnedConv,
+          { ...unpinnedConv, name: 'Original Name' },
+        ])
+      })
+      expect(result.current.conversationList).toEqual([])
+      expect(onSuccess).not.toHaveBeenCalled()
+    })
 
     it('preserves edited currentConversationInputs across optimistic rename, rollback, and pin updates', async () => {
       const pendingRename = createDeferred<void>()
@@ -3801,94 +3865,154 @@ describe('useChatWithHistory', () => {
       expect(mockFetchConversations).not.toHaveBeenCalled()
     })
 
-    it.each(['success', 'error'] as const)(
-      'restarts a list refresh started after rename onMutate when rename settles (%s)',
-      async (outcome) => {
-        const pendingRename = createDeferred<void>()
-        const interruptedRefresh = createDeferred<AppConversationData>()
-        const pendingGeneratedName = createDeferred<ConversationItem>()
-        const existingConv = createConversationItem({
-          id: 'conversation-1',
-          name: 'Original Name',
-        })
-        const newConv = createConversationItem({
-          id: 'conversation-new',
-          name: 'New Conversation',
-        })
-        let serverName = 'Original Name'
-        let serverHasNewConv = false
-        let unpinnedCallCount = 0
+    async function setupInterruptedRefreshDuringRename() {
+      const pendingRename = createDeferred<void>()
+      const interruptedRefresh = createDeferred<AppConversationData>()
+      const pendingGeneratedName = createDeferred<ConversationItem>()
+      const existingConv = createConversationItem({
+        id: 'conversation-1',
+        name: 'Original Name',
+      })
+      const newConv = createConversationItem({
+        id: 'conversation-new',
+        name: 'New Conversation',
+      })
+      let serverName = 'Original Name'
+      let serverHasNewConv = false
+      let unpinnedCallCount = 0
 
-        mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
-          if (pinned) return createConversationData({ data: [] })
-          unpinnedCallCount += 1
-          if (unpinnedCallCount === 2) return interruptedRefresh.promise
-          return createConversationData({
-            data: serverHasNewConv
-              ? [newConv, { ...existingConv, name: serverName }]
-              : [{ ...existingConv, name: serverName }],
-          })
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
+        if (pinned) return createConversationData({ data: [] })
+        unpinnedCallCount += 1
+        if (unpinnedCallCount === 2) return interruptedRefresh.promise
+        return createConversationData({
+          data: serverHasNewConv
+            ? [newConv, { ...existingConv, name: serverName }]
+            : [{ ...existingConv, name: serverName }],
         })
-        mockFetchChatList.mockResolvedValue({ data: [] })
-        mockRenameConversation.mockReturnValueOnce(pendingRename.promise)
-        mockGenerationConversationName.mockReturnValueOnce(pendingGeneratedName.promise)
+      })
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockRenameConversation.mockReturnValueOnce(pendingRename.promise)
+      mockGenerationConversationName.mockReturnValueOnce(pendingGeneratedName.promise)
 
-        const { result, unmount } = await renderWithClient(() => useChatWithHistory())
-        await waitFor(() => {
-          expect(result.current.conversationList).toEqual([existingConv])
-        })
-        expect(unpinnedCallCount).toBe(1)
+      const { result, unmount } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([existingConv])
+      })
+      expect(unpinnedCallCount).toBe(1)
 
-        const onSuccess = vi.fn()
-        act(() => {
-          void result.current.handleRenameConversation('conversation-1', 'Updated Name', {
-            onSuccess,
-          })
+      const onSuccess = vi.fn()
+      act(() => {
+        void result.current.handleRenameConversation('conversation-1', 'Updated Name', {
+          onSuccess,
         })
-        await waitFor(() => {
-          expect(result.current.conversationList[0]!.name).toBe('Updated Name')
-        })
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList[0]!.name).toBe('Updated Name')
+      })
 
-        // Completing a new conversation while rename is pending starts a list refresh.
-        act(() => {
-          serverHasNewConv = true
-          result.current.handleNewConversationCompleted('conversation-new')
-        })
-        await waitFor(() => {
-          expect(unpinnedCallCount).toBe(2)
-        })
+      // Completing a new conversation while rename is pending starts a list refresh.
+      act(() => {
+        serverHasNewConv = true
+        result.current.handleNewConversationCompleted('conversation-new')
+      })
+      await waitFor(() => {
+        expect(unpinnedCallCount).toBe(2)
+      })
 
-        // Settling rename cancels that in-flight refresh and restarts it once mutations finish.
-        await act(async () => {
-          if (outcome === 'success') {
-            serverName = 'Updated Name'
-            pendingRename.resolve()
-          } else {
-            pendingRename.reject(new Error('Rename failed'))
-          }
-        })
+      return {
+        result,
+        unmount,
+        onSuccess,
+        pendingRename,
+        interruptedRefresh,
+        pendingGeneratedName,
+        existingConv,
+        newConv,
+        getUnpinnedCallCount: () => unpinnedCallCount,
+        setServerName: (name: string) => {
+          serverName = name
+        },
+      }
+    }
 
-        // A stale response on the cancelled request must not overwrite the restarted refresh.
-        await act(async () => {
-          interruptedRefresh.resolve(createConversationData({ data: [existingConv] }))
-          await new Promise((resolve) => setTimeout(resolve, 0))
-        })
+    it('restarts a list refresh started after rename onMutate when rename settles (success)', async () => {
+      const {
+        result,
+        unmount,
+        onSuccess,
+        pendingRename,
+        interruptedRefresh,
+        pendingGeneratedName,
+        existingConv,
+        newConv,
+        getUnpinnedCallCount,
+        setServerName,
+      } = await setupInterruptedRefreshDuringRename()
 
-        await waitFor(() => {
-          expect(unpinnedCallCount).toBe(3)
-          expect(result.current.conversationList).toEqual([
-            newConv,
-            { ...existingConv, name: outcome === 'success' ? 'Updated Name' : 'Original Name' },
-          ])
-        })
-        expect(result.current.conversationRenaming).toBe(false)
-        if (outcome === 'success') expect(onSuccess).toHaveBeenCalledOnce()
-        else expect(onSuccess).not.toHaveBeenCalled()
+      // Settling rename cancels that in-flight refresh and restarts it once mutations finish.
+      await act(async () => {
+        setServerName('Updated Name')
+        pendingRename.resolve()
+      })
 
-        unmount()
-        pendingGeneratedName.resolve(newConv)
-      },
-    )
+      // A stale response on the cancelled request must not overwrite the restarted refresh.
+      await act(async () => {
+        interruptedRefresh.resolve(createConversationData({ data: [existingConv] }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      await waitFor(() => {
+        expect(getUnpinnedCallCount()).toBe(3)
+        expect(result.current.conversationList).toEqual([
+          newConv,
+          { ...existingConv, name: 'Updated Name' },
+        ])
+      })
+      expect(result.current.conversationRenaming).toBe(false)
+      expect(onSuccess).toHaveBeenCalledOnce()
+
+      unmount()
+      pendingGeneratedName.resolve(newConv)
+    })
+
+    it('restarts a list refresh started after rename onMutate when rename settles (error)', async () => {
+      const {
+        result,
+        unmount,
+        onSuccess,
+        pendingRename,
+        interruptedRefresh,
+        pendingGeneratedName,
+        existingConv,
+        newConv,
+        getUnpinnedCallCount,
+      } = await setupInterruptedRefreshDuringRename()
+
+      // Settling rename cancels that in-flight refresh and restarts it once mutations finish.
+      await act(async () => {
+        pendingRename.reject(new Error('Rename failed'))
+      })
+
+      // A stale response on the cancelled request must not overwrite the restarted refresh.
+      await act(async () => {
+        interruptedRefresh.resolve(createConversationData({ data: [existingConv] }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      await waitFor(() => {
+        expect(getUnpinnedCallCount()).toBe(3)
+        expect(result.current.conversationList).toEqual([
+          newConv,
+          { ...existingConv, name: 'Original Name' },
+        ])
+      })
+      expect(result.current.conversationRenaming).toBe(false)
+      expect(onSuccess).not.toHaveBeenCalled()
+
+      unmount()
+      pendingGeneratedName.resolve(newConv)
+    })
 
     it.each(['unmount-remount', 'rerender'] as const)(
       'scopes deferred pin refresh to installed app A so settling A does not refetch installed app B while B rename is pending (%s)',

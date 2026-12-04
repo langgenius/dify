@@ -43,13 +43,33 @@ type DateTimePickerChangeEventDetails = PickerChangeEventDetails
 type DateTimePickerProps = PickerFieldProps &
   Pick<CalendarPanelProps, 'locale' | 'minDate' | 'maxDate' | 'isDateUnavailable'> &
   Pick<TimePanelProps, 'hourCycle'> & {
-    /** An instant displayed in timeZone; null represents an empty field. */
+    /**
+     * The controlled value, an instant displayed in `timeZone`; `null` represents an empty field.
+     *
+     * To render an uncontrolled date-time picker, use the `defaultValue` prop instead.
+     */
     value?: Date | null
+    /**
+     * The uncontrolled value when the picker is initially rendered.
+     *
+     * To render a controlled date-time picker, use the `value` prop instead.
+     * @default null
+     */
     defaultValue?: Date | null
     /** Called on OK, clearing or form reset; popup draft edits do not emit changes. */
     onValueChange?: (value: Date | null, details: DateTimePickerChangeEventDetails) => void
+    /**
+     * The IANA time zone used to display and edit the value, such as `'Asia/Shanghai'`.
+     */
     timeZone: string
+    /**
+     * Returns `true` for a wall-clock time in `timeZone` that cannot be selected.
+     */
     isTimeUnavailable?: (wall: Readonly<ZonedWallTime>) => boolean
+    /**
+     * Text for the built-in controls and messages, usually translated strings.
+     * Missing entries fall back to English.
+     */
     labels?: Partial<DateTimePickerLabels>
   }
 type ContextValue = Omit<
@@ -86,6 +106,13 @@ const defaultLabels: DateTimePickerLabels = {
   unavailable: 'This date or time is unavailable.',
 }
 
+/**
+ * Groups all parts of a date-and-time picker storing a `Date` instant formatted in `timeZone`.
+ * Doesn't render its own HTML element.
+ *
+ * Popup edits stay in a draft until confirmed with the apply button; also commits on clearing or
+ * form reset.
+ */
 function DateTimePicker({
   value: valueProp,
   defaultValue = null,

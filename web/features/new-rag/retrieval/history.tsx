@@ -401,7 +401,7 @@ export function ResearchProcess({
         <button
           type="button"
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch px-3 py-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset"
+          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch px-3 py-2 text-start outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onToggle}
         >
           {task.stage === 'completed' ? (
@@ -557,7 +557,7 @@ export function RecordButton({
       type="button"
       aria-pressed={active}
       className={cn(
-        'flex h-16 w-full items-center px-3 text-start outline-hidden transition-colors hover:bg-state-base-hover focus-visible:rounded-[10px] focus-visible:ring-1 focus-visible:ring-state-accent-solid/30 focus-visible:ring-inset',
+        'flex h-16 w-full items-center px-3 text-start outline-hidden transition-colors hover:bg-state-base-hover focus-visible:rounded-[10px] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-state-accent-solid/30 focus-visible:outline-solid',
         index > 1 && 'border-t border-divider-subtle',
         active &&
           'rounded-[10px] bg-state-accent-solid/5 ring-1 ring-state-accent-solid/30 ring-inset hover:bg-state-accent-solid/5',

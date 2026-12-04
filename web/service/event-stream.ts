@@ -30,6 +30,7 @@ import type {
 import { ORPCError } from '@orpc/client'
 import { toast } from '@/app/notifications'
 import { isAppAccessError } from '@/features/app-access-error/state'
+import { CLIENT_STREAM_ERROR_CODES } from './stream-error'
 import { resolveWebAppAddress } from './webapp-address'
 import { captureWebAppAuthSession, getWebAppLoginMode } from './webapp-auth'
 
@@ -294,7 +295,7 @@ const consumeFrames = async (
         conversationId: undefined,
         messageId: '',
         errorMessage: 'Invalid response data',
-        errorCode: 'invalid_data',
+        errorCode: CLIENT_STREAM_ERROR_CODES.invalidData,
       })
       void onCompleted?.(true, 'Invalid response data')
       return false
@@ -382,7 +383,7 @@ const consumeFrames = async (
         conversationId: field(lastFrame, 'conversation_id'),
         messageId: field(lastFrame, 'message_id') ?? '',
         errorMessage: String(error),
-        errorCode: 'stream_read_error',
+        errorCode: CLIENT_STREAM_ERROR_CODES.streamRead,
       })
       return
     }

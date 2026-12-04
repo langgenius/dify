@@ -536,8 +536,8 @@ function createPageQueryClient(errorToasts: boolean) {
   })
 }
 
-/** Renders inside the space shell's context; by default waits until every settled request lands. */
-async function renderPage(ui: ReactElement, { errorToasts = false, settle = true } = {}) {
+/** Renders inside the space shell's context without waiting for pending queries to settle. */
+async function renderUnsettledPage(ui: ReactElement, { errorToasts = false } = {}) {
   const view = renderWithConsoleQuery(
     <KnowledgeSpaceTestProvider
       space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
@@ -547,7 +547,13 @@ async function renderPage(ui: ReactElement, { errorToasts = false, settle = true
     { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
-  if (settle) await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
+  return view
+}
+
+/** Renders inside the space shell's context and waits until every settled request lands. */
+async function renderPage(ui: ReactElement, { errorToasts = false } = {}) {
+  const view = await renderUnsettledPage(ui, { errorToasts })
+  await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
   return view
 }
 
@@ -596,7 +602,7 @@ describe('AddSourcePage', () => {
   it('shows loading while the provider catalog is pending', async () => {
     server.providers.pending = true
 
-    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />, { settle: false })
+    await renderUnsettledPage(<AddSourcePage knowledgeSpaceId="space-1" />)
 
     expect(screen.getByRole('progressbar')).toBeInTheDocument()
     expect(server.listProviders).toHaveBeenCalledWith({ params: { control_space_id: 'space-1' } })
@@ -863,11 +869,10 @@ describe('AddSourcePage', () => {
       }),
     )
 
-    const view = await renderPage(
+    const view = await renderUnsettledPage(
       <StrictMode>
         <AddSourcePage knowledgeSpaceId="space-1" sourceDraftKey="strict-draft" />
       </StrictMode>,
-      { settle: false },
     )
     await waitFor(() => expect(globalThis.sessionStorage.getItem(storageKey)).not.toBeNull())
 
@@ -1666,9 +1671,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('radio', { name: 'knowledgeSpace.onlineDrive' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Google Drive' })).toBeChecked()
     expect(
-      await screen.findByText(
-        'knowledgeSources.providerNotConfigured:{\"provider\":\"Google Drive\"}',
-      ),
+      await screen.findByText('knowledgeSources.providerNotConfigured:{"provider":"Google Drive"}'),
     ).toBeInTheDocument()
   })
 

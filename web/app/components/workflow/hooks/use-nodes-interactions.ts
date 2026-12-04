@@ -2157,7 +2157,7 @@ export const useNodesInteractions = () => {
           source: sourceId,
           target: targetId,
           data: {
-            ...(edge.data || {}),
+            ...edge.data,
             sourceType: sourceNode.data.type,
             targetType: targetNode.data.type,
             isInIteration,

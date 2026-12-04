@@ -257,7 +257,7 @@ const PluginsPanel = ({
       ref={toolbarRef}
       tabIndex={-1}
       className={cn(
-        'outline-hidden focus-visible:outline-2 focus-visible:outline-state-accent-solid',
+        'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         layout
           ? 'flex w-full items-center bg-components-panel-bg'
           : [

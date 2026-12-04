@@ -174,7 +174,7 @@ function AgentSettingsForm({
               min={maxIterationsMin}
               max={MAX_ITERATIONS_NUM}
               step={1}
-              className="block h-7 w-11 rounded-lg border-0 bg-components-input-bg-normal px-1.5 ps-1 leading-7 text-text-primary placeholder:text-text-tertiary focus:inset-ring-1 focus:inset-ring-primary-600"
+              className="block h-7 w-11 rounded-lg border-0 bg-components-input-bg-normal px-1.5 ps-1 leading-7 text-text-primary placeholder:text-text-tertiary focus:outline-1 focus:-outline-offset-1 focus:outline-primary-600 focus:outline-solid"
               value={Number.isFinite(tempPayload.max_iteration) ? tempPayload.max_iteration : ''}
               onChange={(e) => {
                 let value = Number.parseInt(e.target.value, 10)
