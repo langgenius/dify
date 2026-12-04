@@ -447,7 +447,8 @@ def test_public_messaging_returns_one_safe_failure_without_replay(
     assert len(robot.calls) == 1
 
     assert caplog.text.count("im_provider=ding_talk operation=send_text provider_error_code=None") == 1
-    assert "private transport detail" not in caplog.text
+    if isinstance(provider_response, UnretryableException):
+        assert str(provider_response) in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -464,7 +465,7 @@ def test_public_messaging_returns_one_safe_failure_without_replay(
         ),
     ],
 )
-def test_public_messaging_logs_safe_send_rejection_without_replay(
+def test_public_messaging_logs_send_rejection_without_replay(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     response_code: str,
@@ -498,7 +499,8 @@ def test_public_messaging_logs_safe_send_rejection_without_replay(
     assert "operation=send_text" in caplog.text
     assert f"provider_error_code={logged_code!r}" in caplog.text
     assert f"http_status={http_status}" in caplog.text
-    assert "private" not in caplog.text
+    assert str(rejection) in caplog.text
+    assert "private request body" not in caplog.text
 
 
 def test_public_messaging_does_not_mutate_when_token_acquisition_fails(

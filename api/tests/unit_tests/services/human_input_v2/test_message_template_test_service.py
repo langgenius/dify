@@ -499,7 +499,7 @@ def test_im_uses_current_editors_binding_and_closes_adapter(context: _Context) -
         assert delivery.target_snapshot.im_binding_id == binding.id
 
 
-def test_im_template_test_logs_safe_send_rejection(
+def test_im_template_test_logs_send_rejection(
     context: _Context,
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: SlackApiServer,
@@ -524,7 +524,8 @@ def test_im_template_test_logs_safe_send_rejection(
     assert "operation=send_text" in caplog.text
     assert "provider_error_code='channel_not_found'" in caplog.text
     assert "http_status=200" in caplog.text
-    assert "private" not in caplog.text
+    assert "private provider response" in caplog.text
+    assert "private request body" not in caplog.text
     assert "https://console.example.com/human-input/" not in caplog.text
 
 

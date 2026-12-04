@@ -249,7 +249,7 @@ def test_real_web_client_sends_plain_subject_separately_from_markdown_body(
         ("new-provider/code: rejected", 403, "new-provider/code: rejected"),
     ],
 )
-def test_real_web_client_logs_safe_send_rejection_without_replay(
+def test_real_web_client_logs_send_rejection_without_replay(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
     caplog: pytest.LogCaptureFixture,
@@ -289,7 +289,8 @@ def test_real_web_client_logs_safe_send_rejection_without_replay(
     assert "Slack API rejected the request." in log_text
     assert "Traceback (most recent call last)" in log_text
     assert "SlackApiError" in log_text
-    assert "private" not in log_text
+    assert "private provider response" in log_text
+    assert "private request body" not in log_text
     assert "xoxb-sanitized-placeholder" not in log_text
 
 

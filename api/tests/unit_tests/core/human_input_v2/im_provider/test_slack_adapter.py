@@ -860,8 +860,10 @@ def test_sdk_failure_without_response_is_logged(
     mocker: MockerFixture, caplog: pytest.LogCaptureFixture, operation: str
 ) -> None:
     client = FakeWebClient()
-    client.post_responses.append(SlackClientError("private SDK exception text"))
-    client.directory_responses.append(SlackClientError("private SDK exception text"))
+    failure = SlackClientError("Slack SDK request failed")
+    failure.__cause__ = ConnectionError("Slack connection reset")
+    client.post_responses.append(failure)
+    client.directory_responses.append(failure)
     adapter = _adapter(mocker, client)
     user = ProviderUserId("private-recipient")
 
@@ -879,7 +881,11 @@ def test_sdk_failure_without_response_is_logged(
         assert len(client.post_calls) == 1
 
     assert caplog.text.count(f"operation={operation} provider_error_code=None http_status=None") == 1
-    assert "private" not in caplog.text
+    record = next(record for record in caplog.records if f"operation={operation}" in record.getMessage())
+    assert isinstance(record.exc_info, tuple)
+    assert record.exc_info[1] is failure
+    assert "SlackClientError: Slack SDK request failed" in caplog.text
+    assert "ConnectionError: Slack connection reset" in caplog.text
 
 
 @pytest.mark.parametrize("input_type", ["file", "file-list"])

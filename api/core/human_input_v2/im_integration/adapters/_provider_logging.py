@@ -1,4 +1,4 @@
-"""Sanitized diagnostics for a failed IM provider operation."""
+"""Diagnostics for a failed IM provider operation."""
 
 import logging
 
@@ -15,12 +15,7 @@ def log_provider_failure(
     provider_error_code: str | int | None = None,
     http_status: int | None = None,
 ) -> None:
-    """Log a safe failure reason and the exception traceback or current call stack."""
-    exc_info = None
-    if error is not None:
-        # SDK exception strings can contain request URLs, response bodies, or credentials.
-        safe_error = Exception(f"{type(error).__qualname__}: {reason}")
-        exc_info = (type(safe_error), safe_error, error.__traceback__)
+    """Log the failure reason with the original exception or the current call stack."""
     attributes = {
         "im_provider": provider.value,
         "operation": operation,
@@ -32,7 +27,7 @@ def log_provider_failure(
         "IM provider operation failed: im_provider=%(im_provider)s operation=%(operation)s "
         "provider_error_code=%(provider_error_code)r http_status=%(http_status)s reason=%(reason)s",
         attributes,
-        exc_info=exc_info,
+        exc_info=error,
         stack_info=error is None,
         extra={"attributes": attributes},
         stacklevel=2,

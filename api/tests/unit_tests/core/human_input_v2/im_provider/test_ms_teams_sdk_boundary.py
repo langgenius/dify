@@ -573,7 +573,7 @@ def test_real_connector_sends_h1_subject_and_body_with_extended_markdown(
         ("send", "Connector.Policy/Rejected-v2", 403, "Connector.Policy/Rejected-v2"),
     ],
 )
-def test_real_connector_logs_safe_send_rejection_without_replay(
+def test_real_connector_logs_send_rejection_without_replay(
     monkeypatch: pytest.MonkeyPatch,
     connector_server: _ConnectorServer,
     caplog: pytest.LogCaptureFixture,
@@ -608,7 +608,8 @@ def test_real_connector_logs_safe_send_rejection_without_replay(
     assert f"operation={operation}.{provider_operation}" in caplog.text
     assert f"provider_error_code={logged_code!r}" in caplog.text
     assert f"http_status={http_status}" in caplog.text
-    assert "private" not in caplog.text
+    assert "private provider response" in caplog.text
+    assert "private request body" not in caplog.text
 
 
 def test_real_connector_disables_automatic_replay_for_ambiguous_send(
@@ -745,8 +746,8 @@ def test_graph_boundary_never_publishes_partial_directory(
     assert len(graph_boundary.requests) == expected_request_count
 
     assert caplog.text.count("im_provider=ms_teams operation=read_directory provider_error_code=None") == 1
-    assert "private Graph transport detail" not in caplog.text
-    assert "test-only-partial" not in caplog.text
+    if isinstance(responses[0], httpx.ReadError):
+        assert "ReadError: private Graph transport detail" in caplog.text
 
 
 @pytest.mark.parametrize(

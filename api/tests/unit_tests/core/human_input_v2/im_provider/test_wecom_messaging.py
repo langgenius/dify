@@ -196,8 +196,8 @@ def test_messaging_returns_one_safe_failure_without_replay(
     assert "fake-secret-001" not in result.reason
 
     assert caplog.text.count("im_provider=we_com operation=send_text") == 1
-    assert "fake raw provider detail" not in caplog.text
-    assert "fake transport detail" not in caplog.text
+    if isinstance(provider_response, Exception):
+        assert str(provider_response) in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -209,7 +209,7 @@ def test_messaging_returns_one_safe_failure_without_replay(
         (2**40, 429, 2**40),
     ],
 )
-def test_messaging_logs_safe_send_rejection_without_replay(
+def test_messaging_logs_send_rejection_without_replay(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     errcode: int | None,
@@ -240,7 +240,8 @@ def test_messaging_logs_safe_send_rejection_without_replay(
     assert "operation=send_text" in caplog.text
     assert f"provider_error_code={logged_code}" in caplog.text
     assert f"http_status={http_status}" in caplog.text
-    assert "private" not in caplog.text
+    assert str(rejection) in caplog.text
+    assert "private request body" not in caplog.text
 
 
 def test_messaging_does_not_attempt_creation_when_token_acquisition_fails(
@@ -303,7 +304,7 @@ def test_operations_log_expected_token_failures(
     assert token_client.fetch_calls == 1
     assert messaging_client.message.calls == []
     assert caplog.text.count(f"operation=get_access_token provider_error_code={code} http_status={status}") == 1
-    assert "private provider detail" not in caplog.text
+    assert str(error) in caplog.text
 
 
 @pytest.mark.parametrize("operation", ["read_directory", "send_text", "get_access_token"])
