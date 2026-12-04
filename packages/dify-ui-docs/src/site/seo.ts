@@ -22,8 +22,10 @@ function normalizeSiteUrl(raw: string | undefined): string {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`Invalid site URL protocol "${parsed.protocol}" in "${trimmed}"`)
   }
-  const pathname = parsed.pathname.replace(/\/+$/, '')
-  return `${parsed.origin}${pathname}`
+  if (parsed.pathname.replace(/\/+$/, '') !== '') {
+    throw new Error(`Site URL "${trimmed}" must be an origin without a path`)
+  }
+  return parsed.origin
 }
 
 function readViteSiteUrl(): string | undefined {
@@ -45,8 +47,8 @@ function resolveSiteUrl(override?: string): string {
 /**
  * Canonical origin of the deployed documentation site (no trailing slash).
  *
- * Override at build time with `SITE_URL` or `VITE_SITE_URL`
- * (for example `SITE_URL=https://ui.langgenius.app vp build`), or update `defaultSiteUrl` above.
+ * Override at build time with the `SITE_URL` or `VITE_SITE_URL` process environment variable
+ * (for example `SITE_URL=https://ui.langgenius.app vp build`); `.env` files are not read.
  */
 const siteUrl = resolveSiteUrl()
 
@@ -57,9 +59,7 @@ function formatPageTitle(title: string): string {
 const notFoundTitle = formatPageTitle('Page not found')
 
 function absoluteUrl(pathname: string, origin = siteUrl): string {
-  const normalizedOrigin = normalizeSiteUrl(origin)
-  const normalizedPath = pathname.startsWith('/') ? pathname : `/${pathname}`
-  return normalizedPath === '/' ? `${normalizedOrigin}/` : `${normalizedOrigin}${normalizedPath}`
+  return new URL(pathname, origin).href
 }
 
 function renderRobotsTxt(origin = siteUrl): string {

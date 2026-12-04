@@ -14,7 +14,7 @@ describe('site SEO helpers', () => {
     expect(resolveSiteUrl('')).toBe('https://ui.langgenius.app')
     expect(resolveSiteUrl('  https://docs.dify.ai///  ')).toBe('https://docs.dify.ai')
     expect(resolveSiteUrl('ui.example.com/')).toBe('https://ui.example.com')
-    expect(resolveSiteUrl('https://docs.example.com/ui/')).toBe('https://docs.example.com/ui')
+    expect(() => resolveSiteUrl('https://docs.example.com/ui/')).toThrow(/without a path/)
     expect(() => resolveSiteUrl('ftp://ui.langgenius.app')).toThrow(/Invalid site URL protocol/)
   })
 
@@ -23,8 +23,8 @@ describe('site SEO helpers', () => {
     expect(absoluteUrl('/components/button', 'https://ui.langgenius.app/')).toBe(
       'https://ui.langgenius.app/components/button',
     )
-    expect(absoluteUrl('og-image.png', 'https://docs.example.com/ui/')).toBe(
-      'https://docs.example.com/ui/og-image.png',
+    expect(absoluteUrl('og-image.png', 'https://docs.example.com')).toBe(
+      'https://docs.example.com/og-image.png',
     )
   })
 

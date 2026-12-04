@@ -1,7 +1,4 @@
 import type { NavigationEntry } from '../site/navigation'
-import { useNavigate } from '@tanstack/react-router'
-import * as React from 'react'
-import { entryLocation } from '../site/links'
 import { pagePath } from '../site/paths'
 import { absoluteUrl, formatPageTitle } from '../site/seo'
 import { DocsMain } from './layout'
@@ -9,28 +6,20 @@ import { TextLink } from './link'
 
 function redirectHead(entry: NavigationEntry, title = formatPageTitle(entry.title)) {
   const target = pagePath(entry)
-  const canonicalUrl = absoluteUrl(target)
   return {
     meta: [
       { title },
       { name: 'robots', content: 'noindex' },
       { httpEquiv: 'refresh', content: `0; url=${target}` },
       { property: 'og:title', content: title },
-      { property: 'og:url', content: canonicalUrl },
+      { property: 'og:url', content: absoluteUrl(target) },
       { name: 'twitter:title', content: title },
     ],
-    links: [{ rel: 'canonical', href: canonicalUrl }],
   }
 }
 
 function RedirectPage({ entry }: { entry: NavigationEntry }) {
-  const navigate = useNavigate()
   const target = pagePath(entry)
-
-  React.useEffect(() => {
-    void navigate({ ...entryLocation(entry), replace: true })
-  }, [entry, navigate])
-
   return (
     <DocsMain>
       <article className="docs-prose pt-8 pb-24 lg:pt-12">

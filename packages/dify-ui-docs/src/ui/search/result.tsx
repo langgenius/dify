@@ -2,16 +2,12 @@ import type { SearchRecordKind, SearchResult } from '../../search/types'
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useHighlightQuery } from 'fumadocs-core/search/client'
-import * as React from 'react'
+import { isModifiedClick } from '../link-click'
 
 const kindIcon: Record<SearchRecordKind, string> = {
   page: 'i-ri-file-text-line',
   heading: 'i-ri-hashtag',
   text: 'i-ri-align-left',
-}
-
-function isPlainClick(event: React.MouseEvent) {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 }
 
 type SearchResultItemProps = {
@@ -33,7 +29,7 @@ function SearchResultItem({ item, query, variant = 'desktop', onNavigate }: Sear
           href={item.url}
           tabIndex={-1}
           onClick={(event) => {
-            if (!isPlainClick(event)) return
+            if (isModifiedClick(event)) return
             event.preventDefault()
             onNavigate(item.url)
           }}
@@ -63,31 +59,9 @@ function SearchResultItem({ item, query, variant = 'desktop', onNavigate }: Sear
         ref={highlightRef}
         className={cn('flex min-w-0 flex-1 flex-col', mobile && 'gap-0.5')}
       >
-        <span className="flex min-w-0 items-center system-sm-medium text-text-primary">
-          {item.parents.map((parent) => (
-            <React.Fragment key={parent}>
-              <span
-                data-highlight-ignore=""
-                className={cn(
-                  'text-text-tertiary',
-                  mobile ? 'max-w-[42%] shrink truncate' : 'shrink-0',
-                )}
-              >
-                {parent}
-              </span>
-              <span
-                aria-hidden="true"
-                className="i-ri-arrow-right-s-line size-3.5 shrink-0 text-text-quaternary"
-              />
-              <span className="sr-only">, </span>
-            </React.Fragment>
-          ))}
-          <span className={cn('truncate', mobile && 'min-w-0')}>{item.title}</span>
-        </span>
-        {(item.excerpt !== '' || item.inherited) && (
-          <span className="truncate system-xs-regular text-text-tertiary">
-            {item.excerpt === '' ? 'Inherited from Base UI' : item.excerpt}
-          </span>
+        <span className="truncate system-sm-medium text-text-primary">{item.title}</span>
+        {item.excerpt !== '' && (
+          <span className="truncate system-xs-regular text-text-tertiary">{item.excerpt}</span>
         )}
       </span>
       {!mobile && (

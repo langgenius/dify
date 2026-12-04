@@ -36,9 +36,7 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
       url,
       kind: 'page',
       title: entry.title,
-      parents: [],
       excerpt: '',
-      inherited: false,
     } satisfies SearchResult
   }),
 }))

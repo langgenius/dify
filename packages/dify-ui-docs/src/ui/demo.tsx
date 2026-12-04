@@ -149,6 +149,7 @@ type DemoSourceProps = {
 
 function DemoSource({ files }: DemoSourceProps) {
   const figureRef = React.useRef<HTMLElement>(null)
+  const titleId = React.useId()
   const [expanded, setExpanded] = React.useState(false)
   const [first] = files
   if (!first) return null
@@ -171,7 +172,13 @@ function DemoSource({ files }: DemoSourceProps) {
     <Collapsible
       open={expanded}
       onOpenChange={setExpanded}
-      render={<figure ref={figureRef} aria-label={multiple ? 'Source code' : undefined} />}
+      render={
+        <figure
+          ref={figureRef}
+          aria-label={multiple ? 'Source code' : undefined}
+          aria-labelledby={multiple ? undefined : titleId}
+        />
+      }
       className="border-t border-divider-regular bg-background-section"
     >
       {multiple ? (
@@ -200,7 +207,7 @@ function DemoSource({ files }: DemoSourceProps) {
       ) : (
         <React.Fragment>
           <CodeBlockHeader>
-            <CodeBlockTitle>{first.name}</CodeBlockTitle>
+            <CodeBlockTitle id={titleId}>{first.name}</CodeBlockTitle>
             {copyButton}
           </CodeBlockHeader>
           <DemoCode file={first} expanded={expanded} />

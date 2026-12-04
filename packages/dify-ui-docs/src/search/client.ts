@@ -76,9 +76,7 @@ function toResultItem(record: SearchResultRecord, query: string): SearchResult {
     url: record.url,
     kind,
     title: kind === 'text' ? snippetAroundQuery(text, query) : text,
-    parents: [],
     excerpt: '',
-    inherited: false,
   }
 }
 

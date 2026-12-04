@@ -24,7 +24,7 @@ assert.ok(
 const searchIds = new Set(search.internalDocumentIDStore.internalIdToId)
 
 for (const page of pages) {
-  const html = read(`${page}/index.html`)
+  const html = read(`${page}.html`)
   const article = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/)?.[1]
   assert.ok(article, `${page}: missing article`)
   assert.match(article, /<h1\b[^>]*>[^<]+<\/h1>/, `${page}: missing h1`)
@@ -47,7 +47,9 @@ for (const page of pages) {
 }
 
 for (const section of ['', ...sections]) {
-  const html = read(section ? `${section}/index.html` : 'index.html')
+  const html = read(section ? `${section}.html` : 'index.html')
+  assert.match(html, /<meta name="robots" content="noindex"/, `/${section}: redirect is indexable`)
+  assert.doesNotMatch(html, /<link[^>]*rel="canonical"/, `/${section}: redirect has a canonical`)
   const target = html.match(
     /<meta\s[^>]*http-equiv="refresh"[^>]*content="0;\s*url=\/([^"]+)"/i,
   )?.[1]

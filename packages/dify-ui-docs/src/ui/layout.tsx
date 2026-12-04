@@ -15,6 +15,7 @@ import { defaultEntry, findNavigationEntry, navigation } from '../site/navigatio
 import { pagePath } from '../site/paths'
 import { CopyToastProvider } from './copy-button'
 import { focusRingClassName, insetFocusRingClassName } from './focus'
+import { isModifiedClick, scrollToTop } from './link-click'
 import { MobileNav } from './mobile-nav'
 import { PageActions, PageNav } from './page-chrome'
 import { SearchDialog, SearchTrigger } from './search'
@@ -53,10 +54,9 @@ function SiteLogo() {
       aria-current={isHome ? 'page' : undefined}
       aria-label="Dify UI home"
       onClick={(event) => {
-        if (!isHome || event.defaultPrevented || event.metaKey || event.ctrlKey) return
+        if (!isHome || event.defaultPrevented || isModifiedClick(event)) return
         event.preventDefault()
-        const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
-        window.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' })
+        scrollToTop()
       }}
       className={cn(
         '-mx-1.5 inline-flex min-h-8 items-center rounded-lg px-1.5 hover:bg-state-base-hover active:bg-state-base-active',

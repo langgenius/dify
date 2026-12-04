@@ -18,6 +18,7 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useRouter } from '@tanstack/react-router'
 import * as React from 'react'
 import { focusRingClassName } from './focus'
+import { isModifiedClick } from './link-click'
 import { focusHashTarget } from './search'
 
 const mobileNavHandle = createDrawerHandle()
@@ -37,10 +38,6 @@ function preloadMobileNavPanel() {
 // into a single full-height sheet automatically.
 const initialSnapPoint: DrawerSnapPoint = '30rem'
 const mobileNavSnapPoints: DrawerSnapPoint[] = [initialSnapPoint, 1]
-
-function isModifiedClick(event: React.MouseEvent<HTMLAnchorElement>) {
-  return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0
-}
 
 type MobileNavProps = {
   renderNavigation: (

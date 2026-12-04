@@ -4,6 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useLocation } from '@tanstack/react-router'
 import { asMarkdown } from 'fumadocs-core/server'
 import * as React from 'react'
 import { apiReferenceToMarkdown } from '../pipeline/api/markdown'
@@ -29,20 +30,12 @@ function inheritedDocsLabel(part: ApiPartView) {
   return `Base UI ${part.inherited?.part ?? part.name} docs`
 }
 
-function currentHash() {
-  return decodeURIComponent(window.location.hash.slice(1))
-}
-
-function useHashMatch(match: (hash: string) => boolean, onMatch: () => void) {
-  const onHashChange = React.useEffectEvent(() => {
-    if (match(currentHash())) onMatch()
+function useHashMatch(match: (hash: string) => boolean, onMatch: (hash: string) => void) {
+  const hash = useLocation({ select: (location) => location.hash })
+  const onHashChange = React.useEffectEvent((value: string) => {
+    if (match(value)) onMatch(value)
   })
-  React.useEffect(() => {
-    const check = () => onHashChange()
-    check()
-    window.addEventListener('hashchange', check)
-    return () => window.removeEventListener('hashchange', check)
-  }, [])
+  React.useEffect(() => onHashChange(hash), [hash])
 }
 
 function NoValue({ label }: { label: string }) {
@@ -169,9 +162,9 @@ function InheritedProps({ part, colSpan }: { part: ApiPartView; colSpan: number 
 
   useHashMatch(
     (hash) => anchors.has(hash),
-    () => {
+    (hash) => {
       setOpen(true)
-      requestAnimationFrame(() => document.getElementById(currentHash())?.scrollIntoView())
+      requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView())
     },
   )
 
@@ -227,9 +220,9 @@ function PassthroughProps({ part }: { part: ApiPartView }) {
 
   useHashMatch(
     (hash) => anchors.has(hash),
-    () => {
+    (hash) => {
       setOpen(true)
-      requestAnimationFrame(() => document.getElementById(currentHash())?.scrollIntoView())
+      requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView())
     },
   )
 

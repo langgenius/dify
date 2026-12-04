@@ -70,7 +70,7 @@ Upstream behavior remains owned by the [Base UI documentation].
 ## Contributing
 
 [Package rules][component authoring rules] own the package boundary and contributor guidance.
-For a known contract, go directly to its guide above.
+For a known contract, go directly to its page in [Guides] or [Components].
 
 [Base UI documentation]: https://base-ui.com/llms.txt
 [Base UI]: https://base-ui.com/react

@@ -2,7 +2,7 @@ import type { ApiPartView, ApiPropView } from '../../data/api-reference'
 import type { SyntaxToken } from '../../data/syntax'
 import type { DemoSourceFile } from '../../ui/demo'
 import { Button } from '@langgenius/dify-ui/button'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, notFound } from '@tanstack/react-router'
 import * as React from 'react'
 import { ApiPart } from '../../ui/api-reference'
 import { Callout, CalloutBody, CalloutTitle } from '../../ui/callout'
@@ -14,7 +14,6 @@ import { InlineCode } from '../../ui/inline-code'
 import { KeyboardKeys } from '../../ui/keys'
 import { DocsArticle } from '../../ui/layout'
 import { TextLink } from '../../ui/link'
-import { NotFoundPage } from '../../ui/not-found'
 import { SearchTrigger } from '../../ui/search'
 import {
   Table,
@@ -26,12 +25,20 @@ import {
   TableRow,
 } from '../../ui/table'
 
-export const Route = createFileRoute('/internal/ui')({
-  head: () => ({
-    meta: [{ title: 'Docs UI review · Dify UI' }, { name: 'robots', content: 'noindex' }],
-  }),
-  component: import.meta.env.DEV ? InternalUi : NotFoundPage,
-})
+export const Route = createFileRoute('/internal/ui')(
+  import.meta.env.DEV
+    ? {
+        head: () => ({
+          meta: [{ title: 'Docs UI review · Dify UI' }, { name: 'robots', content: 'noindex' }],
+        }),
+        component: InternalUi,
+      }
+    : {
+        beforeLoad: () => {
+          notFound({ throw: true })
+        },
+      },
+)
 
 type Token = [string, SyntaxToken['color']]
 

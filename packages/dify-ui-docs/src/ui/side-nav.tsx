@@ -10,6 +10,7 @@ import {
 import { Link, useLocation } from '@tanstack/react-router'
 import * as React from 'react'
 import { insetFocusRingClassName } from './focus'
+import { isModifiedClick, scrollToTop } from './link-click'
 
 const scrollFadeMargin = 24
 
@@ -90,11 +91,6 @@ function SideNavList({ className, ...props }: React.ComponentProps<'ul'>) {
   return <ul aria-labelledby={labelId} className={cn('flex flex-col', className)} {...props} />
 }
 
-function scrollToTop() {
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
-  window.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' })
-}
-
 type SideNavItemProps = {
   section: NavigationEntry['section']
   slug: string
@@ -112,7 +108,7 @@ function SideNavItem({ section, slug, current, onClick, children }: SideNavItemP
         aria-current={current ? 'page' : undefined}
         onClick={(event) => {
           onClick?.(event)
-          if (!current || event.defaultPrevented || event.metaKey || event.ctrlKey) return
+          if (!current || event.defaultPrevented || isModifiedClick(event)) return
           event.preventDefault()
           scrollToTop()
         }}

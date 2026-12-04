@@ -85,13 +85,13 @@ function CodeBlockHeader({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-type CodeBlockTitleProps = React.ComponentProps<'figcaption'> & {
+type CodeBlockTitleProps = React.ComponentProps<'span'> & {
   language?: boolean
 }
 
 function CodeBlockTitle({ className, language = false, ...props }: CodeBlockTitleProps) {
   return (
-    <figcaption
+    <span
       className={cn(
         'min-w-0 truncate text-text-tertiary',
         language ? 'docs-label normal-case' : 'docs-small',
@@ -120,6 +120,7 @@ type CodeBlockProps = Omit<CodeBlockPreProps, 'label'> & {
 
 function CodeBlock({ title, 'data-lines': _lines, ...props }: CodeBlockProps) {
   const preRef = React.useRef<HTMLPreElement>(null)
+  const titleId = React.useId()
   const bare = React.use(BareCodeContext)
   if (bare !== null)
     return (
@@ -135,11 +136,14 @@ function CodeBlock({ title, 'data-lines': _lines, ...props }: CodeBlockProps) {
     <CodeBlockPreContext value={preRef}>
       <figure
         data-block=""
+        aria-labelledby={label ? titleId : undefined}
         className="group/code relative min-w-0 rounded-xl border border-divider-regular bg-background-section"
       >
         {label ? (
           <CodeBlockHeader>
-            <CodeBlockTitle language={title === undefined}>{label}</CodeBlockTitle>
+            <CodeBlockTitle id={titleId} language={title === undefined}>
+              {label}
+            </CodeBlockTitle>
             <CodeBlockCopyButton />
           </CodeBlockHeader>
         ) : (

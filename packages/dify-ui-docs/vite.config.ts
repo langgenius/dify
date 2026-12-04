@@ -77,6 +77,7 @@ export default defineConfig({
       prerender: {
         enabled: true,
         autoStaticPathsDiscovery: false,
+        autoSubfolderIndex: false,
         failOnError: true,
         filter: (page) => prerendered.has(page.path),
       },

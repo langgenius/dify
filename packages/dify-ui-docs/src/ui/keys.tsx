@@ -17,7 +17,13 @@ const keySymbols: Record<string, { symbol: string; label: string }> = {
 
 function Key({ name }: { name: string }) {
   const known = keySymbols[name]
-  if (known) return <Kbd aria-label={known.label}>{known.symbol}</Kbd>
+  if (known)
+    return (
+      <Kbd>
+        <span aria-hidden="true">{known.symbol}</span>
+        <span className="sr-only">{known.label}</span>
+      </Kbd>
+    )
   return <Kbd>{name}</Kbd>
 }
 

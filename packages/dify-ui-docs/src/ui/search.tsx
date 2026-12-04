@@ -87,10 +87,10 @@ function SearchDialog() {
   useSearchShortcut(inputRef)
 
   const navigate = (url: string) => {
-    navigatedRef.current = true
-    searchHandle.close()
     const [pathname, hash] = url.split('#')
     const samePage = pathname === router.state.location.pathname
+    navigatedRef.current = !samePage || Boolean(hash)
+    searchHandle.close()
     void router.navigate({ href: url }).then(() => {
       if (samePage && hash) requestAnimationFrame(() => focusHashTarget(hash))
     })

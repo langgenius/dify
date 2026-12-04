@@ -5,9 +5,7 @@ type SearchResult = {
   url: string
   kind: SearchRecordKind
   title: string
-  parents: string[]
   excerpt: string
-  inherited: boolean
 }
 
 type SearchResultGroup = {

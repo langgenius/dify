@@ -1,5 +1,4 @@
-import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
-import { entryLocation } from '../../site/links'
+import { createFileRoute } from '@tanstack/react-router'
 import { findSectionFirstEntry } from '../../site/navigation'
 import { formatPageTitle } from '../../site/seo'
 import { redirectHead, RedirectPage } from '../../ui/redirect-page'
@@ -8,13 +7,6 @@ export const Route = createFileRoute('/$section/')({
   params: {
     parse: ({ section }) => (findSectionFirstEntry(section) ? { section } : false),
     stringify: ({ section }) => ({ section }),
-  },
-  beforeLoad: ({ params }) => {
-    const entry = findSectionFirstEntry(params.section)
-    if (!entry) notFound({ throw: true })
-    if (typeof window !== 'undefined' && entry) {
-      redirect({ ...entryLocation(entry), replace: true, throw: true })
-    }
   },
   head: ({ params }) => {
     const entry = findSectionFirstEntry(params.section)
