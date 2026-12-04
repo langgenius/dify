@@ -12,7 +12,7 @@ const fileTypes = [
 
 export function CheckboxGroupHeroDemo() {
   return (
-    <Field name="allowedFileTypes" className="w-80">
+    <Field name="allowedFileTypes" className="w-full max-w-80">
       <Fieldset
         render={<CheckboxGroup defaultValue={['markdown', 'pdf']} className="grid gap-1" />}
       >

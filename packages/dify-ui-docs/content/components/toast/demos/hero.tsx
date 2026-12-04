@@ -4,13 +4,22 @@ import * as React from 'react'
 import { manager, toast } from './notifications'
 
 export function ToastHeroDemo() {
+  const versionRef = React.useRef(0)
+
+  React.useEffect(() => {
+    return () => {
+      toast.dismiss()
+    }
+  }, [])
+
   return (
     <React.Fragment>
       <Toaster toastManager={manager} />
       <Button
         variant="primary"
         onClick={() => {
-          toast.success('Workflow published', {
+          versionRef.current += 1
+          toast.success(`Workflow v${versionRef.current} published`, {
             description: 'The new version is now serving API requests.',
           })
         }}

@@ -17,7 +17,7 @@ export function KbdMenuDemo() {
         }
       >
         LLM node
-        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
       </MenuTrigger>
       <MenuContent align="start" className="w-56">
         {nodeActions.map(({ label, icon, keys }) => (

@@ -2,7 +2,7 @@ import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 
 export function AlertTypesDemo() {
   return (
-    <div className="flex w-90 flex-col gap-3">
+    <div className="flex w-full max-w-90 flex-col gap-3">
       <Alert type="info">
         <AlertTitle>Changes to this connection apply to every app that uses it.</AlertTitle>
       </Alert>

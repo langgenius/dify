@@ -13,7 +13,7 @@ const shortcuts = [
 
 export function KbdHeroDemo() {
   return (
-    <dl className="grid w-72 grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3">
+    <dl className="grid w-full max-w-72 grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3">
       {shortcuts.map(({ action, keys }) => (
         <div key={action} className="contents">
           <dt className="system-sm-regular text-text-secondary">{action}</dt>

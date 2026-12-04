@@ -8,6 +8,8 @@ export function IconButtonLinkDemo() {
         render={
           <a
             href="https://docs.dify.ai"
+            target="_blank"
+            rel="noreferrer"
             aria-label="Dify documentation"
             className={iconButtonVariants({ size: 'lg', variant: 'secondary' })}
           >

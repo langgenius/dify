@@ -4,6 +4,13 @@ import * as React from 'react'
 export function ButtonLoadingDemo() {
   const [saving, setSaving] = React.useState(false)
   const labelId = React.useId()
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  React.useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+    }
+  }, [])
 
   return (
     <Button
@@ -12,10 +19,10 @@ export function ButtonLoadingDemo() {
       aria-labelledby={labelId}
       onClick={() => {
         setSaving(true)
-        setTimeout(() => setSaving(false), 2000)
+        timerRef.current = setTimeout(() => setSaving(false), 2000)
       }}
     >
-      <span id={labelId}>{saving ? 'Saving' : 'Save'}</span>
+      <span id={labelId}>{saving ? 'Saving…' : 'Save'}</span>
     </Button>
   )
 }

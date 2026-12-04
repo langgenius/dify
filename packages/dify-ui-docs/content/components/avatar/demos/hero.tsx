@@ -12,7 +12,7 @@ const portrait = `data:image/svg+xml,${encodeURIComponent(
 
 export function AvatarHeroDemo() {
   return (
-    <div className="flex items-center gap-8">
+    <div className="flex flex-wrap items-center gap-8">
       <Avatar size="lg" role="img" aria-label="Evan Chen">
         <AvatarFallback>EC</AvatarFallback>
         <AvatarImage src={portrait} alt="" />
@@ -20,7 +20,7 @@ export function AvatarHeroDemo() {
       <Avatar size="lg" role="img" aria-label="Sofia Rossi">
         <AvatarFallback className="bg-components-icon-bg-orange-dark-solid">SR</AvatarFallback>
       </Avatar>
-      <AvatarGroup size="lg">
+      <AvatarGroup size="lg" role="group" aria-label="Workspace members">
         <Avatar role="img" aria-label="Riku Tanaka">
           <AvatarFallback className="bg-components-icon-bg-teal-solid">RT</AvatarFallback>
         </Avatar>

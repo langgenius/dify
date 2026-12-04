@@ -16,7 +16,7 @@ const paragraphs = [
 
 export function ScrollAreaScrollFadeDemo() {
   return (
-    <ScrollArea className="h-48 w-80 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg">
+    <ScrollArea className="h-48 w-full max-w-80 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg">
       <ScrollAreaViewport
         role="region"
         aria-label="System prompt"

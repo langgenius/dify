@@ -17,7 +17,7 @@ export function CheckboxGroupParentDemo() {
   const [enabledTools, setEnabledTools] = React.useState(['google-search'])
 
   return (
-    <Field name="agentTools" className="w-80">
+    <Field name="agentTools" className="w-full max-w-80">
       <Fieldset
         render={
           <CheckboxGroup

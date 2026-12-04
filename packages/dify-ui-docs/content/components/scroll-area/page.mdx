@@ -3,6 +3,7 @@ title: Scroll Area
 description: A native scroll container with Dify overlay scrollbars.
 ---
 
+import { ScrollAreaBothAxesDemo } from './demos/both-axes'
 import { ScrollAreaHeroDemo } from './demos/hero'
 import { ScrollAreaHorizontalDemo } from './demos/horizontal'
 import { ScrollAreaScrollFadeDemo } from './demos/scroll-fade'
@@ -73,6 +74,14 @@ The viewport exposes `--scroll-area-overflow-y-start` and `--scroll-area-overflo
 
 <Demo preview={<ScrollAreaScrollFadeDemo />}>
   <include meta='title="scroll-fade.tsx"'>./demos/scroll-fade.tsx</include>
+</Demo>
+
+### Both axes
+
+Render a vertical and a horizontal `ScrollAreaScrollbar` together with `ScrollAreaCorner` when content overflows in both directions, such as a wide log table.
+
+<Demo preview={<ScrollAreaBothAxesDemo />}>
+  <include meta='title="both-axes.tsx"'>./demos/both-axes.tsx</include>
 </Demo>
 
 ## Keyboard

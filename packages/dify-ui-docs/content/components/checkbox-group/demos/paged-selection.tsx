@@ -37,7 +37,7 @@ export function CheckboxGroupPagedSelectionDemo() {
   const pageSelection = selectedDocuments.filter((name) => pageDocuments.includes(name))
 
   return (
-    <div className="flex w-80 flex-col gap-2">
+    <div className="flex w-full max-w-80 flex-col gap-2">
       <Field name="reindexDocuments">
         <Fieldset
           key={page}
@@ -72,8 +72,8 @@ export function CheckboxGroupPagedSelectionDemo() {
           ))}
         </Fieldset>
       </Field>
-      <div className="flex items-center justify-between gap-2">
-        <span className="system-xs-regular text-text-tertiary">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="shrink-0 system-xs-regular text-text-tertiary tabular-nums">
           {`${selectedDocuments.length} of ${documents.length} selected`}
         </span>
         <Pagination
@@ -81,7 +81,7 @@ export function CheckboxGroupPagedSelectionDemo() {
           page={page}
           totalPages={totalPages}
           onPageChange={setPage}
-          className="w-auto px-0 py-0"
+          className="min-w-28 flex-1 justify-end px-0 py-0"
         >
           <PaginationNavigation>
             <PaginationPrevious />

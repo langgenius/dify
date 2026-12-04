@@ -9,6 +9,16 @@ type ImportJob = {
 
 export function ToastUpdateDemo() {
   const [job, setJob] = React.useState<ImportJob | null>(null)
+  const activeToastIdRef = React.useRef<string | null>(null)
+
+  React.useEffect(() => {
+    return () => {
+      if (activeToastIdRef.current) {
+        toast.dismiss(activeToastIdRef.current)
+        activeToastIdRef.current = null
+      }
+    }
+  }, [])
 
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -18,8 +28,12 @@ export function ToastUpdateDemo() {
           const toastId = toast.info('Import queued', {
             description: 'Records are imported in the background.',
             timeout: 0,
-            onClose: () => setJob(null),
+            onClose: () => {
+              if (activeToastIdRef.current === toastId) activeToastIdRef.current = null
+              setJob(null)
+            },
           })
+          activeToastIdRef.current = toastId
           setJob({ toastId, complete: false })
         }}
       >

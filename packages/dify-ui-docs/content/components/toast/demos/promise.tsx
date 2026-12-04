@@ -4,22 +4,31 @@ import { toast } from './notifications'
 
 type ExportOutcome = 'success' | 'failure'
 
-function exportWorkflow(outcome: ExportOutcome) {
-  return new Promise<string>((resolve, reject) => {
-    setTimeout(() => {
-      if (outcome === 'failure') reject(new Error('The storage service is unavailable.'))
-      else resolve('customer-support.yml')
-    }, 1500)
-  })
-}
-
 export function ToastPromiseDemo() {
   const [pending, setPending] = React.useState<ExportOutcome | null>(null)
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = React.useRef(true)
+
+  React.useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (timerRef.current) clearTimeout(timerRef.current)
+    }
+  }, [])
 
   const startExport = (outcome: ExportOutcome) => {
     setPending(outcome)
+    const request = new Promise<string>((resolve, reject) => {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        if (outcome === 'failure') reject(new Error('The storage service is unavailable.'))
+        else resolve('customer-support.yml')
+      }, 1500)
+    })
+
     toast
-      .promise(exportWorkflow(outcome), {
+      .promise(request, {
         loading: 'Preparing export',
         success: (fileName) => ({
           title: 'Export complete',
@@ -31,7 +40,9 @@ export function ToastPromiseDemo() {
         }),
       })
       .catch(() => undefined)
-      .finally(() => setPending(null))
+      .finally(() => {
+        if (mountedRef.current) setPending(null)
+      })
   }
 
   return (

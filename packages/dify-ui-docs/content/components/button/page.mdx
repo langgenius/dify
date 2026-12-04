@@ -3,7 +3,9 @@ title: Button
 description: A button that triggers an action, with Dify variants, sizes and a pending state.
 ---
 
+import { ButtonDisabledDemo } from './demos/disabled'
 import { ButtonHeroDemo } from './demos/hero'
+import { ButtonLinkDemo } from './demos/link'
 import { ButtonLoadingDemo } from './demos/loading'
 import { ButtonSizesDemo } from './demos/sizes'
 import { ButtonVariantsDemo } from './demos/variants'
@@ -64,6 +66,22 @@ Six variants set the emphasis. `primary`, `secondary`, `tertiary` and `ghost` al
 
 <Demo preview={<ButtonLoadingDemo />}>
   <include meta='title="loading.tsx"'>./demos/loading.tsx</include>
+</Demo>
+
+### Disabled
+
+`disabled` removes the button from the tab order. Add `focusableWhenDisabled` when focus must still reach it, such as a disabled action whose [`Tooltip`](/components/tooltip) explains why it is unavailable.
+
+<Demo preview={<ButtonDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+### Link
+
+Keep navigation on a native anchor or router link and apply `buttonVariants` to reuse the button appearance without turning the link into a button.
+
+<Demo preview={<ButtonLinkDemo />}>
+  <include meta='title="link.tsx"'>./demos/link.tsx</include>
 </Demo>
 
 ## Keyboard

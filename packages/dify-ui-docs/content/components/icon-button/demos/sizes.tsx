@@ -10,7 +10,7 @@ const sizes = [
 
 export function IconButtonSizesDemo() {
   return (
-    <div className="flex items-end gap-6">
+    <div className="flex flex-wrap items-end justify-center gap-6">
       {sizes.map(({ size, icon }) => (
         <div key={size} className="flex flex-col items-center gap-2">
           <IconButton aria-label={`Add variable (${size})`} size={size} variant="secondary">

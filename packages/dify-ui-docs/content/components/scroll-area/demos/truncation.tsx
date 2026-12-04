@@ -19,7 +19,7 @@ const files = [
 
 export function ScrollAreaTruncationDemo() {
   return (
-    <ScrollArea className="h-48 w-72 rounded-xl">
+    <ScrollArea className="h-48 w-full max-w-72 rounded-xl">
       <ScrollAreaViewport
         role="region"
         aria-label="Uploaded documents"

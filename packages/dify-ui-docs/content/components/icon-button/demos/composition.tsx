@@ -2,26 +2,20 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
 
 export function IconButtonCompositionDemo() {
-  const [pinned, setPinned] = React.useState(false)
-
   return (
-    <div className="flex w-72 items-center gap-2 rounded-xl border border-divider-subtle bg-components-card-bg p-3">
-      <span aria-hidden="true" className="i-ri-robot-2-line size-5 text-text-accent" />
-      <span className="grow system-sm-semibold text-text-primary">Customer Support Bot</span>
+    <div className="flex items-center gap-1.5">
       <Tooltip>
         <TooltipTrigger
           render={
             <Toggle
-              pressed={pinned}
-              onPressedChange={setPinned}
+              className="group data-pressed:bg-state-accent-active data-pressed:text-text-accent data-pressed:hover:bg-state-accent-active-alt"
               render={
-                <IconButton aria-label="Pin app" className="data-pressed:text-text-accent">
+                <IconButton aria-label="Pin app" size="lg">
                   <span
                     aria-hidden="true"
-                    className={pinned ? 'i-ri-pushpin-fill size-4' : 'i-ri-pushpin-line size-4'}
+                    className="group-not-data-pressed:i-ri-pushpin-line group-not-data-pressed:size-4 group-data-pressed:i-ri-pushpin-fill group-data-pressed:size-4"
                   />
                 </IconButton>
               }
@@ -35,6 +29,7 @@ export function IconButtonCompositionDemo() {
           render={
             <IconButton
               aria-label="More actions"
+              size="lg"
               className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
             >
               <span aria-hidden="true" className="i-ri-more-fill size-4" />

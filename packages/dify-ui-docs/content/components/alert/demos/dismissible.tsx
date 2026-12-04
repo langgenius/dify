@@ -10,7 +10,7 @@ export function AlertDismissibleDemo() {
     focusOnMountRef.current = true
     setVisible(nextVisible)
   }
-  const focusOnMount = (node: HTMLButtonElement | null) => {
+  const focusOnMount = (node: HTMLElement | null) => {
     if (node && focusOnMountRef.current) {
       focusOnMountRef.current = false
       node.focus()
@@ -26,11 +26,11 @@ export function AlertDismissibleDemo() {
   }
 
   return (
-    <Alert type="info" className="w-90">
+    <Alert ref={focusOnMount} tabIndex={-1} type="info" className="w-full max-w-90">
       <AlertTitle>
         This sample app has limited trial messages. Create your own copy to keep using it.
       </AlertTitle>
-      <AlertClose ref={focusOnMount} aria-label="Dismiss notice" onClick={() => toggle(false)} />
+      <AlertClose aria-label="Dismiss notice" onClick={() => toggle(false)} />
     </Alert>
   )
 }

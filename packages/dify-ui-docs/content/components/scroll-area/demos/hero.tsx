@@ -21,7 +21,7 @@ export function ScrollAreaHeroDemo() {
   const titleId = React.useId()
 
   return (
-    <div className="flex w-80 flex-col gap-2">
+    <div className="flex w-full max-w-80 flex-col gap-2">
       <p id={titleId} className="system-sm-semibold text-text-primary">
         Recent activity
       </p>
