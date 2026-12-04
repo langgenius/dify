@@ -125,6 +125,7 @@ from services.data_source.notion_import_adapters import PluginNotionSourceGatewa
 from services.data_source.notion_import_application_service import NotionImportApplicationService
 from services.data_source.website_crawl.contracts import WebsiteCrawlProvider
 from services.data_source.website_crawl.crawling import WebsiteCrawlService
+from services.data_source.website_crawl.gateways.credentials import DatasourceCredentialGateway
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
 from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
 from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
@@ -1116,7 +1117,9 @@ def test_build_application_services_wires_website_crawl(
     assert isinstance(crawling, WebsiteCrawlService)
     assert isinstance(jobs, WebsiteJobService)
     assert crawling._jobs is jobs
-    assert jobs._credentials is services.data_sources.providers
+    credentials = jobs._credentials
+    assert isinstance(credentials, DatasourceCredentialGateway)
+    assert credentials._datasource_credentials is services.data_sources.providers
     job_store = crawling._job_store
     assert isinstance(job_store, WebsiteCrawlJobRepository)
     assert jobs._jobs is job_store

@@ -19,7 +19,7 @@ from services.data_source.website_crawl.contracts import (
     ProviderCrawlStart,
     ProviderCredential,
 )
-from services.data_source.website_crawl.errors import WebsiteCrawlInputError
+from services.data_source.website_crawl.errors import WebsiteCrawlCredentialError, WebsiteCrawlInputError
 
 
 class InMemoryObjectStorage:
@@ -110,14 +110,14 @@ class StoredCredentials:
     """Workspace credentials keyed by (tenant, provider); a missing entry means none is configured."""
 
     by_workspace: dict[tuple[str, str], Mapping[str, object]] = field(default_factory=dict)
-    calls: list[tuple[str, str, str]] = field(default_factory=list)
-    refresh_error: ValueError | None = None
+    calls: list[tuple[str, WebsiteCrawlProvider]] = field(default_factory=list)
+    error: WebsiteCrawlCredentialError | None = None
 
-    def get_datasource_credentials(self, tenant_id: str, provider: str, plugin_id: str) -> Mapping[str, object]:
-        self.calls.append((tenant_id, provider, plugin_id))
-        if self.refresh_error is not None:
-            raise self.refresh_error
-        return self.by_workspace.get((tenant_id, provider), {})
+    def read_credential(self, tenant_id: str, provider: WebsiteCrawlProvider) -> Mapping[str, object]:
+        self.calls.append((tenant_id, provider))
+        if self.error is not None:
+            raise self.error
+        return self.by_workspace.get((tenant_id, provider.value), {})
 
 
 @dataclass

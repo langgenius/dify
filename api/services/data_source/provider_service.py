@@ -39,6 +39,7 @@ from services.data_source.credential_gateway import (
     DatasourceCredentialError,
     DatasourceCredentialNotFoundError,
     DatasourceCredentialRefresher,
+    DatasourceCredentialUnavailableError,
     DatasourceProviderCredentialStore,
     resolve_credential_snapshot,
     resolve_stored_notion_access_token,
@@ -214,7 +215,7 @@ class DatasourceProviderService:
                 now=time.time,
             )
         except DatasourceCredentialError as error:
-            raise ValueError(
+            raise DatasourceCredentialUnavailableError(
                 f"Failed to refresh datasource credentials for provider {record.provider}"
                 f" (credential: {record.name or record.id}): {error}"
             ) from error

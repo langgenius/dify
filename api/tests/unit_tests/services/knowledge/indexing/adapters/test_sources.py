@@ -12,6 +12,7 @@ from services.data_source.credential_gateway import (
 )
 from services.data_source.entities.notion_import import NotionPageType
 from services.data_source.website_crawl.contracts import WebsiteJobSelection
+from services.data_source.website_crawl.errors import WebsiteCrawlCredentialError
 from services.extraction.contracts import DatasourceType, UploadFileExtractionInput
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.sources import (
@@ -191,7 +192,9 @@ def test_async_website_crawl_source_still_requires_job_id(provider: str) -> None
 
 def test_a_website_credential_that_cannot_be_refreshed_is_an_input_source_error() -> None:
     world = CrawlWorld()
-    world.credentials.refresh_error = ValueError("Failed to refresh datasource credentials for provider firecrawl")
+    world.credentials.error = WebsiteCrawlCredentialError(
+        "Failed to refresh datasource credentials for provider firecrawl"
+    )
 
     with pytest.raises(IndexingInputSourceError, match="Failed to refresh datasource credentials"):
         WebsiteSourceAdapter(jobs=world.jobs).resolve_selection(

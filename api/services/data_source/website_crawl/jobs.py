@@ -30,7 +30,6 @@ from services.data_source.website_crawl.contracts import (
     WebsiteSourceMode,
 )
 from services.data_source.website_crawl.errors import (
-    WebsiteCrawlCredentialError,
     WebsiteCrawlJobError,
     domain_rules,
 )
@@ -55,12 +54,7 @@ class WebsiteJobService:
 
         Raises ``WebsiteCrawlCredentialError`` when the stored credential cannot be read or refreshed.
         """
-        try:
-            stored = self._credentials.get_datasource_credentials(
-                tenant_id=tenant_id, provider=provider.value, plugin_id=provider.traits.plugin_id
-            )
-        except ValueError as error:
-            raise WebsiteCrawlCredentialError(str(error)) from error
+        stored = self._credentials.read_credential(tenant_id, provider)
         base_url = _optional_text(stored.get("base_url"))
         with domain_rules():
             instance_id = provider.instance_id(base_url)

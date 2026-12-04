@@ -49,6 +49,7 @@ from services.data_source.website_crawl.contracts import (
     WebsiteSourceReferenceQuery,
 )
 from services.data_source.website_crawl.crawling import WebsiteCrawlService
+from services.data_source.website_crawl.gateways.credentials import DatasourceCredentialGateway
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
 from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
 from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
@@ -123,7 +124,9 @@ def build_data_source_services(
         redirect_uri=dify_config.CONSOLE_API_URL + "/console/api/oauth/data-source/callback/notion",
         http_client=ssrf_proxy,
     )
-    website = build_website_crawl_services(credentials=providers, documents=documents)
+    website = build_website_crawl_services(
+        credentials=DatasourceCredentialGateway(datasource_credentials=providers), documents=documents
+    )
     return DataSourceServices(
         providers=providers,
         website_crawl=website.crawling,
@@ -197,7 +200,9 @@ def build_website_crawl_services(
 def build_website_crawl_services_for_worker(*, database_client: sessionmaker[Session]) -> WebsiteCrawlServices:
     """Wire the website crawl use cases for a background worker that holds only a session factory."""
     return build_website_crawl_services(
-        credentials=build_data_source_credentials(database_client=database_client).providers,
+        credentials=DatasourceCredentialGateway(
+            datasource_credentials=build_data_source_credentials(database_client=database_client).providers
+        ),
         documents=SQLAlchemyDocumentRepository(session_factory=database_client),
     )
 

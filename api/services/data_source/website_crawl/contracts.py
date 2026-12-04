@@ -182,12 +182,15 @@ class ProviderCrawlProgress:
 
 
 class WebsiteCrawlCredentialReader(Protocol):
-    """Reads a workspace's decrypted datasource credential. An empty mapping means none is configured.
+    """Reads the credential a workspace stored for a crawl provider."""
 
-    Raises ``ValueError`` with a user-facing message when a stored credential cannot be refreshed.
-    """
+    def read_credential(self, tenant_id: str, provider: WebsiteCrawlProvider) -> Mapping[str, object]:
+        """Return the decrypted credential fields. An empty mapping means none is configured.
 
-    def get_datasource_credentials(self, tenant_id: str, provider: str, plugin_id: str) -> Mapping[str, object]: ...
+        Raises ``WebsiteCrawlCredentialError`` with a user-facing message when the stored credential
+        cannot be read or refreshed.
+        """
+        ...
 
 
 class WebsiteCrawlGateway(Protocol):

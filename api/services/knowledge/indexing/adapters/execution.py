@@ -29,7 +29,10 @@ from core.rag.index_processor.constant.index_type import IndexStructureType, Ind
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.rag.models.document import Document
-from extensions.application_services.data_sources import build_data_source_credentials, build_website_crawl_services
+from extensions.application_services.data_sources import (
+    build_data_source_credentials,
+    build_website_crawl_services_for_worker,
+)
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from extensions.otel import propagate_context
@@ -399,7 +402,7 @@ def build_document_indexing_service(
     uploads = SQLAlchemyKnowledgeUploadRepository(session_factory=session_factory)
     files = build_file_service(session_factory=session_factory)
     credentials = build_data_source_credentials(database_client=session_factory)
-    website_jobs = build_website_crawl_services(credentials=credentials.providers, documents=documents).jobs
+    website_jobs = build_website_crawl_services_for_worker(database_client=session_factory).jobs
     sources = CompositeStoredSourceResolver(
         adapters={
             DataSourceType.UPLOAD_FILE: FileSourceAdapter(uploads=uploads),

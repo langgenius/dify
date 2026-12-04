@@ -58,7 +58,9 @@ class TestCredentialFor:
         )
 
     def test_a_credential_that_cannot_be_refreshed_is_a_crawl_failure(self, world: CrawlWorld) -> None:
-        world.credentials.refresh_error = ValueError("Failed to refresh datasource credentials for provider firecrawl")
+        world.credentials.error = WebsiteCrawlCredentialError(
+            "Failed to refresh datasource credentials for provider firecrawl"
+        )
 
         with pytest.raises(WebsiteCrawlCredentialError, match="Failed to refresh datasource credentials"):
             world.jobs.credential_for(TENANT, FIRECRAWL)

@@ -92,7 +92,7 @@ class TestStartCrawl:
                 ),
             )
         ]
-        assert world.credentials.calls == [("tenant-1", "firecrawl", "langgenius/firecrawl_datasource")]
+        assert world.credentials.calls == [("tenant-1", FIRECRAWL)]
 
     def test_the_job_belongs_to_the_endpoint_the_credential_points_to(
         self, world: CrawlWorld, context: RequestContext
