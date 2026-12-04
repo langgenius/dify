@@ -261,6 +261,7 @@ def list_dataset_resources(
                 label=str(row.name)[:255],
                 description=str(row.description or "")[:1000],
                 meta=meta,
+                binding={"indexing_technique": row.indexing_technique},
                 readiness="ready" if can_use and state == "indexed" else "waiting_setup",
                 availability={
                     "catalogue": "visible",

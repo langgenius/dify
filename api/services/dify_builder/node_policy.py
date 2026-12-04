@@ -1,8 +1,8 @@
 """Builder's first-phase node boundary, shared by candidates and draft writes.
 
 Judge proposed native operations rather than the historical graph's contents.
-Existing Agent/HITL nodes can receive otherwise permitted repairs; Retrieval
-configuration stays frozen until its resource integration is implemented.
+Existing Agent/HITL nodes can receive otherwise permitted repairs. New retrieval
+bindings require confirmed knowledge resources.
 This policy neither changes the native runtime nor authorizes Agent bindings.
 """
 

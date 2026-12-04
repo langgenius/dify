@@ -1380,6 +1380,7 @@ def reconcile_resource_plan(
             raise knowledge_spaces.KnowledgeSelectionError(
                 "A selected classic knowledge base is unavailable or no longer usable."
             )
+        knowledge_spaces.classic_reranker(tenant_id, [ref for ref in classics if ref.id in classic_ids])
         by_id = {ref.id: ref for ref in (*inv.tools, *inv.models, *inv.agents, *spaces, *classics)}
         if not selected.issubset(by_id):
             raise ValueError("A selected resource is no longer available")
@@ -1815,19 +1816,23 @@ def build_nodes(
             )
         space_ids = knowledge_spaces.selected_spaces(resource_ids)
         dataset_ids = knowledge_spaces.selected_spaces(resource_ids, knowledge_spaces.DATASET_PREFIX)
+        reranker = None
+        if len(dataset_ids) > 1:
+            datasets = resources.list_dataset_resources(tenant_id, account_id, ids=set(dataset_ids))
+            reranker = knowledge_spaces.classic_reranker(tenant_id, datasets)
         if space_ids or dataset_ids:
+            topology = (
+                "Generate two connected knowledge-retrieval steps, one titled '[Classic] …' and one '[Agent] …'. "
+                "Both use the original query. Combine their results before answering or return both as requested."
+                if space_ids and dataset_ids
+                else "Generate exactly one knowledge-retrieval node for the confirmed libraries."
+            )
             base_instruction += (
-                "\nGenerate exactly one knowledge-retrieval node for the confirmed spaces. The Builder will bind "
-                "the spaces after generation. Use an upstream text variable as query_variable_selector. "
+                f"\n{topology} The Builder binds each step to the confirmed libraries of its type after generation. "
+                "Use an upstream text variable as query_variable_selector. "
                 "Wire its result array into the answering LLM's enabled context.variable_selector and use "
                 "{{#context#}} in that prompt. For a request to return evidence directly, return its result array. "
                 "Do not emulate retrieval with a tool, code, or an ungrounded LLM."
-            )
-        if space_ids and dataset_ids:
-            base_instruction += (
-                "\nFor this mixed selection generate TWO connected retrieval steps, one titled '[Classic] …' and "
-                "one '[Agent] …'. Both use the original query. Combine their result arrays before answering or "
-                "return both as requested. Each node binds all confirmed libraries of its own type."
             )
         if agent_refs:
             from services.dify_builder.agent_binding import AgentBindingSelection
@@ -1904,7 +1909,9 @@ def build_nodes(
                         binding = data.get("agent_binding") or {}
                         if (binding.get("agent_id"), binding.get("current_snapshot_id")) not in selected_bindings:
                             raise ValueError("Generated Agent node must use a confirmed published Agent selection")
-                retrieval_errors = knowledge_spaces.bind_generated_retrieval(graph, space_ids, dataset_ids)
+                retrieval_errors = knowledge_spaces.bind_generated_retrieval(
+                    graph, space_ids, dataset_ids, reranker=reranker
+                )
                 candidate = _prepare_build_candidate(
                     graph, grounding_mc, trusted_text, mode=graph_mode, confirmed_ids=resource_ids
                 )
