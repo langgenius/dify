@@ -50,63 +50,33 @@ Import `styles.css` once from the consumer's root stylesheet or entrypoint.
 Utilities:
 
 - `./direction-provider` exports Base UI `DirectionProvider` and `useDirection`. Set HTML `dir` as well for CSS layout; pickers propagate their resolved direction to their trigger and portaled content.
-
-- `./cn` re-exports `cn` from the `cn` package through Dify UI's public subpath.
-- `./use-media-query` exports Base UI's `useMediaQuery(query, options)`, which follows `matchMedia` change events and returns `defaultMatches` (false) on the server and during hydration.
-- `./use-merged-refs` exports `useMergedRefs` for combining internal and caller refs, including callback cleanup.
-- `./use-ref-with-init` exports `useRefWithInit` for lazy ref initialization. Later initializer or argument changes do not reset the ref; initialization runs during render and must be safe to retry or discard.
-- `./use-render` exports `useRender` for building a part with Base UI's `render` prop, `className(state)` callback and state data attributes; `./merge-props` exports `mergeProps` for chaining event handlers and merging `className`/`style` when composing parts.
+- `./cn`, `./merge-props`, `./use-render`, `./use-merged-refs`, `./use-ref-with-init`, and `./use-media-query` export composition and React utilities. Each has a page under [Utilities].
 - `./styles.css` provides design tokens, theme variables, the `dark` variant, and shared utilities.
 
-## Guides
+## Documentation
 
-Open only the guide for the contract being changed. Component-specific Dify behavior lives beside
-the component. Contracts shared by several primitives live in `docs/`.
+The documentation site in [`packages/dify-ui-docs`][docs site] is the single source for usage,
+component contracts, and contributor guidance. Its content lives in Markdown files:
+
+| Section        | Content                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| [Guides]       | Cross-component contracts: accessible names, forms, overlays, selection, and styling.     |
+| [Components]   | One page per primitive: usage guidelines, anatomy, examples, keyboard, and API reference. |
+| [Utilities]    | Composition and React utilities exported from public subpaths.                            |
+| [Contributing] | Public API authoring and package testing for Dify UI maintainers.                         |
+
 Upstream behavior remains owned by the [Base UI documentation].
-
-### Component guides
-
-| Guide                   | Dify-owned contract                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------------- |
-| [Date and time pickers] | Value semantics, composition, draft commits, localization and native forms.                 |
-| [Button]                | Action semantics, submit and link choices, loading versus disabled, and content spacing.    |
-| [Coachmark]             | Target readiness, highlight geometry, pending payload snapshots, and modal isolation.       |
-| [Icon Button]           | Accessible names, decorative glyphs, appearance ownership, and primitive composition.       |
-| [Infotip]               | Explanation triggers, concise dialog names, and hint surface ownership.                     |
-| [Input Group]           | Compound input anatomy, shared-surface ownership, DOM order, focus, and interactive addons. |
-| [Password Field]        | Password and secret inputs, required autocomplete, and the optional reveal toggle.          |
-
-### Cross-component guides
-
-| Guide                               | Scope                                                                           |
-| ----------------------------------- | ------------------------------------------------------------------------------- |
-| [Accessible names and descriptions] | Naming sources, descriptions, overrides, and safe label removal.                |
-| [Forms]                             | Native submit boundaries, value ownership, fields, labels, and errors.          |
-| [Selection]                         | Typed values and choosing among segmented controls, pickers, and radio groups.  |
-| [Overlays]                          | Portals, presence lifecycles, layering, trigger composition, and semantics.     |
-| [Styling]                           | State styling, callbacks, composition, Tailwind integration, and border radius. |
-| [Public API authoring]              | Subpath exports, naming, public types, generics, and private helpers.           |
-| [Testing and development]           | Package commands, test ownership, accessibility, and animation setup.           |
 
 ## Contributing
 
 [Package rules][component authoring rules] own the package boundary and contributor guidance.
-For a known contract, go directly to its guide above.
+For a known contract, go directly to its page in [Guides] or [Components].
 
-[Accessible names and descriptions]: ./docs/accessible-names-and-descriptions.md
 [Base UI documentation]: https://base-ui.com/llms.txt
 [Base UI]: https://base-ui.com/react
-[Button]: ./src/button/README.md
-[Coachmark]: ./src/coachmark/README.md
-[Date and time pickers]: ./src/date-time/README.md
-[Forms]: ./docs/forms.md
-[Icon Button]: ./src/icon-button/README.md
-[Infotip]: ./src/infotip/README.md
-[Input Group]: ./src/input-group/README.md
-[Overlays]: ./docs/overlays.md
-[Password Field]: ./src/password-field/README.md
-[Public API authoring]: ./docs/authoring.md
-[Selection]: ./docs/selection.md
-[Styling]: ./docs/styling.md
-[Testing and development]: ./docs/testing.md
+[Components]: ../dify-ui-docs/content/components
+[Contributing]: ../dify-ui-docs/content/contributing
+[Guides]: ../dify-ui-docs/content/guides
+[Utilities]: ../dify-ui-docs/content/utilities
 [component authoring rules]: ./AGENTS.md
+[docs site]: ../dify-ui-docs

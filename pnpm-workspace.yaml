@@ -69,6 +69,8 @@ catalog:
   '@tanstack/react-form': 1.33.5
   '@tanstack/react-hotkeys': 0.27.2
   '@tanstack/react-query': 5.108.3
+  '@tanstack/react-router': 1.170.46
+  '@tanstack/react-start': 1.170.0
   '@tanstack/react-virtual': 3.14.28
   '@testing-library/dom': 10.4.2
   '@testing-library/jest-dom': 8.0.0
@@ -77,8 +79,12 @@ catalog:
   '@tsslint/cli': 3.1.4
   '@tsslint/compat-eslint': 3.1.4
   '@tsslint/config': 3.1.4
+  '@types/estree-jsx': 1.0.5
+  '@types/hast': 3.0.5
   '@types/js-cookie': 3.0.6
   '@types/lockfile': 1.0.4
+  '@types/mdast': 4.0.4
+  '@types/mdx': 2.0.14
   '@types/negotiator': 0.6.5
   # Match the supported Node 24 runtime instead of exposing newer Node APIs.
   '@types/node': 24.19.2
@@ -135,6 +141,9 @@ catalog:
   eventsource-parser: 4.1.3
   fast-deep-equal: 3.1.3
   foxact: 0.3.12
+  fumadocs-core: 16.19.9
+  fumadocs-mdx: 15.6.5
+  fumadocs-typescript: 5.6.3
   fuse.js: 7.5.0
   happy-dom: 21.0.4
   hono: 4.13.20
@@ -159,6 +168,7 @@ catalog:
   lexical: 0.53.0
   lockfile: 1.0.4
   loro-crdt: 1.18.0
+  mdast-util-mdx: 3.0.0
   mediabunny: 1.66.2
   mime: 4.1.2
   mitt: 3.0.1
@@ -207,6 +217,7 @@ catalog:
   use-context-selector: 2.0.0
   uuid: 14.0.3
   verkit: 0.5.0
+  vfile: 6.0.3
   vinext: 1.4.7
   # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
@@ -216,6 +227,7 @@ catalog:
   vitest: 5.1.0
   vitest-browser-react: 2.3.0
   vitest-canvas-mock: 1.2.0
+  wrangler: 4.171.0
   yaml: 2.9.1
   zod: 4.6.7
   zundo: 2.3.0
