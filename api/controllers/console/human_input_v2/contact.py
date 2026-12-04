@@ -10,6 +10,12 @@ from flask import abort, request
 from flask_restx import Resource
 from sqlalchemy.orm import Session
 
+from controllers.common.human_input_v2.im_sync import (
+    sync_result_response as _sync_result_response,
+)
+from controllers.common.human_input_v2.im_sync import (
+    sync_run_response as _sync_run_response,
+)
 from controllers.common.human_input_v2_contracts import (
     AddPlatformContactsRequest,
     AddPlatformContactsResponse,
@@ -34,6 +40,7 @@ from controllers.common.human_input_v2_contracts import (
     HumanInputContactType,
     IMContactSyncErrorResponse,
     IMProvider,
+    IMSyncResultItem,
     IMSyncResultType,
     IMSyncRunStatus,
     ListContactOptionsResponse,
@@ -76,8 +83,6 @@ from core.human_input_v2.im_integration import (
     ContactIMBindingView,
     IMBindingCommandError,
     IMBindingCommandErrorCode,
-    SyncContactSnapshot,
-    SyncResultFact,
 )
 from core.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
 from core.human_input_v2.shared import (
@@ -95,7 +100,6 @@ from libs.login import login_required
 from libs.uuid_utils import uuidv7
 from models.account import Account
 from repositories.human_input_v2.contact import (
-    CandidateId,
     Contact,
     ContactError,
     ContactErrorCode,
@@ -123,11 +127,10 @@ from services.human_input_v2.im_contact_sync.service import (
     IMSyncDispatchUnavailableError,
     IMSyncRevisionChangedError,
     IMSyncRunNotFoundError,
-    IMSyncRunSummary,
 )
 from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
 
-from ._decorators import require_admin_or_owner, require_editor
+from ._decorators import require_channel_manage, require_contact_manage, require_contact_options, require_contact_view
 
 register_enum_models(
     console_ns,
@@ -238,95 +241,8 @@ def _im_application_error_response(error: _IMApplicationError) -> tuple[dict[str
     )
 
 
-def _sync_run_payload(summary: IMSyncRunSummary) -> dict[str, object]:
-    """Serialize a persisted run with the currently resolved Account name."""
-    run = summary.run
-    return {
-        "id": run.id,
-        "status": run.status,
-        "initiator_display_name": summary.initiator_display_name,
-        "started_at": run.started_at,
-        "finished_at": run.finished_at,
-        "error_message": run.error_message,
-        "result_counts": {
-            "added": run.added_count,
-            "not_matched": run.not_matched_count,
-            "failed": run.failed_count,
-            "removed": run.removed_count,
-            "skipped": run.skipped_count,
-        },
-        "provider": run.provider,
-        "channel_id": run.channel_revision.channel_id,
-        "channel_config_version": run.channel_revision.config_version,
-    }
-
-
-def _directory_entry_payload(result: SyncResultFact) -> dict[str, object] | None:
-    if result.provider_user_id is None:
-        return None
-    return {
-        "provider_user_id": result.provider_user_id,
-        "display_name": result.display_name,
-        "email": result.email,
-    }
-
-
 def _avatar_url(avatar_file_id: str | None) -> str:
     return build_avatar_url(avatar_file_id) or ""
-
-
-def _sync_contact_payload(contact: SyncContactSnapshot, fallback_created_at) -> dict[str, object]:
-    """Serialize the frozen Contact profile without consulting current state."""
-    # Historical result snapshots predate the Contact creation-time field.
-    created_at = contact.created_at if contact.created_at is not None else fallback_created_at
-    return {
-        "id": contact.contact_id,
-        "name": contact.name,
-        "email": contact.email,
-        "avatar_url": _avatar_url(contact.avatar_file_id),
-        "created_at": created_at,
-    }
-
-
-def _sync_result_payload(result: SyncResultFact) -> dict[str, object]:
-    entry = _directory_entry_payload(result)
-    if result.result_type is IMSyncResultType.NOT_MATCHED:
-        return {"type": result.result_type, "entry": entry}
-    if result.result_type is IMSyncResultType.FAILED:
-        return {
-            "type": result.result_type,
-            "entry": entry,
-            "reason": result.reason_message or result.reason_code or "sync_failed",
-        }
-    if result.result_type is IMSyncResultType.ADDED:
-        if result.contact_snapshot is None or entry is None:
-            raise RuntimeError("added sync result is missing its persisted display snapshot")
-        return {
-            "type": result.result_type,
-            "contact": _sync_contact_payload(result.contact_snapshot, result.created_at),
-            "entry": entry,
-        }
-    if result.result_type is IMSyncResultType.SKIPPED:
-        if result.contact_snapshot is None:
-            raise RuntimeError("skipped sync result is missing its persisted Contact snapshot")
-        return {
-            "type": result.result_type,
-            "entry": entry,
-            "contact": _sync_contact_payload(result.contact_snapshot, result.created_at),
-        }
-    if result.contact_snapshot is None or result.identity_snapshot is None or result.removal_reason is None:
-        raise RuntimeError("removed sync result is missing its persisted display snapshot")
-    return {
-        "type": result.result_type,
-        "contact": _sync_contact_payload(result.contact_snapshot, result.created_at),
-        "last_known_identity": {
-            "identity_id": result.identity_snapshot.identity_id,
-            "provider_user_id": result.identity_snapshot.provider_user_id,
-            "display_name": result.identity_snapshot.display_name,
-            "email": result.identity_snapshot.email,
-        },
-        "reason": result.removal_reason,
-    }
 
 
 def _contact_binding_payload(contact: ContactIMBindingView) -> dict[str, object]:
@@ -411,7 +327,7 @@ def _raise_contact_error(error: ContactError) -> Never:
 class WorkspaceContactsApi(Resource):
     @console_ns.doc(params=query_params_from_model(ContactListQuery))
     @console_ns.response(200, "Success", console_ns.models[ListContactsResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_view
     @with_current_tenant_id
     @with_session(write=False)
     def get(self, session: Session, tenant_id: str):
@@ -444,7 +360,7 @@ class WorkspaceContactApi(Resource):
 
     @console_ns.response(200, "Success", console_ns.models[GetContactResponse.__name__])
     @console_ns.response(404, "Contact not found or absent in the current workspace")
-    @require_admin_or_owner
+    @require_contact_view
     @with_current_tenant_id
     @with_session(write=False)
     def get(self, session: Session, tenant_id: str, contact_id: str):
@@ -483,7 +399,7 @@ class WorkspaceContactOptionsApi(Resource):
         ),
     )
     @console_ns.response(200, "Success", console_ns.models[ListContactOptionsResponse.__name__])
-    @require_editor
+    @require_contact_options
     @with_current_tenant_id
     @with_session(write=False)
     def get(self, session: Session, tenant_id: str):
@@ -510,7 +426,7 @@ class WorkspaceContactOptionsApi(Resource):
 class WorkspaceOrganizationCandidatesApi(Resource):
     @console_ns.doc(params=query_params_from_model(OrganizationCandidatesQuery))
     @console_ns.response(200, "Success", console_ns.models[ListOrganizationCandidatesResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @only_edition_enterprise
     @with_current_tenant_id
     @with_session(write=False)
@@ -555,7 +471,7 @@ class WorkspaceOrganizationCandidatesApi(Resource):
 class WorkspacePlatformContactsApi(Resource):
     @console_ns.expect(console_ns.models[AddPlatformContactsRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[AddPlatformContactsResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @only_edition_enterprise
     @with_current_user
     @with_current_tenant_id
@@ -565,7 +481,7 @@ class WorkspacePlatformContactsApi(Resource):
         try:
             contacts = build_enterprise_contact_management_service(session).add_platform_contacts(
                 TenantId(tenant_id),
-                [CandidateId(candidate_id) for candidate_id in request_body.candidate_ids],
+                [ContactId(candidate_id) for candidate_id in request_body.candidate_ids],
                 AccountId(current_user.id),
             )
         except ContactError as error:
@@ -577,7 +493,7 @@ class WorkspacePlatformContactsApi(Resource):
 class WorkspaceExternalContactsApi(Resource):
     @console_ns.expect(console_ns.models[ExternalContactCreateRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[ExternalContactCreateResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_tenant_id
     @with_session
     def post(self, session: Session, tenant_id: str):
@@ -600,7 +516,7 @@ class WorkspaceExternalContactsApi(Resource):
 class WorkspaceExternalContactApi(Resource):
     @console_ns.expect(console_ns.models[ExternalContactUpdateRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[ExternalContactUpdateResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_tenant_id
     @with_session
     def patch(self, session: Session, tenant_id: str, contact_id: str):
@@ -636,7 +552,7 @@ class WorkspaceExternalContactApi(Resource):
 class WorkspaceContactsRemoveApi(Resource):
     @console_ns.expect(console_ns.models[RemoveContactsRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[RemoveContactsResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_tenant_id
     @with_session
     def post(self, session: Session, tenant_id: str):
@@ -669,7 +585,7 @@ class WorkspaceIMSyncRunsApi(Resource):
         "IM synchronization temporarily unavailable",
         console_ns.models[IMContactSyncErrorResponse.__name__],
     )
-    @require_admin_or_owner
+    @require_channel_manage
     @with_current_user
     @with_current_tenant_id
     def post(self, tenant_id: str, current_user: Account):
@@ -686,7 +602,7 @@ class WorkspaceIMSyncRunsApi(Resource):
             IMWriteUnavailableError,
         ) as error:
             return _im_application_error_response(error)
-        return dump_response(CreateIMSyncRunResponse, {"run": _sync_run_payload(run)})
+        return CreateIMSyncRunResponse(run=_sync_run_response(run)).model_dump(mode="json")
 
 
 @console_ns.route("/workspaces/current/human-input/v2/im-sync-runs/latest")
@@ -699,14 +615,14 @@ class WorkspaceLatestIMSyncRunApi(Resource):
     )
     @console_ns.response(200, "Success", console_ns.models[GetLatestIMSyncRunResponse.__name__])
     @console_ns.response(404, "Latest IM sync run not found", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
+    @require_channel_manage
     @with_current_tenant_id
     def get(self, tenant_id: str):
         try:
             run = build_im_contact_sync_application().sync_service.get_latest_run(_workspace_scope(tenant_id))
         except (IMChannelNotConfiguredError, IMSyncRunNotFoundError) as error:
             return _im_application_error_response(error)
-        return dump_response(GetLatestIMSyncRunResponse, {"run": _sync_run_payload(run)})
+        return GetLatestIMSyncRunResponse(run=_sync_run_response(run)).model_dump(mode="json")
 
 
 @console_ns.route("/workspaces/current/human-input/v2/im-sync-runs/latest/results")
@@ -720,7 +636,7 @@ class WorkspaceLatestIMSyncRunResultsApi(Resource):
     )
     @console_ns.response(200, "Success", console_ns.models[ListLatestIMSyncRunResultsResponse.__name__])
     @console_ns.response(404, "Latest IM sync run not found", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
+    @require_channel_manage
     @with_current_tenant_id
     def get(self, tenant_id: str):
         query = ListLatestIMSyncRunResultsQuery.model_validate(request.args.to_dict(flat=True))
@@ -733,15 +649,12 @@ class WorkspaceLatestIMSyncRunResultsApi(Resource):
             )
         except (IMChannelNotConfiguredError, IMSyncRunNotFoundError) as error:
             return _im_application_error_response(error)
-        return dump_response(
-            ListLatestIMSyncRunResultsResponse,
-            {
-                "data": [{"id": result.id, "result": _sync_result_payload(result)} for result in result_page.items],
-                "page": result_page.page,
-                "limit": result_page.limit,
-                "total": result_page.total,
-            },
-        )
+        return ListLatestIMSyncRunResultsResponse(
+            data=[IMSyncResultItem(id=result.id, result=_sync_result_response(result)) for result in result_page.items],
+            page=result_page.page,
+            limit=result_page.limit,
+            total=result_page.total,
+        ).model_dump(mode="json")
 
 
 @console_ns.route("/workspaces/current/human-input/v2/im-identities")
@@ -749,7 +662,7 @@ class WorkspaceIMIdentitiesApi(Resource):
     @console_ns.doc(params=query_params_from_model(ListIMIdentitiesQuery))
     @console_ns.response(200, "Success", console_ns.models[ListIMIdentitiesResponse.__name__])
     @console_ns.response(404, "IM Integration not configured", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_tenant_id
     def get(self, tenant_id: str):
         query = ListIMIdentitiesQuery.model_validate(request.args.to_dict(flat=True))
@@ -792,7 +705,7 @@ class WorkspaceContactIMOverrideApi(Resource):
     @console_ns.response(409, "IM binding conflict", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(422, "Invalid binding scope", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(503, "IM write unavailable", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_user
     @with_current_tenant_id
     def put(self, tenant_id: str, current_user: Account, contact_id: str):
@@ -823,7 +736,7 @@ class WorkspaceContactIMOverrideApi(Resource):
     @console_ns.response(404, "Contact not found", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(422, "Invalid binding scope", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(503, "IM write unavailable", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_tenant_id
     def delete(self, tenant_id: str, contact_id: str):
         if not FeatureService.is_im_centrally_managed():
@@ -861,7 +774,7 @@ class WorkspaceContactIMBindingsApi(Resource):
     )
     @console_ns.response(409, "IM binding conflict", console_ns.models[IMContactSyncErrorResponse.__name__])
     @console_ns.response(503, "IM write unavailable", console_ns.models[IMContactSyncErrorResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_user
     @with_current_tenant_id
     def put(self, tenant_id: str, current_user: Account, contact_id: str):
@@ -893,7 +806,7 @@ class WorkspaceContactIMBindingsApi(Resource):
             "WorkspaceContactIMOverrideApi.delete instead."
         ),
     )
-    @require_admin_or_owner
+    @require_contact_manage
     @with_current_tenant_id
     def delete(self, tenant_id: str, contact_id: UUID):
         if FeatureService.is_im_centrally_managed():
@@ -918,7 +831,7 @@ class BatchGetContactsAPI(Resource):
         ),
     )
     @console_ns.response(200, "Success", console_ns.models[BatchGetContactsResponse.__name__])
-    @require_admin_or_owner
+    @require_contact_view
     @with_current_tenant_id
     @with_session(write=False)
     def get(self, session: Session, tenant_id: str):
@@ -946,7 +859,7 @@ class BatchGetContactOptionsAPI(Resource):
         ),
     )
     @console_ns.response(200, "Success", console_ns.models[BatchGetContactOptionsResponse.__name__])
-    @require_editor
+    @require_contact_options
     @with_current_tenant_id
     @with_session(write=False)
     def get(self, session: Session, tenant_id: str):

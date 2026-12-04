@@ -1977,7 +1977,7 @@ export const organizationCandidates = {
 }
 
 /**
- * List test identifiers for an authenticated workspace member in every edition
+ * List test identifiers for a workspace orchestrator in every edition
  *
  * Discovery grants no channel-management or app-execution permissions and
  * performs no writes or provider I/O. Storage failures propagate normally.
@@ -1990,7 +1990,7 @@ export const get27 = oc
     method: 'GET',
     operationId: 'getWorkspacesCurrentHumanInputV2TestChannels',
     path: '/workspaces/current/human-input/v2/test-channels',
-    summary: 'List test identifiers for an authenticated workspace member in every edition',
+    summary: 'List test identifiers for a workspace orchestrator in every edition',
     tags: ['console'],
   })
   .output(zGetWorkspacesCurrentHumanInputV2TestChannelsResponse)

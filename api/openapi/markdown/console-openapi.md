@@ -17133,7 +17133,7 @@ Omitted and blank keywords return an empty page without searching the directory.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/human-input/v2/test-channels
-**List test identifiers for an authenticated workspace member in every edition**
+**List test identifiers for a workspace orchestrator in every edition**
 
 Discovery grants no channel-management or app-execution permissions and
 performs no writes or provider I/O. Storage failures propagate normally.
