@@ -46,16 +46,16 @@ function MobileNavPanel({
   const {
     query,
     setQuery,
-    trimmed,
     hasQuery,
     results,
+    resultsQuery,
     noResults,
     isLoadingSlow,
     isError,
     status,
     retry,
   } = useStaticDocsSearch()
-  const groups = hasQuery && results ? results : []
+  const groups = results ?? []
 
   React.useEffect(() => {
     const selector = `a[href="${CSS.escape(pathname)}"]`
@@ -199,7 +199,7 @@ function MobileNavPanel({
                     <StateMessage
                       compact
                       icon="i-ri-search-eye-line"
-                      title={`No results for “${trimmed}”`}
+                      title={`No results for “${resultsQuery}”`}
                     >
                       <p className="system-xs-regular text-text-tertiary">
                         Try a component name, a guide topic or a prop such as nativeButton.
@@ -237,7 +237,7 @@ function MobileNavPanel({
                             <SearchResultItem
                               key={item.id}
                               item={item}
-                              query={trimmed}
+                              query={resultsQuery}
                               variant="mobile"
                               onNavigate={onSearchNavigate}
                             />
