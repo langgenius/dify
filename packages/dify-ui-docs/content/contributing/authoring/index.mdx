@@ -25,6 +25,10 @@ Define named components with function declarations or function expressions. Arro
 
 Component icons use `i-dify-ui-<collection>-<name>` classes, such as `i-dify-ui-ri-close-line`, written as complete class strings. `vp run gen:icons` regenerates `src/styles/icons.css` from the classes in component source, and autofix runs it on pull requests. Icons in tests and demos stand in for application markup and keep the application's own classes.
 
+## Releases
+
+The npm package is built from source with `vp pack`, which generates `publishConfig.exports` from `package.json#exports`; autofix keeps the two in step. A change that affects the published package records a change intent with `pnpm change`. A release runs `pnpm version -r` in a pull request, which applies the intents to the version and `CHANGELOG.md`, and merging it publishes to npm.
+
 ## Subpaths and names
 
 Every public primitive needs a matching `package.json#exports` subpath. Import relatively between package components; consumers import only through public subpaths.

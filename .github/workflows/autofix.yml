@@ -54,9 +54,11 @@ jobs:
               - dify-agent/**/*.py
               - dify-agent/pyproject.toml
               - dify-agent/uv.lock
-            dify-ui-icons:
+            dify-ui:
               - packages/dify-ui/src/**
               - packages/dify-ui/scripts/generate-icons.ts
+              - packages/dify-ui/package.json
+              - packages/dify-ui/vite.config.ts
               - pnpm-workspace.yaml
               - .github/workflows/autofix.yml
       - if: github.event_name != 'merge_group' && (steps.changes.outputs.docker-compose == 'true' || steps.changes.outputs.api == 'true' || steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-agent == 'true')
@@ -137,7 +139,7 @@ jobs:
           git ls-files -z -- '*.py' | xargs -0 -r sed -i -E 's/"([^"]+)" \| None/Optional["\1"]/g; s/'"'"'([^'"'"']+)'"'"' \| None/Optional['"'"'\1'"'"']/g'
 
       - name: Setup web environment
-        if: github.event_name != 'merge_group' && (steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-ui-icons == 'true' || env.UPDATE_VISUAL_BASELINES == 'true')
+        if: github.event_name != 'merge_group' && (steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-ui == 'true' || env.UPDATE_VISUAL_BASELINES == 'true')
         uses: ./.github/actions/setup-web
 
       - name: Generate API docs
@@ -154,10 +156,12 @@ jobs:
         if: github.event_name != 'merge_group' && steps.changes.outputs.frontend-contract == 'true'
         run: pnpm --dir packages/contracts gen-api-contract-from-openapi
 
-      - name: Generate dify-ui icons
-        if: github.event_name != 'merge_group' && steps.changes.outputs.dify-ui-icons == 'true'
+      - name: Generate dify-ui icons and package exports
+        if: github.event_name != 'merge_group' && steps.changes.outputs.dify-ui == 'true'
         working-directory: ./packages/dify-ui
-        run: vp run --no-cache gen:icons
+        run: |
+          vp run --no-cache gen:icons
+          vp pack
 
       - name: Install Chromium for dify-ui visual baselines
         if: github.event_name != 'merge_group' && env.UPDATE_VISUAL_BASELINES == 'true'

@@ -12,13 +12,14 @@ blockExoticSubdeps: true
 catalog:
   '@amplitude/analytics-browser': 2.49.4
   '@amplitude/plugin-session-replay-browser': 1.37.1
+  '@arethetypeswrong/core': 0.18.5
   '@axe-core/playwright': 4.14.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   '@base-ui/react': 1.9.0
-  '@base-ui/utils': 0.5.0
   '@cloudflare/vite-plugin': 2.0.0-rc.1
   '@copilotkit/aimock': 1.49.0
   '@cucumber/cucumber': 13.3.0
-  '@date-fns/tz': 1.5.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   '@daypicker/react': 10.0.2
   '@egoist/tailwindcss-icons': 1.9.2
   '@eslint-react/eslint-plugin': 5.30.6
@@ -109,12 +110,13 @@ catalog:
   c12: 4.0.0-rc.4
   cf: 1.0.0-rc.2
   chokidar: 6.0.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   class-variance-authority: 0.7.1
-  cn: 0.5.2
   code-inspector-plugin: 2.0.9
   concurrently: 10.0.7
   copy-to-clipboard: 4.0.2
   cron-parser: 5.10.6
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   date-fns: 4.4.0
   dayjs: 1.11.23
   decimal.js: 10.6.0
@@ -185,8 +187,11 @@ catalog:
   pinyin-pro: 3.29.5
   playwright: 1.65.1
   postcss: 8.5.33
+  publint: 0.3.25
   qrcode.react: 4.2.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   react: 19.3.1
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   react-dom: 19.3.1
   react-easy-crop: 6.2.5
   react-i18next: 18.0.3
@@ -206,6 +211,7 @@ catalog:
   streamdown: 2.8.0
   string-ts: 2.4.0
   svgo: 4.1.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   tailwindcss: 4.3.5
   tldts: 7.5.5
   tsrs: 7.1.0-beta.tsrs2
@@ -236,6 +242,17 @@ catalog:
 catalogMode: strict
 catalogPrune: true
 catalogs:
+  public-dify-ui:
+    '@base-ui/react': ~1.9.0
+    '@base-ui/utils': ^0.5.0
+    '@date-fns/tz': ^1.5.0
+    '@daypicker/react': ^10.0.2
+    class-variance-authority: ^0.7.1
+    cn: ^0.5.2
+    date-fns: ^4.4.0
+    react: ^19.3.0
+    react-dom: ^19.3.0
+    tailwindcss: ^4.3.0
   public-vite:
     vite: ^8.3.8
   ts71:
@@ -304,3 +321,7 @@ trustPolicyExclude:
   # reports a downgrade against the historical publisher of this package name.
   - tsrs@7.1.0-beta.tsrs2
 verifyDepsBeforeRun: install
+versioning:
+  changelog:
+    storage: repository
+  includePrivatePackages: false
