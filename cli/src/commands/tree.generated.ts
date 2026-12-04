@@ -10,6 +10,7 @@ import Logout from '@/commands/logout/index'
 import RefreshCache from '@/commands/refresh/cache/index'
 import SetConfig from '@/commands/set/config/index'
 import UnsetConfig from '@/commands/unset/config/index'
+import Upgrade from '@/commands/upgrade/index'
 import UseWorkspace from '@/commands/use/workspace/index'
 import Version from '@/commands/version/index'
 
@@ -46,6 +47,7 @@ export const commandTree: CommandTree = {
       config: { command: UnsetConfig, subcommands: {} },
     },
   },
+  upgrade: { command: Upgrade, subcommands: {} },
   use: {
     subcommands: {
       workspace: { command: UseWorkspace, subcommands: {} },

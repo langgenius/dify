@@ -26,6 +26,7 @@ src/
   store/        config/session/token file and keychain persistence
   sys/          the process edges — env, argv, exit, platform paths; io/ holds streams.ts, color.ts and view.ts (a JSON value paired with its text form, the mode picks one)
   skills/       the one embedded difyctl skill (or a local folder) and its installer
+  upgrade/      self-upgrade: the ReleaseSource port and runUpgrade (upgrade.ts), the GitHub releases source (github.ts), the binary swap (install.ts)
 ```
 
 ---
@@ -60,6 +61,12 @@ Tests substitute one plugin's service directly: `new Context([[plugin, mockServi
 2. Write `index.ts`: a default-exported class extending `Command<typeof INPUT>` with static `summary`, `effect` (`'read' | 'write' | 'destructive'`, default `'read'`), `input` (a Zod object), optional `positional` and `examples`, and an instance `run(input, ctx)` that returns the value to print — or an `Outcome` when the command needs a non-zero exit or has already written its own output.
 3. Run `pnpm tree:gen` to add the command to `src/commands/tree.generated.ts`.
 4. Run `pnpm tree:check` (also gated in CI) to confirm the generated tree matches the command folders.
+
+---
+
+## Upgrade
+
+`difyctl upgrade` is `runUpgrade(request, deps)` in `src/upgrade/upgrade.ts`: resolve a `Release` from a `ReleaseSource`, decide, stage the download beside the binary, check its sha256, start it once (`version`, with a throwaway config dir and no `DIFY_SERVER`/`DIFY_TOKEN`), then swap it in. Every step before the swap leaves the installed binary untouched, and a staged file that is not committed is always removed. The command (`src/commands/upgrade/`) is the only place that names `githubReleases`; another release registry is one new file returning a `ReleaseSource` and that one line. Release requests use `src/net/` directly, never the `http` plugin, so no Dify token reaches the release host.
 
 ---
 

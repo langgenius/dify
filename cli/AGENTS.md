@@ -9,6 +9,7 @@ This package is the ESM TypeScript implementation of `difyctl`. Use the Node.js 
 - `src/protocol/` and `src/call/` are pure modules: catalog-shape logic (kinds, bind, pins, fold) and the `call` flag table, request-building and rendering, with no op-specific branching anywhere under `src/call/` — kind and bind dispatch go through the tables in `src/protocol/` and `src/call/render/`, keyed by the catalog's own `kind`/`bind` values, never by operation id.
 - Preserve exit codes and the JSON output contract during refactors. Do not add dependencies or compatibility shims unless the task explicitly requires them.
 - Local YAML files go through `localFile` (`src/store/local-file.ts`), one schema each, no versions. Never change a key's name/type/meaning; add a new key (it may fall back to the old one).
+- `src/upgrade/` talks only to the release host through `src/net/`; it never builds the `http` plugin or sends a Dify token. Test it with `DIFYCTL_RELEASE_BASE` pointed at a loopback server, never the real release host.
 - `ARD.md` owns CLI code structure. Keep behavior aligned with the real mock-server (`test/fixtures/dify-mock/`) behavior tests.
 
 ## Commands

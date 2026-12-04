@@ -71,6 +71,7 @@ difyctl has no built-in business commands. Every operation the server publishes 
 | `refresh cache`            | Refetch the server catalog and replace the local cache |
 | `delete cache`             | Delete the local server catalog cache                  |
 | `install skills <dir>`     | Write the difyctl skill into a skills root (`--from`)  |
+| `upgrade`                  | Replace this binary with the latest released build     |
 
 `login` needs `--server`; there is no default server. It blocks until the browser approval arrives. An agent uses `--no-wait` instead: it gives the user the URL and code, then runs `login --resume` after the user approves. If it sets `DIFY_CONFIG_DIR`, it sets it on every call.
 
@@ -78,6 +79,14 @@ difyctl has no built-in business commands. Every operation the server publishes 
 response in the error envelope instead of dropping it.
 
 `difyctl help` covers local commands and server operations as one tree. Bare, it prints the map. `difyctl help <namespace>` lists one namespace (the bare namespace, `difyctl get`, does the same), `difyctl help <words>` searches by plain words, and `difyctl help <id>` prints one descriptor, the same as `<command> --help`; the id may be dotted or spaced. `--all` adds hidden entries, `--full` on the bare `help` prints every descriptor. Help and errors are text on a terminal and JSON in a pipe; `--json` or `DIFY_OUTPUT=json` forces JSON. Results and streams are always JSON.
+
+## Upgrade
+
+`difyctl upgrade` replaces the running binary with the latest stable release, only when that release is newer. It talks only to the release host, never to a Dify server, and works logged out. `--check` only reports `{from, to, update_available, updated, path}` and downloads nothing. `--version <v>` installs exactly that version, newer, older or the same one; to undo an upgrade, run `difyctl upgrade --version <old>` with the `from` it printed.
+
+The download is checked against the release's `-checksums.txt` file and must start before it replaces the binary; on any failure the installed binary is left as it was. A binary in a folder you cannot write to fails with `upgrade_unavailable` before anything is replaced: run it with `sudo`, or reinstall into a folder you own. Only a released build upgrades itself, and an `edge` or `dev` build only to a pinned `--version`. After an upgrade, run `difyctl install skills <dir>` again to refresh the skill.
+
+Releases come from `https://github.com/langgenius/dify`. `DIFYCTL_RELEASE_BASE` points at another host serving the same `releases/latest` and `releases/download/<v>/` paths, for a mirror or an air-gapped network; it must be `https` unless it is this machine.
 
 ## Agent skills
 
