@@ -33,6 +33,9 @@
 /e2e/ @lyzno1 @hyoban
 /.github/workflows/web-e2e.yml @lyzno1 @hyoban
 
+# Dify UI docs
+/.github/workflows/dify-ui-docs-tests.yml @hyoban
+
 # Backend (default owner, more specific rules below will override)
 /api/ @QuantumGhost
 
