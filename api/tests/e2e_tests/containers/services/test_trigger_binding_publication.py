@@ -16,6 +16,9 @@ from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowSchedulePlan
 from models.workflow import Workflow
 from services.workflow_service import WorkflowService
+from tests.helpers.db_containers import skip_on_mysql
+
+pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL statement_timeout")
 
 
 @pytest.fixture

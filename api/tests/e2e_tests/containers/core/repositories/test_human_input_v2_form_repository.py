@@ -14,6 +14,9 @@ from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
 from repositories.human_input_v2.form_repository import Form, FormCreateParams, FormSubmissionFailure
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from tests.helpers.db_containers import skip_on_mysql
+
+pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout")
 
 
 def _params() -> FormCreateParams:

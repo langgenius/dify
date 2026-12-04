@@ -21,11 +21,14 @@ from models.workflow import Workflow
 from repositories.installed_app_connection_repository import SQLAlchemyInstalledConnectionRepository
 from services.end_user_connections.errors import ConnectionIdentityError, ConnectionRevisionChangedError
 from services.installed_app_connections import InstalledConnectionConfiguration
+from tests.helpers.db_containers import skip_on_mysql
 from tests.helpers.installed_app_connections import (
     InstalledConnectionData,
     member_conversation,
     seed_installed_connections,
 )
+
+pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout/statement_timeout")
 
 type _InstalledConnectionCases = tuple[sessionmaker[Session], InstalledConnectionData, InstalledConnectionData]
 

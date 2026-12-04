@@ -13,6 +13,9 @@ from models.enums import ApiTokenBindingResourceType, ApiTokenType
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.model import ApiToken, DatasetApiTokenBinding
 from repositories.knowledge import dataset_api_key_bindings
+from tests.helpers.db_containers import skip_on_mysql
+
+pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout")
 
 
 def test_concurrent_space_deletions_revoke_the_last_scoped_key(db_session_with_containers: Session) -> None:

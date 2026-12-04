@@ -31,6 +31,9 @@ from tests.e2e_tests.containers.core.workflow.test_builder_restricted_native imp
 from tests.e2e_tests.containers.core.workflow.test_builder_restricted_native import (
     native_owner as native_owner,  # noqa: PLC0414 - shared fixture
 )
+from tests.helpers.db_containers import skip_on_mysql
+
+pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout and psycopg2 errors")
 
 
 def _require_instance[T](value: object, expected: type[T]) -> T:

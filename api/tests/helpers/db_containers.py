@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
 DEFAULT_POSTGRES_TEST_IMAGE = "postgres:15-alpine"
 DEFAULT_MYSQL_TEST_IMAGE = "mysql:8.0"
 DEFAULT_PGDATA_PATH = "/var/lib/postgresql/data/pgdata"
@@ -31,3 +33,8 @@ def get_test_postgres_image(default: str = DEFAULT_POSTGRES_TEST_IMAGE) -> str:
 def get_test_mysql_image(default: str = DEFAULT_MYSQL_TEST_IMAGE) -> str:
     """Return the MySQL image for test containers, honoring TEST_MYSQL_IMAGE."""
     return os.environ.get(TEST_MYSQL_IMAGE_ENV) or default
+
+
+def skip_on_mysql(reason: str = "PostgreSQL-specific lock or error semantics") -> pytest.MarkDecorator:
+    """Skip a test or module when containerized tests target MySQL."""
+    return pytest.mark.skipif(is_mysql_test_backend(), reason=reason)

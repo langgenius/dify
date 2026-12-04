@@ -19,6 +19,9 @@ from services.trigger.subscription_service import (
     TriggerSubscriptionNameConflictError,
     TriggerSubscriptionSnapshot,
 )
+from tests.helpers.db_containers import skip_on_mysql
+
+pytestmark = skip_on_mysql("Inspects psycopg2 UniqueViolation constraint details")
 
 
 def test_concurrent_updates_preserve_one_complete_subscription_snapshot(db_session_with_containers: Session) -> None:
