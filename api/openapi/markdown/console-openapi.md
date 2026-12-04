@@ -680,9 +680,9 @@ Transcribe audio using the current Agent debug configuration
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /agent/{agent_id}/build-chat/finalize
-**Drain the admitted account's Build turn to the first message-end event**
+**Finalize the admitted account's Build draft and return success without creating a chat message**
 
-Run a build-draft Agent App turn that asks the agent to push config updates
+Finalize Build chat synchronously without recording a chat message
 
 #### Parameters
 

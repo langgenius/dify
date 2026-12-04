@@ -1,7 +1,7 @@
 """Exercise Agent Console routes with real admission and persistence."""
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -10,6 +10,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from typing import override
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -18,8 +19,13 @@ import pytest
 from celery import Celery
 from celery import current_app as current_celery_app
 from celery.signals import before_task_publish
+from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from dify_agent.layers.history import State as HistoryState
+from dify_agent.protocol import RunEvent, RunSucceededEvent, RunSucceededEventData
+from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Blueprint, Flask, request
 from flask.testing import FlaskClient
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
@@ -27,6 +33,7 @@ from werkzeug.serving import make_server
 from werkzeug.test import TestResponse
 from yarl import URL
 
+from clients.agent_backend import FakeAgentBackendRunClient
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
@@ -85,13 +92,13 @@ from controllers.console.app.agent_config_inspector import (
 )
 from controllers.console.app.audio import AgentChatMessageAudioApi, AgentChatMessageTextApi, AgentTextToSpeechVoicesApi
 from controllers.console.app.completion import (
-    _BUILD_CHAT_FINALIZATION_QUERY,
     AgentBuildChatFinalizeApi,
     AgentChatMessageApi,
     AgentChatMessageStopApi,
 )
 from controllers.console.app.message import AgentChatMessageListApi
 from controllers.console.wraps import _is_setup_completed
+from core.app.apps.agent_app import app_generator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
@@ -149,11 +156,23 @@ from models.knowledge_fs_cutover import (
     KnowledgeFSWorkspaceCutoverLedger,
     KnowledgeFSWorkspaceCutoverPhase,
 )
-from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, InstalledApp, Site, UploadFile
+from models.model import (
+    ApiToken,
+    App,
+    AppMode,
+    AppModelConfig,
+    Conversation,
+    InstalledApp,
+    Message,
+    MessageAgentThought,
+    Site,
+    UploadFile,
+)
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
+from services.agent.agent_config_contracts import AgentConfigVersionKind as ConfigServiceVersionKind
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime
@@ -3065,11 +3084,18 @@ class _AgentGenerationCall:
     streaming: bool
 
 
+@dataclass(frozen=True)
+class _AgentFinalizationCall:
+    app_id: str
+    account_id: str
+    conversation_id: str
+    external_trace_id: str | None
+
+
 @dataclass
 class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
-    events: list[str] = field(default_factory=list)
-    closed_streams: int = 0
+    finalizations: list[_AgentFinalizationCall] = field(default_factory=list)
     collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
 
     def __call__(
@@ -3089,23 +3115,30 @@ class _AgentGenerator:
         session.get_one(Conversation, conversation_id).name = f"Generation {len(self.calls)}"
         return self._stream(conversation_id)
 
-    def _stream(self, conversation_id: str) -> Iterator[str]:
-        """Emit a complete SSE reply and distinguish draining through the terminal event from exhaustion."""
-        try:
-            self.events.append("ping")
-            yield "event: ping\n\n"
-            for event_name in ("message", "message_end"):
-                self.events.append(event_name)
-                payload = {"event": event_name, "conversation_id": conversation_id}
-                yield f"data: {json.dumps(payload)}\n\n"
-            self.events.append("exhausted")
-        finally:
-            self.closed_streams += 1
+    @staticmethod
+    def _stream(conversation_id: str) -> Iterator[str]:
+        yield "event: ping\n\n"
+        for event_name in ("message", "message_end"):
+            payload = {"event": event_name, "conversation_id": conversation_id}
+            yield f"data: {json.dumps(payload)}\n\n"
+
+    def finalize_build_chat(
+        self,
+        *,
+        session: Session,
+        app_model: App,
+        user: Account,
+        conversation_id: str,
+        external_trace_id: str | None = None,
+    ) -> None:
+        """Record finalization after the runtime closes its preparation transaction."""
+        self.finalizations.append(_AgentFinalizationCall(app_model.id, user.id, conversation_id, external_trace_id))
+        assert not session.in_transaction()
 
 
 @pytest.fixture
 def agent_generator(harness: Harness) -> _AgentGenerator:
-    """Keep the admitted runtime and database real while substituting its generation engine."""
+    """Keep admission and persistence real while recording the engine calls."""
     app = harness.client.application
     with app.app_context():
         services = application_services()
@@ -3124,6 +3157,7 @@ def agent_generator(harness: Harness) -> _AgentGenerator:
         session_factory=harness.sessions,
         preview_enabled=FeatureService.is_agent_preview_enabled,
         generate=generator,
+        finalize_build_chat=generator.finalize_build_chat,
         collect_resources=collect_resources,
     )
     app.extensions["application_services"] = replace(services, agent_apps=replace(services.agent_apps, runtime=runtime))
@@ -3279,10 +3313,10 @@ def test_agent_preview_rotation_rolls_back_for_another_agents_binding(
         assert set(session.scalars(select(Conversation.id).where(Conversation.app_id == app_id))) == {prior_id}
 
 
-def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
+def test_agent_build_finalize_reuses_the_editors_build_conversation(
     harness: Harness, agent_generator: _AgentGenerator
 ) -> None:
-    """Finalize with the fixed Build inputs and close the stream immediately after message_end."""
+    """Pass the editor's existing Build conversation and trace ID to finalization."""
     agent_id, app_id = harness.create_agent()
     path = f"/console/api/agent/{agent_id}"
     started = harness.client.post(
@@ -3297,8 +3331,7 @@ def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
         assert build.draft_type == AgentConfigDraftType.DEBUG_BUILD
         assert (build.tenant_id, build.account_id, build.app_id) == (harness.tenant_id, harness.account_id, app_id)
         conversation_id = build.conversation_id
-    agent_generator.events.clear()
-    closed_streams = agent_generator.closed_streams
+        name = session.get_one(Conversation, conversation_id).name
 
     response = harness.client.post(
         f"{path}/build-chat/finalize",
@@ -3308,26 +3341,154 @@ def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
 
     assert response.status_code == HTTPStatus.OK, response.get_json()
     assert response.get_json() == {"result": "success"}
-    assert len(agent_generator.calls) == 2
-    assert agent_generator.calls[-1] == _AgentGenerationCall(
-        app_id=app_id,
-        account_id=harness.account_id,
-        args={
-            "query": _BUILD_CHAT_FINALIZATION_QUERY,
-            "inputs": {},
-            "response_mode": "streaming",
-            "draft_type": "debug_build",
-            "auto_generate_name": False,
-            "external_trace_id": "finalize-trace",
-            "conversation_id": conversation_id,
-        },
-        invoke_from=InvokeFrom.DEBUGGER,
-        streaming=True,
-    )
-    assert agent_generator.events == ["ping", "message", "message_end"]
-    assert agent_generator.closed_streams == closed_streams + 1
+    assert len(agent_generator.calls) == 1
+    assert agent_generator.finalizations == [
+        _AgentFinalizationCall(app_id, harness.account_id, conversation_id, "finalize-trace")
+    ]
     with harness.sessions() as session:
-        assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+        assert session.get_one(Conversation, conversation_id).name == name
+
+
+def test_agent_build_finalize_persists_a_new_build_conversation(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Persist a Build conversation for a first finalization without a preceding chat turn."""
+    agent_id, app_id = harness.create_agent()
+    query = select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+    with harness.sessions() as session:
+        assert session.scalar(query) is None
+
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/build-chat/finalize",
+        headers=harness.headers,
+        json={"query": "Client-supplied query", "draft_type": "draft"},
+    )
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    assert response.get_json() == {"result": "success"}
+    assert agent_generator.calls == []
+    with harness.sessions() as session:
+        build = session.scalars(query).one()
+        assert build.draft_type == AgentConfigDraftType.DEBUG_BUILD
+        assert (build.tenant_id, build.account_id, build.app_id) == (harness.tenant_id, harness.account_id, app_id)
+        assert session.get_one(Conversation, build.conversation_id).name == "Agent Debugging Conversation"
+        assert agent_generator.finalizations == [
+            _AgentFinalizationCall(app_id, harness.account_id, build.conversation_id, None)
+        ]
+
+
+@pytest.mark.usefixtures("finalization_model_bundle")
+def test_agent_build_finalize_persists_draft_note_and_keeps_build_history(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the production Finalize path with a backend that writes to the checked-out Build draft."""
+    agent_id, app_id = harness.create_agent()
+    initial_note = "Existing Build note"
+    updated_note = "Use the checked-out Build configuration."
+    soul = AgentSoulConfig(
+        model=AgentSoulModelConfig(
+            plugin_id="langgenius/openai", model_provider="langgenius/openai/openai", model="gpt-4o-mini"
+        ),
+        config_note=initial_note,
+    )
+    with harness.sessions.begin() as session:
+        session.add(
+            AgentConfigDraft(
+                tenant_id=harness.tenant_id,
+                agent_id=agent_id,
+                draft_type=AgentConfigDraftType.DRAFT,
+                config_snapshot=soul,
+            )
+        )
+
+    path = f"/console/api/agent/{agent_id}"
+    checkout = harness.client.post(f"{path}/build-draft/checkout", headers=harness.headers, json={})
+    assert checkout.status_code == HTTPStatus.OK, checkout.get_json()
+    assert checkout.get_json()["agent_soul"]["config_note"] == initial_note
+    build_draft_id = checkout.get_json()["draft"]["id"]
+
+    prior_turn = ModelRequest(parts=[UserPromptPart(content="Existing Build chat context")])
+    history = SessionSnapshot(layers={"history": HistoryState(messages=[prior_turn]).model_dump(mode="json")})
+    with harness.sessions.begin() as session:
+        build = session.get_one(AgentConfigDraft, build_draft_id)
+        workspace = AgentWorkspace(
+            tenant_id=harness.tenant_id,
+            app_id=app_id,
+            owner_type=AgentWorkspaceOwnerType.BUILD_DRAFT,
+            owner_id=build.id,
+            owner_scope_key="root",
+            backend_workspace_ref="backend-workspace",
+        )
+        binding = AgentWorkspaceBinding(
+            tenant_id=harness.tenant_id,
+            app_id=app_id,
+            workspace_id=workspace.id,
+            agent_id=agent_id,
+            agent_config_version_id=build.id,
+            agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+            base_home_snapshot_id=build.home_snapshot_id,
+            backend_binding_ref="backend-binding",
+            session_snapshot=history.model_dump_json(),
+        )
+        build.agent_workspace_binding_id = binding.id
+        session.add_all([workspace, binding])
+        binding_id = binding.id
+
+    class NoteWritingAgentBackend(FakeAgentBackendRunClient):
+        @override
+        def stream_events(
+            self,
+            run_id: str,
+            *,
+            after: str | None = None,
+            timeout_seconds: float | None = None,
+            should_stop: Callable[[], bool] | None = None,
+        ) -> Iterator[RunEvent]:
+            assert self.request is not None
+            assert self.request.session_snapshot == history
+            execution_context = next(
+                layer for layer in self.request.composition.layers if layer.name == "execution_context"
+            )
+            context = DifyExecutionContextLayerConfig.model_validate(execution_context.config)
+            assert context.agent_id == agent_id
+            assert context.user_id == harness.account_id
+            assert context.agent_config_version_id is not None
+            assert context.agent_config_version_id == build_draft_id
+            assert context.agent_config_version_kind == "build_draft"
+            application_services().agent_apps.config_assets.update_note(
+                tenant_id=context.tenant_id,
+                agent_id=context.agent_id,
+                user_id=context.user_id,
+                config_version_id=context.agent_config_version_id,
+                config_version_kind=ConfigServiceVersionKind(context.agent_config_version_kind),
+                note=updated_note,
+            )
+            output = "FINISHED"
+            terminal_history = HistoryState(messages=[prior_turn, ModelResponse(parts=[TextPart(content=output)])])
+            yield RunSucceededEvent(
+                id="1-0",
+                run_id=run_id,
+                data=RunSucceededEventData(
+                    output=output,
+                    session_snapshot=SessionSnapshot(layers={"history": terminal_history.model_dump(mode="json")}),
+                ),
+            )
+
+    backend = NoteWritingAgentBackend()
+    monkeypatch.setattr(app_generator, "create_agent_backend_run_client", lambda **_kwargs: backend)
+    finalized = harness.client.post(f"{path}/build-chat/finalize", headers=harness.headers)
+    assert finalized.status_code == HTTPStatus.OK, finalized.get_json()
+    assert finalized.get_json() == {"result": "success"}
+
+    fetched = harness.client.get(f"{path}/build-draft", headers=harness.headers)
+    assert fetched.status_code == HTTPStatus.OK, fetched.get_json()
+    assert fetched.get_json()["draft"]["id"] == build_draft_id
+    assert fetched.get_json()["agent_soul"]["config_note"] == updated_note
+    with harness.sessions() as session:
+        assert session.get_one(AgentConfigDraft, build_draft_id).config_snapshot_dict["config_note"] == updated_note
+        assert session.get_one(AgentWorkspaceBinding, binding_id).session_snapshot == history.model_dump_json()
+        assert session.scalars(select(Message.id)).all() == []
+        assert session.scalars(select(MessageAgentThought.id)).all() == []
 
 
 @pytest.mark.parametrize("foreign_agent", [False, True], ids=["missing-agent", "foreign-workspace"])
