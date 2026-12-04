@@ -160,7 +160,7 @@ describe('InputGroup', () => {
   })
 })
 
-describe('Invalid focus colors', () => {
+describe('InputGroup invalid focus colors', () => {
   it.each(['light', 'dark'])(
     'preserves error colors through keyboard and pointer focus in %s',
     async (theme) => {
