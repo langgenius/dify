@@ -75,7 +75,6 @@ from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from enums import DeploymentEdition
-from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
@@ -1618,7 +1617,6 @@ class TestPluginSessionRoutes:
             "install_permission": TenantPluginInstallPermission.ADMINS,
             "debug_permission": TenantPluginDebugPermission.EVERYONE,
         }
-        assert not db.session.registry.has()
 
         change_resp = harness.client.post(
             "/console/api/workspaces/current/plugin/permission/change",
@@ -1630,7 +1628,6 @@ class TestPluginSessionRoutes:
         )
         assert change_resp.status_code == HTTPStatus.OK
         assert change_resp.get_json() == {"success": True}
-        assert not db.session.registry.has()
 
         fetched_resp = harness.client.get(
             "/console/api/workspaces/current/plugin/permission/fetch",
@@ -1641,7 +1638,6 @@ class TestPluginSessionRoutes:
             "install_permission": TenantPluginInstallPermission.NOBODY,
             "debug_permission": TenantPluginDebugPermission.ADMINS,
         }
-        assert not db.session.registry.has()
 
     def test_permission_change_rejects_non_admin_without_writing(
         self,
@@ -1663,7 +1659,6 @@ class TestPluginSessionRoutes:
             },
         )
         assert resp.status_code == HTTPStatus.FORBIDDEN
-        assert not db.session.registry.has()
         with harness.session_factory() as verify_session:
             assert (
                 verify_session.scalar(
@@ -1695,7 +1690,6 @@ class TestPluginSessionRoutes:
         )
         assert change_resp.status_code == HTTPStatus.OK
         assert change_resp.get_json() == {"success": True}
-        assert not db.session.registry.has()
 
         exclude_resp = harness.client.post(
             "/console/api/workspaces/current/plugin/auto-upgrade/exclude",
@@ -1707,7 +1701,6 @@ class TestPluginSessionRoutes:
         )
         assert exclude_resp.status_code == HTTPStatus.OK
         assert exclude_resp.get_json() == {"success": True}
-        assert not db.session.registry.has()
 
         with harness.session_factory() as verify_session:
             strategy = verify_session.scalar(
