@@ -20,17 +20,17 @@ export function TabsHeroDemo() {
         <TabsTab value="annotations">Annotations</TabsTab>
         <TabsIndicator />
       </TabsList>
-      <TabsPanel value="overview" className="py-4">
-        <dl className="grid grid-cols-3 gap-4">
+      <TabsPanel value="overview" className="mt-1 rounded-lg px-2 py-3.5">
+        <dl className="grid grid-cols-3 gap-3">
           {stats.map((stat) => (
-            <div key={stat.label} className="flex flex-col gap-1">
-              <dt className="system-xs-regular text-text-tertiary">{stat.label}</dt>
+            <div key={stat.label} className="flex min-w-0 flex-col gap-1">
+              <dt className="truncate system-xs-regular text-text-tertiary">{stat.label}</dt>
               <dd className="system-xl-semibold text-text-primary tabular-nums">{stat.value}</dd>
             </div>
           ))}
         </dl>
       </TabsPanel>
-      <TabsPanel value="logs" className="py-1.5">
+      <TabsPanel value="logs" className="mt-1 rounded-lg px-2 py-1.5">
         <ul className="flex flex-col">
           {conversations.map((conversation) => (
             <li
@@ -45,7 +45,7 @@ export function TabsHeroDemo() {
           ))}
         </ul>
       </TabsPanel>
-      <TabsPanel value="annotations" className="flex flex-col gap-1 py-4">
+      <TabsPanel value="annotations" className="mt-1 flex flex-col gap-1 rounded-lg px-2 py-3.5">
         <p className="system-xl-semibold text-text-primary tabular-nums">38 replies</p>
         <p className="system-xs-regular text-text-tertiary">
           Answer matching questions without calling the model.

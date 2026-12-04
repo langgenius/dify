@@ -8,18 +8,32 @@ import {
 
 export function BreadcrumbCurrentLinkDemo() {
   return (
-    <Breadcrumb aria-label="Breadcrumb">
+    <Breadcrumb aria-label="App section path">
       <BreadcrumbList>
         <BreadcrumbItem>
-          <BreadcrumbLink href="#studio">Studio</BreadcrumbLink>
+          <BreadcrumbLink
+            href="https://example.com/studio"
+            onClick={(event) => event.preventDefault()}
+          >
+            Studio
+          </BreadcrumbLink>
         </BreadcrumbItem>
         <BreadcrumbSeparator />
         <BreadcrumbItem>
-          <BreadcrumbLink href="#support-bot">Customer support bot</BreadcrumbLink>
+          <BreadcrumbLink
+            href="https://example.com/studio/support-bot"
+            onClick={(event) => event.preventDefault()}
+          >
+            Customer support bot
+          </BreadcrumbLink>
         </BreadcrumbItem>
         <BreadcrumbSeparator />
         <BreadcrumbItem>
-          <BreadcrumbLink href="#logs" aria-current="page">
+          <BreadcrumbLink
+            href="https://example.com/studio/support-bot/logs"
+            aria-current="page"
+            onClick={(event) => event.preventDefault()}
+          >
             Logs
           </BreadcrumbLink>
         </BreadcrumbItem>

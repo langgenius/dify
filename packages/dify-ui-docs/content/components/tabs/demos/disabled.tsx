@@ -11,10 +11,16 @@ export function TabsDisabledDemo() {
         </TabsTab>
         <TabsIndicator />
       </TabsList>
-      <TabsPanel value="documents" className="py-3 system-sm-regular text-text-secondary">
+      <TabsPanel
+        value="documents"
+        className="mt-1 rounded-lg px-2 py-3 system-sm-regular text-text-secondary"
+      >
         24 documents, 3 still indexing.
       </TabsPanel>
-      <TabsPanel value="retrieval" className="py-3 system-sm-regular text-text-secondary">
+      <TabsPanel
+        value="retrieval"
+        className="mt-1 rounded-lg px-2 py-3 system-sm-regular text-text-secondary"
+      >
         Run a query against the index and inspect the chunks it returns.
       </TabsPanel>
     </Tabs>

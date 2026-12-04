@@ -9,14 +9,24 @@ import {
 
 export function BreadcrumbHeroDemo() {
   return (
-    <Breadcrumb aria-label="Breadcrumb">
+    <Breadcrumb aria-label="Document path">
       <BreadcrumbList>
         <BreadcrumbItem>
-          <BreadcrumbLink href="#knowledge">Knowledge</BreadcrumbLink>
+          <BreadcrumbLink
+            href="https://example.com/knowledge"
+            onClick={(event) => event.preventDefault()}
+          >
+            Knowledge
+          </BreadcrumbLink>
         </BreadcrumbItem>
         <BreadcrumbSeparator />
         <BreadcrumbItem>
-          <BreadcrumbLink href="#help-center">Help center</BreadcrumbLink>
+          <BreadcrumbLink
+            href="https://example.com/knowledge/help-center"
+            onClick={(event) => event.preventDefault()}
+          >
+            Help center
+          </BreadcrumbLink>
         </BreadcrumbItem>
         <BreadcrumbSeparator />
         <BreadcrumbItem>

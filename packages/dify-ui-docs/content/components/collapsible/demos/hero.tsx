@@ -10,8 +10,8 @@ function SettingsSection({
   settings: { name: string; value: string }[]
 }) {
   return (
-    <Collapsible defaultOpen={defaultOpen}>
-      <CollapsibleTrigger className="group flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-start system-sm-semibold text-text-secondary hover:bg-state-base-hover data-panel-open:text-text-primary">
+    <Collapsible defaultOpen={defaultOpen} className="py-1 first:pt-0 last:pb-0">
+      <CollapsibleTrigger className="group flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 text-start system-sm-semibold text-text-secondary transition-colors hover:bg-state-base-hover hover:text-text-primary active:bg-state-base-active data-panel-open:text-text-primary">
         {title}
         <span
           aria-hidden="true"
@@ -19,9 +19,9 @@ function SettingsSection({
         />
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <dl className="flex flex-col gap-2 px-2.5 pt-1 pb-3 system-sm-regular">
+        <dl className="flex flex-col gap-2 px-2 pt-1 pb-2.5 system-sm-regular">
           {settings.map((setting) => (
-            <div key={setting.name} className="flex justify-between gap-4">
+            <div key={setting.name} className="flex items-baseline justify-between gap-4">
               <dt className="text-text-tertiary">{setting.name}</dt>
               <dd className="text-text-secondary tabular-nums">{setting.value}</dd>
             </div>
@@ -34,7 +34,7 @@ function SettingsSection({
 
 export function CollapsibleHeroDemo() {
   return (
-    <div className="flex w-80 flex-col gap-0.5 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-1 shadow-xs">
+    <div className="flex w-full max-w-80 flex-col divide-y divide-divider-subtle">
       <SettingsSection
         title="Retry on failure"
         defaultOpen

@@ -34,7 +34,7 @@ export function TabsActivateOnFocusDemo() {
         <TabsIndicator />
       </TabsList>
       {languages.map((language) => (
-        <TabsPanel key={language.value} value={language.value} className="py-3">
+        <TabsPanel key={language.value} value={language.value} className="mt-1 rounded-lg p-2">
           <pre className="min-h-14 rounded-lg bg-background-section px-3 py-2.5 code-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
             <code>{language.code}</code>
           </pre>

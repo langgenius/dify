@@ -3,14 +3,14 @@ import { Separator } from '@langgenius/dify-ui/separator'
 
 export function SeparatorVerticalDemo() {
   return (
-    <div className="flex h-8 items-center gap-2">
+    <div className="flex flex-wrap items-center justify-center gap-1.5">
       <Button variant="ghost" size="small">
-        Run history
+        Undo
       </Button>
       <Button variant="ghost" size="small">
-        Checklist
+        Redo
       </Button>
-      <Separator orientation="vertical" className="h-4" />
+      <Separator orientation="vertical" className="mx-0.5 h-4" />
       <Button variant="secondary" size="small">
         Preview
       </Button>

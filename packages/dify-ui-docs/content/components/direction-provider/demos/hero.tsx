@@ -53,7 +53,7 @@ export function DirectionProviderHeroDemo() {
   const text = copy[direction]
 
   return (
-    <div className="flex w-96 flex-col gap-4">
+    <div className="flex w-full max-w-96 flex-col gap-4">
       <SegmentedControl
         aria-label="Text direction"
         value={direction}
@@ -67,10 +67,10 @@ export function DirectionProviderHeroDemo() {
         <div
           dir={direction}
           lang={text.lang}
-          className="flex flex-col gap-4 rounded-xl border border-divider-subtle bg-components-panel-bg p-4"
+          className="flex flex-col gap-4 rounded-xl border border-divider-subtle bg-background-body p-4"
         >
           <Tabs defaultValue="prompt">
-            <TabsList aria-label={text.tabsLabel}>
+            <TabsList aria-label={text.tabsLabel} className="border-b border-divider-subtle">
               {text.tabs.map((tab) => (
                 <TabsTab key={tab.value} value={tab.value}>
                   {tab.label}
@@ -82,7 +82,7 @@ export function DirectionProviderHeroDemo() {
               <TabsPanel
                 key={tab.value}
                 value={tab.value}
-                className="pt-3 system-sm-regular text-text-secondary"
+                className="mt-1 rounded-lg px-2 py-2.5 system-sm-regular text-text-secondary"
               >
                 {tab.panel}
               </TabsPanel>

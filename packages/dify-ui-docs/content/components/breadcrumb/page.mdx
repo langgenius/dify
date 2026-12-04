@@ -54,7 +54,7 @@ import {
 
 ### Current page as a link
 
-The last item keeps its link and marks itself with `aria-current="page"`, so it stays focusable and clickable.
+The last item keeps its link and marks itself with `aria-current="page"`, so it stays focusable and clickable — useful when clicking the current section resets filters or reloads the view.
 
 <Demo preview={<BreadcrumbCurrentLinkDemo />}>
   <include meta='title="current-link.tsx"'>./demos/current-link.tsx</include>
@@ -62,7 +62,7 @@ The last item keeps its link and marks itself with `aria-current="page"`, so it 
 
 ### Truncated label
 
-Constrain an ancestor item with a max width and truncate the text inside its link. The link keeps its full accessible name and focus ring. Keep the current page untruncated.
+Constrain an ancestor item with a max width, truncate the text inside its link, and pair it with a `Tooltip` so hover and keyboard focus reveal the full label. The link keeps its full accessible name and focus ring; keep the current page untruncated.
 
 <Demo preview={<BreadcrumbTruncatedLabelDemo />}>
   <include meta='title="truncated-label.tsx"'>./demos/truncated-label.tsx</include>

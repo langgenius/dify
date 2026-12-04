@@ -34,7 +34,7 @@ import { DirectionProvider, useDirection } from '@langgenius/dify-ui/direction-p
 
 ### Popups in a right-to-left region
 
-Placement and keyboard read the provider, so the submenu opens toward the left and `ArrowLeft` opens it. Text, logical utilities and `:dir()` read the DOM instead, and a portaled popup inherits the direction of `<body>`. Each menu here receives `dir` from `useDirection`, so its items and submenu chevron also run right to left.
+Placement and keyboard read the provider, so the submenu opens toward the left and `ArrowLeft` opens it. Text, logical utilities and `:dir()` read the DOM instead, and a portaled popup inherits the direction and language of `<body>`. Each menu here receives `dir` from `useDirection` and `lang="ar"`, so its items, submenu chevron and screen-reader language all match the region.
 
 <Demo preview={<DirectionProviderPortaledPopupDemo />}>
   <include meta='title="portaled-popup.tsx"'>./demos/portaled-popup.tsx</include>

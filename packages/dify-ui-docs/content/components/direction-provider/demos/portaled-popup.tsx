@@ -23,13 +23,14 @@ function DocumentMenu() {
         }
       >
         إجراءات المستند
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
       </MenuTrigger>
-      <MenuContent dir={direction} className="w-48">
+      <MenuContent dir={direction} lang="ar" className="w-48">
         <MenuItem>إعادة التسمية</MenuItem>
         <MenuItem>تنزيل</MenuItem>
         <MenuSubmenu>
           <MenuSubmenuTrigger>نقل إلى</MenuSubmenuTrigger>
-          <MenuContent dir={direction} className="w-44">
+          <MenuContent dir={direction} lang="ar" className="w-44">
             {folders.map((folder) => (
               <MenuItem key={folder}>{folder}</MenuItem>
             ))}

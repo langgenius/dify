@@ -15,15 +15,25 @@ export function TabsControlledDemo() {
           <TabsTab value="published">Published</TabsTab>
           <TabsIndicator />
         </TabsList>
-        <TabsPanel value="draft" className="py-3 system-sm-regular text-text-secondary">
+        <TabsPanel
+          value="draft"
+          className="mt-1 rounded-lg px-2 py-3 system-sm-regular text-text-secondary"
+        >
           The draft has 2 unpublished changes.
         </TabsPanel>
-        <TabsPanel value="published" className="py-3 system-sm-regular text-text-secondary">
+        <TabsPanel
+          value="published"
+          className="mt-1 rounded-lg px-2 py-3 system-sm-regular text-text-secondary"
+        >
           Version 14 is live for all users of this app.
         </TabsPanel>
       </Tabs>
-      <Button size="small" variant="primary" onClick={() => setVersion('published')}>
-        View published version
+      <Button
+        size="small"
+        variant={version === 'draft' ? 'primary' : 'secondary'}
+        onClick={() => setVersion(version === 'draft' ? 'published' : 'draft')}
+      >
+        {version === 'draft' ? 'View published version' : 'Return to draft'}
       </Button>
     </div>
   )

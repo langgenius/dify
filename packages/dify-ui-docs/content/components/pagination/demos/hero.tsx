@@ -25,14 +25,15 @@ export function PaginationHeroDemo() {
       page={page}
       totalPages={Math.ceil(totalDocuments / pageSize)}
       onPageChange={setPage}
+      className="px-0 py-0"
     >
-      <PaginationContent className="max-sm:flex max-sm:flex-wrap max-sm:justify-center">
+      <PaginationContent>
         <PaginationNavigation>
           <PaginationPrevious />
           <PaginationPageJump />
           <PaginationNext />
         </PaginationNavigation>
-        <PaginationPageList className="max-sm:hidden" />
+        <PaginationPageList />
         <PaginationPageSize
           value={pageSize}
           options={pageSizeOptions}

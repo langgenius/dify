@@ -17,7 +17,7 @@ export function PaginationPageRangeDemo() {
       siblingCount={2}
       boundaryCount={2}
       onPageChange={setPage}
-      className="w-auto justify-center gap-1 px-0 py-0"
+      className="justify-center gap-1 px-0 py-0"
     >
       <PaginationPrevious />
       <PaginationPageList />

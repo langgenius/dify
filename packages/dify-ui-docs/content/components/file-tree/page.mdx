@@ -82,7 +82,7 @@ Pass `open` and `onOpenChange` to `FileTreeFolder` when something outside the tr
 
 ### Disabled entries
 
-A disabled folder cannot be toggled and a disabled file cannot be opened. Explain why with `FileTreeMeta` when the reason is not obvious.
+A disabled folder keeps its current open or closed state and cannot be toggled, while a disabled file cannot be opened. Explain why with `FileTreeMeta` when the reason is not obvious.
 
 <Demo preview={<FileTreeDisabledDemo />}>
   <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>

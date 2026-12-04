@@ -18,12 +18,13 @@ const folders = [
 
 export function FileTreeControlledDemo() {
   const [openFolders, setOpenFolders] = React.useState<string[]>(['nodes'])
+  const [selectedFile, setSelectedFile] = React.useState('nodes/llm.json')
   const allOpen = openFolders.length === folders.length
   const titleId = React.useId()
 
   return (
-    <div className="flex w-80 flex-col rounded-xl border border-divider-subtle bg-background-default-subtle">
-      <div className="flex items-center justify-between border-b border-divider-subtle py-1 ps-3 pe-1">
+    <div className="flex w-full max-w-80 flex-col gap-1">
+      <div className="flex items-center justify-between border-b border-divider-subtle ps-2 pb-1.5">
         <p id={titleId} className="m-0 system-xs-semibold-uppercase text-text-tertiary">
           Workflow files
         </p>
@@ -35,7 +36,7 @@ export function FileTreeControlledDemo() {
           {allOpen ? 'Collapse all' : 'Expand all'}
         </Button>
       </div>
-      <FileTree aria-labelledby={titleId}>
+      <FileTree aria-labelledby={titleId} className="p-0">
         <FileTreeList>
           {folders.map(({ name, files }) => (
             <FileTreeFolder
@@ -52,16 +53,26 @@ export function FileTreeControlledDemo() {
                 <FileTreeLabel>{name}</FileTreeLabel>
               </FileTreeFolderTrigger>
               <FileTreeFolderPanel>
-                {files.map((file) => (
-                  <FileTreeFile key={file}>
-                    <FileTreeIcon type="json" />
-                    <FileTreeLabel>{file}</FileTreeLabel>
-                  </FileTreeFile>
-                ))}
+                {files.map((file) => {
+                  const path = `${name}/${file}`
+                  return (
+                    <FileTreeFile
+                      key={path}
+                      selected={selectedFile === path}
+                      onClick={() => setSelectedFile(path)}
+                    >
+                      <FileTreeIcon type="json" />
+                      <FileTreeLabel>{file}</FileTreeLabel>
+                    </FileTreeFile>
+                  )
+                })}
               </FileTreeFolderPanel>
             </FileTreeFolder>
           ))}
-          <FileTreeFile>
+          <FileTreeFile
+            selected={selectedFile === 'workflow.yml'}
+            onClick={() => setSelectedFile('workflow.yml')}
+          >
             <FileTreeIcon type="code" />
             <FileTreeLabel>workflow.yml</FileTreeLabel>
           </FileTreeFile>

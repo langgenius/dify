@@ -10,16 +10,21 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuLinkItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 
 const hiddenAncestors = [
-  { label: 'Help center', href: '#help-center' },
-  { label: 'Billing', href: '#billing' },
+  { label: 'Help center', href: 'https://example.com/knowledge/help-center' },
+  { label: 'Billing', href: 'https://example.com/knowledge/help-center/billing' },
 ]
 
 export function BreadcrumbCollapsedAncestorsDemo() {
   return (
-    <Breadcrumb aria-label="Breadcrumb">
+    <Breadcrumb aria-label="Billing document path">
       <BreadcrumbList>
         <BreadcrumbItem>
-          <BreadcrumbLink href="#knowledge">Knowledge</BreadcrumbLink>
+          <BreadcrumbLink
+            href="https://example.com/knowledge"
+            onClick={(event) => event.preventDefault()}
+          >
+            Knowledge
+          </BreadcrumbLink>
         </BreadcrumbItem>
         <BreadcrumbSeparator />
         <BreadcrumbItem>
@@ -28,7 +33,7 @@ export function BreadcrumbCollapsedAncestorsDemo() {
               render={
                 <IconButton
                   aria-label="Show hidden pages"
-                  className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                  className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                 >
                   <span aria-hidden="true" className="i-ri-more-line size-4" />
                 </IconButton>
@@ -36,7 +41,11 @@ export function BreadcrumbCollapsedAncestorsDemo() {
             />
             <MenuContent>
               {hiddenAncestors.map((ancestor) => (
-                <MenuLinkItem key={ancestor.href} href={ancestor.href}>
+                <MenuLinkItem
+                  key={ancestor.href}
+                  href={ancestor.href}
+                  onClick={(event) => event.preventDefault()}
+                >
                   {ancestor.label}
                 </MenuLinkItem>
               ))}
@@ -45,7 +54,12 @@ export function BreadcrumbCollapsedAncestorsDemo() {
         </BreadcrumbItem>
         <BreadcrumbSeparator />
         <BreadcrumbItem>
-          <BreadcrumbLink href="#invoices">Invoices</BreadcrumbLink>
+          <BreadcrumbLink
+            href="https://example.com/knowledge/help-center/billing/invoices"
+            onClick={(event) => event.preventDefault()}
+          >
+            Invoices
+          </BreadcrumbLink>
         </BreadcrumbItem>
         <BreadcrumbSeparator />
         <BreadcrumbItem>

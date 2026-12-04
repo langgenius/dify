@@ -87,10 +87,7 @@ export function FileTreeDataDrivenDemo() {
     )
 
   return (
-    <FileTree
-      aria-label="Product knowledge base documents"
-      className="w-80 rounded-xl border border-divider-subtle bg-background-default-subtle"
-    >
+    <FileTree aria-label="Product knowledge base documents" className="w-full max-w-80">
       <FileTreeList>{renderNodes(documents)}</FileTreeList>
     </FileTree>
   )

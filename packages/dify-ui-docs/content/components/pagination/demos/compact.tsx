@@ -16,7 +16,7 @@ export function PaginationCompactDemo() {
       page={page}
       totalPages={18}
       onPageChange={setPage}
-      className="w-auto justify-center px-0 py-0"
+      className="justify-center px-0 py-0"
     >
       <PaginationNavigation>
         <PaginationPrevious />
