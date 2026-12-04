@@ -24,6 +24,7 @@ class CelerySentinelTransportDict(TypedDict, total=False):
     master_name: str | None
     sentinel_kwargs: _CelerySentinelKwargsDict
     global_keyprefix: str
+    socket_timeout: float
 
 
 class CelerySSLOptionsDict(TypedDict):
@@ -95,6 +96,9 @@ def get_celery_broker_transport_options() -> CelerySentinelTransportDict | dict[
         )
     else:
         transport_options = {}
+
+    if dify_config.CELERY_BROKER_SOCKET_TIMEOUT is not None:
+        transport_options["socket_timeout"] = dify_config.CELERY_BROKER_SOCKET_TIMEOUT
 
     global_keyprefix = get_celery_redis_global_keyprefix()
     if global_keyprefix:
