@@ -25,7 +25,7 @@ Define how a released `difyctl` binary replaces itself with another released bui
 #### Scenario: Check only
 
 - **WHEN** the user runs `difyctl upgrade --check`
-- **THEN** the CLI resolves the latest release and compares versions, downloads nothing, writes nothing beside the binary, exits 0 with `updated: false`, and works even when the binary's folder is not writable
+- **THEN** the CLI resolves the latest release and compares versions, downloads nothing, writes no file at all (not the binary's folder, not the config folder), exits 0 with `updated: false`, and works even when the binary's folder is not writable
 
 #### Scenario: Install a pinned version
 
@@ -70,6 +70,11 @@ GET <base>/releases/download/<v>/difyctl-v<v>-<target>[.exe]
 - **WHEN** the CLI talks to the release host
 - **THEN** no request carries an `Authorization` header
 
+#### Scenario: Broken checksum line
+
+- **GIVEN** a checksums file whose line for this platform's asset is not `<sha256>  <asset name>`
+- **THEN** the upgrade fails `upgrade_integrity` naming the asset and the checksums URL, with a hint to retry later or pass `--version`; malformed lines for other assets are ignored
+
 #### Scenario: Small requests time out
 
 - **GIVEN** a release host that accepts a connection and never answers
@@ -106,11 +111,11 @@ The CLI SHALL leave the installed binary untouched on any failure before the swa
 
 - **GIVEN** a Windows install whose `.exe` is running
 - **WHEN** the upgrade swaps the file
-- **THEN** the running `.exe` is renamed to `.difyctl.old.<pid>.exe` beside it and the new build takes its name, the old name is restored if the second rename fails, and leftover `.difyctl.old.*.exe` files are removed at the start of a later `upgrade` run, including `--check`
+- **THEN** the running `.exe` is renamed to `.difyctl.old.<pid>.exe` beside it and the new build takes its name, the old name is restored if the second rename fails, and leftover `.difyctl.old.*.exe` files are removed at the start of a later `upgrade` run that installs
 
 ### Requirement: Announce a newer build without waiting for the network
 
-After a command finishes, the CLI SHALL print one line on stderr when a newer stable build is known, and SHALL refresh that knowledge at most once every 24 hours in a detached background `difyctl upgrade --check`. No command SHALL wait on the release host for the notice.
+After a command finishes, the CLI SHALL print one line on stderr when a newer stable build is known, and SHALL refresh that knowledge at most once every 24 hours in a detached background run of the hidden `difyctl refresh release` command. No command SHALL wait on the release host for the notice.
 
 #### Scenario: Notice on an interactive terminal
 
@@ -128,7 +133,7 @@ After a command finishes, the CLI SHALL print one line on stderr when a newer st
 
 - **GIVEN** an interactive stable build whose last check is older than 24 hours or missing
 - **WHEN** a command finishes
-- **THEN** the CLI records the check time first and then starts `difyctl upgrade --check` detached with its output discarded, so a failing check cannot start another one on every command; the result shows from the next command on
+- **THEN** the CLI records the check time first and then starts `difyctl refresh release` detached with its output discarded; that run records the latest release version, so a failing check cannot start another one on every command; the result shows from the next command on
 
 #### Scenario: Opt out
 

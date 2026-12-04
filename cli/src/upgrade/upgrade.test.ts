@@ -9,7 +9,6 @@ const STAGED = '/bin/.difyctl.upgrade.1'
 type World = {
   deps: UpgradeDeps
   log: string[]
-  recorded: string[]
 }
 
 type WorldOptions = {
@@ -25,7 +24,6 @@ function world(opts: WorldOptions = {}): World {
   const published = opts.published ?? { '1.21.0': GOOD_SHA }
   const latest = opts.latest ?? '1.21.0'
   const log: string[] = []
-  const recorded: string[] = []
   const lookup = (version: string): Release | null => {
     const sha256 = published[version]
     return sha256 === undefined ? null : { version, sha256 }
@@ -58,13 +56,10 @@ function world(opts: WorldOptions = {}): World {
       log.push(`probe ${file}`)
       if (opts.probeFails === true) throw new Error('exit 1')
     },
-    record: async (version) => {
-      recorded.push(version)
-    },
     notice: () => {},
     signal: new AbortController().signal,
   }
-  return { deps, log, recorded }
+  return { deps, log }
 }
 
 const UNPINNED: UpgradeRequest = { check: false }
@@ -87,12 +82,11 @@ describe('isNewer', () => {
 })
 
 describe('runUpgrade', () => {
-  it('installs a newer latest and records it', async () => {
+  it('installs a newer latest', async () => {
     const w = world()
     const result = await runUpgrade(UNPINNED, w.deps)
     expect(result).toEqual({ from: '1.20.0', to: '1.21.0', update_available: true, updated: true })
     expect(w.log).toEqual(['download 1.21.0', 'stage', `probe ${STAGED}`, `commit ${STAGED}`])
-    expect(w.recorded).toEqual(['1.21.0'])
   })
 
   it('downloads nothing on --check', async () => {
@@ -100,7 +94,6 @@ describe('runUpgrade', () => {
     const result = await runUpgrade({ check: true }, w.deps)
     expect(result).toEqual({ from: '1.20.0', to: '1.21.0', update_available: true, updated: false })
     expect(w.log).toEqual([])
-    expect(w.recorded).toEqual(['1.21.0'])
   })
 
   it('leaves a current build alone', async () => {
@@ -120,7 +113,6 @@ describe('runUpgrade', () => {
     const result = await runUpgrade({ version, check: false }, w.deps)
     expect(result).toMatchObject({ to: version, update_available: false, updated: true })
     expect(w.log).toContain(`commit ${STAGED}`)
-    expect(w.recorded).toEqual([])
   })
 
   it('does not commit when the sha256 differs, and discards the staged file', async () => {

@@ -153,7 +153,7 @@ describe('announce', () => {
     await seed(`latest: 1.21.0\nchecked_at: ${iso(2 * CHECK_INTERVAL_MS)}\n`)
     await announce()
     expect(streams.errBuf()).toBe(`${NOTICE}\n`)
-    expect(fake.spawned).toEqual([['upgrade', '--check']])
+    expect(fake.spawned).toEqual([['refresh', 'release']])
     expect(await readFile(statePath(), 'utf8')).toContain(NOW.toISOString())
   })
 
@@ -161,7 +161,7 @@ describe('announce', () => {
     await seed(': not yaml [')
     await announce()
     expect(streams.errBuf()).toBe('')
-    expect(fake.spawned).toEqual([['upgrade', '--check']])
+    expect(fake.spawned).toEqual([['refresh', 'release']])
   })
 
   it('record keeps the check time and sets the latest version', async () => {

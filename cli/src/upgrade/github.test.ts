@@ -60,10 +60,18 @@ describe('release', () => {
     expect(await githubReleases({ base, target: TARGET }).release('1.21.0')).toBeNull()
   })
 
-  it('rejects a malformed checksums line', async () => {
+  it('ignores a malformed line for another target', async () => {
     publish('1.21.0', `${sumsFor('1.21.0')}not a checksum line\n`)
+    const source = githubReleases({ base, target: TARGET })
+    expect(await source.release('1.21.0')).toEqual({ version: '1.21.0', sha256: SHA })
+  })
+
+  it('fails with a clear upgrade_integrity when the line for this target is malformed', async () => {
+    publish('1.21.0', `${SHA.slice(1)}  ${assetName('1.21.0', TARGET)}\n`)
     await expect(githubReleases({ base, target: TARGET }).release('1.21.0')).rejects.toMatchObject({
-      code: ErrorCode.ServerError,
+      code: ErrorCode.UpgradeIntegrity,
+      message: expect.stringContaining(assetName('1.21.0', TARGET)),
+      hint: expect.stringContaining('--version'),
     })
   })
 

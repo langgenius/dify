@@ -9,10 +9,9 @@ import { runSignal } from '@/plugins/commands/cancel'
 import { Command } from '@/plugins/commands/command'
 import { ENV } from '@/plugins/env'
 import { io } from '@/plugins/io'
-import { upgradeNotice } from '@/plugins/upgrade-notice'
-import { arch, env, execPath, getEnv, isCompiledBinary, platform, runFile } from '@/sys'
-import { githubReleases, RELEASE_BASE_ENV, releaseTarget } from '@/upgrade/github'
+import { env, execPath, isCompiledBinary, runFile } from '@/sys'
 import { installer, sweepOld } from '@/upgrade/install'
+import { releaseSource } from '@/upgrade/source'
 import { runUpgrade } from '@/upgrade/upgrade'
 import { versionInfo } from '@/version/info'
 
@@ -76,20 +75,16 @@ export default class Upgrade extends Command<typeof INPUT> {
     const refusal = refuse(input)
     if (refusal !== undefined) throw refusal
     const path = execPath()
-    await sweepOld(path)
+    // --check changes nothing on disk, not even the Windows leftovers.
+    if (!input.check) await sweepOld(path)
     const streams = await ctx.get(io)
-    const source = githubReleases({
-      base: getEnv(RELEASE_BASE_ENV),
-      target: releaseTarget(platform(), arch()),
-    })
     const result = await runUpgrade(
       { version: input.version, check: input.check },
       {
         current: versionInfo.version,
-        source,
+        source: releaseSource(),
         installer: installer(path),
         probe,
-        record: (await ctx.get(upgradeNotice)).record,
         notice: streams.notice,
         signal: runSignal(),
       },

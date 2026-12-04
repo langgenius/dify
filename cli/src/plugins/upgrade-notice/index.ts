@@ -16,7 +16,7 @@ export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 const STABLE = 'stable'
 const UPGRADE_WORD = 'upgrade'
-const CHECK_ARGS = [UPGRADE_WORD, '--check'] as const
+const REFRESH_ARGS = ['refresh', 'release'] as const
 const FLAG_PREFIX = '-'
 
 const STATE_SCHEMA = z.object({
@@ -76,7 +76,7 @@ export const upgradeNotice = definePlugin({
         if (!decision.refresh) return
         // Stamped first, so a check that keeps failing still runs only once a day.
         await file.update((doc) => ({ ...doc, checked_at: now }))
-        spawnDetached(execPath(), CHECK_ARGS)
+        spawnDetached(execPath(), REFRESH_ARGS)
       },
       record: (latest) => file.update((doc) => ({ ...doc, latest })),
     }

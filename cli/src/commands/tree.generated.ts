@@ -8,6 +8,7 @@ import InstallSkills from '@/commands/install/skills/index'
 import Login from '@/commands/login/index'
 import Logout from '@/commands/logout/index'
 import RefreshCache from '@/commands/refresh/cache/index'
+import RefreshRelease from '@/commands/refresh/release/index'
 import SetConfig from '@/commands/set/config/index'
 import UnsetConfig from '@/commands/unset/config/index'
 import Upgrade from '@/commands/upgrade/index'
@@ -35,6 +36,7 @@ export const commandTree: CommandTree = {
   refresh: {
     subcommands: {
       cache: { command: RefreshCache, subcommands: {} },
+      release: { command: RefreshRelease, subcommands: {} },
     },
   },
   set: {

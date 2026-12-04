@@ -89,19 +89,24 @@ function unexpected(url: string, res: Response): BaseError {
   })
 }
 
-function parseChecksums(url: string, text: string): ReadonlyMap<string, string> {
-  const sums = new Map<string, string>()
-  for (const line of text.split('\n').map((raw) => raw.trim())) {
-    if (line === '') continue
-    const match = CHECKSUM_LINE.exec(line)
-    if (match === null)
-      throw new BaseError({
-        code: ErrorCode.ServerError,
-        message: `${url} has a malformed line: ${line}`,
-      })
-    sums.set(match[2] as string, (match[1] as string).toLowerCase())
-  }
-  return sums
+const BINARY_MODE_MARKER = '*'
+
+// Only this target's line is read, the way `sha256sum -c` skips lines it cannot use:
+// a bad line for another target must not block this one.
+function checksumFor(url: string, text: string, asset: string): string | undefined {
+  const line = text
+    .split('\n')
+    .map((raw) => raw.trim())
+    .find((candidate) => candidate.split(/\s+/).at(-1)?.replace(BINARY_MODE_MARKER, '') === asset)
+  if (line === undefined) return undefined
+  const match = CHECKSUM_LINE.exec(line)
+  if (match === null)
+    throw new BaseError({
+      code: ErrorCode.UpgradeIntegrity,
+      message: `cannot verify ${asset}: its line in ${url} is not "<sha256>  <file>"`,
+      hint: 'this release is published incorrectly; nothing was changed. Try again later, or pass --version <v> to install another release',
+    })
+  return (match[1] as string).toLowerCase()
 }
 
 export type GithubReleasesOptions = Readonly<{
@@ -137,21 +142,22 @@ export function githubReleases(opts: GithubReleasesOptions): ReleaseSource {
     return version
   }
 
-  async function checksums(version: string): Promise<ReadonlyMap<string, string> | null> {
+  async function sha256Of(version: string): Promise<string | undefined> {
     const url = downloadUrl(version, checksumsName(version))
     const res = await get(url, { signal: small() })
     if (res.status === HttpStatus.NotFound) {
       await res.body?.cancel()
-      return null
+      return undefined
     }
     if (!res.ok) throw unexpected(url, res)
-    return parseChecksums(url, await network(url, () => res.text()))
+    const text = await network(url, () => res.text())
+    return checksumFor(url, text, assetName(version, opts.target))
   }
 
   return {
     release: async (pinned) => {
       const version = pinned ?? (await latest())
-      const sha256 = (await checksums(version))?.get(assetName(version, opts.target))
+      const sha256 = await sha256Of(version)
       return sha256 === undefined ? null : ({ version, sha256 } satisfies Release)
     },
     download: async (release, signal) => {

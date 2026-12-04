@@ -82,11 +82,11 @@ response in the error envelope instead of dropping it.
 
 ## Upgrade
 
-`difyctl upgrade` replaces the running binary with the latest stable release, only when that release is newer. It talks only to the release host, never to a Dify server, and works logged out. `--check` only reports `{from, to, update_available, updated, path}` and downloads nothing. `--version <v>` installs exactly that version, newer, older or the same one; to undo an upgrade, run `difyctl upgrade --version <old>` with the `from` it printed.
+`difyctl upgrade` replaces the running binary with the latest stable release, only when that release is newer. It talks only to the release host, never to a Dify server, and works logged out. `--check` only reports `{from, to, update_available, updated, path}`; it downloads nothing and writes nothing. `--version <v>` installs exactly that version, newer, older or the same one; to undo an upgrade, run `difyctl upgrade --version <old>` with the `from` it printed.
 
 The download is checked against the release's `-checksums.txt` file and must start before it replaces the binary; on any failure the installed binary is left as it was. A binary in a folder you cannot write to fails with `upgrade_unavailable` before anything is replaced: run it with `sudo`, or reinstall into a folder you own. Only a released build upgrades itself, and an `edge` or `dev` build only to a pinned `--version`. After an upgrade, run `difyctl install skills <dir>` again to refresh the skill.
 
-On a terminal, a command ends with one stderr line when a newer stable build is known: `difyctl 1.21.0 is available (this is 1.20.0); run "difyctl upgrade"`. difyctl learns of new builds from a background `difyctl upgrade --check` it starts at most once a day, so no command waits on the network for it. Pipes, `--json` and `DIFY_OUTPUT=json` never show it; `set config upgrade.notice false` turns it off.
+On a terminal, a command ends with one stderr line when a newer stable build is known: `difyctl 1.21.0 is available (this is 1.20.0); run "difyctl upgrade"`. difyctl learns of new builds from a background run of a hidden `difyctl refresh release` it starts at most once a day, so no command waits on the network for it. Pipes, `--json` and `DIFY_OUTPUT=json` never show it; `set config upgrade.notice false` turns it off.
 
 Releases come from `https://github.com/langgenius/dify`. `DIFYCTL_RELEASE_BASE` points at another host serving the same `releases/latest` and `releases/download/<v>/` paths, for a mirror or an air-gapped network; it must be `https` unless it is this machine.
 

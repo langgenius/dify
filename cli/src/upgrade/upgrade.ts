@@ -25,7 +25,6 @@ export type UpgradeDeps = Readonly<{
   source: ReleaseSource
   installer: Installer
   probe: (file: string) => Promise<void>
-  record: (latest: string) => Promise<void>
   notice: (text: string) => void
   signal: AbortSignal
 }>
@@ -80,7 +79,6 @@ export async function runUpgrade(
 ): Promise<UpgradeResult> {
   const release = await deps.source.release(request.version)
   if (release === null) throw missing(request.version)
-  if (request.version === undefined) await deps.record(release.version)
 
   const result: UpgradeResult = {
     from: deps.current,

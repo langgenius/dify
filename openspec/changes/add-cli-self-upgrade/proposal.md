@@ -11,7 +11,7 @@ difyctl ships only as standalone binaries attached to Dify releases. Today the o
 - The download must match its sha256 and start (`version`) before it replaces the binary. Any failure leaves the installed binary as it was.
 - `DIFYCTL_RELEASE_BASE` points the command at another host serving the same paths.
 - Two new error codes: `upgrade_unavailable` and `upgrade_integrity`, both exit 1.
-- An update notice: after a command finishes on an interactive terminal, one stderr line names a newer stable build when one is known. The knowledge is refreshed at most once a day by a detached `difyctl upgrade --check`. New config key `upgrade.notice` (default `true`) turns it off.
+- An update notice: after a command finishes on an interactive terminal, one stderr line names a newer stable build when one is known. The knowledge is refreshed at most once a day by a detached, hidden `difyctl refresh release` command. `difyctl upgrade --check` stays read-only. New config key `upgrade.notice` (default `true`) turns it off.
 
 Out of scope:
 

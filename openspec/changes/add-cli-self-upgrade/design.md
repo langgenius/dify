@@ -20,7 +20,7 @@ difyctl is a Bun-compiled single binary for five targets, attached to Dify GitHu
 
 ### 1. One port: `ReleaseSource`
 
-`release(version?)` answers the build to install (latest when no version), and `download(release, signal)` returns its bytes. `runUpgrade(request, deps)` in `src/upgrade/upgrade.ts` owns every decision and imports only the error module. The command is the only place that names `githubReleases`. The installer, start check and notice recorder are plain functions passed in, faked in tests.
+`release(version?)` answers the build to install (latest when no version), and `download(release, signal)` returns its bytes. `runUpgrade(request, deps)` in `src/upgrade/upgrade.ts` owns every decision and imports only the error module. `releaseSource()` in `src/upgrade/source.ts` is the only place that names `githubReleases`. The installer and the start check are plain functions passed in, faked in tests.
 
 **Alternatives considered:**
 
@@ -45,7 +45,7 @@ The staged build runs `version` with a fresh empty `DIFY_CONFIG_DIR` and without
 
 ### 5. Update notice as a deferred plugin
 
-The `upgrade-notice` plugin owns `<config dir>/upgrade.yml` (`latest`, `checkedAt`). `main.ts` defers its `announce()` so it runs after the command and its failures are swallowed like every deferred cleanup. It returns before reading any file unless stderr is in text mode, then stays quiet unless the build is a released stable one, the command is not `upgrade`, and `upgrade.notice` is on. A stale or missing check time is stamped before the detached `difyctl upgrade --check` starts, so a failing child cannot start a new child on every command.
+The `upgrade-notice` plugin owns `<config dir>/upgrade.yml` (`latest`, `checked_at`). `main.ts` defers its `announce()` so it runs after the command and its failures are swallowed like every deferred cleanup. It returns before reading any file unless stderr is in text mode, then stays quiet unless the build is a released stable one, the command is not `upgrade`, and `upgrade.notice` is on. A stale or missing check time is stamped before the detached, hidden `difyctl refresh release` starts, so a failing child cannot start a new child on every command. That hidden command, not `upgrade --check`, records the latest version: `--check` is a read-only question and changes nothing on disk.
 
 ## Risks / Trade-offs
 

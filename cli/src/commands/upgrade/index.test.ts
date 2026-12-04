@@ -1,7 +1,7 @@
 import type { TestWorld } from '@test/fixtures/kernel'
 import type { ReleaseHost } from '@test/fixtures/release-host'
 import { createHash } from 'node:crypto'
-import { chmod, readFile, writeFile } from 'node:fs/promises'
+import { chmod, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { testContext } from '@test/fixtures/kernel'
 import { redirect, startReleaseHost, text } from '@test/fixtures/release-host'
@@ -38,6 +38,7 @@ vi.mock('@/version/info', async (importOriginal) => ({
 }))
 
 const NEW_BUILD = 'difyctl 1.21.0'
+const LEFTOVER = '.difyctl.old.1.exe'
 const target = releaseTarget(process.platform, process.arch)
 
 let host: ReleaseHost
@@ -61,11 +62,12 @@ function errorCode(err: string): string {
   return JSON.parse(err.slice(err.indexOf('{'))).error.code
 }
 
-async function run(argv: readonly string[], opts: { env?: boolean } = {}) {
+async function run(argv: readonly string[], opts: { env?: boolean; leftover?: boolean } = {}) {
   w = await testContext({ login: false, env: opts.env })
   fake.execPath = join(w.dir, 'difyctl')
   await writeFile(fake.execPath, 'difyctl 1.20.0')
   await chmod(fake.execPath, 0o755)
+  if (opts.leftover === true) await writeFile(join(w.dir, LEFTOVER), 'old')
   const code = await main(argv, w.overrides)
   const out = w.io.outBuf()
   return { code, body: out === '' ? undefined : JSON.parse(out), err: w.io.errBuf() }
@@ -100,12 +102,18 @@ it('installs the latest release logged out and reports it', async () => {
   expect(err).toMatch(/install skills/)
 })
 
-it('--check reports without downloading', async () => {
-  const { code, body } = await run(['upgrade', '--check'])
+it('--check reports without downloading or writing anything', async () => {
+  const { code, body } = await run(['upgrade', '--check'], { leftover: true })
   expect(code).toBe(0)
   expect(body).toMatchObject({ to: '1.21.0', update_available: true, updated: false })
   expect(host.seen).toHaveLength(2)
   expect(await readFile(fake.execPath, 'utf8')).toBe('difyctl 1.20.0')
+  expect((await readdir(w.dir)).sort()).toEqual([LEFTOVER, 'difyctl'])
+})
+
+it('removes Windows leftovers when it installs', async () => {
+  await run(['upgrade'], { leftover: true })
+  expect(await readdir(w.dir)).not.toContain(LEFTOVER)
 })
 
 it('installs a pinned older version', async () => {

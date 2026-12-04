@@ -17,7 +17,7 @@ src/
     ops/        the catalog as a command tree (refetched on request); command.ts adapts one op to a Command, tree.ts builds their command tree
     output/     output mode per stream: text on a terminal, JSON in a pipe; `--json` or `DIFY_OUTPUT` forces one
     io/         the one way anything is printed
-    upgrade-notice/ the update notice: owns upgrade.yml, prints one stderr line after a command when a newer build is known, and starts a detached `upgrade --check` at most once a day
+    upgrade-notice/ the update notice: owns upgrade.yml, prints one stderr line after a command when a newer build is known, and starts a detached hidden `refresh release` at most once a day
     commands/   command pipeline plus the command framework (command.ts, cancel.ts, registry.ts) every command imports; help.ts shapes the help views, text.ts renders them for a terminal
   protocol/     pure catalog-shape logic: kinds, bind, pins, fold, shape (a JSON Schema as one of ten shapes), op-id (dotted id and its spaced words) — no I/O
   discovery/    pure id tree and ranked search over commands and ops — no I/O
@@ -67,9 +67,9 @@ Tests substitute one plugin's service directly: `new Context([[plugin, mockServi
 
 ## Upgrade
 
-`difyctl upgrade` is `runUpgrade(request, deps)` in `src/upgrade/upgrade.ts`: resolve a `Release` from a `ReleaseSource`, decide, stage the download beside the binary, check its sha256, start it once (`version`, with a throwaway config dir and no `DIFY_SERVER`/`DIFY_TOKEN`), then swap it in. Every step before the swap leaves the installed binary untouched, and a staged file that is not committed is always removed. The command (`src/commands/upgrade/`) is the only place that names `githubReleases`; another release registry is one new file returning a `ReleaseSource` and that one line. Release requests use `src/net/` directly, never the `http` plugin, so no Dify token reaches the release host.
+`difyctl upgrade` is `runUpgrade(request, deps)` in `src/upgrade/upgrade.ts`: resolve a `Release` from a `ReleaseSource`, decide, stage the download beside the binary, check its sha256, start it once (`version`, with a throwaway config dir and no `DIFY_SERVER`/`DIFY_TOKEN`), then swap it in. Every step before the swap leaves the installed binary untouched, and a staged file that is not committed is always removed. `releaseSource()` in `src/upgrade/source.ts` is the only place that names `githubReleases`; another release registry is one new file returning a `ReleaseSource` and that one line. Release requests use `src/net/` directly, never the `http` plugin, so no Dify token reaches the release host.
 
-The update notice is the `upgrade-notice` plugin, run by one `ctx.defer` in `main.ts` so it runs after the command and its failures are swallowed. It returns before reading any file unless stderr is in text mode; the decision itself is the pure `decide(state, current, now)`. It never talks to the release host: it stamps the check time, then starts `difyctl upgrade --check` detached, and that run records the latest version through the plugin's `record`.
+The update notice is the `upgrade-notice` plugin, run by one `ctx.defer` in `main.ts` so it runs after the command and its failures are swallowed. It returns before reading any file unless stderr is in text mode; the decision itself is the pure `decide(state, current, now)`. It never talks to the release host: it stamps the check time, then starts the hidden `difyctl refresh release` detached, and that run records the latest version through the plugin's `record`. `difyctl upgrade` itself, `--check` included, never writes `upgrade.yml`. `src/upgrade/source.ts` `releaseSource()` is the one place that picks the release source, for both commands.
 
 ---
 
