@@ -1,7 +1,6 @@
 import { arTN } from '@daypicker/react/locale/ar-TN'
 import { faIR } from '@daypicker/react/locale/fa-IR'
 import * as React from 'react'
-import * as ReactDOMServer from 'react-dom/server'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { DirectionProvider } from '../../../direction-provider'
@@ -514,16 +513,5 @@ describe('Clear in the field group', () => {
       null,
       expect.objectContaining({ reason: 'clear-press' }),
     )
-  })
-
-  it('requires a Group ancestor', () => {
-    expect(() =>
-      ReactDOMServer.renderToStaticMarkup(
-        <DatePicker defaultValue="2025-01-15">
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear date" />
-        </DatePicker>,
-      ),
-    ).toThrow('Picker Clear must be inside its picker Group.')
   })
 })

@@ -626,8 +626,6 @@ function PickerIcon({ className, glyph, ...props }: PickerIconProps & { glyph: s
   )
 }
 
-const PickerGroupContext = React.createContext(false)
-
 type PickerGroupState = Field.Root.State & { readOnly: boolean }
 type PickerGroupProps = Omit<BaseUIComponentProps<'div', PickerGroupState>, 'render'>
 const pickerGroupProps = { role: 'group', 'data-dify-picker-group': '' }
@@ -640,7 +638,7 @@ const pickerGroupProps = { role: 'group', 'data-dify-picker-group': '' }
 function PickerGroup({ className, style, ...props }: PickerGroupProps) {
   const field = usePickerContext()
   const baseField = useFieldRootContext()
-  const element = useRenderElement(
+  return useRenderElement(
     'div',
     {
       ...props,
@@ -659,7 +657,6 @@ function PickerGroup({ className, style, ...props }: PickerGroupProps) {
       props: [pickerGroupProps, props],
     },
   )
-  return <PickerGroupContext.Provider value={true}>{element}</PickerGroupContext.Provider>
 }
 
 type PickerClearProps = Omit<
@@ -674,7 +671,7 @@ type PickerClearProps = Omit<
  * Group, and always on devices with a touch pointer.
  * Renders a `<button>` element, or nothing while the field is empty or read-only.
  *
- * Requires a Group ancestor and `aria-label` or `aria-labelledby`.
+ * Place it inside Group, after Trigger. Requires `aria-label` or `aria-labelledby`.
  */
 function PickerClear({
   onClick,
@@ -687,8 +684,6 @@ function PickerClear({
   ...props
 }: PickerClearProps) {
   const field = usePickerContext()
-  if (!React.useContext(PickerGroupContext))
-    throw new Error('Picker Clear must be inside its picker Group.')
   const focusRef = usePickerFocusRef(field.clearRef, Boolean(field.disabled || disabled))
   const mergedRef = useMergedRefs(field.clearRef, ref, focusRef)
   if (!field.serializedValue || field.readOnly) return null

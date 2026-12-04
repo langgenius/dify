@@ -1,8 +1,8 @@
 # Web date and time pickers
 
 Use the local `date-picker`, `time-picker`, or `date-time-picker` entry in Web. Each exports
-the localized Root plus the matching Dify UI Label, Group, Trigger, Value, Icon, Clear, Content and
-prop types.
+the localized Root plus the matching Dify UI Label, Group, Trigger, Value, Clear, Content and prop
+types, and Icon where a call site customizes the Trigger.
 
 These roots own application language, calendar-locale mapping, direction, translated actions,
 validation messages and default placeholders. They preserve the library props and caller overrides.

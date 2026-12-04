@@ -22,7 +22,6 @@ export {
   TimePickerClear,
   TimePickerContent,
   TimePickerGroup,
-  TimePickerIcon,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
