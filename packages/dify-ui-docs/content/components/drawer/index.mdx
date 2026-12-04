@@ -18,7 +18,7 @@ import { DrawerPayloadDemo } from './demos/payload'
 - Set `swipeDirection` to the edge the drawer dismisses toward. It defaults to `down` for a bottom sheet; `right` and `left` make full-height side panels, and `DrawerPopup` styles each direction from `data-swipe-direction`.
 - Compose `DrawerPortal`, `DrawerBackdrop`, `DrawerViewport` and `DrawerPopup` explicitly. Put the panel's content in `DrawerContent`, which scrolls and lets mouse users select text without starting a swipe.
 - Every drawer has a `DrawerTitle`, which names it. Add a `DrawerDescription` when a sentence of context helps.
-- `DrawerClose` is unstyled. Compose it with `IconButton` and an `aria-label` for the corner close icon, or with `Button` for a footer action.
+- `DrawerClose` is unstyled. Compose it with `IconButton` and an `aria-label` for the corner close icon of a side panel, or with `Button` for a footer action. A bottom sheet with a handle needs no visible close icon; keep a visually hidden `DrawerClose` so screen reader users, who cannot swipe, still have a way out.
 - Use `DrawerTrigger` under the root for a dedicated button. Items of a list open one drawer at the list by passing `payload`; a trigger outside the root connects through `createDrawerHandle`, and controlled `open` is for open state another owner must observe.
 - Set `modal={false}` for a panel the user works beside, such as a detail view next to the page. Pair it with `disablePointerDismissal` when clicks on the page should not close it.
 
@@ -63,7 +63,7 @@ import {
 
 ### Bottom sheet
 
-Without `swipeDirection`, the drawer is a bottom sheet that the user swipes down to dismiss. A decorative handle at the top hints at the gesture.
+Without `swipeDirection`, the drawer is a bottom sheet that the user swipes down to dismiss. A decorative handle at the top hints at the gesture, so the visible close icon is dropped and a visually hidden `DrawerClose` remains for screen readers.
 
 <Demo preview={<DrawerBottomSheetDemo />}>
   <include meta='title="bottom-sheet.tsx"'>./demos/bottom-sheet.tsx</include>

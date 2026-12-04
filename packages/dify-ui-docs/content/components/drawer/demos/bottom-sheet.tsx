@@ -11,7 +11,6 @@ import {
   DrawerTrigger,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 
 const channels = [
   { icon: 'i-ri-global-line', label: 'Public web app' },
@@ -31,22 +30,14 @@ export function DrawerBottomSheetDemo() {
               aria-hidden="true"
               className="mx-auto mt-3 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
             />
-            <div className="mx-auto flex w-full max-w-lg shrink-0 items-start gap-4 px-6 pt-4 pb-3">
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <DrawerTitle className="title-xl-semi-bold text-text-primary">
-                  Publish Customer support bot
-                </DrawerTitle>
-                <DrawerDescription className="system-sm-regular text-text-tertiary">
-                  Choose where people reach the published version.
-                </DrawerDescription>
-              </div>
-              <DrawerClose
-                render={
-                  <IconButton aria-label="Close" size="lg">
-                    <span aria-hidden="true" className="i-ri-close-line size-4" />
-                  </IconButton>
-                }
-              />
+            <div className="mx-auto flex w-full max-w-lg shrink-0 flex-col gap-1 px-6 pt-4 pb-3">
+              <DrawerTitle className="title-xl-semi-bold text-text-primary">
+                Publish Customer support bot
+              </DrawerTitle>
+              <DrawerDescription className="system-sm-regular text-text-tertiary">
+                Choose where people reach the published version.
+              </DrawerDescription>
+              <DrawerClose className="sr-only">Close</DrawerClose>
             </div>
             <DrawerContent className="mx-auto w-full max-w-lg px-6 pt-1 pb-6">
               <div className="flex flex-col gap-2">
