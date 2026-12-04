@@ -21,6 +21,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-picker'
@@ -28,6 +29,7 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-time-picker'
@@ -35,6 +37,7 @@ import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
 } from '@/app/components/base/date-time-picker/time-picker'
@@ -340,10 +343,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </DatePickerLabel>
-                <div className="flex">
+                <DatePickerGroup>
                   <DatePickerTrigger id={controlId} />
                   <DatePickerClear aria-label={clearLabel} />
-                </div>
+                </DatePickerGroup>
                 <DatePickerContent />
               </DatePicker>
             )
@@ -362,10 +365,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </DateTimePickerLabel>
-                <div className="flex">
+                <DateTimePickerGroup>
                   <DateTimePickerTrigger id={controlId} />
                   <DateTimePickerClear aria-label={clearLabel} />
-                </div>
+                </DateTimePickerGroup>
                 <DateTimePickerContent />
               </DateTimePicker>
             )
@@ -383,10 +386,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </TimePickerLabel>
-                <div className="flex">
+                <TimePickerGroup>
                   <TimePickerTrigger id={controlId} />
                   <TimePickerClear aria-label={clearLabel} />
-                </div>
+                </TimePickerGroup>
                 <TimePickerContent />
               </TimePicker>
             )

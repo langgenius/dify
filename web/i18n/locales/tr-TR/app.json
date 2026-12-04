@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "Ne oluşturacağınızı biliyorsanız boş bir tuvalle başlayın.",
   "firstEmpty.builder.importDescription": "Başka bir Dify uygulamasından dışa aktarılmış .yml dosyasını içe aktarın.",
   "firstEmpty.builder.templateDescription": "Hazır bir uygulama seçip düzenleyin.",
-  "firstEmpty.builder.title": "Henüz uygulama yok",
+  "firstEmpty.builder.title": "İlk uygulamanı oluştur",
   "firstEmpty.chatflowDescription": "Karşılıklı sohbet eder",
   "firstEmpty.importDescription": "Paylaşılan veya yedeklenen bir uygulamayı geri yüklemek için uygulama paketi veya DSL dosyası içe aktarın.",
   "firstEmpty.importTitle": "DSL dosyası içe aktar",

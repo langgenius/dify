@@ -95,7 +95,7 @@
   "firstEmpty.blankDescription": "Почніть із порожнього полотна, коли знаєте, що хочете створити.",
   "firstEmpty.builder.importDescription": "Імпортуйте файл .yml, експортований з іншого застосунку Dify.",
   "firstEmpty.builder.templateDescription": "Виберіть готовий застосунок і змініть його.",
-  "firstEmpty.builder.title": "Застосунків ще немає",
+  "firstEmpty.builder.title": "Створіть свій перший застосунок",
   "firstEmpty.chatflowDescription": "Підтримує діалог",
   "firstEmpty.importDescription": "Імпортуйте пакет застосунку або файл DSL, щоб відновити поширений застосунок або його резервну копію.",
   "firstEmpty.importTitle": "Імпортувати файл DSL",

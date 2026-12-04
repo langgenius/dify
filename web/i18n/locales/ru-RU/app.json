@@ -95,7 +95,7 @@
   "firstEmpty.blankDescription": "Начните с пустого холста, если уже знаете, что хотите создать.",
   "firstEmpty.builder.importDescription": "Импортируйте файл .yml, экспортированный из другого приложения Dify.",
   "firstEmpty.builder.templateDescription": "Выберите готовое приложение и измените его.",
-  "firstEmpty.builder.title": "Приложений пока нет",
+  "firstEmpty.builder.title": "Создайте первое приложение",
   "firstEmpty.chatflowDescription": "Поддерживает диалог",
   "firstEmpty.importDescription": "Импортируйте пакет приложения или файл DSL, чтобы восстановить приложение, которым поделились или для которого создана резервная копия.",
   "firstEmpty.importTitle": "Импортировать файл DSL",
