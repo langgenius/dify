@@ -25,7 +25,7 @@ from core.rag.extractor.unstructured.unstructured_xml_extractor import Unstructu
 from core.rag.extractor.word_extractor import WordExtractor
 from core.rag.models.document import Document
 from extensions.ext_storage import storage
-from services.data_source.website_crawl.contracts import CrawledPage, WebsiteJobRef
+from services.data_source.website_crawl.contracts import CrawledPage, WebsiteJobRef, WebsiteSourceMode
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.extraction.contracts import DatasourceType, ExtractionResult, ExtractSetting, ImageWriter
 
@@ -39,9 +39,9 @@ USER_AGENT = (
 class WebsitePageReader(Protocol):
     """Reads the pages of a website source through the provider instance the source was recorded on."""
 
-    def read_crawled_page(self, job_ref: WebsiteJobRef, url: str, *, use_job: bool = True) -> CrawledPage | None: ...
-
-    def scrape_page(self, job_ref: WebsiteJobRef, url: str, *, only_main_content: bool) -> CrawledPage: ...
+    def read_source_page(
+        self, job_ref: WebsiteJobRef, url: str, *, mode: WebsiteSourceMode, only_main_content: bool
+    ) -> CrawledPage | None: ...
 
 
 class ExtractProcessor:
@@ -209,17 +209,16 @@ class ExtractProcessor:
         elif extract_setting.datasource_type == DatasourceType.WEBSITE:
             assert extract_setting.website_info is not None, "website_info is required"
             info = extract_setting.website_info
-            if info.mode not in {"crawl", "scrape"}:
+            try:
+                mode = WebsiteSourceMode(info.mode)
+            except ValueError:
                 return ExtractionResult(documents=[])
             if website_pages is None:
                 raise ValueError("Website extraction requires a website service")
             try:
-                if info.job_ref.provider.traits.reads_single_page_without_job:
-                    page = website_pages.read_crawled_page(info.job_ref, info.url, use_job=info.mode == "crawl")
-                elif info.mode == "crawl":
-                    page = website_pages.read_crawled_page(info.job_ref, info.url)
-                else:
-                    page = website_pages.scrape_page(info.job_ref, info.url, only_main_content=info.only_main_content)
+                page = website_pages.read_source_page(
+                    info.job_ref, info.url, mode=mode, only_main_content=info.only_main_content
+                )
             except WebsiteCrawlError as error:
                 raise ValueError(str(error)) from error
             if page is None:

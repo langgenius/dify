@@ -12,7 +12,7 @@ from core.rag.models.document import Document
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from models.model import UploadFile
-from services.data_source.website_crawl.contracts import CrawledPage
+from services.data_source.website_crawl.contracts import CrawledPage, WebsiteSourceMode
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError
 from services.extraction.contracts import (
     DatasourceType,
@@ -386,24 +386,17 @@ class TestExtractProcessorFileRouting:
 class _RecordingWebsitePages:
     """A website page reader that serves one scripted page and records how it was asked."""
 
-    crawled: CrawledPage | None = None
-    scraped: CrawledPage | None = None
+    page: CrawledPage | None = None
     error: Exception | None = None
-    crawl_calls: list[tuple[WebsiteJobRef, str, bool]] = field(default_factory=list)
-    scrape_calls: list[tuple[WebsiteJobRef, str, bool]] = field(default_factory=list)
+    calls: list[tuple[WebsiteJobRef, str, WebsiteSourceMode, bool]] = field(default_factory=list)
 
-    def read_crawled_page(self, job_ref: WebsiteJobRef, url: str, *, use_job: bool = True) -> CrawledPage | None:
-        self.crawl_calls.append((job_ref, url, use_job))
+    def read_source_page(
+        self, job_ref: WebsiteJobRef, url: str, *, mode: WebsiteSourceMode, only_main_content: bool
+    ) -> CrawledPage | None:
+        self.calls.append((job_ref, url, mode, only_main_content))
         if self.error is not None:
             raise self.error
-        return self.crawled
-
-    def scrape_page(self, job_ref: WebsiteJobRef, url: str, *, only_main_content: bool) -> CrawledPage:
-        self.scrape_calls.append((job_ref, url, only_main_content))
-        if self.error is not None:
-            raise self.error
-        assert self.scraped is not None
-        return self.scraped
+        return self.page
 
 
 def _website_setting(provider: str, mode: str) -> ExtractSetting:
@@ -468,18 +461,16 @@ class TestExtractProcessorDatasourceRouting:
         with pytest.raises(ValueError, match="must be resolved"):
             ExtractProcessor.extract(setting)
 
-    @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl"])
-    @pytest.mark.parametrize("mode", ["crawl", "scrape"])
-    def test_extracts_firecrawl_and_watercrawl_by_stable_job_ref(self, provider: str, mode: str) -> None:
-        page = CrawledPage(
-            title="title",
-            description="description",
-            source_url="https://example.com/source",
-            markdown=f"{provider}-{mode}",
-        )
+    @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl", "jinareader"])
+    @pytest.mark.parametrize("mode", list(WebsiteSourceMode))
+    def test_extracts_a_website_page_by_stable_job_ref_and_mode(self, provider: str, mode: WebsiteSourceMode) -> None:
         website = _RecordingWebsitePages(
-            crawled=page if mode == "crawl" else None,
-            scraped=page if mode == "scrape" else None,
+            page=CrawledPage(
+                title="title",
+                description="description",
+                source_url="https://example.com/source",
+                markdown=f"{provider}-{mode}",
+            )
         )
         setting = _website_setting(provider, mode)
         assert setting.website_info is not None
@@ -496,12 +487,7 @@ class TestExtractProcessorDatasourceRouting:
                 },
             )
         ]
-        if mode == "crawl":
-            assert website.crawl_calls == [(setting.website_info.job_ref, "https://example.com", True)]
-            assert website.scrape_calls == []
-        else:
-            assert website.crawl_calls == []
-            assert website.scrape_calls == [(setting.website_info.job_ref, "https://example.com", True)]
+        assert website.calls == [(setting.website_info.job_ref, "https://example.com", mode, True)]
 
     @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl", "jinareader"])
     def test_extract_returns_empty_when_the_job_does_not_contain_the_page(self, provider: str) -> None:
@@ -509,38 +495,13 @@ class TestExtractProcessorDatasourceRouting:
 
         assert result.documents == []
 
-    @pytest.mark.parametrize(("mode", "use_job"), [("crawl", True), ("scrape", False)])
-    def test_extracts_jina_pages_through_the_job_only_when_crawled(self, mode: str, use_job: bool) -> None:
-        website = _RecordingWebsitePages(
-            crawled=CrawledPage(
-                title="title",
-                description="description",
-                source_url="https://example.com/jina",
-                markdown="jina-content",
-            )
-        )
-        setting = _website_setting("jinareader", mode)
-        assert setting.website_info is not None
-
-        result = ExtractProcessor.extract(setting, website_pages=website)
-
-        assert result.documents[0].page_content == "jina-content"
-        assert result.documents[0].metadata == {
-            "source_url": "https://example.com/jina",
-            "description": "description",
-            "title": "title",
-        }
-        assert website.crawl_calls == [(setting.website_info.job_ref, "https://example.com", use_job)]
-        assert website.scrape_calls == []
-
     def test_extract_unknown_website_mode_returns_empty_without_remote_read(self) -> None:
         website = _RecordingWebsitePages()
 
         result = ExtractProcessor.extract(_website_setting("firecrawl", "unknown"), website_pages=website)
 
         assert result.documents == []
-        assert website.crawl_calls == []
-        assert website.scrape_calls == []
+        assert website.calls == []
 
     def test_extract_website_requires_explicit_service(self) -> None:
         with pytest.raises(ValueError, match="requires a website service"):
@@ -554,7 +515,7 @@ class TestExtractProcessorDatasourceRouting:
 
     def test_extract_rejects_a_page_without_content(self) -> None:
         website = _RecordingWebsitePages(
-            crawled=CrawledPage(title="title", description=None, source_url="https://example.com", markdown=None)
+            page=CrawledPage(title="title", description=None, source_url="https://example.com", markdown=None)
         )
 
         with pytest.raises(ValueError, match="Website page has no content"):

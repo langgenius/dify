@@ -33,6 +33,7 @@ __all__ = [
     "WebsiteCrawlProvider",
     "WebsiteJobRef",
     "WebsiteJobSelection",
+    "WebsiteSourceMode",
     "WebsiteSourceReferenceQuery",
 ]
 
@@ -46,6 +47,13 @@ class CrawlStatus(StrEnum):
     ACTIVE = "active"
     COMPLETED = "completed"
     ERROR = "error"
+
+
+class WebsiteSourceMode(StrEnum):
+    """How a knowledge source reads its page: from the crawl job that found it, or afresh."""
+
+    CRAWL = "crawl"
+    SCRAPE = "scrape"
 
 
 @dataclass(frozen=True, slots=True)

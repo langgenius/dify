@@ -9,6 +9,7 @@ from services.data_source.website_crawl.contracts import (
     ProviderCrawlProgress,
     ProviderCredential,
     WebsiteJobSelection,
+    WebsiteSourceMode,
 )
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,
@@ -238,12 +239,12 @@ class TestValidateStoredSource:
             world.jobs.validate_stored_source(tenant_id=TENANT, source_info=source)
 
 
-class TestReadCrawledPage:
+class TestReadSourcePageFromItsJob:
     def test_firecrawl_pages_come_from_the_retained_results(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
         world.job_store.save_retained_results(ref, PAGES)
 
-        page = world.jobs.read_crawled_page(ref, "https://example.com/a")
+        page = _read(world, ref, "https://example.com/a")
 
         assert page == CrawledPage(title="A", description="d", source_url="https://example.com/a", markdown="# A")
         assert world.gateways[FIRECRAWL].progress_calls == []
@@ -254,7 +255,7 @@ class TestReadCrawledPage:
         [key] = world.storage.objects
         world.storage.objects[key] = b'[{"title": "B", "source_url": "https://example.com/b"}]'
 
-        page = world.jobs.read_crawled_page(ref, "https://example.com/b")
+        page = _read(world, ref, "https://example.com/b")
 
         assert page == CrawledPage(title="B", description=None, source_url="https://example.com/b", markdown="")
 
@@ -262,14 +263,14 @@ class TestReadCrawledPage:
         ref = world.ref(FIRECRAWL, "job-1")
         world.job_store.save_retained_results(ref, PAGES)
 
-        assert world.jobs.read_crawled_page(ref, "https://example.com/missing") is None
+        assert _read(world, ref, "https://example.com/missing") is None
 
     def test_firecrawl_results_not_yet_retained_are_fetched_once_and_kept(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
         world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(status="completed", total=2, current=2, pages=PAGES)
 
-        first = world.jobs.read_crawled_page(ref, "https://example.com/a")
-        second = world.jobs.read_crawled_page(ref, "https://example.com/a")
+        first = _read(world, ref, "https://example.com/a")
+        second = _read(world, ref, "https://example.com/a")
 
         assert first == second
         assert first is not None
@@ -281,7 +282,7 @@ class TestReadCrawledPage:
         world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(status="scraping", total=2, current=1, pages=())
 
         with pytest.raises(WebsiteCrawlJobError, match="Crawl job is not completed"):
-            world.jobs.read_crawled_page(world.ref(FIRECRAWL, "job-1"), "https://example.com/a")
+            _read(world, world.ref(FIRECRAWL, "job-1"), "https://example.com/a")
 
     def test_corrupt_retained_results_are_reported(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
@@ -290,7 +291,7 @@ class TestReadCrawledPage:
         world.storage.objects[key] = b'{"not": "a list"}'
 
         with pytest.raises(WebsiteCrawlStorageError, match="Invalid crawl cache data"):
-            world.jobs.read_crawled_page(ref, "https://example.com/a")
+            _read(world, ref, "https://example.com/a")
 
     @pytest.mark.parametrize("provider", [WATERCRAWL, JINA])
     def test_other_providers_serve_the_jobs_page_on_request(
@@ -299,17 +300,9 @@ class TestReadCrawledPage:
         page = CrawledPage(title="A", description=None, source_url="https://example.com/a", markdown="# A")
         world.gateways[provider].pages[("job-1", "https://example.com/a")] = page
 
-        assert world.jobs.read_crawled_page(world.ref(provider, "job-1"), "https://example.com/a") == page
-        assert world.jobs.read_crawled_page(world.ref(provider, "job-1"), "https://example.com/missing") is None
+        assert _read(world, world.ref(provider, "job-1"), "https://example.com/a") == page
+        assert _read(world, world.ref(provider, "job-1"), "https://example.com/missing") is None
         assert world.storage.objects == {}
-
-    def test_reading_the_page_itself_bypasses_the_job(self, world: CrawlWorld) -> None:
-        page = CrawledPage(title="Fresh", description=None, source_url="https://example.com/a", markdown="# Fresh")
-        world.gateways[JINA].pages[("", "https://example.com/a")] = page
-
-        result = world.jobs.read_crawled_page(world.ref(JINA, "task-1"), "https://example.com/a", use_job=False)
-
-        assert result == page
 
     @pytest.mark.parametrize("provider", list(WebsiteCrawlProvider))
     def test_a_job_recorded_on_another_endpoint_is_not_read(
@@ -323,33 +316,40 @@ class TestReadCrawledPage:
         )
 
         with pytest.raises(WebsiteCrawlJobError, match="Website provider endpoint has changed"):
-            world.jobs.read_crawled_page(ref, "https://example.com/a")
+            _read(world, ref, "https://example.com/a")
 
         assert world.gateways[provider].read_page_calls == []
         assert world.gateways[provider].progress_calls == []
 
 
-class TestScrapePage:
+class TestReadSourcePageAfresh:
     @pytest.mark.parametrize("provider", [FIRECRAWL, WATERCRAWL])
     def test_scrapes_through_the_workspaces_credential(self, world: CrawlWorld, provider: WebsiteCrawlProvider) -> None:
         page = CrawledPage(title="A", description=None, source_url="https://example.com/a", markdown="# A")
         world.gateways[provider].scraped = page
 
-        result = world.jobs.scrape_page(world.ref(provider, "job-1"), "https://example.com/a", only_main_content=True)
+        result = _read(world, world.ref(provider, "job-1"), "https://example.com/a", WebsiteSourceMode.SCRAPE)
 
         assert result == page
         [(credential, url, only_main_content)] = world.gateways[provider].scrape_calls
         assert (credential.api_key, url, only_main_content) == ("secret-key", "https://example.com/a", True)
+        assert world.gateways[provider].read_page_calls == []
+        assert world.gateways[provider].progress_calls == []
 
-    def test_jina_does_not_offer_scraping(self, world: CrawlWorld) -> None:
-        with pytest.raises(WebsiteCrawlInputError, match="Invalid provider"):
-            world.jobs.scrape_page(world.ref(JINA, "task-1"), "https://example.com/a", only_main_content=True)
+    def test_jina_reads_the_page_itself_instead_of_the_job(self, world: CrawlWorld) -> None:
+        page = CrawledPage(title="Fresh", description=None, source_url="https://example.com/a", markdown="# Fresh")
+        world.gateways[JINA].pages[("", "https://example.com/a")] = page
+
+        result = _read(world, world.ref(JINA, "task-1"), "https://example.com/a", WebsiteSourceMode.SCRAPE)
+
+        assert result == page
+        assert world.gateways[JINA].scrape_calls == []
 
     def test_a_job_recorded_on_another_endpoint_is_not_scraped(self, world: CrawlWorld) -> None:
         world.configure(FIRECRAWL, base_url=SELF_HOSTED)
 
         with pytest.raises(WebsiteCrawlJobError, match="Website provider endpoint has changed"):
-            world.jobs.scrape_page(world.ref(FIRECRAWL, "job-1"), "https://example.com/a", only_main_content=True)
+            _read(world, world.ref(FIRECRAWL, "job-1"), "https://example.com/a", WebsiteSourceMode.SCRAPE)
 
         assert world.gateways[FIRECRAWL].scrape_calls == []
 
@@ -357,4 +357,10 @@ class TestScrapePage:
         world.gateways[FIRECRAWL].scraped = WebsiteCrawlProviderError("Failed to scrape URL. Status code: 418")
 
         with pytest.raises(WebsiteCrawlProviderError, match="Status code: 418"):
-            world.jobs.scrape_page(world.ref(FIRECRAWL, "job-1"), "https://example.com/a", only_main_content=True)
+            _read(world, world.ref(FIRECRAWL, "job-1"), "https://example.com/a", WebsiteSourceMode.SCRAPE)
+
+
+def _read(
+    world: CrawlWorld, ref: WebsiteJobRef, url: str, mode: WebsiteSourceMode = WebsiteSourceMode.CRAWL
+) -> CrawledPage | None:
+    return world.jobs.read_source_page(ref, url, mode=mode, only_main_content=True)
