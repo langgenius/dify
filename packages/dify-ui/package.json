@@ -231,6 +231,7 @@
     }
   },
   "scripts": {
+    "gen:icons": "node ./scripts/generate-icons.ts && vp fmt src/styles/icons.css",
     "test": "vp test --project unit",
     "test:visual": "vp test run --project visual --passWithNoTests",
     "test:visual:update": "vp test run --project visual --update --passWithNoTests",
@@ -250,6 +251,7 @@
     "@egoist/tailwindcss-icons": "catalog:",
     "@fontsource-variable/inter": "catalog:",
     "@iconify-json/ri": "catalog:",
+    "@iconify/utils": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

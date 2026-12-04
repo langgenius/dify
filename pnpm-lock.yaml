@@ -249,6 +249,9 @@ catalogs:
     '@iconify-json/ri':
       specifier: 1.2.10
       version: 1.2.10
+    '@iconify/utils':
+      specifier: 3.1.7
+      version: 3.1.7
     '@lexical/code-core':
       specifier: 0.53.0
       version: 0.53.0
@@ -1112,6 +1115,9 @@ importers:
       '@iconify-json/ri':
         specifier: 'catalog:'
         version: 1.2.10
+      '@iconify/utils':
+        specifier: 'catalog:'
+        version: 3.1.7
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@24.19.2)(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -17403,6 +17409,7 @@ time:
   '@iconify-json/heroicons@1.2.3': '2025-09-20T05:33:02.364Z'
   '@iconify-json/logos@1.2.20': '2026-11-12T06:10:37.933Z'
   '@iconify-json/ri@1.2.10': '2026-02-10T08:41:46.666Z'
+  '@iconify/utils@3.1.7': '2026-09-06T15:35:47.555Z'
   '@lexical/code-core@0.53.0': '2026-10-28T15:49:50.782Z'
   '@lexical/link@0.53.0': '2026-10-28T15:53:50.972Z'
   '@lexical/list@0.53.0': '2026-10-28T15:50:43.409Z'

@@ -115,7 +115,7 @@ function SelectTrigger({ className, children, size, ...props }: SelectTriggerPro
     >
       <span className="min-w-0 grow truncate">{children}</span>
       <BaseSelect.Icon className="shrink-0 text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
-        <span className="i-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
+        <span className="i-dify-ui-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
       </BaseSelect.Icon>
     </BaseSelect.Trigger>
   )
@@ -308,7 +308,7 @@ function SelectItemIndicator({ className, ...props }: SelectItemIndicatorProps) 
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span className="i-ri-check-line h-4 w-4" aria-hidden />
+      <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden />
     </BaseSelect.ItemIndicator>
   )
 }

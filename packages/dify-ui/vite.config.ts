@@ -33,7 +33,8 @@ export default defineConfig({
       '**/packages/dify-ui/vitest.css',
       '**/packages/dify-ui/vitest.visual.css',
       '**/packages/dify-ui/vitest.visual.setup.ts',
-      '**/packages/dify-ui/src/{styles,themes,plugins}/**',
+      '**/packages/dify-ui/vitest.icons.ts',
+      '**/packages/dify-ui/src/{styles,themes}/**',
     ],
     browser: {
       enabled: true,

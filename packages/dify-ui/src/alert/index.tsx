@@ -48,7 +48,7 @@ function Alert({ type, className, children, role, ...props }: AlertProps) {
       <div
         aria-hidden="true"
         className={cn(
-          'absolute -inset-[0.5px] bg-linear-108 to-background-gradient-mask-transparent opacity-40',
+          'absolute inset-[-0.5px] bg-linear-108 to-background-gradient-mask-transparent opacity-40',
           'group-data-[type=info]/alert:from-components-badge-status-light-normal-halo',
           'group-data-[type=success]/alert:from-components-badge-status-light-success-halo',
           'group-data-[type=warning]/alert:from-components-badge-status-light-warning-halo',
@@ -60,10 +60,10 @@ function Alert({ type, className, children, role, ...props }: AlertProps) {
           aria-hidden="true"
           className={cn(
             'size-4',
-            'group-data-[type=info]/alert:i-ri-information-2-fill group-data-[type=info]/alert:text-text-accent',
-            'group-data-[type=success]/alert:i-ri-checkbox-circle-fill group-data-[type=success]/alert:text-text-success',
-            'group-data-[type=warning]/alert:i-ri-alert-fill group-data-[type=warning]/alert:text-text-warning-secondary',
-            'group-data-[type=error]/alert:i-ri-error-warning-fill group-data-[type=error]/alert:text-text-destructive',
+            'group-data-[type=info]/alert:i-dify-ui-ri-information-2-fill group-data-[type=info]/alert:text-text-accent',
+            'group-data-[type=success]/alert:i-dify-ui-ri-checkbox-circle-fill group-data-[type=success]/alert:text-text-success',
+            'group-data-[type=warning]/alert:i-dify-ui-ri-alert-fill group-data-[type=warning]/alert:text-text-warning-secondary',
+            'group-data-[type=error]/alert:i-dify-ui-ri-error-warning-fill group-data-[type=error]/alert:text-text-destructive',
           )}
         />
       </div>
@@ -119,7 +119,7 @@ function AlertClose({ className, 'aria-label': ariaLabel, ...props }: AlertClose
       className={cn('absolute inset-e-0 top-0', className)}
       {...props}
     >
-      <span aria-hidden="true" className="i-ri-close-line size-4" />
+      <span aria-hidden="true" className="i-dify-ui-ri-close-line size-4" />
     </IconButton>
   )
 }

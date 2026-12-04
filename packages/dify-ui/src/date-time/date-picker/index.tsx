@@ -166,7 +166,7 @@ const DatePickerGroup = PickerGroup
  * Renders a `<span>` element.
  */
 function DatePickerIcon(props: DatePickerIconProps) {
-  return <PickerIcon {...props} glyph="i-ri-calendar-line" />
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
 }
 const DatePickerLabel = PickerLabel
 const DatePickerValue = PickerValue

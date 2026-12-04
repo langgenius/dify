@@ -21,6 +21,10 @@ Use namespace imports for `react-dom`, `react-dom/client`, and `react-dom/server
 
 Define named components with function declarations or function expressions. Arrow functions remain appropriate for event handlers and render props. Name function expressions when JavaScript cannot infer their name. Use `event` or `error` instead of `e`.
 
+## Icons
+
+Component icons use `i-dify-ui-<collection>-<name>` classes, such as `i-dify-ui-ri-close-line`, written as complete class strings. `vp run gen:icons` regenerates `src/styles/icons.css` from the classes in component source, and autofix runs it on pull requests. Icons in tests and demos stand in for application markup and keep the application's own classes.
+
 ## Subpaths and names
 
 Every public primitive needs a matching `package.json#exports` subpath. Import relatively between package components; consumers import only through public subpaths.

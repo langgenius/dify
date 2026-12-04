@@ -244,11 +244,11 @@ function ToastCard({ toast: toastItem }: { toast: ToastObject<ToastData> }) {
               className={cn(
                 // Each tone sets its own size: the icon utility carries a 1rem size that only a
                 // utility under the same variant overrides.
-                'group-data-[type=loading]/toast:i-ri-loader-2-line group-data-[type=loading]/toast:size-5 group-data-[type=loading]/toast:animate-spin group-data-[type=loading]/toast:text-text-accent motion-reduce:animate-none',
-                'group-data-[type=info]/toast:i-ri-information-2-fill group-data-[type=info]/toast:size-5 group-data-[type=info]/toast:text-text-accent',
-                'group-data-[type=success]/toast:i-ri-checkbox-circle-fill group-data-[type=success]/toast:size-5 group-data-[type=success]/toast:text-text-success',
-                'group-data-[type=warning]/toast:i-ri-alert-fill group-data-[type=warning]/toast:size-5 group-data-[type=warning]/toast:text-text-warning-secondary',
-                'group-data-[type=error]/toast:i-ri-error-warning-fill group-data-[type=error]/toast:size-5 group-data-[type=error]/toast:text-text-destructive',
+                'group-data-[type=loading]/toast:i-dify-ui-ri-loader-2-line group-data-[type=loading]/toast:size-5 group-data-[type=loading]/toast:animate-spin group-data-[type=loading]/toast:text-text-accent motion-reduce:animate-none',
+                'group-data-[type=info]/toast:i-dify-ui-ri-information-2-fill group-data-[type=info]/toast:size-5 group-data-[type=info]/toast:text-text-accent',
+                'group-data-[type=success]/toast:i-dify-ui-ri-checkbox-circle-fill group-data-[type=success]/toast:size-5 group-data-[type=success]/toast:text-text-success',
+                'group-data-[type=warning]/toast:i-dify-ui-ri-alert-fill group-data-[type=warning]/toast:size-5 group-data-[type=warning]/toast:text-text-warning-secondary',
+                'group-data-[type=error]/toast:i-dify-ui-ri-error-warning-fill group-data-[type=error]/toast:size-5 group-data-[type=error]/toast:text-text-destructive',
               )}
             />
           </div>
@@ -265,7 +265,10 @@ function ToastCard({ toast: toastItem }: { toast: ToastObject<ToastData> }) {
                 'focus-visible:bg-state-base-hover',
               )}
             >
-              <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
+              <span
+                aria-hidden="true"
+                className="i-dify-ui-ri-close-line size-4 text-text-tertiary"
+              />
             </BaseToast.Close>
           </div>
         </BaseToast.Content>

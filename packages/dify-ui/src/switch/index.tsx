@@ -117,7 +117,7 @@ function Switch({
       <BaseSwitch.Thumb className={switchThumbVariants({ size })} />
       {loading && (size === 'md' || size === 'lg') ? (
         <span className={switchSpinnerVariants({ size })} aria-hidden="true">
-          <i className="i-ri-loader-2-line size-full animate-spin text-text-tertiary motion-reduce:animate-none" />
+          <i className="i-dify-ui-ri-loader-2-line size-full animate-spin text-text-tertiary motion-reduce:animate-none" />
         </span>
       ) : null}
     </BaseSwitch.Root>

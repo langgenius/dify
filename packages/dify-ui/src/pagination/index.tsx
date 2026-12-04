@@ -361,7 +361,7 @@ function PaginationPrevious({
     >
       {children ?? (
         <span
-          className="i-ri-arrow-left-line size-4 [&:dir(rtl)]:-scale-x-100"
+          className="i-dify-ui-ri-arrow-left-line size-4 [&:dir(rtl)]:-scale-x-100"
           aria-hidden="true"
         />
       )}
@@ -396,7 +396,7 @@ function PaginationNext({
     >
       {children ?? (
         <span
-          className="i-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
+          className="i-dify-ui-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
           aria-hidden="true"
         />
       )}

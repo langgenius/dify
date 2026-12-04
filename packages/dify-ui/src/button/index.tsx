@@ -189,7 +189,7 @@ function Button({
       {children}
       {loading && (
         <i
-          className="i-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
+          className="i-dify-ui-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
           aria-hidden="true"
         />
       )}

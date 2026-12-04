@@ -524,7 +524,7 @@ function PickerTrigger({
   ref,
   id,
   children,
-  glyph = 'i-ri-calendar-line',
+  glyph = 'i-dify-ui-ri-calendar-line',
   className,
   disabled,
   onFocus,
@@ -718,7 +718,7 @@ function PickerClear({
         className="flex rounded-sm outline-offset-0 outline-state-accent-solid in-focus-visible:outline-2 in-focus-visible:outline-solid"
         aria-hidden="true"
       >
-        <span className="i-ri-close-circle-fill size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none" />
+        <span className="i-dify-ui-ri-close-circle-fill size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none" />
       </span>
     </BaseButton>
   )
