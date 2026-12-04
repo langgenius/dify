@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "Bắt đầu với canvas trống khi bạn biết mình muốn xây dựng gì.",
   "firstEmpty.builder.importDescription": "Nhập tệp .yml được xuất từ một ứng dụng Dify khác.",
   "firstEmpty.builder.templateDescription": "Chọn một ứng dụng có sẵn và chỉnh sửa.",
-  "firstEmpty.builder.title": "Chưa có ứng dụng",
+  "firstEmpty.builder.title": "Xây dựng ứng dụng đầu tiên của bạn",
   "firstEmpty.chatflowDescription": "Trò chuyện qua lại",
   "firstEmpty.importDescription": "Nhập gói ứng dụng hoặc tệp DSL để khôi phục ứng dụng đã chia sẻ hoặc sao lưu.",
   "firstEmpty.importTitle": "Nhập tệp DSL",
