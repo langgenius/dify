@@ -18,6 +18,7 @@ vi.unmock('react-i18next')
 
 const variableId = 'd24c8ea4-d9e1-4e47-856e-5d1eaad7a482'
 const refreshMessage = 'The variable type changed while you were editing. Refresh and try again.'
+const notification = page.getByRole('region', { name: 'Notifications' }).getByRole('dialog')
 const rejectEdit = () => {
   throw apiError({ status: 409, code: 'conflict', message: refreshMessage })
 }
@@ -100,13 +101,11 @@ it('shows rerun guidance once and keeps the edited Secret when reset is refused'
   await page.getByRole('button', { name: 'Reset to last run value' }).click()
 
   await expect
-    .element(
-      page.getByRole('dialog', {
-        name: 'This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.',
-      }),
+    .element(notification)
+    .toHaveAccessibleName(
+      'This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.',
     )
-    .toBeVisible()
-  expect(page.getByRole('button', { name: 'Close notification' }).elements()).toHaveLength(1)
+  await expect.element(notification).toBeVisible()
   await expect.element(page.getByRole('textbox')).toHaveValue('temporary-debug-value')
   await expect.element(page.getByText('Edited')).toBeVisible()
 })
@@ -116,8 +115,8 @@ it('shows the refresh message once and keeps the saved value when an edit confli
   const value = page.getByRole('textbox')
   await value.fill('stale-edit')
 
-  await expect.element(page.getByRole('dialog', { name: refreshMessage })).toBeVisible()
-  expect(page.getByRole('button', { name: 'Close notification' }).elements()).toHaveLength(1)
+  await expect.element(notification).toHaveAccessibleName(refreshMessage)
+  await expect.element(notification).toBeVisible()
   await expect.element(value).toHaveValue('temporary-debug-value')
   await expect.element(page.getByText('Edited')).not.toBeInTheDocument()
 })
