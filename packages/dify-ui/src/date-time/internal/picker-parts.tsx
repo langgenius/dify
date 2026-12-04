@@ -35,7 +35,6 @@ import { useTimeout } from '@base-ui/utils/useTimeout'
 import { visuallyHidden, visuallyHiddenInput } from '@base-ui/utils/visuallyHidden'
 import * as React from 'react'
 import { cn } from '../../cn'
-import { focusRingClassName } from '../../internal/focus'
 import { formLabelClassName } from '../../internal/form-control'
 import { resolveClassName } from '../../internal/resolve-class-name'
 import { mergeProps } from '../../merge-props'
@@ -620,7 +619,7 @@ function PickerIcon({ className, glyph, ...props }: PickerIconProps & { glyph: s
         glyph,
         'size-4 shrink-0 text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none',
         'group-data-popup-open/picker-trigger:text-text-secondary group-[:enabled:not([data-readonly]):hover]/picker-trigger:text-text-secondary',
-        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-focus-within/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible [@media(hover:none)]:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
+        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-focus-within/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible any-pointer-coarse:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
         className,
       )}
     />
@@ -672,7 +671,7 @@ type PickerClearProps = Omit<
   }
 /**
  * Clears the committed value. Shown in place of the trailing icon on hover or focus within its
- * Group, and always on devices without hover.
+ * Group, and always on devices with a touch pointer.
  * Renders a `<button>` element, or nothing while the field is empty or read-only.
  *
  * Requires a Group ancestor and `aria-label` or `aria-labelledby`.
@@ -714,19 +713,18 @@ function PickerClear({
       }}
       className={(state) =>
         cn(
-          focusRingClassName,
-          'absolute end-2 top-1/2 flex size-4 -translate-y-1/2 items-center justify-center rounded-sm text-text-quaternary hover:text-text-tertiary focus-visible:text-text-tertiary disabled:invisible',
-          // Extend the hit area to the field's height and trailing edge without covering the value.
-          'after:absolute after:-inset-y-2 after:-start-0.5 after:-end-2 pointer-coarse:after:-inset-y-3.5 pointer-coarse:after:-end-4',
-          'opacity-0 group-focus-within/picker:opacity-100 group-hover/picker:opacity-100 [@media(hover:none)]:opacity-100',
+          'absolute inset-y-0 end-0 flex items-center ps-0.5 pe-2 text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:text-text-tertiary disabled:invisible any-pointer-coarse:ps-2',
+          'opacity-0 group-focus-within/picker:opacity-100 group-hover/picker:opacity-100 any-pointer-coarse:opacity-100',
           resolveClassName(className, state),
         )
       }
     >
       <span
-        className="i-ri-close-circle-fill size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+        className="flex rounded-sm outline-offset-0 outline-state-accent-solid in-focus-visible:outline-2 in-focus-visible:outline-solid"
         aria-hidden="true"
-      />
+      >
+        <span className="i-ri-close-circle-fill size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none" />
+      </span>
     </BaseButton>
   )
 }

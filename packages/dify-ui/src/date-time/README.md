@@ -73,8 +73,9 @@ a time-zone suffix inside Value so they participate in the accessible name. End 
 Icon so Clear has its trailing place; other decorative icons stay `aria-hidden`.
 
 Clear is a sibling of Trigger inside Group, never inside the Trigger button. Group owns the field's
-width and hover scope; size the field on Group. Clear takes the trailing Icon's place while the
-pointer is over the field or focus is within it, and stays in place on devices without hover. It
+width and hover scope; set width on Group and height or padding on Trigger. Clear takes the trailing
+Icon's place while the pointer is over the field or focus is within it, and stays in place on
+devices with a touch pointer. It
 stays in the accessibility tree and Tab order whenever a value exists, and its hit area spans the
 field's height at the trailing edge. It needs `aria-label` or `aria-labelledby` naming the field,
 such as "Clear start date". A field without Clear needs no Group.

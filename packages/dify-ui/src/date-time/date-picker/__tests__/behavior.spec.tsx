@@ -501,12 +501,15 @@ describe('Clear in the field group', () => {
   it('clears from the full field height at the trailing edge, not from the value text', async () => {
     const { changed, trigger, clear } = await renderFilled()
     const field = trigger.getBoundingClientRect()
-    const icon = clear.getBoundingClientRect()
+    const icon = clear.querySelector('span')!.getBoundingClientRect()
+    const hit = clear.getBoundingClientRect()
+    expect(hit.height).toBe(field.height)
+    expect(hit.width).toBeGreaterThanOrEqual(24)
     expect(document.elementFromPoint(field.right - 1, field.top + 1)).toBe(clear)
     expect(document.elementFromPoint(icon.left - 1, field.bottom - 1)).toBe(clear)
     expect(document.elementFromPoint(icon.left - 4, icon.top + icon.height / 2)).not.toBe(clear)
 
-    await userEvent.click(clear, { position: { x: 4, y: -6 } })
+    await userEvent.click(clear, { position: { x: 2, y: 2 } })
     expect(changed).toHaveBeenCalledExactlyOnceWith(
       null,
       expect.objectContaining({ reason: 'clear-press' }),
