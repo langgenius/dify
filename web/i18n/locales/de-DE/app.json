@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "Beginne mit einer leeren Arbeitsfläche, wenn du weißt, was du bauen möchtest.",
   "firstEmpty.builder.importDescription": "Importiere eine aus einer anderen Dify-App exportierte .yml-Datei.",
   "firstEmpty.builder.templateDescription": "Wähle eine fertige App aus und passe sie an.",
-  "firstEmpty.builder.title": "Noch keine App",
+  "firstEmpty.builder.title": "Erstelle deine erste App",
   "firstEmpty.chatflowDescription": "Führt eine fortlaufende Unterhaltung",
   "firstEmpty.importDescription": "Importiere ein App-Paket oder eine DSL-Datei, um eine geteilte oder gesicherte App wiederherzustellen.",
   "firstEmpty.importTitle": "DSL-Datei importieren",

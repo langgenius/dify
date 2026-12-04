@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "وقتی می‌دانید چه می‌خواهید بسازید، با یک بوم خالی شروع کنید.",
   "firstEmpty.builder.importDescription": "یک فایل ‎.yml‎ خروجی‌گرفته‌شده از برنامهٔ دیگر Dify وارد کنید.",
   "firstEmpty.builder.templateDescription": "یک برنامهٔ آماده را انتخاب و ویرایش کنید.",
-  "firstEmpty.builder.title": "هنوز برنامه‌ای وجود ندارد",
+  "firstEmpty.builder.title": "اولین برنامه خود را بسازید",
   "firstEmpty.chatflowDescription": "گفت‌وگوی رفت‌وبرگشتی دارد",
   "firstEmpty.importDescription": "برای بازیابی برنامهٔ به‌اشتراک‌گذاشته‌شده یا پشتیبان‌گیری‌شده، بستهٔ برنامه یا فایل DSL را وارد کنید.",
   "firstEmpty.importTitle": "درون‌ریزی فایل DSL",
