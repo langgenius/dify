@@ -74,6 +74,10 @@ function Alert({ type, className, children, role, ...props }: AlertProps) {
   )
 }
 
+/**
+ * A short title that summarizes the alert.
+ * Renders a `<div>` element.
+ */
 function AlertTitle({ className, render, ...props }: AlertTitleProps) {
   return useRender({
     defaultTagName: 'div',
@@ -87,6 +91,10 @@ function AlertTitle({ className, render, ...props }: AlertTitleProps) {
   })
 }
 
+/**
+ * The supporting text of the alert.
+ * Renders a `<div>` element.
+ */
 function AlertDescription({ className, render, ...props }: AlertDescriptionProps) {
   return useRender({
     defaultTagName: 'div',
@@ -100,6 +108,10 @@ function AlertDescription({ className, render, ...props }: AlertDescriptionProps
   })
 }
 
+/**
+ * A wrapping row of actions below the alert title and description.
+ * Renders a `<div>` element.
+ */
 function AlertActions({ className, ...props }: AlertActionsProps) {
   return (
     <div className={cn('flex flex-wrap items-start gap-1 pt-1 pb-0.5', className)} {...props} />

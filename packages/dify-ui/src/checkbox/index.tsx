@@ -66,6 +66,10 @@ function Checkbox({ className, ...props }: CheckboxProps) {
 
 type CheckboxSkeletonProps = React.ComponentProps<'div'>
 
+/**
+ * A loading placeholder in the shape of a checkbox.
+ * Renders a `<div>` element.
+ */
 function CheckboxSkeleton({ className, ...props }: CheckboxSkeletonProps) {
   return <div className={cn(checkboxSkeletonClassName, className)} {...props} />
 }
