@@ -16,8 +16,6 @@ class SsrfSafeHttp(Protocol):
 
     def post(self, url: str, max_retries: int = ..., **kwargs: Any) -> httpx.Response: ...
 
-    def make_request(self, method: str, url: str, max_retries: int = ..., **kwargs: Any) -> httpx.Response: ...
-
 
 @contextmanager
 def provider_failures() -> Generator[None]:

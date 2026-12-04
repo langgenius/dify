@@ -3,7 +3,7 @@
 import json
 from collections.abc import Generator, Iterator
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urljoin
 
 import httpx
@@ -174,7 +174,7 @@ class WaterCrawlGateway:
     def _request(
         self,
         credential: ProviderCredential,
-        method: str,
+        method: Literal["GET", "POST"],
         endpoint: str,
         *,
         params: dict[str, Any] | None = None,
@@ -183,8 +183,8 @@ class WaterCrawlGateway:
     ) -> httpx.Response:
         # With no configured base URL this is a relative URL, which the HTTP layer rejects.
         url = urljoin(credential.base_url or "", endpoint)
-        return self._http.make_request(
-            method,
+        send = self._http.get if method == "GET" else self._http.post
+        return send(
             url,
             headers={
                 "X-API-Key": credential.api_key,

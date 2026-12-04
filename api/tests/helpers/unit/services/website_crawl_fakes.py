@@ -95,12 +95,12 @@ class MockTransportHttp:
         self._client = httpx.Client(transport=httpx.MockTransport(handler))
 
     def get(self, url: str, max_retries: int = 0, **kwargs: object) -> httpx.Response:
-        return self.make_request("GET", url, max_retries, **kwargs)
+        return self._request("GET", url, **kwargs)
 
     def post(self, url: str, max_retries: int = 0, **kwargs: object) -> httpx.Response:
-        return self.make_request("POST", url, max_retries, **kwargs)
+        return self._request("POST", url, **kwargs)
 
-    def make_request(self, method: str, url: str, max_retries: int = 0, **kwargs: object) -> httpx.Response:
+    def _request(self, method: str, url: str, **kwargs: object) -> httpx.Response:
         kwargs.pop("stream_response", None)
         return self._client.request(method, url, **kwargs)  # type: ignore[arg-type]
 

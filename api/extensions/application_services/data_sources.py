@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.datasource.datasource_manager import DatasourceManager
-from core.helper import ssrf_proxy as ssrf_safe_http
 from core.helper.http_client_pooling import get_pooled_http_client
 from core.helper.ssrf_proxy import ssrf_proxy
 from core.plugin.impl.datasource import PluginDatasourceManager
@@ -171,8 +170,8 @@ def build_website_crawl_services(
     # Pooled clients avoid a new connection per request. The bounded read/connect timeouts make a stalled
     # Jina endpoint fail fast instead of pinning a worker.
     gateways: Mapping[WebsiteCrawlProvider, WebsiteCrawlGateway] = {
-        WebsiteCrawlProvider.FIRECRAWL: FirecrawlGateway(http=ssrf_safe_http),
-        WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway(http=ssrf_safe_http),
+        WebsiteCrawlProvider.FIRECRAWL: FirecrawlGateway(http=ssrf_proxy),
+        WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway(http=ssrf_proxy),
         WebsiteCrawlProvider.JINA_READER: JinaReaderGateway(
             reader_client=get_pooled_http_client("website:jinareader", _build_jina_http_client),
             adaptive_crawl_client=get_pooled_http_client("website:adaptivecrawl", _build_jina_http_client),
