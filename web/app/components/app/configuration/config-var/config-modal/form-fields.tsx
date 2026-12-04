@@ -28,6 +28,7 @@ import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
+import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import FileUploadSetting from '@/app/components/workflow/nodes/_base/components/file-upload-setting'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -384,7 +385,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
             tabIndex={-1}
             aria-labelledby={`${fieldId}-json-schema`}
             {...getErrorProps('json_schema')}
-            className="rounded-[10px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-[10px] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <CodeEditor
               language={CodeLanguage.json}
@@ -430,14 +431,12 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
                   ns="appDebug"
                   components={{
                     docLink: (
-                      <a
+                      <TextLink
                         href={docLink('/use-dify/nodes/user-input#hide-and-pre-fill-input-fields')}
                         target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-text-accent hover:underline"
                       >
                         {tCommon(($) => $['operation.learnMore'], { ns: 'common' })}
-                      </a>
+                      </TextLink>
                     ),
                   }}
                 />

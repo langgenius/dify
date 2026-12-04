@@ -46,16 +46,57 @@ import { arePickerValuesEqual } from './use-picker-value'
 type PickerOpenChangeDetails = Omit<PopoverChangeEventDetails, 'preventUnmountOnClose'>
 
 type PickerFieldProps = Pick<PopoverProps, 'open' | 'defaultOpen'> & {
+  /**
+   * The text shown in the trigger when no value is selected.
+   */
   placeholder?: string
+  /**
+   * Whether the component should ignore user interaction.
+   * @default false
+   */
   disabled?: boolean
+  /**
+   * Whether the user should be unable to change the value.
+   * @default false
+   */
   readOnly?: boolean
+  /**
+   * Whether the user must choose a value before submitting a form.
+   * @default false
+   */
   required?: boolean
+  /**
+   * Visually hidden text that announces the field as required.
+   * @default 'Required'
+   */
   requiredLabel?: string
+  /**
+   * Whether to mark the value as invalid regardless of native validation.
+   * @default false
+   */
   invalid?: boolean
+  /**
+   * Identifies the field when a form is submitted.
+   */
   name?: string
+  /**
+   * Identifies the form that owns the hidden input.
+   * Useful when the picker is rendered outside the form.
+   */
   form?: string
+  /**
+   * The error message reported when `invalid` is set or a required value is missing.
+   * Falls back to `'Choose a valid value.'` and `'Choose a value.'` respectively; an unavailable
+   * value reports `labels.unavailable` instead.
+   */
   validationMessage?: string
+  /**
+   * Event handler called when the popup is opened or closed.
+   */
   onOpenChange?: (open: boolean, details: PickerOpenChangeDetails) => void
+  /**
+   * The picker parts.
+   */
   children: React.ReactNode
 }
 
@@ -609,7 +650,16 @@ function PickerClear({ onClick, onFocus, onBlur, disabled, ref, ...props }: Pick
   )
 }
 
-type PickerContentProps = Omit<PopoverContentProps, 'children' | 'initialFocus' | 'render'>
+type PickerContentProps = Omit<
+  PopoverContentProps,
+  'align' | 'children' | 'initialFocus' | 'render'
+> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: PopoverContentProps['align']
+}
 function PickerContent({
   children,
   closeLabel,

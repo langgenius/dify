@@ -21,7 +21,7 @@ const Header = () => {
       <div className="flex items-center gap-3">
         <Link
           href="/apps"
-          className="flex items-center rounded-sm hover:opacity-80 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+          className="flex items-center rounded-sm hover:opacity-80 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           aria-label={logoLabel}
         >
           {systemFeatures.branding.enabled && systemFeatures.branding.login_page_logo ? (

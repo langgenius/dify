@@ -303,7 +303,7 @@ const ComponentPicker = ({
                   <div className="mt-1 border-t border-divider-subtle p-1">
                     <button
                       type="button"
-                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         editor.update(() => {

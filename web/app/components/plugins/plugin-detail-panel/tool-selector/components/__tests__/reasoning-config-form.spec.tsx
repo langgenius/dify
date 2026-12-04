@@ -483,10 +483,9 @@ describe('ReasoningConfigForm', () => {
       />,
     )
 
-    expect(screen.getByRole('link', { name: 'tools.howToGet' })).toHaveAttribute(
-      'href',
-      'https://example.com/help',
-    )
+    expect(
+      screen.getByRole('link', { name: 'tools.howToGet common.operation.opensInNewTab' }),
+    ).toHaveAttribute('href', 'https://example.com/help')
     await user.click(screen.getByRole('button', { name: /workflow.common.setVar/ }))
     await user.click(await screen.findByText('field'))
 

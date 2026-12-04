@@ -1,9 +1,11 @@
 import type { RadioGroupProps, RadioProps } from '../index'
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Field, FieldItem, FieldLabel } from '../../field'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import { Radio, RadioControl, RadioGroup, RadioItem, RadioSkeleton } from '../index'
 
 type TestRadioGroupProps<Value = string> = RadioGroupProps<Value> & {
@@ -247,4 +249,74 @@ it('resolves Radio classes again when selection changes', async () => {
   await expect
     .element(screen.getByRole('radio', { name: 'Option A' }))
     .toHaveStyle({ opacity: '1' })
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across radio rows, option cards, disabled, read-only, and skeleton in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="grid w-96 gap-4">
+        <Field name="retrievalIndex">
+          <Fieldset
+            render={<RadioGroup defaultValue="vector" className="flex-col items-start gap-2" />}
+          >
+            <FieldsetLegend>Retrieval index</FieldsetLegend>
+            <FieldItem>
+              <FieldLabel className="flex items-center gap-2 system-sm-medium text-text-secondary">
+                <Radio value="vector" />
+                Vector storage
+              </FieldLabel>
+            </FieldItem>
+            <FieldItem>
+              <FieldLabel className="flex items-center gap-2 system-sm-medium text-text-secondary">
+                <Radio value="keyword" />
+                Keyword index
+              </FieldLabel>
+            </FieldItem>
+          </Fieldset>
+        </Field>
+        <Field name="promptMode">
+          <Fieldset
+            render={<RadioGroup defaultValue="default" className="flex-col items-stretch gap-2" />}
+          >
+            <FieldsetLegend>Prompt mode</FieldsetLegend>
+            <FieldItem>
+              <RadioItem
+                value="default"
+                nativeButton
+                render={<button type="button" />}
+                className="w-full rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="system-sm-semibold text-text-primary">Default prompt</div>
+                    <div className="mt-1 system-xs-regular text-text-secondary">
+                      Use the built-in prompt for consistent output.
+                    </div>
+                  </div>
+                  <RadioControl aria-hidden="true" />
+                </div>
+              </RadioItem>
+            </FieldItem>
+          </Fieldset>
+        </Field>
+        <Field name="disabledRadio">
+          <Fieldset
+            render={<RadioGroup defaultValue="a" disabled className="flex-col items-start gap-2" />}
+          >
+            <FieldsetLegend>Disabled options</FieldsetLegend>
+            <FieldItem>
+              <FieldLabel className="flex items-center gap-2 system-sm-medium text-text-secondary">
+                <Radio value="a" />
+                Disabled checked
+              </FieldLabel>
+            </FieldItem>
+          </Fieldset>
+        </Field>
+        <div className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <RadioSkeleton aria-hidden="true" />
+          Skeleton
+        </div>
+      </div>
+    ))
+  })
 })

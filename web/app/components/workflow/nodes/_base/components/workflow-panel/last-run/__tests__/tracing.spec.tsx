@@ -57,10 +57,11 @@ describe('LastRun external tracing', () => {
         extras: {},
       })
 
-      expect(await screen.findByRole('link', { name: 'app.tracing.run.viewSpan' })).toHaveAttribute(
-        'href',
-        'https://cloud.langfuse.com/trace/frozen?observation=agent',
-      )
+      expect(
+        await screen.findByRole('link', {
+          name: 'app.tracing.run.viewSpan common.operation.opensInNewTab',
+        }),
+      ).toHaveAttribute('href', 'https://cloud.langfuse.com/trace/frozen?observation=agent')
       expect(urls.map((url) => url.pathname)).toEqual([
         expect.stringMatching(/\/apps\/app-1\/workflows\/draft\/nodes\/node-1\/last-run$/),
         expect.stringMatching(/\/apps\/app-1\/trace-runs\/node\/execution-1$/),

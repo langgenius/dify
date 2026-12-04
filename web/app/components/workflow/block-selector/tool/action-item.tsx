@@ -75,7 +75,7 @@ const ToolItem: FC<Props> = ({
       size="medium"
       aria-describedby={previewDescription ? previewDescriptionId : undefined}
       disabled={disabled}
-      className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:ring-inset disabled:cursor-default"
+      className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2 disabled:cursor-default"
       onClick={() => {
         if (disabled) return
         const params: Record<string, string> = {}

@@ -119,7 +119,7 @@ const OptionCard = memo(
             'relative flex w-full rounded-t-xl p-2 text-start',
             // React Flow otherwise consumes Space before the native button can activate.
             enableSelect &&
-              'nokey cursor-pointer focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed',
+              'nokey cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed',
             className && (typeof className === 'function' ? className(isActive) : className),
           )}
         >

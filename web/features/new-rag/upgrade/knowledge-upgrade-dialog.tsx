@@ -18,6 +18,7 @@ import { isDefinedError } from '@orpc/client'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { ModelCostNotice } from '@/features/new-rag/components/model-cost-notice'
 import { CreationModelField } from '@/features/new-rag/create/model-settings'
@@ -170,14 +171,13 @@ export function KnowledgeUpgradeDialog({
                 />
               </li>
             </ul>
-            <a
+            <TextLink
               href={docLink('/use-dify/knowledge-base/upgrade-from-classic')}
               target="_blank"
-              rel="noreferrer"
-              className="mt-3 inline-block text-text-accent underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+              className="mt-3 inline-block"
             >
               {t(($) => $.learnMore, { ns: 'knowledgeSpace' })}
-            </a>
+            </TextLink>
             {(discoveryQuery.isError || startMutation.isError) && (
               <p role="alert" className="mt-3 system-sm-regular text-text-destructive">
                 {modelsRejected

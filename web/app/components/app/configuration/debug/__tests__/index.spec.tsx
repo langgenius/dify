@@ -322,24 +322,32 @@ it('hides refresh and disables sending without test permission', () => {
   expect(screen.queryByRole('button', { name: 'common.operation.refresh' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'common.operation.send' })).toBeDisabled()
 })
-it.each([false, true])(
-  'retains or resets the conversation after formatting changes (confirm=%s)',
-  async (confirm) => {
-    const { user } = setup()
-    await sendChat(user)
-    await deliver()
-    await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
-    expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
-    if (confirm)
-      await user.click(screen.getAllByRole('button', { name: 'common.operation.refresh' })[1]!)
-    else await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
-    expect(screen.queryByText('appDebug.formattingChangedTitle')).not.toBeInTheDocument()
-    if (confirm) expect(screen.queryByText('Generated answer')).not.toBeInTheDocument()
-    else expect(screen.getByText('Generated answer')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
-    expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
-  },
-)
+async function openFormattingChangeConfirmation() {
+  const { user } = setup()
+  await sendChat(user)
+  await deliver()
+  await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
+  expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
+  return { user }
+}
+
+it('retains the conversation when formatting change reset is cancelled', async () => {
+  const { user } = await openFormattingChangeConfirmation()
+  await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+  expect(screen.queryByText('appDebug.formattingChangedTitle')).not.toBeInTheDocument()
+  expect(screen.getByText('Generated answer')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
+  expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
+})
+
+it('resets the conversation when formatting change reset is confirmed', async () => {
+  const { user } = await openFormattingChangeConfirmation()
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.refresh' })[1]!)
+  expect(screen.queryByText('appDebug.formattingChangedTitle')).not.toBeInTheDocument()
+  expect(screen.queryByText('Generated answer')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
+  expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
+})
 it.each([
   [{ context: false, history: false, query: true }, 'historyNoBeEmpty'],
   [{ context: false, history: true, query: false }, 'queryNoBeEmpty'],
@@ -630,24 +638,23 @@ it('switches to the selected comparison model and its parameters', async () => {
   await sendChat(user)
   expect(api.stream).toHaveBeenCalledTimes(1)
 })
-it.each([true, false])(
-  'offers image upload only when a comparison model supports vision (%s)',
-  (vision) => {
-    setup({
-      multiple: true,
-      context: { mode: 'completion', modelConfig: variableModel() },
-      models: vision
-        ? comparisonModels
-        : comparisonModels.map((model) => ({ ...model, model: 'gpt-3.5-turbo' })),
-    })
-    if (vision)
-      expect(screen.getByLabelText('common.imageUploader.uploadFromComputer')).toBeEnabled()
-    else
-      expect(
-        screen.queryByLabelText('common.imageUploader.uploadFromComputer'),
-      ).not.toBeInTheDocument()
-  },
-)
+it('offers image upload when a comparison model supports vision', () => {
+  setup({
+    multiple: true,
+    context: { mode: 'completion', modelConfig: variableModel() },
+    models: comparisonModels,
+  })
+  expect(screen.getByLabelText('common.imageUploader.uploadFromComputer')).toBeEnabled()
+})
+
+it('hides image upload when no comparison model supports vision', () => {
+  setup({
+    multiple: true,
+    context: { mode: 'completion', modelConfig: variableModel() },
+    models: comparisonModels.map((model) => ({ ...model, model: 'gpt-3.5-turbo' })),
+  })
+  expect(screen.queryByLabelText('common.imageUploader.uploadFromComputer')).not.toBeInTheDocument()
+})
 it('keeps completion logs within their mounted debug session and clears them on remount', async () => {
   const first = setup({ context: { mode: 'completion' } })
   const second = setup({ context: { mode: 'completion' } })

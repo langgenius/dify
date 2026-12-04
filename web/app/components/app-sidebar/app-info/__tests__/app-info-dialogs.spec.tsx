@@ -359,36 +359,44 @@ it.each(['duplicate', 'delete'] as const)(
       ),
     )
     // The quota and the app lists refresh; a copy's mounted quota refetches.
-    if (operation === 'duplicate')
-      await waitFor(() => expect(refetchFeatures).toHaveBeenCalledOnce())
     await waitFor(() => {
+      expect(refetchFeatures).toHaveBeenCalledTimes(operation === 'duplicate' ? 1 : 0)
       for (const queryKey of [...appListKeys(), consoleQuery.features.get.queryKey()])
         expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
     })
   },
 )
 
-it.each([0, 12, null])(
-  'submits the number field as a numeric value and omits an empty value: %s',
-  async (limit) => {
-    const user = userEvent.setup()
-    service.request.mockResolvedValueOnce(Response.json(app))
-    render(<OperationsEntry operation="edit" />)
-    await openOperation()
-    const input = await screen.findByRole('textbox', { name: 'app.maxActiveRequests' })
-    await user.clear(input)
-    if (limit !== null) await user.type(input, String(limit))
-    await user.click(screen.getByRole('button', { name: /common.operation.save/ }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(service.request).toHaveBeenCalledOnce()
-    const request = service.request.mock.calls[0]?.[2]?.request
-    expect(request).toBeInstanceOf(Request)
-    expect(request.method).toBe('PUT')
-    const payload = await request.json()
-    if (limit === null) expect(payload).not.toHaveProperty('max_active_requests')
-    else expect(payload.max_active_requests).toBe(limit)
-  },
-)
+async function submitEditMaxActiveRequests(limit: number | null) {
+  const user = userEvent.setup()
+  service.request.mockResolvedValueOnce(Response.json(app))
+  render(<OperationsEntry operation="edit" />)
+  await openOperation()
+  const input = await screen.findByRole('textbox', { name: 'app.maxActiveRequests' })
+  await user.clear(input)
+  if (limit !== null) await user.type(input, String(limit))
+  await user.click(screen.getByRole('button', { name: /common.operation.save/ }))
+  await waitFor(() => {
+    if (service.request.mock.calls.length !== 1) throw new Error('Expected save request')
+  })
+  const request = service.request.mock.calls[0]?.[2]?.request
+  expect(request?.method).toBe('PUT')
+  return request
+}
+
+it.each([0, 12])('submits the number field as a numeric value: %s', async (limit) => {
+  const request = await submitEditMaxActiveRequests(limit)
+  expect(request).toBeInstanceOf(Request)
+  const payload = await request.json()
+  expect(payload.max_active_requests).toBe(limit)
+})
+
+it('omits max_active_requests when the number field is empty', async () => {
+  const request = await submitEditMaxActiveRequests(null)
+  expect(request).toBeInstanceOf(Request)
+  const payload = await request.json()
+  expect(payload).not.toHaveProperty('max_active_requests')
+})
 
 it('keeps the shared edit cache policy when closing after a successful save', async () => {
   const user = userEvent.setup()

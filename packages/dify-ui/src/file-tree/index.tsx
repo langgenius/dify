@@ -37,6 +37,15 @@ function fileTreeRowClassName({ className }: { className?: string }) {
 
 type FileTreeProps = useRender.ComponentProps<'section'>
 
+/**
+ * A composable hierarchical file list built with Base UI Collapsible.
+ * Renders a `<section>` element.
+ *
+ * Folders are disclosure buttons and files are preview buttons; feature code owns data loading,
+ * routing, and item actions.
+ *
+ * Upstream: [Base UI Collapsible](https://base-ui.com/react/components/collapsible)
+ */
 function FileTree({ render, className, children, ...props }: FileTreeProps) {
   const defaultProps: useRender.ElementProps<'section'> = {
     className: cn('flex min-w-0 flex-col gap-px p-1', className),
@@ -77,6 +86,10 @@ function FileTreeFolder({ render = <li />, className, ...props }: FileTreeFolder
 }
 
 type FileTreeFolderTriggerProps = BaseCollapsible.Trigger.Props & {
+  /**
+   * The nesting depth of the row, starting at 1, which sets its indentation guides.
+   * Inferred from the surrounding folders when omitted.
+   */
   level?: number
 }
 
@@ -126,7 +139,15 @@ function FileTreeFolderPanel({
 }
 
 type FileTreeFileProps = Omit<useRender.ComponentProps<'button', FileTreeFileState>, 'type'> & {
+  /**
+   * The nesting depth of the row, starting at 1, which sets its indentation guides.
+   * Inferred from the surrounding folders when omitted.
+   */
   level?: number
+  /**
+   * Whether the file is the currently selected one, marked with `aria-current`.
+   * @default false
+   */
   selected?: boolean
 }
 
@@ -216,7 +237,15 @@ const fileTreeIconClassNames: Record<Exclude<FileTreeIconType, 'folder'>, string
 }
 
 type FileTreeIconProps = Omit<useRender.ComponentProps<'span'>, 'children'> & {
+  /**
+   * The kind of file the icon represents. `'folder'` switches between closed and open icons with
+   * the surrounding folder.
+   * @default 'file'
+   */
   type?: FileTreeIconType
+  /**
+   * A custom icon that replaces the one chosen by `type`.
+   */
   children?: React.ReactNode
 }
 

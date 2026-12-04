@@ -1,7 +1,7 @@
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
@@ -116,6 +116,43 @@ beforeEach(() => {
   detail.asset.name = 'Live Reviewer'
 })
 
+it('explains why app creation is disabled on hover and keyboard focus', async () => {
+  detail.asset.enabled = false
+  const { unmountSession } = await setup()
+
+  const createApp = page.getByRole('button', { name: 'Create app', exact: true })
+  const tooltip = page.getByRole('tooltip')
+  const reason = 'This agent is disabled. Enable it to create an app.'
+  await createApp.hover()
+  await expect.element(tooltip).toHaveTextContent(reason)
+  await expect.element(createApp).toHaveAttribute('aria-disabled', 'true')
+
+  await page.getByRole('heading', { name: 'Live Reviewer', exact: true }).hover()
+  await expect.element(tooltip).not.toBeInTheDocument()
+  page.getByRole('button', { name: 'Test agent', exact: true }).element().focus()
+  await userEvent.tab()
+  await expect.element(createApp).toHaveFocus()
+  await expect.element(createApp).toHaveAccessibleDescription(reason)
+  await expect.element(tooltip).toBeVisible()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument()
+  await unmountSession()
+})
+
+it('offers workflow and chatflow creation when the agent is enabled', async () => {
+  const { unmountSession } = await setup()
+  await page.getByRole('button', { name: 'Create app', exact: true }).click()
+
+  const menu = page.getByRole('menu')
+  await expect
+    .element(menu.getByRole('menuitem', { name: app['types.workflow'], exact: true }))
+    .toHaveAttribute('href', '/apps?create=blank&mode=workflow')
+  await expect
+    .element(menu.getByRole('menuitem', { name: app['types.advanced'], exact: true }))
+    .toHaveAttribute('href', '/apps?create=blank&mode=advanced-chat')
+  await unmountSession()
+})
+
 it('switches from the overview loading indicator to the app references loading state', async () => {
   const detailResponse = createDeferred<ReturnType<typeof createExternalAgentDetail>>()
   const referencesResponse = createDeferred<ReturnType<typeof createExternalAgentReferences>>()
@@ -151,7 +188,7 @@ it('renders saved asset and service declarations and waits for the server before
     .element(page.getByRole('link', { name: /Approvals/ }))
     .toHaveAttribute('href', '/app/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/overview')
   await expect
-    .element(page.getByRole('link', { name: 'View documentation', exact: true }))
+    .element(page.getByRole('link', { name: /^View documentation\b/ }))
     .toHaveAttribute('href', 'https://agents.example.test/docs')
   const example = page.getByText(
     'Review this contract and identify clauses that may expose us to risk.',

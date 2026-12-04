@@ -160,7 +160,7 @@ export function AppMetadataForm({
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
         <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-          <FieldsetLegend className="col-span-2 mb-0">
+          <FieldsetLegend className="col-span-2 py-1">
             {t(($) => $['newApp.captionName'], { ns: 'app' })}
           </FieldsetLegend>
           <IconPicker value={icon} onValueChange={setSelectedIcon}>

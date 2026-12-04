@@ -282,8 +282,8 @@ const rule: TSESLint.RuleModule<string, [Options?]> = {
       preferTailwindIconImport:
         'Icon "{{importedName}}" from "{{source}}" can be replaced with Tailwind CSS class "{{iconClass}}"',
     },
+    defaultOptions: [],
   },
-  defaultOptions: [],
   create(context) {
     const [options = {}] = context.options
     const resolvedConfigs = normalizeLibraryConfigs(options.libraries ?? [])

@@ -150,7 +150,7 @@ function WorkflowAccessRow({ reference }: { reference: AgentReferencingWorkflowR
           href={getWorkflowReferenceHref(reference)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 rounded-sm text-text-secondary hover:text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="inline-flex items-center gap-0.5 rounded-sm text-text-secondary hover:text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           {t(($) => $['agentDetail.access.workflow.openInStudio'])}
           <span className="sr-only">{reference.app_name}</span>

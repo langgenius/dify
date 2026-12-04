@@ -36,6 +36,7 @@ import {
 import useTimestamp from '@/hooks/use-timestamp'
 import { useParams, usePathname } from '@/next/navigation'
 import { streamEvents } from '@/service/event-stream'
+import { isServerReportedStreamError } from '@/service/stream-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { TransferMethod } from '@/types/app'
@@ -954,6 +955,8 @@ export const useChat = (
           })
         },
         onNodeStarted: ({ data: nodeStartedData }) => {
+          if (nodeStartedData.iteration_id || nodeStartedData.loop_id) return
+
           updateChatTreeNode(messageId, (responseItem) => {
             if (!responseItem.workflowProcess) return
             if (!responseItem.workflowProcess.tracing) responseItem.workflowProcess.tracing = []
@@ -968,8 +971,6 @@ export const useChat = (
                 status: NodeRunningStatus.Running,
               }
             } else {
-              if (nodeStartedData.iteration_id) return
-
               responseItem.workflowProcess.tracing.push({
                 ...nodeStartedData,
                 status: WorkflowRunningStatus.Running,
@@ -978,10 +979,10 @@ export const useChat = (
           })
         },
         onNodeFinished: ({ data: nodeFinishedData }) => {
+          if (nodeFinishedData.iteration_id || nodeFinishedData.loop_id) return
+
           updateChatTreeNode(messageId, (responseItem) => {
             if (!responseItem.workflowProcess?.tracing) return
-
-            if (nodeFinishedData.iteration_id) return
 
             const currentIndex = responseItem.workflowProcess.tracing.findIndex((item) => {
               if (!item.execution_metadata?.parallel_id) return item.id === nodeFinishedData.id
@@ -1598,7 +1599,7 @@ export const useChat = (
         onMessageReplace: (messageReplace) => {
           responseItem.content = messageReplace.answer
         },
-        onError(message, _code, identity) {
+        onError(message, code, identity) {
           if (requestGeneration !== workflowRequestGenerationRef.current) return
 
           if (identity?.conversationId) conversationIdRef.current = identity.conversationId
@@ -1609,10 +1610,12 @@ export const useChat = (
           }
           if (options.isNewAgent && hasStopRespondedRef.current) return
           // A stopped answer is not a failure. Agent errors can carry provider details, so Agent
-          // answers keep the generic reason; other chats repeat the reason the toast already shows.
+          // answers keep the generic reason; other chats repeat the reason the server gave. A
+          // browser failure (a dropped connection, a thrown exception) keeps the generic reason too.
           if (!hasStopRespondedRef.current) {
             responseItem.isError = true
-            if (message && !options.isNewAgent) responseItem.errorMessage = message
+            if (message && !options.isNewAgent && isServerReportedStreamError(code))
+              responseItem.errorMessage = message
           }
           handleResponding(false)
           settleSend(true)
@@ -1713,6 +1716,7 @@ export const useChat = (
           })
         },
         onNodeStarted: ({ data: nodeStartedData }) => {
+          if (nodeStartedData.iteration_id || nodeStartedData.loop_id) return
           if (!responseItem.workflowProcess) return
           if (!responseItem.workflowProcess.tracing) responseItem.workflowProcess.tracing = []
 
@@ -1725,10 +1729,6 @@ export const useChat = (
               status: NodeRunningStatus.Running,
             }
           } else {
-            if (nodeStartedData.iteration_id) return
-
-            if (data.loop_id) return
-
             responseItem.workflowProcess.tracing.push({
               ...nodeStartedData,
               status: WorkflowRunningStatus.Running,
@@ -1742,11 +1742,11 @@ export const useChat = (
           })
         },
         onNodeFinished: ({ data: nodeFinishedData }) => {
-          if (nodeFinishedData.iteration_id) return
+          if (nodeFinishedData.iteration_id || nodeFinishedData.loop_id) return
+          const tracing = responseItem.workflowProcess?.tracing
+          if (!tracing) return
 
-          if (data.loop_id) return
-
-          const currentIndex = responseItem.workflowProcess!.tracing.findIndex((item) => {
+          const currentIndex = tracing.findIndex((item) => {
             if (!item.execution_metadata?.parallel_id) return item.id === nodeFinishedData.id
 
             return (
@@ -1755,7 +1755,8 @@ export const useChat = (
                 nodeFinishedData.execution_metadata?.parallel_id
             )
           })
-          responseItem.workflowProcess!.tracing[currentIndex] = nodeFinishedData
+          if (currentIndex < 0) return
+          tracing[currentIndex] = nodeFinishedData
 
           updateCurrentQAOnTree({
             placeholderQuestionId,
@@ -1826,16 +1827,15 @@ export const useChat = (
           const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.node_id === humanInputRequiredData.node_id,
           )
-          if (currentTracingIndex > -1) {
+          if (currentTracingIndex > -1)
             responseItem.workflowProcess!.tracing[currentTracingIndex]!.status =
               NodeRunningStatus.Paused
-            updateCurrentQAOnTree({
-              placeholderQuestionId,
-              questionItem,
-              responseItem,
-              parentId: data.parent_message_id,
-            })
-          }
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: data.parent_message_id,
+          })
         },
         onHumanInputFormFilled: ({ data: humanInputFilledFormData }) => {
           workflowPauseConfirmedRef.current = false
@@ -2029,7 +2029,7 @@ export const useChat = (
   )
 
   useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- The existing clearChatList command resets the imperative chat session and acknowledges it to its owner.
+    // oxlint-disable-next-line react/set-state-in-effect -- The existing clearChatList command resets the imperative chat session and acknowledges it to its owner.
     if (clearChatList) handleRestart(() => clearChatListCallback?.(false))
   }, [clearChatList, clearChatListCallback, handleRestart])
 
