@@ -49,7 +49,7 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 - [x] 2.15 Regenerate API contracts and the Markdown reference: `pnpm -C packages/contracts gen-api-contract` and the Markdown refresh in `api/README.md`. Verify: the diff is limited to the two 400 → 422 entries; `errors.gen.ts` unchanged. The Markdown reference was regenerated; `types.gen.ts` was edited by hand to the same two entries because the authoring environment lacks the Node version the generator needs, so CI's contract check is the confirmation.
 - [x] 2.16 Run `make lint`, `make type-check`, and the targeted suites for every path above. Verify: all pass; record the commands and results in the PR description.
-- [ ] 2.17 Run `openspec validate refactor-website-crawl-slice --strict` in CI or locally (the CLI could not be installed in the authoring environment). Verify: validation passes.
+- [x] 2.17 Run `openspec validate refactor-website-crawl-slice --strict` in CI or locally (the CLI could not be installed in the authoring environment). Verify: validation passes.
 - [ ] 2.18 Open one PR against `main` with the project attribution lines, linking langgenius/dify#39993 and ENG-1611.
 
 ## Scenario-to-test map
