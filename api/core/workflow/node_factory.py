@@ -83,7 +83,7 @@ from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
 from services.file_service import UploadFileCreator
 from services.human_input_v2.composition import WorkflowHumanInputRuntime
-from services.knowledge.indexing.locks import PIPELINE_INDEX_LEASE, KnowledgeIndexingLease
+from services.knowledge.indexing.locks import pipeline_lease_from_context
 from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter import (
     KnowledgeFSAutomaticMetadataFilterExtractor,
 )
@@ -659,7 +659,7 @@ class DifyNodeFactory(NodeFactory):
             KNOWLEDGE_INDEX_NODE_TYPE: lambda: {
                 "index_processor": build_pipeline_index_processor(
                     files=self._knowledge_index_files,
-                    lease=cast(KnowledgeIndexingLease | None, self.init_params.run_context.get(PIPELINE_INDEX_LEASE)),
+                    lease=pipeline_lease_from_context(self.init_params.run_context),
                 ),
             },
             BuiltinNodeTypes.QUESTION_CLASSIFIER: lambda: self._build_llm_compatible_node_init_kwargs(

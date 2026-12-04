@@ -5,9 +5,11 @@ import pytest
 from services.knowledge.indexing.adapters import redis_lock as redis_lock_module
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock, RedisLockHandle, RedisScript
 from services.knowledge.indexing.locks import (
+    PIPELINE_INDEX_LEASE,
     KnowledgeIndexingLease,
     KnowledgeIndexingLeaseLostError,
     KnowledgeIndexingLockBusyError,
+    pipeline_lease_from_context,
 )
 
 
@@ -159,6 +161,14 @@ def _locks(redis: ScriptedRedis) -> RedisKnowledgeIndexingLock:
         token_factory=TokenSequence(),
         heartbeat_interval=60,
     )
+
+
+def test_run_context_carries_the_owned_lease_and_rejects_a_token_without_ownership() -> None:
+    with _locks(ScriptedRedis()).hold("dataset-1", timeout=60) as lease:
+        assert pipeline_lease_from_context({}) is None
+        assert pipeline_lease_from_context({PIPELINE_INDEX_LEASE: lease}) is lease
+        with pytest.raises(TypeError, match="Invalid pipeline indexing lease"):
+            pipeline_lease_from_context({PIPELINE_INDEX_LEASE: lease.token})
 
 
 def test_expired_owner_cannot_release_replacement_lock() -> None:

@@ -4,7 +4,7 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Never, Self, cast
+from typing import Never, Self
 from unittest import mock
 from unittest.mock import create_autospec
 
@@ -549,7 +549,9 @@ class TestRagPipelineServiceCases:
 
         user = _make_account(account_id="account-id", tenant_id=dataset.tenant_id)
         rag_pipeline_service.service.retry_error_document(dataset, document, user, generator=pipeline_generator)
-        call = cast(mock.Mock, pipeline_generator.generate).call_args.kwargs
+        generate = pipeline_generator.generate
+        assert isinstance(generate, mock.Mock)
+        call = generate.call_args.kwargs
         assert call["credential_actor_id"] == user.id
         assert call["args"]["datasource_info_list"] == [{"credential_id": "notion-private"}]
 

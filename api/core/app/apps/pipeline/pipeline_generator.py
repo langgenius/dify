@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping
-from typing import TYPE_CHECKING, Any, Literal, Protocol, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 from flask import Flask, current_app
 from pydantic import ValidationError
@@ -956,15 +956,14 @@ class PipelineGenerator(BaseAppGenerator):
             if datasource_type == DatasourceProviderType.ONLINE_DRIVE and item.get("type") == "folder":
                 from core.datasource.datasource_manager import DatasourceManager
 
-                runtime = cast(
-                    OnlineDriveDatasourcePlugin,
-                    DatasourceManager.get_datasource_runtime(
-                        provider_id=f"{plugin_id}/{provider}",
-                        datasource_name=node["datasource_name"],
-                        tenant_id=pipeline.tenant_id,
-                        datasource_type=datasource_type,
-                    ),
+                runtime = DatasourceManager.get_datasource_runtime(
+                    provider_id=f"{plugin_id}/{provider}",
+                    datasource_name=node["datasource_name"],
+                    tenant_id=pipeline.tenant_id,
+                    datasource_type=datasource_type,
                 )
+                if not isinstance(runtime, OnlineDriveDatasourcePlugin):
+                    raise ValueError("Expected an online drive datasource")
                 runtime.runtime.credentials = (
                     self._credentials.resolve(
                         workspace_id=pipeline.tenant_id,

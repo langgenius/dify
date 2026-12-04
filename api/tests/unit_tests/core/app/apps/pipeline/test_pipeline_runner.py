@@ -27,6 +27,7 @@ from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.queue_entities import AppQueueEvent, QueueWorkflowFailedEvent
+from core.workflow.node_runtime import resolve_dify_run_context
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.engine_events import EngineEvent, GraphRunFailedEvent
@@ -481,8 +482,8 @@ def test_run_normal_path_builds_graph(
 
 @pytest.mark.parametrize("interactive", [True, False])
 def test_published_worker_uses_server_recorded_credential_identity(
-    interactive, sqlite_session, sqlite_engine, monkeypatch
-):
+    interactive: bool, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
     queued = _build_app_generate_entity()
     queued.user_from = UserFrom.ACCOUNT
     queued.invoke_from = InvokeFrom.PUBLISHED_PIPELINE
@@ -491,13 +492,6 @@ def test_published_worker_uses_server_recorded_credential_identity(
     entity = RagPipelineGenerateEntity.model_validate_json(queued.model_dump_json())
     _, _, workflow = _persist_scope(sqlite_session, workflow=_start_workflow(), documents=(_document(),))
     runner = _build_runner(entity, sqlite_engine, workflow)
-    observed = []
-    initialize = runner._init_rag_pipeline_graph
-
-    def record(**kwargs):
-        observed.append(kwargs["user_from"])
-        return initialize(**kwargs)
-
-    monkeypatch.setattr(runner, "_init_rag_pipeline_graph", record)
-    runner.prepare()
-    assert observed == [UserFrom.ACCOUNT if interactive else UserFrom.END_USER]
+    graph = runner.prepare().entry.graph_engine.graph
+    context = resolve_dify_run_context(graph.root_node.init_params.run_context)
+    assert context.user_from == (UserFrom.ACCOUNT if interactive else UserFrom.END_USER)

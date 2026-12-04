@@ -25,5 +25,5 @@ vp test run --project unit features/dsl-import
 ```
 
 [`uploader.tsx`]: uploader.tsx
-[`warning-description.tsx`]: warning-description.tsx
 [`version-confirmation.tsx`]: version-confirmation.tsx
+[`warning-description.tsx`]: warning-description.tsx

@@ -14,7 +14,9 @@ import core.app.apps.pipeline.pipeline_generator as module
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
+from core.datasource.__base.datasource_runtime import DatasourceRuntime
 from core.datasource.entities.datasource_entities import DatasourceProviderType
+from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
@@ -30,6 +32,7 @@ from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.drive import get_files_in_folder
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_run_agg import WorkflowRunAgg
+from tests.helpers.unit.core.datasource.factories import datasource_entity
 from tests.helpers.unit.model_factories import make_upload_file
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
@@ -891,9 +894,9 @@ def test_format_datasource_info_list_online_drive_folder(generator, mocker: Mock
         },
     )
 
-    runtime = MagicMock()
-    runtime.runtime = SimpleNamespace(credentials=None)
-    runtime.datasource_provider_type.return_value = DatasourceProviderType.ONLINE_DRIVE
+    runtime = OnlineDriveDatasourcePlugin(
+        datasource_entity("drive"), DatasourceRuntime(tenant_id=TENANT_ID), TENANT_ID, "icon", "plugin"
+    )
 
     mocker.patch(
         "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",

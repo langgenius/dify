@@ -1,7 +1,7 @@
 """Adapter for the pipeline engine's ORM inputs and generation responses."""
 
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -147,15 +147,14 @@ class PipelineExecutionGateway:
             credential_id or node.get("credential_id"),
             actor_id=scope.context.account_id,
         )
-        runtime = cast(
-            OnlineDocumentDatasourcePlugin,
-            DatasourceManager.get_datasource_runtime(
-                provider_id=f"{plugin}/{provider}",
-                datasource_name=node["datasource_name"],
-                tenant_id=scope.dataset.tenant_id,
-                datasource_type=DatasourceProviderType.ONLINE_DOCUMENT,
-            ),
+        runtime = DatasourceManager.get_datasource_runtime(
+            provider_id=f"{plugin}/{provider}",
+            datasource_name=node["datasource_name"],
+            tenant_id=scope.dataset.tenant_id,
+            datasource_type=DatasourceProviderType.ONLINE_DOCUMENT,
         )
+        if not isinstance(runtime, OnlineDocumentDatasourcePlugin):
+            raise ValueError("Expected an online document datasource")
         runtime.runtime.credentials = credentials
         parameters = {**resolve_datasource_parameters(node.get("datasource_parameters", {}), inputs), **inputs}
         messages = runtime.get_online_document_page_content(

@@ -13,7 +13,9 @@ from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageS
         ({"credentials_schema": [{"type": "secret-input", "name": "token"}]}, True),
     ],
 )
-def test_catalog_advertises_only_credentials_visible_to_the_actor(schema, expects_lookup):
+def test_catalog_advertises_only_credentials_visible_to_the_actor(
+    schema: dict[str, object], expects_lookup: bool
+) -> None:
     item = PluginDatasourceProviderEntity.model_validate(
         {
             "provider": "provider",
@@ -32,10 +34,10 @@ def test_catalog_advertises_only_credentials_visible_to_the_actor(schema, expect
             },
         }
     )
-    calls = []
+    calls: list[dict[str, str | None]] = []
 
     class Credentials:
-        def get_visible_preferred(self, **kwargs):
+        def get_visible_preferred(self, **kwargs: str | None) -> None:
             calls.append(kwargs)
 
     service = RagPipelineManageService(lambda _: [item], Credentials(), lambda _: [], lambda **_: [], lambda _: [])

@@ -20,7 +20,6 @@ import io
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
@@ -29,6 +28,7 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden, NotFound
 
+from configs import dify_config
 from controllers.common.errors import (
     FilenameNotExistsError,
     NoFileUploadedError,
@@ -52,17 +52,15 @@ from controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow import (
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from enums.creator import CreatorUserRole
-from extensions.application_services.data_sources import build_data_source_credentials
+from extensions.ext_application_services import build_application_services
+from extensions.ext_redis import RedisClientWrapper
 from extensions.storage.storage_type import StorageType
 from machinery.context import RequestContext
 from models.account import Account
 from models.dataset import Dataset, Pipeline
-from repositories.credentials.query_repository import CredentialQueryRepository
 from services.data_source.credential_gateway import (
-    ActorAwareDatasourceCredentialGateway,
     DatasourceCredentialNotFoundError,
 )
-from services.data_source.provider_service import DatasourceProviderService
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
 from services.errors.file import UnsupportedFileTypeError
@@ -152,25 +150,21 @@ class _FileApplicationServices:
     files: _UploadFiles
 
 
-@dataclass(frozen=True)
-class _DatasourceServices:
-    providers: DatasourceProviderService
-    credentials: ActorAwareDatasourceCredentialGateway
-
-
 @pytest.fixture(autouse=True)
-def _bind_database(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch):
+def _bind_database(
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, object],
+    monkeypatch: pytest.MonkeyPatch,
+):
     session_proxy = scoped_session(sqlite_session_factory)
     monkeypatch.setattr(workflow_module.db, "session", session_proxy)
-    query = CredentialQueryRepository(session_factory=sqlite_session_factory)
-    gateways = build_data_source_credentials(database_client=sqlite_session_factory)
-    monkeypatch.setattr(
-        workflow_module,
-        "application_services",
-        lambda: SimpleNamespace(
-            credential_queries=query, data_sources=_DatasourceServices(gateways.providers, gateways.actor)
-        ),
+    services = build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis_transport[0],
     )
+    monkeypatch.setattr(workflow_module, "application_services", lambda: services)
     yield
     session_proxy.remove()
 

@@ -18,6 +18,7 @@ from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
+from core.datasource.__base.datasource_runtime import DatasourceRuntime
 from core.datasource.datasource_manager import DatasourceManager
 from core.datasource.entities.datasource_entities import (
     DatasourceMessage,
@@ -26,6 +27,7 @@ from core.datasource.entities.datasource_entities import (
     WebsiteCrawlMessage,
     WebSiteInfo,
 )
+from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
@@ -43,6 +45,7 @@ from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
+from tests.helpers.unit.core.datasource.factories import datasource_entity
 from tests.helpers.unit.model_factories import make_document, make_upload_file
 
 from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT
@@ -418,26 +421,21 @@ def test_published_content_preview_enforces_dataset_and_grant_before_plugin(
         private = credential.id
     assert client.post(endpoint, json={**payload, "credential_id": private}).status_code == 404
 
-    @dataclass
-    class State:
-        credentials: dict[str, object] = field(default_factory=dict)
+    def page_content(
+        *, user_id: str, datasource_parameters: GetOnlineDocumentPageContentRequest, provider_type: str
+    ) -> Generator[DatasourceMessage]:
+        assert (user_id, datasource_parameters.page_id, provider_type) == (ACTOR, "page", "online_document")
+        for value in ("hello ", "world"):
+            yield DatasourceMessage(
+                type=DatasourceMessage.MessageType.VARIABLE,
+                message=DatasourceMessage.VariableMessage(variable_name="content", variable_value=value, stream=True),
+            )
 
-    class Plugin:
-        runtime = State()
-
-        def get_online_document_page_content(
-            self, *, user_id: str, datasource_parameters: GetOnlineDocumentPageContentRequest, provider_type: str
-        ) -> Generator[DatasourceMessage]:
-            assert (user_id, datasource_parameters.page_id, provider_type) == (ACTOR, "page", "online_document")
-            for value in ("hello ", "world"):
-                yield DatasourceMessage(
-                    type=DatasourceMessage.MessageType.VARIABLE,
-                    message=DatasourceMessage.VariableMessage(
-                        variable_name="content", variable_value=value, stream=True
-                    ),
-                )
-
-    monkeypatch.setattr(DatasourceManager, "get_datasource_runtime", lambda **_: Plugin())
+    plugin = OnlineDocumentDatasourcePlugin(
+        datasource_entity("pages"), DatasourceRuntime(tenant_id=TENANT), TENANT, "icon", "plugin"
+    )
+    monkeypatch.setattr(plugin, "get_online_document_page_content", page_content)
+    monkeypatch.setattr(DatasourceManager, "get_datasource_runtime", lambda **_: plugin)
     assert client.post(endpoint, json=payload).get_json() == {"content": "hello world"}
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, DATASET).maintainer = "another"

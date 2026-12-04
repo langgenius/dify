@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, cast, override
+from typing import TYPE_CHECKING, Any, override
 
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.template import Template
-from services.knowledge.indexing.locks import PIPELINE_INDEX_LEASE, KnowledgeIndexingLease
+from services.knowledge.indexing.locks import pipeline_lease_from_context
 
 from .entities import KnowledgeIndexNodeData
 from .exc import (
@@ -59,7 +59,7 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             init_params=init_params,
             runtime_state=runtime_state,
         )
-        self._lease = cast(KnowledgeIndexingLease | None, init_params.run_context.get(PIPELINE_INDEX_LEASE))
+        self._lease = pipeline_lease_from_context(init_params.run_context)
         self.index_processor = index_processor
         summary_service = (
             summary_index_service

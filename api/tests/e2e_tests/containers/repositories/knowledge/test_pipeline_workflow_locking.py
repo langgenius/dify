@@ -15,7 +15,7 @@ from repositories.knowledge.pipeline_query_repository import lock_pipeline_for_w
 from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
 
 
-def test_import_waits_for_dataset_before_mutating_pipeline_or_draft(db_session_with_containers: Session):
+def test_import_waits_for_dataset_before_mutating_pipeline_or_draft(db_session_with_containers: Session) -> None:
     sessions = sessionmaker(bind=db_session_with_containers.get_bind().engine, expire_on_commit=False)
     with sessions.begin() as seed:
         tenant = Tenant(name="Workflow lock test")
@@ -37,14 +37,16 @@ def test_import_waits_for_dataset_before_mutating_pipeline_or_draft(db_session_w
         seed.add_all([dataset, pipeline, draft])
     first_lock: Queue[str] = Queue()
 
-    def import_draft():
+    def import_draft() -> None:
         with sessions.begin() as importer:
             importer.execute(text("SET LOCAL statement_timeout = '10s'"))
             actor = importer.get_one(Account, account.id)
             actor.set_tenant_id_with_session(tenant.id, session=importer)
             bound = importer.get_one(Pipeline, pipeline.id)
 
-            def record_lock(_conn, _cursor, statement, _params, _ctx, _many):
+            def record_lock(
+                _conn: object, _cursor: object, statement: str, _params: object, _ctx: object, _many: bool
+            ) -> None:
                 if "FOR UPDATE" in statement:
                     first_lock.put(statement)
 
