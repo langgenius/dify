@@ -15,10 +15,10 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import * as React from 'react'
 
 const runLog = [
-  { node: 'Start', duration: '0.01 s' },
-  { node: 'Knowledge retrieval', duration: '0.42 s' },
-  { node: 'LLM', duration: '1.87 s' },
-]
+  { node: 'Start', status: 'success', statusLabel: 'Succeeded', duration: '0.01 s' },
+  { node: 'Knowledge retrieval', status: 'success', statusLabel: 'Succeeded', duration: '0.42 s' },
+  { node: 'LLM', status: 'success', statusLabel: 'Succeeded', duration: '1.87 s' },
+] as const
 
 export function CoachmarkHighlightSelectorsDemo() {
   const [open, setOpen] = React.useState(false)
@@ -32,7 +32,7 @@ export function CoachmarkHighlightSelectorsDemo() {
       </div>
       <section
         data-tour="run-log"
-        className="overflow-hidden rounded-xl border border-divider-subtle bg-components-panel-bg"
+        className="overflow-hidden rounded-xl border border-divider-subtle bg-background-section"
       >
         <div className="flex items-center justify-between gap-2 border-b border-divider-subtle px-4 py-2.5">
           <span className="system-xs-semibold text-text-secondary">Last run</span>
@@ -40,22 +40,22 @@ export function CoachmarkHighlightSelectorsDemo() {
         </div>
         <ol className="flex flex-col divide-y divide-divider-subtle px-4">
           {runLog.map((entry) => (
-            <li
-              key={entry.node}
-              className="flex items-center justify-between gap-3 py-2.5 system-xs-medium text-text-secondary"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <StatusDot status="success" className="shrink-0" />
-                <span className="truncate">{entry.node}</span>
+            <li key={entry.node} className="flex items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0 truncate system-xs-medium text-text-primary">
+                {entry.node}
               </span>
-              <span className="shrink-0 system-xs-regular text-text-tertiary tabular-nums">
-                {entry.duration}
+              <span className="flex shrink-0 items-center gap-3 system-xs-regular text-text-tertiary tabular-nums">
+                <span className="inline-flex items-center gap-1.5 text-text-secondary">
+                  <StatusDot status={entry.status} size="small" />
+                  {entry.statusLabel}
+                </span>
+                <span className="w-11 text-end">{entry.duration}</span>
               </span>
             </li>
           ))}
         </ol>
       </section>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-divider-subtle bg-components-panel-bg px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <p className="system-xs-regular text-text-tertiary">Last edited 2 minutes ago</p>
         <Button data-tour="test-run" variant="primary">
           <span aria-hidden="true" className="i-ri-play-line size-4" />

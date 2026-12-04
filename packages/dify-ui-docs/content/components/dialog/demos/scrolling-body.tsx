@@ -4,6 +4,7 @@ import {
   DialogBody,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
@@ -12,18 +13,86 @@ import {
 } from '@langgenius/dify-ui/dialog'
 
 const notes = [
-  { title: 'Parallel branches', body: 'Run independent workflow branches at the same time.' },
-  { title: 'Model fallback', body: 'Retry a failed LLM node with a backup model.' },
-  { title: 'Knowledge metadata', body: 'Filter retrieval by document metadata fields.' },
-  { title: 'Variable inspector', body: 'Inspect every node variable after a debug run.' },
-  { title: 'Faster indexing', body: 'Large PDF files index up to twice as fast.' },
-  { title: 'Structured output', body: 'Validate LLM output against a JSON schema.' },
-  { title: 'Conversation export', body: 'Export chat logs as CSV from the Logs page.' },
-  { title: 'Plugin sandbox', body: 'Plugins run with per-workspace resource limits.' },
-  { title: 'Annotation reply', body: 'Answer matching questions from saved annotations.' },
-  { title: 'Webhook trigger', body: 'Start a workflow from an incoming HTTP request.' },
-  { title: 'Iteration errors', body: 'Choose whether a failed item stops the iteration.' },
-  { title: 'Dark theme', body: 'The console follows the system color scheme.' },
+  {
+    title: 'Parallel branches',
+    body: 'Run independent workflow branches at the same time and merge their outputs downstream.',
+  },
+  {
+    title: 'Model fallback',
+    body: 'Retry a failed LLM node automatically with a backup provider or smaller model.',
+  },
+  {
+    title: 'Knowledge metadata',
+    body: 'Attach custom metadata fields to documents and filter retrieval results per request.',
+  },
+  {
+    title: 'Variable inspector',
+    body: 'Inspect and edit node variables directly after a debug run without restarting the graph.',
+  },
+  {
+    title: 'Faster PDF indexing',
+    body: 'Large multi-column PDFs parse tables and headings up to twice as fast during ingestion.',
+  },
+  {
+    title: 'Structured output',
+    body: 'Validate LLM responses against a JSON schema and expose typed fields to later nodes.',
+  },
+  {
+    title: 'Conversation export',
+    body: 'Export filtered chat logs and feedback annotations as CSV from the Logs page.',
+  },
+  {
+    title: 'Plugin sandbox',
+    body: 'Custom tools and model plugins run with per-workspace CPU, memory and network limits.',
+  },
+  {
+    title: 'Annotation reply',
+    body: 'Match incoming user questions against curated answers before invoking the language model.',
+  },
+  {
+    title: 'Webhook trigger',
+    body: 'Start a workflow from an incoming HTTP request with signature verification.',
+  },
+  {
+    title: 'Iteration error handling',
+    body: 'Choose whether a failed item stops the iteration, skips the entry or continues with null.',
+  },
+  {
+    title: 'Prompt version history',
+    body: 'Compare published prompt revisions side by side and restore any previous snapshot.',
+  },
+  {
+    title: 'Draft autosave',
+    body: 'Workflow edits save continuously in the background and warn before overwriting changes.',
+  },
+  {
+    title: 'Hybrid retrieval weights',
+    body: 'Tune semantic and keyword score weights independently for each knowledge base.',
+  },
+  {
+    title: 'Streaming code node',
+    body: 'Stream incremental chunks from Python and JavaScript nodes into the final answer.',
+  },
+  {
+    title: 'Scoped API keys',
+    body: 'Issue separate service keys per environment and revoke compromised keys immediately.',
+  },
+  {
+    title: 'Rate-limit headers',
+    body: 'API responses now include remaining quota and reset timestamps for client backoff.',
+  },
+  {
+    title: 'Evaluation datasets',
+    body: 'Run regression suites across saved test cases before promoting a workflow to production.',
+  },
+  {
+    title: 'Audit trail export',
+    body: 'Workspace owners can export member role changes and key events for compliance review.',
+  },
+  {
+    title: 'Theme support',
+    body: 'Switch between light and dark themes or follow your operating system preference.',
+  },
 ]
 
 export function DialogScrollingBodyDemo() {
@@ -33,17 +102,17 @@ export function DialogScrollingBodyDemo() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Release notes</DialogTitle>
+          <DialogDescription>
+            Highlights across workflows, knowledge bases and plugins.
+          </DialogDescription>
           <DialogHeaderCloseButton aria-label="Close dialog" />
         </DialogHeader>
         <DialogBody>
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-divider-subtle">
             {notes.map((note) => (
-              <li
-                key={note.title}
-                className="rounded-lg bg-background-section px-3 py-2.5 system-sm-regular text-text-secondary"
-              >
+              <li key={note.title} className="py-3 first:pt-0 last:pb-0">
                 <h3 className="system-sm-semibold text-text-primary">{note.title}</h3>
-                <p className="mt-0.5">{note.body}</p>
+                <p className="mt-1 system-sm-regular text-text-secondary">{note.body}</p>
               </li>
             ))}
           </ul>

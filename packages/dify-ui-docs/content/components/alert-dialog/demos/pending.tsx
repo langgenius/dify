@@ -16,9 +16,21 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Switch } from '@langgenius/dify-ui/switch'
 import * as React from 'react'
 
-function revokeApiKey(fail: boolean) {
+function revokeApiKey(fail: boolean, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    setTimeout(() => (fail ? reject(new Error('The request timed out.')) : resolve()), 1200)
+    const timer = setTimeout(() => {
+      if (fail) reject(new Error('The request timed out.'))
+      else resolve()
+    }, 1000)
+
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        reject(new DOMException('Aborted', 'AbortError'))
+      },
+      { once: true },
+    )
   })
 }
 
@@ -27,74 +39,76 @@ export function AlertDialogPendingDemo() {
   const [open, setOpen] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [isPending, startTransition] = React.useTransition()
+  const controllerRef = React.useRef<AbortController | null>(null)
   const confirmLabelId = React.useId()
 
+  React.useEffect(() => () => controllerRef.current?.abort(), [])
+
   return (
-    <div className="w-full max-w-md divide-y divide-divider-subtle overflow-hidden rounded-xl border border-divider-subtle bg-components-panel-bg">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-        <div className="min-w-0">
-          <p className="truncate system-sm-semibold text-text-primary">Production key</p>
-          <p className="font-mono system-xs-regular text-text-tertiary">sk-prod-••••9f2a</p>
-        </div>
-        <AlertDialog
-          open={open}
-          onOpenChange={(nextOpen, details) => {
-            if (!nextOpen && isPending) details.cancel()
-            else setOpen(nextOpen)
-          }}
-          onOpenChangeComplete={(nextOpen) => {
-            if (!nextOpen) setError(null)
-          }}
-        >
-          <AlertDialogTrigger render={<Button variant="secondary" tone="destructive" />}>
-            Revoke API key
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Revoke the production API key?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Requests signed with this key start failing as soon as it is revoked.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {error && (
-              <AlertDialogBody>
-                <Alert type="error">
-                  <AlertTitle>{error} Try again.</AlertTitle>
-                </Alert>
-              </AlertDialogBody>
-            )}
-            <AlertDialogFooter>
-              <AlertDialogCancelButton disabled={isPending}>Cancel</AlertDialogCancelButton>
-              <AlertDialogConfirmButton
-                loading={isPending}
-                aria-labelledby={confirmLabelId}
-                onClick={() => {
-                  setError(null)
-                  startTransition(async () => {
-                    try {
-                      await revokeApiKey(failNextRequest)
-                      setOpen(false)
-                    } catch (cause) {
+    <div className="flex flex-col items-center gap-4">
+      <AlertDialog
+        open={open}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && isPending) details.cancel()
+          else setOpen(nextOpen)
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setError(null)
+        }}
+      >
+        <AlertDialogTrigger render={<Button variant="secondary" tone="destructive" />}>
+          Revoke API key
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revoke the production API key?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Requests signed with this key start failing as soon as it is revoked.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {error && (
+            <AlertDialogBody>
+              <Alert type="error">
+                <AlertTitle>{error} Try again.</AlertTitle>
+              </Alert>
+            </AlertDialogBody>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancelButton disabled={isPending}>Cancel</AlertDialogCancelButton>
+            <AlertDialogConfirmButton
+              loading={isPending}
+              aria-labelledby={confirmLabelId}
+              onClick={() => {
+                setError(null)
+                controllerRef.current?.abort()
+                const controller = new AbortController()
+                controllerRef.current = controller
+
+                startTransition(async () => {
+                  try {
+                    await revokeApiKey(failNextRequest, controller.signal)
+                    startTransition(() => setOpen(false))
+                  } catch (cause) {
+                    if (cause instanceof DOMException && cause.name === 'AbortError') return
+                    startTransition(() => {
                       setFailNextRequest(false)
                       setError(cause instanceof Error ? cause.message : 'Something went wrong.')
-                    }
-                  })
-                }}
-              >
-                <span id={confirmLabelId}>{isPending ? 'Revoking…' : 'Revoke'}</span>
-              </AlertDialogConfirmButton>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </div>
-      <div className="bg-background-section px-4 py-2.5">
-        <Field name="failNextRequest">
-          <FieldLabel className="flex w-full items-center justify-between gap-3 system-xs-medium text-text-secondary">
-            Fail the next request
-            <Switch checked={failNextRequest} onCheckedChange={setFailNextRequest} />
-          </FieldLabel>
-        </Field>
-      </div>
+                    })
+                  }
+                })
+              }}
+            >
+              <span id={confirmLabelId}>{isPending ? 'Revoking…' : 'Revoke'}</span>
+            </AlertDialogConfirmButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Field name="failNextRequest">
+        <FieldLabel className="flex items-center gap-2 system-xs-medium text-text-secondary">
+          <Switch checked={failNextRequest} onCheckedChange={setFailNextRequest} />
+          Fail the next request
+        </FieldLabel>
+      </Field>
     </div>
   )
 }

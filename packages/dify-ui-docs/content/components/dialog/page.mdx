@@ -12,6 +12,7 @@ description: A modal surface for a focused task that interrupts the page, with h
 - Every dialog has a `DialogTitle`. Add a `DialogDescription` when a sentence of context helps before the user acts.
 - Use `DialogHeaderCloseButton` for the standard corner close icon and give it an `aria-label`. Use `DialogClose` with `render` for footer actions such as Cancel.
 - Outside-press dismissal is the default. Set `disablePointerDismissal` on the root only when an accidental close would throw away work the user would have to redo.
+- Use `DialogTrigger` under the root for a dedicated button. When a trigger lives outside the root or a menu command opens a sibling dialog, connect them with `createDialogHandle`.
 - Keep a dialog open while its request is pending only when closing would lose the way to see the outcome or retry. Close it on success and keep it open with the error on failure.
 
 ## Anatomy
@@ -60,7 +61,7 @@ Long content scrolls inside `DialogBody` while the header and footer stay in pla
 
 ### Closing after a request
 
-Control `open` to close the dialog when an async action succeeds. While the request is pending, `onOpenChange` cancels the close so the outcome stays visible. A failed request keeps the dialog open with the error so the user can retry; the first attempt in this demo fails.
+Control `open` to close the dialog when an async submission succeeds. While the request is pending, `onOpenChange` cancels dismissal and `DialogHeaderCloseButton` and Cancel stay disabled so the outcome remains visible. A failed request keeps the dialog open with the error and the user's input so they can retry; the first submit on each open fails in this demo.
 
 <Demo src="./demos/async-close.tsx" />
 
@@ -69,6 +70,12 @@ Control `open` to close the dialog when an async action succeeds. While the requ
 A list whose items open the same dialog renders one `Dialog` around the list. Each `DialogTrigger` carries its item as `payload`, and the dialog reads the payload of the trigger that opened it.
 
 <Demo src="./demos/payload.tsx" />
+
+### Opening with a handle
+
+Keep a dialog opened by a menu command or a distant trigger as a sibling and connect it with `createDialogHandle`. Calling `open(null)` opens the dialog without controlled `open` state, and focus returns to the menu trigger when it closes.
+
+<Demo src="./demos/detached-trigger.tsx" />
 
 ## Keyboard
 
