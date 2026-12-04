@@ -1,19 +1,20 @@
 import type { RichText, RichTextInline } from '../data/rich-text'
 
 const inlinePattern =
-  /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|\{@link\s+([^}\s]+)(?:\s[^}]*)?\}/g
+  /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|\{@link\s+([^}\s]+)(?:\s[^}]*)?\}|(<\/?[A-Z][\w.]*(?:\s*\/)?>)/g
 
 function parseInline(text: string): RichTextInline[] {
   const nodes: RichTextInline[] = []
   let cursor = 0
   for (const match of text.matchAll(inlinePattern)) {
     if (match.index > cursor) nodes.push({ type: 'text', value: text.slice(cursor, match.index) })
-    const [, code, strong, label, href, link] = match
+    const [, code, strong, label, href, link, jsxTag] = match
     if (code !== undefined) nodes.push({ type: 'code', value: code })
     else if (strong !== undefined) nodes.push({ type: 'strong', children: parseInline(strong) })
     else if (label !== undefined && href !== undefined)
       nodes.push({ type: 'link', href, children: parseInline(label) })
     else if (link !== undefined) nodes.push({ type: 'code', value: link })
+    else if (jsxTag !== undefined) nodes.push({ type: 'code', value: jsxTag })
     cursor = match.index + match[0].length
   }
   if (cursor < text.length) nodes.push({ type: 'text', value: text.slice(cursor) })

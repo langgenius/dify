@@ -34,6 +34,12 @@ describe('parseRichText', () => {
       [{ type: 'text', value: 'Second paragraph.' }],
     ])
   })
+
+  it('wraps bare component tags from upstream JSDoc as inline code', () => {
+    expect(richTextToMarkdown(parseRichText('Within the nearest <Drawer.Provider>.'))).toBe(
+      'Within the nearest `<Drawer.Provider>`.',
+    )
+  })
 })
 
 describe('richTextToMarkdown', () => {
