@@ -2,6 +2,15 @@ import type * as DatePickerModule from '@langgenius/dify-ui/date-picker'
 import type { DifyOwnedAttributes } from '../../../src/pipeline/api/dify-attributes'
 
 export const attributes = {
+  DatePickerGroup: {
+    dataAttributes: [
+      {
+        name: 'data-readonly',
+        type: null,
+        description: 'Present when the picker is read-only.',
+      },
+    ],
+  },
   DatePickerTrigger: {
     dataAttributes: [
       {

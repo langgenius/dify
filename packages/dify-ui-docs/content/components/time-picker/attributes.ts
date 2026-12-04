@@ -2,6 +2,15 @@ import type * as TimePickerModule from '@langgenius/dify-ui/time-picker'
 import type { DifyOwnedAttributes } from '../../../src/pipeline/api/dify-attributes'
 
 export const attributes = {
+  TimePickerGroup: {
+    dataAttributes: [
+      {
+        name: 'data-readonly',
+        type: null,
+        description: 'Present when the picker is read-only.',
+      },
+    ],
+  },
   TimePickerTrigger: {
     dataAttributes: [
       {

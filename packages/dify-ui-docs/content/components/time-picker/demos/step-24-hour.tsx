@@ -1,6 +1,7 @@
 import {
   TimePicker,
   TimePickerContent,
+  TimePickerIcon,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
@@ -20,7 +21,7 @@ export function TimePickerStep24HourDemo() {
               </React.Fragment>
             )}
           </TimePickerValue>
-          <span aria-hidden="true" className="i-ri-time-line size-4 shrink-0 text-text-tertiary" />
+          <TimePickerIcon />
         </TimePickerTrigger>
       </div>
       <TimePickerContent />

@@ -1,6 +1,7 @@
 import {
   DateTimePicker,
   DateTimePickerContent,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
@@ -66,10 +67,7 @@ export function DateTimePickerTimeZoneDemo() {
                 </React.Fragment>
               )}
             </DateTimePickerValue>
-            <span
-              aria-hidden="true"
-              className="i-ri-calendar-line size-4 shrink-0 text-text-tertiary"
-            />
+            <DateTimePickerIcon />
           </DateTimePickerTrigger>
         </div>
         <DateTimePickerContent />

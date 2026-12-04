@@ -3,6 +3,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@langgenius/dify-ui/date-picker'
@@ -23,12 +24,10 @@ export function DatePickerControlledDemo() {
       >
         <div className="flex flex-col gap-1">
           <DatePickerLabel>API key expires on</DatePickerLabel>
-          <div className="flex items-center gap-1">
-            <DatePickerTrigger className="w-auto min-w-0 flex-1" />
-            <div className="size-8 shrink-0">
-              <DatePickerClear aria-label="Clear expiry date" />
-            </div>
-          </div>
+          <DatePickerGroup className="w-full">
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear expiry date" />
+          </DatePickerGroup>
         </div>
         <DatePickerContent />
       </DatePicker>

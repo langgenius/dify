@@ -5,6 +5,7 @@ import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
 } from '@langgenius/dify-ui/time-picker'
@@ -30,12 +31,10 @@ export function TimePickerFormDemo() {
           }}
         >
           <TimePickerLabel>Workflow run time</TimePickerLabel>
-          <div className="flex items-center gap-1">
-            <TimePickerTrigger className="w-auto min-w-0 flex-1" />
-            <div className="size-8 shrink-0">
-              <TimePickerClear aria-label="Clear workflow run time" />
-            </div>
-          </div>
+          <TimePickerGroup className="w-full">
+            <TimePickerTrigger />
+            <TimePickerClear aria-label="Clear workflow run time" />
+          </TimePickerGroup>
           <TimePickerContent />
         </TimePicker>
         <FieldDescription>The workflow runs every day at this time.</FieldDescription>
