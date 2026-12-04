@@ -21,6 +21,7 @@
     "directory": "packages/dify-ui"
   },
   "files": [
+    "CHANGELOG.md",
     "dist"
   ],
   "type": "module",
