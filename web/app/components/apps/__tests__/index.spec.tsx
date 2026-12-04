@@ -116,7 +116,7 @@ const marketplaceTemplate = {
 beforeAll(async () => {
   // Preload lazy dynamic chunks before timed tests so cold module transforms run during suite setup.
   await Promise.all([
-    import('@/app/components/app/create-from-dsl-modal/dsl-confirm-modal'),
+    import('@/features/app-creation/dsl-version-confirm-dialog'),
     import('@/app/components/explore/try-app'),
     import('../import-from-marketplace-template-modal'),
   ])

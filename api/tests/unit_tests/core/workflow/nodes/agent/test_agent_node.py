@@ -195,6 +195,7 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
     transform_kwargs = transform_calls[0]
     assert transform_kwargs["messages"] is strategy.message_stream
     assert transform_kwargs["parameters_for_log"] == parameters_for_log
+    assert transform_kwargs["node_execution_id"] == "execution-id"
     expected_tool_info: dict[str, object] = {
         "icon": "agent-icon",
         "agent_strategy": "strategy",

@@ -1,13 +1,26 @@
+import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { ExternalAgentWorkflowPreviewNodeData } from './types'
+import type { AgentOutputTypeOptionValue } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import type {
   AgentBinding,
   AgentRosterNodeData,
 } from '@/app/components/workflow/block-selector/types'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
-import { replaceAgentOutputName } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
+import {
+  createAgentOutputConfig,
+  replaceAgentOutputName,
+} from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
@@ -20,6 +33,8 @@ import {
 import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { mergeDefaultValue } from '@/app/components/workflow/nodes/_base/components/error-handle/utils'
 import { AgentOutputVariables } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables'
+import { OutputEditCard } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables/edit-card'
+import { createDraft } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables/utils'
 import { useCreateInlineAgentBinding } from '@/app/components/workflow/nodes/agent-v2/hooks'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
@@ -47,7 +62,7 @@ export function ExternalAgentWorkflowPreviewPanel({
   id: string
   data: ExternalAgentWorkflowPreviewNodeData
 }) {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'workflowAgent'])
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
   const { removeBranchEdges } = useEdgesInteractions()
@@ -57,6 +72,9 @@ export function ExternalAgentWorkflowPreviewPanel({
   const workflowStore = useWorkflowStore()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
   const { nodesReadOnly } = useNodesReadOnly()
+  const [outputEditor] = useState(() =>
+    createDialogHandle<{ name: string; type: AgentOutputTypeOptionValue }>(),
+  )
   const [isStartingFromScratch, setIsStartingFromScratch] = useState(false)
   const [hasStartFromScratchError, setHasStartFromScratchError] = useState(false)
   const agentId = data.agent_binding?.agent_id
@@ -206,6 +224,26 @@ export function ExternalAgentWorkflowPreviewPanel({
     [id, collaborativeWorkflow, handleNodeDataUpdateWithSyncDraft],
   )
 
+  function saveTaskOutput(name: string, output: DeclaredOutputConfig) {
+    update((current) => {
+      const currentOutputs = getExternalAgentDeclaredOutputs(current.agent_declared_outputs)
+      if (currentOutputs.some((item) => item.name === name)) {
+        return {
+          agent_declared_outputs: currentOutputs.map((item) =>
+            item.name === name ? output : item,
+          ),
+        }
+      }
+
+      // Imported tasks can reference a variable that has no declaration yet.
+      return {
+        agent_declared_outputs: [...currentOutputs, output],
+        agent_task: replaceAgentOutputName(current.agent_task ?? '', name, output.name),
+      }
+    })
+    outputEditor.close()
+  }
+
   return (
     <>
       <ExternalAgentField
@@ -238,10 +276,43 @@ export function ExternalAgentWorkflowPreviewPanel({
         value={task}
         outputs={outputs}
         onChange={(agent_task) => update({ agent_task })}
+        onEditOutput={
+          nodesReadOnly ? undefined : (name, type) => outputEditor.openWithPayload({ name, type })
+        }
         onOutputsChange={(agent_declared_outputs, agent_task) =>
           update({ agent_declared_outputs, ...(agent_task === undefined ? {} : { agent_task }) })
         }
       />
+      {!nodesReadOnly && (
+        <Dialog handle={outputEditor}>
+          {({ payload }) => {
+            if (!payload) return null
+            const index = outputs.findIndex((output) => output.name === payload.name)
+            const output = outputs[index] ?? createAgentOutputConfig(payload.name, payload.type)
+
+            return (
+              <DialogContent className="w-100">
+                <DialogHeader>
+                  <DialogTitle>
+                    {t(($) => $['nodes.agent.outputVars.editorLabel'], { ns: 'workflowAgent' })}
+                  </DialogTitle>
+                </DialogHeader>
+                <DialogBody>
+                  <OutputEditCard
+                    editingIndex={index >= 0 ? index : undefined}
+                    existingOutputs={outputs}
+                    isOutputDefaultValid={isExternalOutputDefaultValid}
+                    reservedNames={externalReservedOutputNames}
+                    state={{ draft: createDraft(output) }}
+                    onCancel={() => outputEditor.close()}
+                    onConfirm={(nextOutput) => saveTaskOutput(payload.name, nextOutput)}
+                  />
+                </DialogBody>
+              </DialogContent>
+            )
+          }}
+        </Dialog>
+      )}
       <div className="border-b border-divider-subtle">
         <AgentOutputVariables
           disabled={nodesReadOnly}
