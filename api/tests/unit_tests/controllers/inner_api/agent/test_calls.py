@@ -232,6 +232,57 @@ def test_inner_calls_share_and_acknowledge_the_same_terminal_after_matching_chec
     assert transport.post(launch, run, "pending").get_json() == {"results": []}
 
 
+def test_call_deadline_ends_the_wait_without_confirming_cancellation(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    accepted = transport.post(
+        launch, run, "start", target_id=_id(), target_kind="temporary", idempotency_key="deadline"
+    ).get_json()
+    call_id = accepted["call_id"]
+    service = transport.services.agent_calls
+    permit = service.dispatch(launch.scope, call_id)
+    assert permit is not None
+    service.record_started(launch.scope, call_id, permit.dispatch_token, _id())
+    service.append_child_message(
+        launch.scope, call_id, permit.dispatch_token, "progress-1", MessageKind.PROGRESS, {"text": "Draft"}
+    )
+
+    assert service.request_stop(launch.scope, call_id, reason="deadline_exceeded") == (call_id,)
+    ended = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert ended == {
+        "kind": "ended",
+        "call_id": call_id,
+        "reason": "deadline_exceeded",
+        "status": "running",
+        "partial_events": [{"kind": "progress", "sequence": 1, "payload": {"text": "Draft"}}],
+    }
+    service.record_cancel_dispatched(launch.scope, call_id, permit.dispatch_token)
+    query = transport.post(launch, run, "query", call_id=call_id).get_json()
+    assert query["status"] == "running"
+    details = query["status_details"]
+    assert details["last_execution_state"] == "running"
+    assert details["wait_ended_reason"] == details["stop_requested_reason"] == "deadline_exceeded"
+    assert details["cancel_dispatched_at"]
+    assert "stop_confirmed_at" not in details
+
+    service.finish_call(
+        launch.scope,
+        call_id,
+        permit.dispatch_token,
+        TerminalResult(
+            "cancelled-1", CallStatus.STOPPED, reason="native_cancelled", confirmation_source="native_run_event"
+        ),
+    )
+    settled = transport.post(launch, run, "query", call_id=call_id).get_json()
+    assert settled["status"] == "stopped"
+    assert settled["status_details"]["stop_confirmed_source"] == "native_run_event"
+    assert settled["status_details"]["wait_ended_at"] == details["wait_ended_at"]
+    assert settled["status_details"]["cancel_dispatched_at"] == details["cancel_dispatched_at"]
+    result = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert result["kind"] == "terminal"
+    assert result["result"]["partial_events"] == ended["partial_events"]
+
+
 def test_pending_offer_pages_use_an_owned_stable_terminal_cursor(transport: _Transport) -> None:
     launch = transport.launch()
     run = uuid4().hex
@@ -358,7 +409,17 @@ def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _T
     path = "/inner/api/agent-call/child-runtime"
     assert transport.client.post(path, json=credentials).status_code == 404
     assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "pending"}
+    calls.record_uncertain(
+        parent, receipt.call_id, permit.dispatch_token, "native_submission_unknown", submission_only=True
+    )
+    assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "pending"}
     calls.record_started(parent, receipt.call_id, permit.dispatch_token, child_run)
+    recovered = calls.get_call(parent, receipt.call_id)
+    assert recovered.status == CallStatus.RUNNING
+    assert recovered.wait_ended_reason == "native_submission_unknown"
+    calls.record_uncertain(parent, receipt.call_id, permit.dispatch_token, "native_observation_unavailable")
+    assert calls.get_call(parent, receipt.call_id).status == CallStatus.OUTCOME_UNKNOWN
+    # Exact established execution can still read supplements after probe uncertainty.
     for field in ("dispatch_token", "run_id"):
         response = transport.client.post(path, headers=_HEADERS, json={**credentials, field: _id()})
         assert response.status_code == 404

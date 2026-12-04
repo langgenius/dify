@@ -237,7 +237,7 @@ def test_closed_call_cancels_without_another_model_request(when):
 def test_startup_pending_waits_briefly_and_fails_closed_when_assignment_is_unconfirmed(
     monkeypatch, eventually_assigned
 ):
-    monkeypatch.setattr(agent_call_child, "_STARTUP_SECONDS", 0.03)
+    monkeypatch.setattr(agent_call_child, "_BINDING_SECONDS", 0.03)
     monkeypatch.setattr(agent_call_child, "_POLL_SECONDS", 0.001)
 
     async def exercise():

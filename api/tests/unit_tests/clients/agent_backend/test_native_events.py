@@ -1,5 +1,8 @@
 """Verify Native observation uses paged SDK reads and the exact cancellation endpoint."""
 
+from hashlib import sha256
+from uuid import uuid4
+
 import httpx
 import pytest
 from dify_agent.client import Client
@@ -44,7 +47,7 @@ def test_event_observation_distinguishes_a_missing_run_from_a_transient_failure(
     assert str(error.value) == "native_observation_unavailable"
 
 
-@pytest.mark.parametrize(("status", "accepted"), [(200, True), (409, True), (503, False), (None, False)])
+@pytest.mark.parametrize(("status", "accepted"), [(200, True), (409, False), (503, False), (None, False)])
 def test_requests_stop_on_only_the_recorded_native_run(status: int | None, accepted: bool) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
@@ -56,3 +59,23 @@ def test_requests_stop_on_only_the_recorded_native_run(status: int | None, accep
     with httpx.Client(transport=httpx.MockTransport(handle)) as transport:
         client = Client(base_url="http://native.test", sync_http_client=transport)
         assert NativeAgentBackendEvents(client).request_stop("child-id") is accepted
+
+
+@pytest.mark.parametrize("status", [200, 404, 503])
+def test_recovers_only_a_retained_native_admission(status: int) -> None:
+    run_id = uuid4().hex
+    key = f"agent-call-native:{uuid4()}"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == f"/runs/admissions/{sha256(key.encode()).hexdigest()}"
+        assert not request.content
+        return httpx.Response(status, json={"run_id": run_id, "status": "running"})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as transport:
+        events = NativeAgentBackendEvents(Client(base_url="http://native.test", sync_http_client=transport))
+        if status == 503:
+            with pytest.raises(NativeObservationUnavailableError):
+                events.find_execution(key)
+        else:
+            assert events.find_execution(key) == (run_id if status == 200 else None)

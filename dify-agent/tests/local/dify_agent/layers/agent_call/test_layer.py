@@ -702,6 +702,40 @@ def test_logical_wait_replies_do_not_become_protocol_failures(kind):
     asyncio.run(exercise())
 
 
+def test_execution_deadline_returns_retained_progress_without_cancelling_the_parent() -> None:
+    async def exercise() -> None:
+        reply = {
+            "kind": "ended",
+            "call_id": _CALL,
+            "reason": "deadline_exceeded",
+            "status": "running",
+            "partial_events": [{"kind": "progress", "sequence": 1, "payload": {"text": "partial draft"}}],
+        }
+        gateway, turns = Gateway(automatic=False, wait_reply=reply), 0
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            deps = _deps(http)
+
+            async def respond(messages, _info):
+                nonlocal turns
+                turns += 1
+                if turns == 1:
+                    return ModelResponse(
+                        parts=[ToolCallPart("wait_agent_call", {"call_id": _CALL}, tool_call_id="wait")]
+                    )
+                assert _contents(messages)[-1] == reply
+                return ModelResponse(parts=[TextPart("The Parent remains active")])
+
+            result = await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+                "Wait",
+                deps=deps,
+            )
+            assert result.output == "The Parent remains active"
+            assert all(body["action"] != "close" for body in gateway.requests)
+            assert State.model_validate(deps.layers["agent_call"]["state"]).receipts == []
+
+    asyncio.run(exercise())
+
+
 def test_slow_poll_is_bounded_by_wait_deadline_and_does_not_cancel_call():
     async def exercise():
         gateway, turns = Gateway(automatic=False, slow_wait=True), 0

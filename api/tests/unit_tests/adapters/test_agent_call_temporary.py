@@ -476,7 +476,14 @@ def test_source_cleanup_wins_against_delayed_temporary_dispatch(temporary: _Temp
         temporary.during_allocation.append(lambda: _retire_source(temporary))
     else:
         temporary.prepare.before_return = lambda: _retire_source(temporary)
-    with pytest.raises(NativeChildUnavailableError, match="temporary_source_unavailable"):
+    # The ordinary Workflow stop marker also blocks before a workspace-phase
+    # read when the worker observes it outside the network allocation window.
+    reason = (
+        "parent_not_active"
+        if temporary.scope.surface == ParentSurface.WORKFLOW and when != "during_allocation"
+        else "temporary_source_unavailable"
+    )
+    with pytest.raises(NativeChildUnavailableError, match=reason):
         temporary.adapter.start(attempt)
     assert temporary.requests == []
     assert len(temporary.allocations) == (0 if when == "before_allocation" else 1)
@@ -513,3 +520,32 @@ def test_temporary_owner_must_exist_in_the_exact_source_scope(temporary: _Tempor
         temporary.adapter.start(attempt)
     assert temporary.allocations == []
     assert temporary.requests == []
+
+
+def test_closed_owner_retirement_does_not_discard_actual_late_terminal(temporary: _Temporary) -> None:
+    native_id, attempt = temporary.start(temporary.attempt())
+    temporary.calls.close_parent(temporary.scope)
+    _retire_source(temporary)
+    archive = RunFailedEvent(
+        id="2-0",
+        run_id=native_id,
+        data=RunFailedEventData(error="failed", session_snapshot=_history("the closed workspace has retired")),
+    )
+    temporary.adapter.record_terminal(attempt, archive)
+    temporary.adapter.record_terminal(attempt, archive)
+    temporary.calls.finish_call(
+        temporary.scope,
+        attempt.permit.call_id,
+        attempt.permit.dispatch_token,
+        TerminalResult("native:2-0", CallStatus.FAILED, "partial remains in the Call", "native_run_failed"),
+    )
+    with temporary.sessions() as session:
+        binding = session.get_one(AgentWorkspaceBinding, temporary.prepare.inputs[0].binding_id)
+        assert binding.status == AgentWorkingResourceStatus.RETIRED
+        context = session.get_one(AgentCallContext, attempt.permit.context_id)
+        assert context.native_checkpoint_fingerprint is not None
+        assert context.last_checkpoint_call_id == attempt.permit.call_id
+    assert (
+        temporary.calls.get_call(temporary.scope, attempt.permit.call_id).output_data == "partial remains in the Call"
+    )
+    assert temporary.calls.offer_result(temporary.scope, attempt.permit.call_id) is None

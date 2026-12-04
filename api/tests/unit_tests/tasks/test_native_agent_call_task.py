@@ -16,6 +16,10 @@ class _Worker:
     bindings: list[tuple[str, str]] = field(default_factory=list)
     observed: list[NativePoll] = field(default_factory=list)
     replies: list[NativePoll | None] = field(default_factory=list)
+    due_call_ids: tuple[str, ...] = ()
+
+    def due_recovery(self) -> tuple[str, ...]:
+        return self.due_call_ids
 
     def start(self, call_id: str) -> None:
         self.starts.append(call_id)
@@ -136,3 +140,14 @@ def test_broker_failure_after_durable_admission_is_logged_without_escaping(
     native_agent_call_task.enqueue_native_call(TargetKind.DIFY, "durable-call")
 
     assert "Could not enqueue admitted Native Agent Call durable-call" in caplog.text
+
+
+def test_database_recovery_wakes_due_calls_on_the_native_worker_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    publisher = _Publisher()
+    worker = _Worker(due_call_ids=("expired-submit", "lost-observer", "queued"))
+    monkeypatch.setattr(native_agent_call_task, "application_services", lambda: _Services(worker))
+    monkeypatch.setattr(native_agent_call_task.start_native_agent_call, "apply_async", publisher)
+
+    native_agent_call_task.recover_native_agent_calls.run()
+
+    assert publisher.messages == [((call_id,), "conversation", None) for call_id in worker.due_call_ids]

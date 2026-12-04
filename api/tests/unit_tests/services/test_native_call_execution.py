@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from libs.datetime_utils import naive_utc_now
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
@@ -234,7 +235,7 @@ def test_losing_the_backend_record_preserves_uncertainty_without_resubmission(ha
     harness.backend.read_error = NativeObservationUnavailableError(run_missing=True)
 
     assert harness.worker.observe(poll) is None
-    assert harness.worker.start(harness.call_id) is None
+    assert harness.worker.start(harness.call_id) == NativePoll(harness.call_id)
     view = harness.calls.get_call(harness.scope, harness.call_id)
     assert view.status == CallStatus.OUTCOME_UNKNOWN
     assert view.execution_ref == harness.backend.run_id
@@ -376,7 +377,8 @@ def test_elapsed_stop_grace_remains_unconfirmed_without_releasing_or_resubmittin
     assert view.terminal_reason == reason
     assert view.terminal_at is None
     assert view.stop_confirmed_at is None
-    assert elapsed.start(harness.call_id) is None
+    assert elapsed.start(harness.call_id) == NativePoll(harness.call_id)
+    assert harness.backend.stops == ([harness.backend.run_id] if failure != "checkpoint" else [])
     assert len(harness.backend.starts) == 1
 
 
@@ -424,3 +426,79 @@ def test_native_failure_remains_a_failed_fact_without_success_output(harness: _H
     assert view.status == CallStatus.FAILED
     assert view.terminal_reason == "native_execution_failed"
     assert view.output_data is None
+
+
+@pytest.mark.parametrize("visible_immediately", [False, True])
+def test_recovery_of_lost_submit_reads_original_admission_without_post(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session], visible_immediately: bool
+) -> None:
+    calls = harness.calls
+    lookup_keys: list[str] = []
+    now = naive_utc_now()
+
+    def lookup(key: str) -> str | None:
+        lookup_keys.append(key)
+        return harness.backend.run_id if visible_immediately or len(lookup_keys) > 1 else None
+
+    scheduler = SqlAlchemyNativeCallScheduling(
+        sqlite_session_factory, submission_lease=timedelta(seconds=30), retry_interval=timedelta(seconds=5)
+    )
+    worker = NativeAgentCallWorker(
+        calls=calls,
+        work=AgentCallRuntimeRegistration(sqlite_session_factory),
+        runtime=harness.backend,
+        events=harness.backend,
+        clock=lambda: now,
+        scheduling=scheduler,
+        find_execution=lookup,
+    )
+    harness.backend.error = TimeoutError("response lost after accepted submit")
+    poll = worker.start(harness.call_id)
+    if not visible_immediately:
+        assert poll is None
+        assert worker.due_recovery() == ()
+        now += timedelta(seconds=5)
+        assert worker.due_recovery() == (harness.call_id,)
+        poll = worker.start(harness.call_id)
+    assert poll is not None
+    assert lookup_keys == [f"agent-call-native:{harness.call_id}"] * (1 if visible_immediately else 2)
+    assert len(harness.backend.starts) == 1
+    calls.request_stop(harness.scope, harness.call_id)
+    terminal = RunCancelledEvent(id="1-0", run_id=harness.backend.run_id)
+    harness.backend.pages["0-0"] = RunEventsResponse(run_id=harness.backend.run_id, events=[terminal])
+    assert worker.observe(poll) is None
+    result = calls.get_call(harness.scope, harness.call_id)
+    assert result.execution_ref == harness.backend.run_id
+    assert result.status == CallStatus.STOPPED
+    assert result.stop_confirmed_source == "native_run_event"
+
+
+def test_late_read_only_miss_cannot_erase_a_concurrently_bound_receipt(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    permit = harness.calls.dispatch(harness.scope, harness.call_id)
+    assert permit is not None
+    now = naive_utc_now() + timedelta(seconds=2)
+
+    def lookup(key: str) -> None:
+        assert key == f"agent-call-native:{harness.call_id}"
+        harness.calls.record_started(harness.scope, harness.call_id, permit.dispatch_token, harness.backend.run_id)
+
+    scheduler = SqlAlchemyNativeCallScheduling(
+        sqlite_session_factory, submission_lease=timedelta(seconds=1), retry_interval=timedelta(seconds=1)
+    )
+    worker = NativeAgentCallWorker(
+        calls=harness.calls,
+        work=AgentCallRuntimeRegistration(sqlite_session_factory),
+        runtime=harness.backend,
+        events=harness.backend,
+        clock=lambda: now,
+        scheduling=scheduler,
+        find_execution=lookup,
+    )
+    assert worker.start(harness.call_id) is None
+    result = harness.calls.get_call(harness.scope, harness.call_id)
+    assert result.status == CallStatus.RUNNING
+    assert result.execution_ref == harness.backend.run_id
+    assert result.wait_ended_at is None
+    assert harness.backend.starts == []

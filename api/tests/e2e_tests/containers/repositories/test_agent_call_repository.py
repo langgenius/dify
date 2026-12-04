@@ -9,16 +9,20 @@ Only the policy port is a fixture; repository methods and database locks are rea
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from models.account import Tenant
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
+    DispatchPermit,
     MessageKind,
     ParentRegistration,
     ParentScope,
@@ -27,6 +31,8 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
+from services.agent_calls.scheduling import DispatchLimits
+from services.agent_calls.service import AgentCallService
 from tests.e2e_tests.agent_calls import durable_postgres_probe as probe
 
 
@@ -234,3 +240,71 @@ def test_stop_unconfirmed_retains_claim_until_authoritative_reconciliation(call_
     )
     assert api.list_messages(scope, receipt.call_id) == (late,)
     assert api.offer_result(scope, receipt.call_id) is None
+
+
+def test_workspace_fifo_and_single_permit_with_independent_postgres_workers(call_engine: Engine) -> None:
+    """The shared workspace row orders real transactions across different Parent owners."""
+    sessions = sessionmaker(bind=call_engine)
+    with sessions.begin() as session:
+        tenant = Tenant(name="Agent Call capacity probe")
+        session.add(tenant)
+        session.flush()
+        tenant_id = tenant.id
+
+    def service(engine: Engine) -> AgentCallService:
+        return AgentCallService(
+            SqlAlchemyAgentCallRepository(sessionmaker(bind=engine), dispatch_limits=lambda _: DispatchLimits(1)),
+            probe.Policy(),
+        )
+
+    api = service(call_engine)
+    scopes = [
+        replace(probe.scope_for(ParentSurface.AGENT_APP), tenant_id=tenant_id),
+        replace(probe.scope_for(ParentSurface.AGENT_APP), tenant_id=tenant_id),
+    ]
+    receipts = []
+    for index, scope in enumerate(scopes):
+        api.register_parent(ParentRegistration(scope, datetime.now(UTC) + timedelta(minutes=5)))
+        receipts.append(api.admit(scope, AdmissionRequest(str(index), Target(TargetKind.DIFY, probe.uid()), None)))
+    worker_names = [f"agent-call-capacity-{tenant_id[:8]}-{index}" for index in range(2)]
+    barrier = threading.Barrier(2, timeout=20)
+
+    def compete(index: int) -> DispatchPermit | None:
+        owned = create_engine(
+            call_engine.url,
+            pool_size=1,
+            max_overflow=0,
+            connect_args={"application_name": worker_names[index], "options": "-c lock_timeout=25000"},
+        )
+        try:
+            barrier.wait()
+            return service(owned).dispatch(scopes[index], receipts[index].call_id)
+        finally:
+            owned.dispose()
+
+    with ThreadPoolExecutor(max_workers=2) as pool, call_engine.connect() as blocker, blocker.begin() as transaction:
+        blocker.execute(text("SELECT id FROM tenants WHERE id=:id FOR UPDATE"), {"id": tenant_id}).one()
+        futures = [pool.submit(compete, index) for index in (1, 0)]
+        blocked = 0
+        wait_until = time.monotonic() + 15
+        while blocked != 2 and time.monotonic() < wait_until:
+            with call_engine.connect() as observer:
+                blocked = observer.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                        "AND application_name IN (:left,:right) AND wait_event_type='Lock'"
+                    ),
+                    {"left": worker_names[0], "right": worker_names[1]},
+                ).scalar_one()
+            if blocked != 2:
+                time.sleep(0.01)
+        assert blocked == 2
+        transaction.commit()
+        late, first = (future.result(timeout=20) for future in futures)
+
+    assert first is not None
+    assert first.call_id == receipts[0].call_id
+    assert late is None
+    assert api.get_call(scopes[1], receipts[1].call_id).status == CallStatus.QUEUED
+    api.finish_call(scopes[0], first.call_id, first.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED))
+    assert api.dispatch(scopes[1], receipts[1].call_id) is not None

@@ -21,6 +21,7 @@ _MAIN_HEAD = "d6b9e2f1a407"
 _CALL_CONFIG_REVISION = "e4b3084c1204"
 _CALL_DELIVERY_REVISION = "b4087c1204ab"
 _TEMPORARY_CHECKPOINT_REVISION = "c7086temp1204"
+_CALL_SCHEDULING_REVISION = "d7089be81204"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
 _KNOWLEDGE_FS_CHAIN = [
     "a4e7c2f91b30",
@@ -47,7 +48,10 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [_TEMPORARY_CHECKPOINT_REVISION]
+    assert scripts.get_heads() == [_CALL_SCHEDULING_REVISION]
+    scheduling = scripts.get_revision(_CALL_SCHEDULING_REVISION)
+    assert scheduling is not None
+    assert scheduling.down_revision == _TEMPORARY_CHECKPOINT_REVISION
     temporary = scripts.get_revision(_TEMPORARY_CHECKPOINT_REVISION)
     assert temporary is not None
     assert temporary.down_revision == _CALL_DELIVERY_REVISION
@@ -73,7 +77,7 @@ def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     assert set(_KNOWLEDGE_FS_CHAIN) <= main_ancestors
 
 
-def test_temporary_checkpoint_applies_the_missing_branch_from_either_previous_head() -> None:
+def test_call_scheduling_applies_the_missing_branch_from_either_previous_head() -> None:
     scripts = _scripts()
     for starting, pending in (
         (
@@ -82,11 +86,12 @@ def test_temporary_checkpoint_applies_the_missing_branch_from_either_previous_he
         ),
         (FINAL_MERGE_REVISION, ["a684d8c71f20", "c3082comp1202", _CALL_CONFIG_REVISION]),
     ):
-        plan = scripts.iterate_revisions(_TEMPORARY_CHECKPOINT_REVISION, starting, implicit_base=True)
+        plan = scripts.iterate_revisions(_CALL_SCHEDULING_REVISION, starting, implicit_base=True)
         assert [revision.revision for revision in reversed(list(plan))] == [
             *pending,
             _CALL_DELIVERY_REVISION,
             _TEMPORARY_CHECKPOINT_REVISION,
+            _CALL_SCHEDULING_REVISION,
         ]
 
 

@@ -13,6 +13,7 @@ from adapters.agent_call_parent import parent_call_config_from_soul
 from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
 from models.base import TypeBase
+from models.workflow import WorkflowRun
 from repositories.agent_calls import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
@@ -111,7 +112,9 @@ class _Store:
 @pytest.fixture
 def store() -> Iterator[_Store]:
     engine = sa.create_engine("sqlite://")
-    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in _TABLES])
+    TypeBase.metadata.create_all(
+        engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in (*_TABLES, WorkflowRun)]
+    )
     sessions = sessionmaker(engine, expire_on_commit=False)
     try:
         yield _Store(sessions, SqlAlchemyAgentCallRepository(sessions, clock=lambda: _NOW))

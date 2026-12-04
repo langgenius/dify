@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from models.base import TypeBase
+from models.workflow import WorkflowRun
 from repositories.agent_calls import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
     AdmissionReceipt,
@@ -106,7 +107,9 @@ class _Delivery:
 def delivery(request: pytest.FixtureRequest) -> Iterator[_Delivery]:
     surface = ParentSurface(request.param)
     engine = sa.create_engine("sqlite://")
-    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in _TABLES])
+    TypeBase.metadata.create_all(
+        engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in (*_TABLES, WorkflowRun)]
+    )
     sessions = sessionmaker(engine, expire_on_commit=False)
     clock, run = _Clock(), _id()
     repository = SqlAlchemyAgentCallRepository(sessions, clock=clock)
@@ -354,3 +357,31 @@ def test_output_contract_checks_representation_and_retains_raw_terminal_replay(
     assert len(delivery.service.read_events(delivery.scope, running.receipt.call_id).items) == 1
     with pytest.raises(IdempotencyConflictError):
         delivery.service.admit(delivery.scope, replace(running.request, output_format=None))
+
+
+def test_terminal_partial_history_is_bounded_and_late_progress_does_not_change_the_offer(delivery: _Delivery) -> None:
+    service, scope = delivery.service, delivery.scope
+    failed, succeeded = delivery.running(), delivery.running()
+    failed_id, token = failed.receipt.call_id, failed.permit.dispatch_token
+    for index in range(24):
+        service.append_child_message(scope, failed_id, token, f"progress-{index}", MessageKind.PROGRESS, {"n": index})
+    delivery.question(failed)
+    service.append_supplement(scope, failed_id, "supplement", "private parent input")
+    terminal = TerminalResult("failed", CallStatus.FAILED, reason="failed_with_partial_output")
+    service.finish_call(scope, failed_id, token, terminal)
+    service.finish_call(
+        scope,
+        succeeded.receipt.call_id,
+        succeeded.permit.dispatch_token,
+        TerminalResult("success", CallStatus.SUCCEEDED, "other branch"),
+    )
+    read = service.peek_delivery(scope, failed_id)
+    assert read.offer is not None
+    assert [message.payload for message in read.offer.partial_events] == [{"n": index} for index in range(4, 24)]
+    service.append_child_message(scope, failed_id, token, "arrived-after-failure", MessageKind.PROGRESS, "late")
+    replay = service.peek_delivery(scope, failed_id)
+    assert replay.offer == read.offer
+    offered = {offer.call_id: offer for offer in service.pending_result_offers(scope)}
+    assert offered[failed_id] == read.offer
+    assert offered[succeeded.receipt.call_id].partial_events == ()
+    assert service.list_messages(scope, failed_id)[-1].payload == "late"

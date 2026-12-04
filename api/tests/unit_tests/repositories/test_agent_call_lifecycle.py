@@ -15,8 +15,11 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
+from graphon.enums import WorkflowExecutionStatus
 from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from models.base import TypeBase
+from models.workflow import WorkflowRun, WorkflowRunTriggeredFrom, WorkflowType
 from repositories.agent_calls import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
     AdmissionDeniedError,
@@ -24,10 +27,12 @@ from services.agent_calls.contracts import (
     AdmissionRequest,
     CallNotFoundError,
     CallStatus,
+    DeliveryKind,
     DispatchPermit,
     IdempotencyConflictError,
     InvalidAgentCallError,
     InvalidCallStateError,
+    ParentCallConfig,
     ParentNotActiveError,
     ParentRegistration,
     ParentScope,
@@ -129,7 +134,9 @@ class _Lifecycle:
 @pytest.fixture
 def lifecycle() -> Iterator[_Lifecycle]:
     engine = create_engine("sqlite://")
-    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in _TABLES])
+    TypeBase.metadata.create_all(
+        engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in (*_TABLES, WorkflowRun)]
+    )
     sessions = sessionmaker(engine, expire_on_commit=False)
     service_clock, repository_clock, policy = _Clock(), _Clock(), _Policy()
     repository = SqlAlchemyAgentCallRepository(sessions, clock=repository_clock)
@@ -530,3 +537,273 @@ def test_unsubmitted_attempt_cannot_be_launched_after_parent_closes(lifecycle: _
     view = lifecycle.service.get_call(lifecycle.scope, receipt.call_id)
     assert view.status == CallStatus.NOT_EXECUTED
     assert view.execution_ref is None
+
+
+def test_only_exact_agent_app_stop_task_closes_current_turn_and_retains_late_facts(lifecycle: _Lifecycle) -> None:
+    service = lifecycle.service
+    this_id, next_id, app_task_id = _uid(), _uid(), _uid()
+    this_turn = replace(lifecycle.scope, parent_run_id=this_id, root_run_id=this_id)
+    next_turn = replace(lifecycle.scope, parent_run_id=next_id, root_run_id=next_id)
+    # The stable Parent can exist from an earlier writer without a task mapping.
+    service.register_parent(ParentRegistration(this_turn, lifecycle.deadline))
+    registration = ParentRegistration(this_turn, lifecycle.deadline, app_task_id=app_task_id)
+    service.register_parent(registration)
+    service.register_parent(ParentRegistration(this_turn, lifecycle.deadline))
+    with pytest.raises(IdempotencyConflictError):
+        service.register_parent(replace(registration, app_task_id=_uid()))
+    service.register_parent(ParentRegistration(next_turn, lifecycle.deadline, app_task_id=_uid()))
+
+    running = service.admit(this_turn, lifecycle.request())
+    queued = service.admit(this_turn, lifecycle.request())
+    sibling = service.admit(next_turn, lifecycle.request())
+    permit = service.dispatch(this_turn, running.call_id)
+    assert permit is not None
+    service.record_started(this_turn, running.call_id, permit.dispatch_token, _uid())
+
+    service.close_app_task(
+        tenant_id=this_turn.tenant_id,
+        app_id=this_turn.app_id,
+        task_id=app_task_id,
+        principal_kind=this_turn.principal_kind,
+        principal_id=_uid(),
+    )
+    assert service.get_call(this_turn, queued.call_id).status == CallStatus.QUEUED
+    service.close_app_task(
+        tenant_id=this_turn.tenant_id,
+        app_id=_uid(),
+        task_id=app_task_id,
+        principal_kind=this_turn.principal_kind,
+        principal_id=this_turn.principal_id,
+    )
+    assert service.get_call(this_turn, queued.call_id).status == CallStatus.QUEUED
+    service.close_app_task(
+        tenant_id=this_turn.tenant_id,
+        app_id=this_turn.app_id,
+        task_id=app_task_id,
+        principal_kind=this_turn.principal_kind,
+        principal_id=this_turn.principal_id,
+    )
+
+    assert service.get_call(this_turn, queued.call_id).status == CallStatus.NOT_EXECUTED
+    assert service.get_call(next_turn, sibling.call_id).status == CallStatus.QUEUED
+    view = service.get_call(this_turn, running.call_id)
+    assert view.parent_closed_at == _NOW
+    assert view.stop_requested_reason == "app_stopped"
+    assert view.status == CallStatus.RUNNING
+    service.finish_call(
+        this_turn, running.call_id, permit.dispatch_token, TerminalResult("late", CallStatus.SUCCEEDED, "real output")
+    )
+    assert service.get_call(this_turn, running.call_id).output_data == "real output"
+    assert service.peek_delivery(this_turn, running.call_id).kind == DeliveryKind.CLOSED
+
+
+def _workflow_owner(scope: ParentScope) -> WorkflowRun:
+    return WorkflowRun(
+        id=scope.root_run_id,
+        tenant_id=scope.tenant_id,
+        app_id=scope.app_id,
+        workflow_id=_uid(),
+        type=WorkflowType.WORKFLOW,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        version="draft",
+        status=WorkflowExecutionStatus.RUNNING,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by=scope.principal_id,
+    )
+
+
+def test_workflow_stop_fences_new_nodes_and_closes_only_the_verified_run(lifecycle: _Lifecycle) -> None:
+    service = lifecycle.service
+    task, unrelated = _uid(), _uid()
+    node = replace(
+        lifecycle.scope,
+        parent_run_id=_uid(),
+        root_run_id=task,
+        workflow_run_id=task,
+        parent_node_execution_id=_uid(),
+        surface=ParentSurface.WORKFLOW,
+        conversation_id=None,
+    )
+    peer_node = replace(node, parent_run_id=_uid(), parent_node_execution_id=_uid())
+    other_node = replace(peer_node, root_run_id=unrelated, workflow_run_id=unrelated, parent_run_id=_uid())
+    with lifecycle.sessions.begin() as session:
+        session.add_all((_workflow_owner(node), _workflow_owner(other_node)))
+    for scoped in (node, peer_node, other_node):
+        service.register_parent(ParentRegistration(scoped, lifecycle.deadline))
+
+    first = service.admit(node, lifecycle.request())
+    second = service.admit(peer_node, lifecycle.request())
+    independent = service.admit(other_node, lifecycle.request())
+    permit = service.dispatch(node, first.call_id)
+    assert permit is not None
+    service.record_started(node, first.call_id, permit.dispatch_token, _uid())
+    # The normal Workflow stop owner check durably writes this marker before
+    # closing existing Call Parents. A new node cannot enter in that gap.
+    with lifecycle.sessions.begin() as session:
+        session.get_one(WorkflowRun, task).stop_requested_at = _NOW
+    too_late = replace(node, parent_run_id=_uid(), parent_node_execution_id=_uid())
+    with pytest.raises(ParentNotActiveError):
+        service.register_parent(ParentRegistration(too_late, lifecycle.deadline))
+    with pytest.raises(ParentNotActiveError):
+        service.admit(node, lifecycle.request())
+    service.close_workflow_run(tenant_id=node.tenant_id, app_id=_uid(), workflow_run_id=task)
+    assert service.get_call(peer_node, second.call_id).status == CallStatus.QUEUED
+    service.close_workflow_run(tenant_id=node.tenant_id, app_id=node.app_id, workflow_run_id=task)
+
+    assert service.get_call(peer_node, second.call_id).status == CallStatus.NOT_EXECUTED
+    assert service.get_call(other_node, independent.call_id).status == CallStatus.QUEUED
+    running = service.get_call(node, first.call_id)
+    assert running.stop_requested_reason == "workflow_ended"
+    assert running.stop_confirmed_at is None
+    assert service.get_dispatch(node, first.call_id, permit.dispatch_token).parent_closed_at == _NOW
+
+
+def test_submission_uncertainty_cannot_replace_a_known_execution_or_stop_terminal(lifecycle: _Lifecycle) -> None:
+    service, scope = lifecycle.service, lifecycle.scope
+    running = lifecycle.running()
+    call_id, token = running.receipt.call_id, running.permit.dispatch_token
+    service.record_uncertain(scope, call_id, token, "lookup_missed", submission_only=True)
+
+    known = service.get_call(scope, call_id)
+    assert known.status == CallStatus.RUNNING
+    assert known.wait_ended_at is None
+    assert known.last_execution_state == "running"
+
+    service.request_stop(scope, call_id, reason="deadline_exceeded")
+    service.record_cancel_dispatched(scope, call_id, token)
+    ended = service.peek_delivery(scope, call_id)
+    assert (ended.kind, ended.reason, ended.status) == (DeliveryKind.ENDED, "deadline_exceeded", CallStatus.RUNNING)
+    requested = service.get_call(scope, call_id)
+    assert requested.stop_requested_at == _NOW
+    assert requested.stop_requested_reason == "deadline_exceeded"
+    assert requested.cancel_dispatched_at == _NOW
+    assert requested.stop_confirmed_at is None
+
+    service.record_uncertain(scope, call_id, token, "native_outcome_unavailable")
+    unconfirmed = service.get_call(scope, call_id)
+    assert unconfirmed.status == CallStatus.STOP_UNCONFIRMED
+    assert unconfirmed.last_execution_state == "running"
+    assert unconfirmed.wait_ended_reason == "deadline_exceeded"
+
+    later = _NOW + timedelta(seconds=1)
+    lifecycle.service_clock.value = later
+    lifecycle.repository_clock.value = later
+    service.finish_call(
+        scope,
+        call_id,
+        token,
+        TerminalResult(
+            "actual",
+            CallStatus.STOPPED,
+            "partial",
+            confirmation_source="native_run_event",
+            execution_state="cancelled",
+        ),
+    )
+    service.record_cancel_dispatched(scope, call_id, token)
+    stopped = service.get_call(scope, call_id)
+    assert stopped.status == CallStatus.STOPPED
+    assert stopped.cancel_dispatched_at == _NOW
+    assert stopped.stop_confirmed_at == later
+    assert stopped.stop_confirmed_source == "native_run_event"
+    assert stopped.last_execution_state == "cancelled"
+    assert stopped.wait_ended_at == _NOW
+    offer = service.offer_result(scope, call_id)
+    assert offer is not None
+    assert offer.result.output_data == "partial"
+
+
+def _dispatch_native(service: AgentCallService, scope: ParentScope) -> DispatchPermit:
+    receipt = service.admit(scope, _Lifecycle.request())
+    permit = service.dispatch(scope, receipt.call_id)
+    assert permit is not None
+    service.record_started(scope, receipt.call_id, permit.dispatch_token, _uid())
+    return permit
+
+
+def _linked_native_parent(scope: ParentScope, owning_permit: DispatchPermit, deadline: datetime) -> ParentRegistration:
+    child = replace(
+        scope,
+        app_id=_uid(),
+        parent_run_id=owning_permit.call_id,
+        parent_agent_id=owning_permit.target.id,
+        parent_call_id=owning_permit.call_id,
+        conversation_id=owning_permit.context_id,
+        workflow_run_id=None,
+        parent_node_execution_id=None,
+        surface=ParentSurface.AGENT_APP,
+    )
+    return ParentRegistration(
+        child,
+        deadline,
+        config=ParentCallConfig(owning_permit.snapshot_id, frozenset(), False),
+        dispatch_token=owning_permit.dispatch_token,
+    )
+
+
+def test_terminal_workflow_fences_cross_app_children_before_status_persistence(lifecycle: _Lifecycle) -> None:
+    service = lifecycle.service
+    workflow_run_id = _uid()
+    node = replace(
+        lifecycle.scope,
+        parent_run_id=_uid(),
+        root_run_id=workflow_run_id,
+        workflow_run_id=workflow_run_id,
+        parent_node_execution_id=_uid(),
+        conversation_id=None,
+        surface=ParentSurface.WORKFLOW,
+    )
+    with lifecycle.sessions.begin() as session:
+        session.add(_workflow_owner(node))
+    service.register_parent(ParentRegistration(node, lifecycle.deadline))
+
+    child = _linked_native_parent(node, _dispatch_native(service, node), lifecycle.deadline)
+    service.register_parent(child)
+    descendant = _linked_native_parent(child.scope, _dispatch_native(service, child.scope), lifecycle.deadline)
+
+    service.close_workflow_run(tenant_id=node.tenant_id, app_id=node.app_id, workflow_run_id=workflow_run_id)
+    with lifecycle.sessions() as session:
+        owner = session.get_one(WorkflowRun, workflow_run_id)
+        assert owner.agent_calls_closed_at == _NOW
+        assert owner.stop_requested_at is None
+        assert owner.status == WorkflowExecutionStatus.RUNNING
+
+    late_node = replace(node, parent_run_id=_uid(), parent_node_execution_id=_uid())
+    with pytest.raises(ParentNotActiveError):
+        service.register_parent(ParentRegistration(late_node, lifecycle.deadline))
+    with pytest.raises(ParentNotActiveError):
+        service.register_parent(descendant)
+    assert descendant.scope.parent_call_id is not None
+    view = service.get_call(child.scope, descendant.scope.parent_call_id)
+    assert view.stop_requested_reason == "workflow_ended"
+    assert view.parent_closed_at == _NOW
+
+
+def test_stop_capability_closes_only_its_verified_branch(lifecycle: _Lifecycle) -> None:
+    service, root = lifecycle.service, lifecycle.scope
+    branch = _dispatch_native(service, root)
+    sibling = _dispatch_native(service, root)
+    child = _linked_native_parent(root, branch, lifecycle.deadline)
+    sibling_parent = _linked_native_parent(root, sibling, lifecycle.deadline)
+    service.register_parent(child)
+    service.register_parent(sibling_parent)
+    descendant = _dispatch_native(service, child.scope)
+
+    outsider = replace(root, parent_run_id=_uid(), root_run_id=_uid())
+    service.register_parent(ParentRegistration(outsider, lifecycle.deadline))
+    with pytest.raises(CallNotFoundError):
+        service.request_stop(outsider, branch.call_id)
+    with pytest.raises(CallNotFoundError):
+        service.request_stop(sibling_parent.scope, descendant.call_id)
+    assert service.get_call(root, branch.call_id).stop_requested_at is None
+    assert service.get_call(child.scope, descendant.call_id).stop_requested_at is None
+
+    assert set(service.request_stop(root, branch.call_id)) == {branch.call_id, descendant.call_id}
+    assert service.get_call(child.scope, descendant.call_id).stop_requested_reason == "stop_requested"
+    sibling_view = service.get_call(root, sibling.call_id)
+    assert sibling_view.status == CallStatus.RUNNING
+    assert sibling_view.stop_requested_at is None
+    siblings_child = service.admit(sibling_parent.scope, lifecycle.request())
+    assert service.get_call(sibling_parent.scope, siblings_child.call_id).status == CallStatus.QUEUED
+    with pytest.raises(ParentNotActiveError):
+        service.admit(child.scope, lifecycle.request())
