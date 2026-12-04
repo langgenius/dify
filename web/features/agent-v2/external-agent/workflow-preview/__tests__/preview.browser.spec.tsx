@@ -1,5 +1,6 @@
 import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
 import { page, userEvent } from 'vite-plus/test/browser'
+import { getAgentOutputToken } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { consoleClient } from '@/service/console'
 import { apiError } from '@/test/fake-api'
 import { isExternalAgentWorkflowPreviewData } from '../types'
@@ -288,9 +289,10 @@ it('retains retry parameters when changing timeout modes, toggling the wait limi
     .toHaveValue('45')
 })
 
-it('keeps task output tokens synchronized with their renamed declarations', async () => {
+it('renames an output from the task editor and keeps its declaration synchronized', async () => {
   const { panel } = await setup()
-  await panel.getByRole('textbox', { name: 'Agent task', exact: true }).fill('Return ')
+  const task = panel.getByRole('textbox', { name: 'Agent task', exact: true })
+  await task.fill('Return ')
   await userEvent.keyboard('/')
   await page
     .getByRole('listbox', { name: 'Typeahead menu', exact: true })
@@ -301,14 +303,30 @@ it('keeps task output tokens synchronized with their renamed declarations', asyn
   await name.fill('review_notes')
   await userEvent.keyboard('{Enter}')
   await expect.element(name).not.toBeInTheDocument()
+  await task.getByRole('button', { name: 'Edit review_notes', exact: true }).click()
+  const editor = page.getByRole('form', { name: 'Output variable editor', exact: true })
+  const editName = editor.getByRole('textbox', { name: 'Field name', exact: true })
+  await expect.element(editName).toHaveValue('review_notes')
+  await expect.element(editName).toHaveFocus()
+  await editName.fill('findings')
+  await editor.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect.element(editor).not.toBeInTheDocument()
+  await page.getByRole('button', { name: 'Save workflow draft', exact: true }).click()
   await expect
-    .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toMatchTextContent(/review_notes/)
-  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await panel.getByText('review_notes', { exact: true }).last().hover()
-  await panel.getByRole('button', { name: 'Edit review_notes', exact: true }).last().click()
-  await panel.getByRole('textbox', { name: 'Field name', exact: true }).fill('findings')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
+    .poll(() => draftApi.save.mock.calls.at(-1)?.[0].body.graph)
+    .toMatchObject({
+      nodes: expect.arrayContaining([
+        expect.objectContaining({
+          id: 'external-agent',
+          data: expect.objectContaining({
+            agent_task: `Return ${getAgentOutputToken('findings')}`,
+            agent_declared_outputs: expect.arrayContaining([
+              expect.objectContaining({ name: 'findings', type: 'string' }),
+            ]),
+          }),
+        }),
+      ]),
+    })
 
   const reopened = await closeAndReopen(panel)
   await expect
