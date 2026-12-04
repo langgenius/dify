@@ -1,59 +1,11 @@
 """Supported crawl providers and the identity of one provider endpoint."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from domain.website_crawl.errors import InvalidCrawlProviderError, InvalidProviderEndpointError
-
-
-class WebsiteCrawlProvider(StrEnum):
-    """A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources.
-
-    Everything that differs between providers is one ``WebsiteCrawlProviderTraits`` row in ``_TRAITS``.
-    """
-
-    FIRECRAWL = "firecrawl"
-    WATERCRAWL = "watercrawl"
-    JINA_READER = "jinareader"
-
-    @property
-    def plugin_id(self) -> str:
-        return _TRAITS[self].plugin_id
-
-    @property
-    def credential_key(self) -> str:
-        return _TRAITS[self].credential_key
-
-    @property
-    def default_base_url(self) -> str:
-        return _TRAITS[self].default_base_url
-
-    @property
-    def retains_completed_results(self) -> bool:
-        return _TRAITS[self].retains_completed_results
-
-    @property
-    def proves_job_ownership_remotely(self) -> bool:
-        return _TRAITS[self].proves_job_ownership_remotely
-
-    @property
-    def reads_single_page_without_job(self) -> bool:
-        return _TRAITS[self].reads_single_page_without_job
-
-    def instance_id(self, base_url: str | None = None) -> str:
-        """Return the stable, non-secret identity of the endpoint a credential points to.
-
-        Raises ``InvalidProviderEndpointError`` for an unusable URL.
-        """
-        traits = _TRAITS[self]
-        effective_url = traits.default_base_url
-        if not traits.has_fixed_endpoint and base_url:
-            effective_url = base_url
-        canonical_url = _normalize_base_url(effective_url, origin_only=traits.identified_by_origin_only)
-        return sha256(f"{self.value}\0{canonical_url}".encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -77,41 +29,69 @@ class WebsiteCrawlProviderTraits:
     """Whether the endpoint identity ignores the URL path."""
 
 
-_TRAITS: Mapping[WebsiteCrawlProvider, WebsiteCrawlProviderTraits] = {
-    WebsiteCrawlProvider.FIRECRAWL: WebsiteCrawlProviderTraits(
-        plugin_id="langgenius/firecrawl_datasource",
-        credential_key="firecrawl_api_key",
-        default_base_url="https://api.firecrawl.dev",
-        retains_completed_results=True,
-        proves_job_ownership_remotely=True,
-        reads_single_page_without_job=False,
-        has_fixed_endpoint=False,
-        identified_by_origin_only=False,
-    ),
-    WebsiteCrawlProvider.WATERCRAWL: WebsiteCrawlProviderTraits(
-        plugin_id="watercrawl/watercrawl_datasource",
-        credential_key="api_key",
-        default_base_url="https://app.watercrawl.dev",
-        retains_completed_results=False,
-        proves_job_ownership_remotely=True,
-        reads_single_page_without_job=False,
-        has_fixed_endpoint=False,
-        identified_by_origin_only=True,
-    ),
-    WebsiteCrawlProvider.JINA_READER: WebsiteCrawlProviderTraits(
-        plugin_id="langgenius/jina_datasource",
-        credential_key="api_key",
-        default_base_url="https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
-        retains_completed_results=False,
-        proves_job_ownership_remotely=False,
-        reads_single_page_without_job=True,
-        has_fixed_endpoint=True,
-        identified_by_origin_only=False,
-    ),
-}
+class WebsiteCrawlProvider(StrEnum):
+    """A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources."""
 
-if _TRAITS.keys() != set(WebsiteCrawlProvider):
-    raise RuntimeError("Every WebsiteCrawlProvider needs exactly one traits row")
+    # Everything that differs between providers travels with the member itself.
+    traits: WebsiteCrawlProviderTraits
+
+    def __new__(cls, value: str, traits: WebsiteCrawlProviderTraits) -> "WebsiteCrawlProvider":
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.traits = traits
+        return member
+
+    FIRECRAWL = (
+        "firecrawl",
+        WebsiteCrawlProviderTraits(
+            plugin_id="langgenius/firecrawl_datasource",
+            credential_key="firecrawl_api_key",
+            default_base_url="https://api.firecrawl.dev",
+            retains_completed_results=True,
+            proves_job_ownership_remotely=True,
+            reads_single_page_without_job=False,
+            has_fixed_endpoint=False,
+            identified_by_origin_only=False,
+        ),
+    )
+    WATERCRAWL = (
+        "watercrawl",
+        WebsiteCrawlProviderTraits(
+            plugin_id="watercrawl/watercrawl_datasource",
+            credential_key="api_key",
+            default_base_url="https://app.watercrawl.dev",
+            retains_completed_results=False,
+            proves_job_ownership_remotely=True,
+            reads_single_page_without_job=False,
+            has_fixed_endpoint=False,
+            identified_by_origin_only=True,
+        ),
+    )
+    JINA_READER = (
+        "jinareader",
+        WebsiteCrawlProviderTraits(
+            plugin_id="langgenius/jina_datasource",
+            credential_key="api_key",
+            default_base_url="https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
+            retains_completed_results=False,
+            proves_job_ownership_remotely=False,
+            reads_single_page_without_job=True,
+            has_fixed_endpoint=True,
+            identified_by_origin_only=False,
+        ),
+    )
+
+    def instance_id(self, base_url: str | None = None) -> str:
+        """Return the stable, non-secret identity of the endpoint a credential points to.
+
+        Raises ``InvalidProviderEndpointError`` for an unusable URL.
+        """
+        traits = self.traits
+        effective_url = traits.default_base_url
+        if not traits.has_fixed_endpoint and base_url:
+            effective_url = base_url
+        canonical_url = _normalize_base_url(effective_url, origin_only=traits.identified_by_origin_only)
+        return sha256(f"{self.value}\0{canonical_url}".encode()).hexdigest()
 
 
 def parse_provider(value: object) -> WebsiteCrawlProvider:

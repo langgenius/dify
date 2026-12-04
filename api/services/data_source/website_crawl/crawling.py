@@ -84,7 +84,7 @@ class WebsiteCrawlService:
         progress = self._gateways[ref.provider].get_progress(credential, job_id)
 
         time_consuming: str | float | None = progress.elapsed_seconds
-        if ref.provider.retains_completed_results and progress.status == "completed":
+        if ref.provider.traits.retains_completed_results and progress.status == "completed":
             self._job_store.save_retained_results(ref, progress.pages)
             started_at = self._job_store.started_at(ref)
             if started_at:

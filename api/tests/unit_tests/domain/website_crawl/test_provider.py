@@ -69,14 +69,16 @@ def test_instance_id_rejects_an_unusable_endpoint(base_url: str) -> None:
 def test_provider_names_its_plugin_and_credential_field(
     provider: WebsiteCrawlProvider, plugin_id: str, credential_key: str
 ) -> None:
-    assert provider.plugin_id == plugin_id
-    assert provider.credential_key == credential_key
+    assert provider.traits.plugin_id == plugin_id
+    assert provider.traits.credential_key == credential_key
 
 
 def test_provider_capabilities() -> None:
-    assert [p for p in WebsiteCrawlProvider if p.retains_completed_results] == [WebsiteCrawlProvider.FIRECRAWL]
-    assert [p for p in WebsiteCrawlProvider if p.reads_single_page_without_job] == [WebsiteCrawlProvider.JINA_READER]
-    assert [p for p in WebsiteCrawlProvider if not p.proves_job_ownership_remotely] == [
+    assert [p for p in WebsiteCrawlProvider if p.traits.retains_completed_results] == [WebsiteCrawlProvider.FIRECRAWL]
+    assert [p for p in WebsiteCrawlProvider if p.traits.reads_single_page_without_job] == [
+        WebsiteCrawlProvider.JINA_READER
+    ]
+    assert [p for p in WebsiteCrawlProvider if not p.traits.proves_job_ownership_remotely] == [
         WebsiteCrawlProvider.JINA_READER
     ]
 

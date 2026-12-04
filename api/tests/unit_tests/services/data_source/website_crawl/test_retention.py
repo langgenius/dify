@@ -19,7 +19,7 @@ PAGES = (CrawledPage(title="A", description=None, source_url="https://example.co
 
 def _record(world: CrawlWorld, ref: WebsiteJobRef, *, created_at: datetime.datetime = EXPIRED) -> WebsiteJobRef:
     world.job_store.save_receipt(ref, created_at=created_at)
-    if ref.provider.retains_completed_results:
+    if ref.provider.traits.retains_completed_results:
         world.job_store.save_retained_results(ref, PAGES)
     return ref
 

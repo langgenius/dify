@@ -106,7 +106,7 @@ class WebsiteCrawlJobRepository:
             has_marker = False
         if has_marker:
             return JobEvidence.UNRECEIPTED_RECORD
-        if ref.provider.retains_completed_results and self._storage.exists(_retained_results_key(ref)):
+        if ref.provider.traits.retains_completed_results and self._storage.exists(_retained_results_key(ref)):
             return JobEvidence.UNRECEIPTED_RECORD
         return None
 
@@ -223,7 +223,7 @@ class WebsiteCrawlJobRepository:
         return ref if receipt.created_at <= cutoff else None
 
     def delete_job_records(self, ref: WebsiteJobRef) -> None:
-        keys = [_retained_results_key(ref)] if ref.provider.retains_completed_results else []
+        keys = [_retained_results_key(ref)] if ref.provider.traits.retains_completed_results else []
         keys.append(_receipt_key(ref))
         for key in keys:
             try:

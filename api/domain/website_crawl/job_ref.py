@@ -69,7 +69,7 @@ def decide_claim(provider: WebsiteCrawlProvider, evidence: JobEvidence | None) -
         return ClaimDecision.CLAIMED
     if evidence is not None:
         return ClaimDecision.CLAIMED_RECORD_RECEIPT
-    if not provider.proves_job_ownership_remotely:
+    if not provider.traits.proves_job_ownership_remotely:
         raise CrawlJobUnclaimableError
     return ClaimDecision.NEEDS_REMOTE_PROOF
 
@@ -93,7 +93,7 @@ def single_page_ref(*, tenant_id: str, provider: WebsiteCrawlProvider, job_id: s
 
     Providers that read one page without creating a job have one fixed endpoint.
     """
-    if provider.reads_single_page_without_job and not job_id:
+    if provider.traits.reads_single_page_without_job and not job_id:
         return WebsiteJobRef(
             tenant_id=tenant_id,
             provider=provider,
@@ -153,7 +153,7 @@ def require_usable_ref(ref: WebsiteJobRef, *, current_instance_id: str) -> None:
     """
     if current_instance_id != ref.provider_instance_id:
         raise ProviderEndpointChangedError
-    if not ref.job_id and not ref.provider.reads_single_page_without_job:
+    if not ref.job_id and not ref.provider.traits.reads_single_page_without_job:
         raise CrawlJobNotFoundError
 
 

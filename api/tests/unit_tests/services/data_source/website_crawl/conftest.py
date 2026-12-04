@@ -81,7 +81,7 @@ class CrawlWorld:
         """Store a workspace credential for a provider, in the shape the datasource plugin keeps it."""
         credential: dict[str, object] = {}
         if api_key is not None:
-            credential[provider.credential_key] = api_key
+            credential[provider.traits.credential_key] = api_key
         if base_url is not None:
             credential["base_url"] = base_url
         self.credentials.by_workspace[(tenant_id, provider.value)] = credential

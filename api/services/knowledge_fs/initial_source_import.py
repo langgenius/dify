@@ -36,7 +36,7 @@ from services.knowledge_fs.product_remote import (
 )
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 
-_LEGACY_WEBSITE_PLUGIN_IDS = {provider.value: provider.plugin_id for provider in WebsiteCrawlProvider}
+_LEGACY_WEBSITE_PLUGIN_IDS = {provider.value: provider.traits.plugin_id for provider in WebsiteCrawlProvider}
 _PAGE_SIZE = 200
 
 logger = logging.getLogger(__name__)

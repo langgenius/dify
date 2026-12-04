@@ -155,8 +155,8 @@ class FirecrawlGateway:
 
 
 def _base_url(credential: ProviderCredential) -> str:
-    base_url = credential.base_url or WebsiteCrawlProvider.FIRECRAWL.default_base_url
-    if credential.api_key is None and base_url == WebsiteCrawlProvider.FIRECRAWL.default_base_url:
+    base_url = credential.base_url or WebsiteCrawlProvider.FIRECRAWL.traits.default_base_url
+    if credential.api_key is None and base_url == WebsiteCrawlProvider.FIRECRAWL.traits.default_base_url:
         raise WebsiteCrawlProviderError("No API key provided")
     # Exactly one slash between base and path, regardless of the configured base URL.
     return base_url.rstrip("/")

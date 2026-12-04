@@ -214,7 +214,7 @@ class ExtractProcessor:
             if website_pages is None:
                 raise ValueError("Website extraction requires a website service")
             try:
-                if info.job_ref.provider.reads_single_page_without_job:
+                if info.job_ref.provider.traits.reads_single_page_without_job:
                     page = website_pages.read_crawled_page(info.job_ref, info.url, use_job=info.mode == "crawl")
                 elif info.mode == "crawl":
                     page = website_pages.read_crawled_page(info.job_ref, info.url)

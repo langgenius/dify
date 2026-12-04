@@ -69,7 +69,7 @@ class WebsiteJobService:
         """
         try:
             stored = self._credentials.get_datasource_credentials(
-                tenant_id=tenant_id, provider=provider.value, plugin_id=provider.plugin_id
+                tenant_id=tenant_id, provider=provider.value, plugin_id=provider.traits.plugin_id
             )
         except ValueError as error:
             raise WebsiteCrawlCredentialError(str(error)) from error
@@ -78,7 +78,7 @@ class WebsiteJobService:
             instance_id = provider.instance_id(base_url)
         return ProviderCredential(
             provider=provider,
-            api_key=_optional_text(stored.get(provider.credential_key)),
+            api_key=_optional_text(stored.get(provider.traits.credential_key)),
             base_url=base_url,
             instance_id=instance_id,
         )
@@ -148,7 +148,7 @@ class WebsiteJobService:
         not contain the page.
         """
         credential = self.usable_credential(job_ref)
-        if not job_ref.provider.retains_completed_results:
+        if not job_ref.provider.traits.retains_completed_results:
             job_id = job_ref.job_id if use_job else ""
             return self._gateways[job_ref.provider].read_page(credential, job_id, url)
         pages = self._jobs.load_retained_results(job_ref)
