@@ -22,6 +22,7 @@ from services.knowledge.entities.knowledge_entities import (
 from services.knowledge.entities.metadata import Condition
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.metadata.application import MetadataService
+from tests.helpers.db_containers import skip_on_mysql
 
 
 def _metadata_service(session: Session) -> MetadataService:
@@ -524,6 +525,7 @@ class TestMetadataService:
         assert binding.tenant_id == tenant.id
         assert binding.dataset_id == dataset.id
 
+    @skip_on_mysql("Tests PostgreSQL JSONB arbitrary-precision numeric filter (10**400 rejected by MySQL JSON)")
     def test_postgresql_numeric_filter_handles_large_numbers_and_dirty_strings(
         self, db_session_with_containers: Session
     ) -> None:

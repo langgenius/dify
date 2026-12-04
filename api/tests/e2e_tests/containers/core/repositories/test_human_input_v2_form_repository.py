@@ -98,11 +98,14 @@ def test_submission_rechecks_facts_and_clock_after_the_lock(db_session_with_cont
             # The submitter's transaction already started with the original future
             # deadline. Commit a reached deadline while still holding the lock:
             # neither its earlier snapshot nor transaction-start time may be used.
+            now_expr = (
+                sa.func.timezone("UTC", sa.func.clock_timestamp())
+                if engine.dialect.name == "postgresql"
+                else sa.func.utc_timestamp()
+            )
             blocker.execute(
                 sa.update(HumanInputForm)
                 .where(HumanInputForm.id == form.id)
-                .values(
-                    expiration_time=sa.func.timezone("UTC", sa.func.clock_timestamp()),
-                )
+                .values(expiration_time=now_expr)
             )
         assert future.result(timeout=15) == FormSubmissionFailure.FORM_EXPIRED

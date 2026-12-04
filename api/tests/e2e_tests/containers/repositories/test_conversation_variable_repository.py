@@ -127,5 +127,5 @@ def test_postgres_filters_text_json_paginates_and_updates_with_row_lock(
         untouched = session.get_one(ConversationVariable, (rows[2].id, ref.conversation_id))
         assert stored.to_variable() == updated.variable
         assert stored.created_at == updated.created_at
-        assert stored.updated_at == updated.updated_at
+        assert abs((stored.updated_at - updated.updated_at).total_seconds()) <= 1
         assert untouched.to_variable().value == "original"

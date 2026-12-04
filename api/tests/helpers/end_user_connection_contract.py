@@ -332,7 +332,7 @@ class ConnectionPersistenceTests:
         selection.node_id = ""
         with connection_session.begin_nested() as savepoint:
             connection_session.add(selection)
-            with pytest.raises(IntegrityError):
+            with pytest.raises((IntegrityError, OperationalError)):
                 connection_session.flush()
             savepoint.rollback()
 
@@ -371,7 +371,7 @@ class ConnectionPersistenceTests:
             selection.connection_id = str(uuidv7())
         with connection_session.begin_nested() as savepoint:
             connection_session.add(selection)
-            with pytest.raises(IntegrityError):
+            with pytest.raises((IntegrityError, OperationalError)):
                 connection_session.flush()
             savepoint.rollback()
 

@@ -18,6 +18,7 @@ from typing import Any, TypedDict, cast
 
 import click
 from pydantic import TypeAdapter
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -317,9 +318,11 @@ class WorkflowRunRestore:
                 ", ".join(sorted(unknown_fields)),
             )
 
-        # Use INSERT ... ON CONFLICT DO NOTHING for idempotency
-        stmt = pg_insert(model).values(converted_records)
-        stmt = stmt.on_conflict_do_nothing(index_elements=["id"])
+        # Use dialect-specific idempotent insert (ON CONFLICT DO NOTHING / INSERT IGNORE)
+        if session.get_bind().dialect.name == "postgresql":
+            stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
+        else:
+            stmt = mysql_insert(model).values(converted_records).prefix_with("IGNORE")
 
         result = session.execute(stmt)
         return cast(CursorResult, result).rowcount or 0
