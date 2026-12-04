@@ -234,10 +234,13 @@ describe('scroll area', () => {
       const screen = await renderScrollArea()
       const viewport = screen.getByTestId('scroll-area-viewport')
       const scrollbar = screen.getByTestId('scroll-area-vertical-scrollbar')
+      const thumb = screen.getByTestId('scroll-area-vertical-thumb')
 
       await expect.element(viewport).toHaveAttribute('tabindex', '0')
       await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
       expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+      expect(getComputedStyle(scrollbar.element()).transitionDelay).toBe('0s')
+      const restingThumbBg = getComputedStyle(thumb.element()).backgroundColor
 
       viewport.element().focus()
       await userEvent.keyboard('{ArrowDown}')
@@ -248,6 +251,7 @@ describe('scroll area', () => {
         expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
         expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
       })
+      expect(getComputedStyle(thumb.element()).backgroundColor).toBe(restingThumbBg)
     })
 
     it('should let callers keep a scrollbar visible via className', async () => {
