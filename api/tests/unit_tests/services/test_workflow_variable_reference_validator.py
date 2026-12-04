@@ -7,6 +7,8 @@ are not.
 
 import pytest
 
+from models import AppMode
+from services.workflow.graph_check import check_graph
 from services.workflow_variable_reference_validator import (
     branch_handles,
     format_variable_reference_errors,
@@ -261,6 +263,49 @@ class TestValidateVariableReferences:
         issues = validate_variable_references(graph)
         assert len(issues) == 1
         assert issues[0].referenced_node_id == "a"
+
+    def test_assigner_v2_source_on_skipped_branch_is_flagged(self) -> None:
+        """A valid v2 assignment reports a source that only runs on the opposite branch."""
+        router = _node("router", "if-else")
+        _node_data(router)["cases"] = [
+            {
+                "case_id": "true",
+                "logical_operator": "and",
+                "conditions": [{"variable_selector": ["sys", "query"], "comparison_operator": "is", "value": "yes"}],
+            }
+        ]
+        producer = _node("producer", "code")
+        _node_data(producer).update(
+            variables=[],
+            code_language="python3",
+            code='def main():\n    return {"text": "hello"}',
+            outputs={"text": {"type": "string"}},
+        )
+        assigner = _node("assigner", "assigner")
+        _node_data(assigner).update(
+            version="2",
+            items=[
+                {
+                    "variable_selector": ["conversation", "saved"],
+                    "operation": "over-write",
+                    "input_type": "variable",
+                    "value": ["producer", "text"],
+                }
+            ],
+        )
+        graph = {
+            "nodes": [_node("start", "start"), router, producer, assigner],
+            "edges": [
+                _edge("start", "router"),
+                _edge("router", "producer", "true"),
+                _edge("router", "assigner", "false"),
+            ],
+        }
+
+        assert check_graph(graph, mode=AppMode.ADVANCED_CHAT) == []
+        assert [(issue.node_id, issue.referenced_node_id) for issue in validate_variable_references(graph)] == [
+            ("assigner", "producer")
+        ]
 
     def test_bare_hash_text_is_not_a_placeholder(self) -> None:
         """Bare #a.text# text without braces is not treated as a reference."""
