@@ -16,14 +16,15 @@ These fixed value models do not need generics. The public prop types own the com
 
 ## Anatomy and labels
 
-Each subpath exports its root, Label, Trigger, Value, Clear, Content and corresponding prop types.
-Use one family consistently:
+Each subpath exports its root, Label, Group, Trigger, Value, Icon, Clear, Content and
+corresponding prop types. Use one family consistently:
 
 ```tsx
 import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@langgenius/dify-ui/date-picker'
@@ -31,10 +32,10 @@ import {
 ;<form>
   <DatePicker name="start" defaultValue="2025-01-15">
     <DatePickerLabel>Start date</DatePickerLabel>
-    <div className="flex items-center gap-1">
+    <DatePickerGroup>
       <DatePickerTrigger />
       <DatePickerClear aria-label="Clear start date" />
-    </div>
+    </DatePickerGroup>
     <DatePickerContent />
   </DatePicker>
 </form>
@@ -65,13 +66,18 @@ text, its visible Value (including the empty placeholder) is appended to the nam
 Trigger's `aria-describedby` is combined with required and validation feedback. Do not rely on
 placeholder or selected text alone to identify the field.
 
-Trigger is a native button. Its default children contain Value and a decorative icon. If replacing
-those children, include exactly one Value; its render callback receives the formatted committed
-text (or the placeholder), not the raw value. Put meaningful annotations such as a time-zone suffix
-inside Value so they participate in the accessible name. Keep decorative icons `aria-hidden`.
-Clear inherits IconButton's `aria-label` / `aria-labelledby` naming contract. Trigger and Clear may
-share a visual field container; their placement is caller-owned. Do not nest Clear inside the
-native Trigger button.
+Trigger is a native button and the field's only surface. Its default children contain Value and
+Icon. If replacing those children, include exactly one Value; its render callback receives the
+formatted committed text (or the placeholder), not the raw value. Put meaningful annotations such as
+a time-zone suffix inside Value so they participate in the accessible name. End custom children with
+Icon so Clear has its trailing place; other decorative icons stay `aria-hidden`.
+
+Clear is a sibling of Trigger inside Group, never inside the Trigger button. Group owns the field's
+width and hover scope; size the field on Group. Clear takes the trailing Icon's place while the
+pointer is over the field or focus is within it, and stays in place on devices without hover. It
+stays in the accessibility tree and Tab order whenever a value exists, and its hit area spans the
+field's height at the trailing edge. It needs `aria-label` or `aria-labelledby` naming the field,
+such as "Clear start date". A field without Clear needs no Group.
 
 Content owns the portal, initial focus, calendar, columns and actions. Its props derive from the
 Dify Popover content contract, excluding replacement children, `render` and `initialFocus`.

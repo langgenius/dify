@@ -5,6 +5,8 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
@@ -36,14 +38,9 @@ function WrappedDatePicker({ className, label, value, readOnly, onChange }: Prop
       onValueChange={(next) => onChange(next ? Math.floor(next.getTime() / 1000) : null)}
     >
       <DateTimePickerLabel className="sr-only">{label || placeholder}</DateTimePickerLabel>
-      <div
-        className={cn(
-          'flex h-8 w-full items-center rounded-md bg-components-input-bg-normal',
-          className,
-        )}
-      >
-        <DateTimePickerTrigger className="h-full min-w-0 flex-1 bg-transparent px-1 text-xs">
-          <DateTimePickerValue>
+      <DateTimePickerGroup className={cn('w-full', className)}>
+        <DateTimePickerTrigger className="rounded-md ps-1 text-xs">
+          <DateTimePickerValue className="min-w-0 flex-1 truncate">
             {value == null
               ? placeholder
               : formatTime(
@@ -51,16 +48,10 @@ function WrappedDatePicker({ className, label, value, readOnly, onChange }: Prop
                   t(($) => $['metadata.dateTimeFormat'], { ns: 'datasetDocuments' }),
                 )}
           </DateTimePickerValue>
-          <span
-            className="i-ri-calendar-line size-4 shrink-0 text-text-tertiary"
-            aria-hidden="true"
-          />
+          <DateTimePickerIcon />
         </DateTimePickerTrigger>
-        <DateTimePickerClear
-          className="size-4"
-          aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-        />
-      </div>
+        <DateTimePickerClear aria-label={t(($) => $['operation.clear'], { ns: 'common' })} />
+      </DateTimePickerGroup>
       <DateTimePickerContent />
     </DateTimePicker>
   )

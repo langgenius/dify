@@ -155,7 +155,7 @@ export function pickerTypeContracts(
   const clearSize = <DatePickerClear aria-label="Clear date" size="sm" />
   const clearNamed = <DatePickerClear aria-label="Clear date" ref={triggerRef} />
   const clearLabelledBy = <DatePickerClear aria-labelledby="clear-date-text" />
-  // @ts-expect-error Clear inherits IconButton's required accessible name.
+  // @ts-expect-error Clear requires an accessible name.
   const unnamedClear = <DatePickerClear />
   // @ts-expect-error Use the inherited ARIA props instead of a custom label alias.
   const legacyClearLabel = <DatePickerClear label="Clear date" />
