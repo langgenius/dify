@@ -292,11 +292,11 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto w-full max-w-(--docs-shell-max-width) pt-(--docs-header-height) lg:grid lg:grid-cols-[var(--docs-sidebar-width)_minmax(0,1fr)]">
           <SideNav
             aria-label="Documentation"
-            className="sticky top-(--docs-header-height) h-[calc(100dvh-var(--docs-header-height))] self-start border-e border-divider-subtle max-lg:hidden"
+            className="fixed start-[max(0px,calc(50%_-_var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) border-e border-divider-subtle max-lg:hidden"
           >
             <DocsNavigation />
           </SideNav>
-          <div className="min-w-0">{children}</div>
+          <div className="min-w-0 lg:col-start-2">{children}</div>
         </div>
         <SearchDialog />
       </CopyToastProvider>
@@ -323,7 +323,7 @@ function DocsMain({ toc = [], children }: DocsMainProps) {
         <div className="max-xl:hidden">
           <Toc
             entries={toc}
-            className="sticky top-(--docs-header-height) h-[calc(100dvh-var(--docs-header-height))] pt-12 pb-6"
+            className="fixed end-[max(1.5rem,calc(50%_-_var(--docs-shell-max-width)/2_+_1.5rem))] top-(--docs-header-height) bottom-0 w-(--docs-toc-width) pt-12 pb-6"
           />
         </div>
       )}
