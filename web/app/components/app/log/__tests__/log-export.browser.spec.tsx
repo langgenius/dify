@@ -355,12 +355,12 @@ it('can select identities beyond the visible Logs page and restores the last exp
   const exportIdentity = dialog.getByRole('combobox', { name: identityLabel })
   await exportIdentity.click()
   const picker = page.getByRole('dialog', { name: identityLabel })
-  await picker.getByRole('option', { name: 'user-1024' }).click()
+  await picker.getByRole('option', { name: /^user-1024 · / }).click()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('1 conversation · 2 CSV rows')
 
   const search = picker.getByRole('combobox', { name: 'common.operation.search' })
   await search.fill('42')
-  await picker.getByRole('option', { name: olderEndUser.label }).click()
+  await picker.getByRole('option', { name: /^customer-42 · / }).click()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('2 conversations · 4 CSV rows')
   await search.click()
   await userEvent.keyboard('{Enter}')
@@ -399,7 +399,7 @@ it('keeps the export dialog height stable while recounting after an identity cha
 
   const recount = hold(conversationLogExports.preview.get)
   await dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
-  await page.getByRole('option', { name: 'user-1024' }).click()
+  await page.getByRole('option', { name: /^user-1024 · / }).click()
   await recount.arrived
   await expect.element(count).toHaveTextContent('appLog.export.loading')
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeDisabled()

@@ -155,12 +155,12 @@ it('starts Workflow export at the last 7 days and keeps list filters intact', as
 
   const identityLabel = 'appLog.table.header.endUser'
   await screen.getByRole('combobox', { name: identityLabel }).click()
-  await page.getByRole('option', { name: 'Mia Chen' }).click()
+  await page.getByRole('option', { name: /^Mia Chen\b/ }).click()
   await page
     .getByRole('dialog', { name: identityLabel })
     .getByRole('combobox', { name: 'common.operation.search' })
     .fill('042')
-  await page.getByRole('option', { name: 'customer-042' }).click()
+  await page.getByRole('option', { name: /^customer-042\b/ }).click()
   await page.getByText('appLog.workflowTitle', { exact: true }).click()
   await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
   await expect.poll(() => latestListQuery()?.keyword).toBe('report')
@@ -219,6 +219,27 @@ it('starts Workflow export at the last 7 days and keeps list filters intact', as
     end_user_ids: [olderEndUserId],
     account_ids: [accountId],
   })
+
+  await dialog.getByRole('combobox', { name: identityLabel }).click()
+  const picker = page.getByRole('dialog', { name: identityLabel })
+  await picker.getByRole('combobox', { name: 'common.operation.search' }).fill('customer-')
+  const selectAll = picker.getByRole('checkbox', { name: 'common.operation.selectAll' })
+  await expect.element(selectAll).toBePartiallyChecked()
+  await selectAll.click()
+  await expect.element(selectAll).toBeChecked()
+  await expect.poll(latestPreviewQuery).toMatchObject({
+    end_user_ids: [olderEndUserId, endUserId],
+    account_ids: [accountId],
+  })
+
+  const removeAccount = picker.getByRole('button', {
+    name: 'appLog.export.removeIdentity:{"name":"Mia Chen"}',
+  })
+  await removeAccount.click()
+  await expect.element(picker).toBeVisible()
+  await expect.element(removeAccount).not.toBeInTheDocument()
+  await expect.poll(latestPreviewQuery).not.toHaveProperty('account_ids')
+  expect(latestPreviewQuery()?.end_user_ids).toEqual([olderEndUserId, endUserId])
   expect(latestListQuery()).toEqual(listFilters)
   expect(workflowLogExports.post).not.toHaveBeenCalled()
 })
@@ -274,7 +295,7 @@ it('restores the completed export summary and download link when reopened', asyn
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
   const identityField = dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' })
   await identityField.click()
-  await page.getByRole('option', { name: 'Mia Chen' }).click()
+  await page.getByRole('option', { name: /^Mia Chen\b/ }).click()
   await dialog.getByRole('heading', { name: 'appLog.export.title' }).click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
 
