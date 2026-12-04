@@ -77,7 +77,7 @@ const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCate
           </div>
           <button
             type="button"
-            className="shrink-0 border-none bg-transparent p-0 text-start system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="shrink-0 border-none bg-transparent p-0 text-start system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={handleClear}
           >
             {t(($) => $[`${i18nPrefix}.operation.clearAll`], { ns: 'plugin' })}

@@ -8,6 +8,9 @@ import { mergeProps } from '../merge-props'
 import { useRender } from '../use-render'
 
 type AlertProps = React.ComponentProps<'div'> & {
+  /**
+   * The tone of the message, which sets its icon, color, and default `role`.
+   */
   type: 'info' | 'success' | 'warning' | 'error'
 }
 type AlertTitleProps = useRender.ComponentProps<'div'>
@@ -17,6 +20,9 @@ type AlertCloseProps = Omit<
   IconButtonProps,
   'children' | 'size' | 'variant' | 'tone' | 'aria-label' | 'aria-labelledby'
 > & {
+  /**
+   * Names the close button for assistive technology.
+   */
   'aria-label': string
 }
 

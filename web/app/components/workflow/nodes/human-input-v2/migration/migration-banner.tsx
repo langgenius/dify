@@ -33,7 +33,7 @@ const HumanInputMigrationBanner = ({
             href={helpLink}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-xs underline decoration-text-quaternary decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-xs underline decoration-text-quaternary decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             {t(($) => $['nodes.humanInputMigration.banner.learnMore'], { ns: 'workflow' })}
             <span className="sr-only">

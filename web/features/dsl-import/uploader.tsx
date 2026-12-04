@@ -151,7 +151,7 @@ export function Uploader({
           aria-labelledby={fileNameId}
           aria-describedby={fileMetadataId}
           className={cn(
-            'group flex items-center rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'group flex items-center rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             'hover:bg-components-panel-on-panel-item-bg-hover',
           )}
         >

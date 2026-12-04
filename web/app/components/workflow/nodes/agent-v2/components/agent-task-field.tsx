@@ -57,7 +57,7 @@ function AgentTaskToolbar({
             'flex items-center gap-1 system-xs-medium',
             external
               ? 'invisible rounded-sm group-focus-within/task:visible focus-visible:outline-2 focus-visible:outline-state-accent-solid'
-              : 'hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              : 'hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
           onMouseDown={(event) => event.preventDefault()}
           onClick={handleInsert}

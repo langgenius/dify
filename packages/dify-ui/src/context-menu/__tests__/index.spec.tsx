@@ -40,7 +40,7 @@ const openContextMenu = async (screen: RenderResult) => {
 
 describe('context-menu wrapper', () => {
   describe('ContextMenuContent', () => {
-    it('should position content at bottom-start with default placement when props are omitted', async () => {
+    it('should position content at bottom-start with native pointer offsets when props are omitted', async () => {
       const screen = await renderWithRoomAround(
         <ContextMenu>
           <ContextMenuTrigger aria-label="context trigger">Open</ContextMenuTrigger>
@@ -56,10 +56,10 @@ describe('context-menu wrapper', () => {
       const triggerRect = screen.getByLabelText('context trigger').element().getBoundingClientRect()
       await expect
         .poll(() => screen.getByRole('menu').element().getBoundingClientRect().left)
-        .toBeCloseTo(triggerRect.left + 8, 0)
+        .toBeCloseTo(triggerRect.left + 8 + 2, 0)
       await expect
         .poll(() => screen.getByRole('menu').element().getBoundingClientRect().top)
-        .toBeCloseTo(triggerRect.top + 8 + 4, 0)
+        .toBeCloseTo(triggerRect.top + 8 - 5, 0)
 
       await expect
         .element(screen.getByRole('menuitem', { name: 'Content action' }))

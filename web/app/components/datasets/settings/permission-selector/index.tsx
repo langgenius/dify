@@ -104,6 +104,7 @@ const PermissionSelector = ({
         className={cn(
           'group/permission-trigger flex w-full touch-manipulation items-center gap-x-0.5 rounded-lg bg-components-input-bg-normal px-2 py-1 text-start hover:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
           'data-disabled:cursor-not-allowed! data-disabled:bg-components-input-bg-disabled! data-disabled:hover:bg-components-input-bg-disabled!',
+          // oxlint-disable-next-line shadcn/no-restyle -- Invalid permission trigger uses a static 1px ring border alongside the focus outline.
           invalid && 'ring-1 ring-text-destructive',
         )}
       >

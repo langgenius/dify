@@ -24,12 +24,18 @@ function usePasswordFieldContext() {
 }
 
 type PasswordFieldProps = InputGroupProps & {
+  /**
+   * Whether the input and the visibility toggle should ignore user interaction.
+   * @default false
+   */
   disabled?: boolean
 }
 
 /**
  * A compound password input with a built-in visibility toggle on the `InputGroup` surface.
  * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Input](https://base-ui.com/react/components/input)
  */
 function PasswordField({ disabled = false, ...props }: PasswordFieldProps) {
   const [visible, setVisible] = React.useState(false)
@@ -46,6 +52,10 @@ type PasswordFieldInputProps = Omit<
   BaseInput.Props,
   'autoComplete' | 'render' | 'size' | 'type'
 > & {
+  /**
+   * Tells password managers whether the field signs in with an existing password or sets a new
+   * one.
+   */
   autoComplete: 'current-password' | 'new-password'
 }
 
@@ -73,7 +83,15 @@ function PasswordFieldInput({ className, disabled, ...props }: PasswordFieldInpu
 }
 
 type PasswordFieldToggleProps = {
+  /**
+   * Names the toggle for assistive technology.
+   */
   'aria-label': string
+  /**
+   * Whether the toggle should ignore user interaction.
+   * Also disabled when the surrounding `PasswordField` is disabled.
+   * @default false
+   */
   disabled?: boolean
 }
 

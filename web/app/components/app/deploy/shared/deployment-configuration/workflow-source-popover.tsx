@@ -33,7 +33,7 @@ function WorkflowPathLink({ path }: { path: WorkflowPath }) {
       href={`/app/${leafWorkflow.app_id}/workflow`}
       target="_blank"
       rel="noopener noreferrer"
-      className="group flex min-h-7 min-w-0 items-center gap-1 rounded-md py-1 ps-1 pe-2 system-sm-regular text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-state-accent-solid"
+      className="group flex min-h-7 min-w-0 items-center gap-1 rounded-md py-1 ps-1 pe-2 system-sm-regular text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
     >
       <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
         {path.workflows.map((workflow, index) => (
@@ -106,7 +106,7 @@ export function WorkflowDependencyPreview({
         render={
           <button
             type="button"
-            className="group/source flex min-h-6 min-w-0 shrink-0 cursor-help items-center gap-1 rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="group/source flex min-h-6 min-w-0 shrink-0 cursor-help items-center gap-1 rounded-sm"
           >
             <span className="sr-only">{subjectName}: </span>
             <span className="shrink-0 system-xs-regular text-text-tertiary">
@@ -144,7 +144,7 @@ export function SubworkflowSourceTitle({ source }: { source: WorkflowAsToolSourc
         render={
           <button
             type="button"
-            className="group/source min-h-6 max-w-full min-w-0 cursor-help truncate rounded-sm border-b border-dotted border-text-quaternary text-start system-sm-semibold text-text-primary outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid data-popup-open:text-text-secondary"
+            className="group/source min-h-6 max-w-full min-w-0 cursor-help truncate rounded-sm border-b border-dotted border-text-quaternary text-start system-sm-semibold text-text-primary hover:text-text-secondary data-popup-open:text-text-secondary"
           >
             {workflow.name}
           </button>

@@ -20,7 +20,6 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
@@ -31,6 +30,15 @@ import { useTranslation } from 'react-i18next'
 import { useContext } from 'use-context-selector'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { toRetrievalConfig } from '@/app/components/datasets/dataset-fields'
 import docStyle from '@/app/components/datasets/documents/detail/completed/style.module.css'
 import DatasetDetailContext from '@/context/dataset-detail'
@@ -256,14 +264,16 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
                 page={currPage + 1}
                 totalPages={totalPages}
                 onPageChange={(page) => setCurrPage(page - 1)}
-                labels={{
-                  previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-                  next: t(($) => $['pagination.next'], { ns: 'common' }),
-                  editPageNumber: (page, totalPages) =>
-                    t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-                  pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-                }}
-              />
+              >
+                <PaginationContent>
+                  <PaginationNavigation>
+                    <PaginationPrevious />
+                    <PaginationPageJump />
+                    <PaginationNext />
+                  </PaginationNavigation>
+                  <PaginationPageList />
+                </PaginationContent>
+              </Pagination>
             ) : null}
           </>
         )}

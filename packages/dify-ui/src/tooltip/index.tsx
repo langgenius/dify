@@ -27,7 +27,16 @@ type TooltipProps<Payload = unknown> = BaseTooltip.Root.Props<Payload>
 type TooltipTriggerProps<Payload = unknown> = BaseTooltip.Trigger.Props<Payload>
 
 type TooltipContentProps = Omit<BaseTooltip.Popup.Props, 'children'> &
-  Pick<BaseTooltip.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'alignOffset'> & {
+  Pick<BaseTooltip.Positioner.Props, 'side' | 'align' | 'alignOffset'> & {
+    /**
+     * Distance between the anchor and the popup in pixels.
+     * Also accepts a function that returns the distance.
+     * @default 8
+     */
+    sideOffset?: BaseTooltip.Positioner.Props['sideOffset']
+    /**
+     * The tooltip content.
+     */
     children: React.ReactNode
   }
 

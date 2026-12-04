@@ -39,7 +39,7 @@ const NotionPagePreview = ({ currentPage, notionCredentialId, hidePreview }: IPr
           <span>{t(($) => $['stepOne.pagePreview'], { ns: 'datasetCreation' })}</span>
           <button
             type="button"
-            className="flex size-6 items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-6 items-center justify-center border-none bg-transparent p-0 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={hidePreview}
           >

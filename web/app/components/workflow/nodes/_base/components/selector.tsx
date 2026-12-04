@@ -63,7 +63,7 @@ const TypeSelector: FC<Props> = ({
           type="button"
           disabled={readonly}
           onClick={() => setShowOption((isShown) => !isShown)}
-          className="block w-full text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="block w-full text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           {trigger}
         </button>
@@ -74,7 +74,7 @@ const TypeSelector: FC<Props> = ({
           onClick={() => setShowOption((isShown) => !isShown)}
           className={cn(
             showOption && 'bg-state-base-hover',
-            'flex h-5 w-full items-center rounded-md ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'flex h-5 w-full items-center rounded-md ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
         >
           <div
@@ -109,7 +109,7 @@ const TypeSelector: FC<Props> = ({
               className={cn(
                 itemClassName,
                 uppercase && 'uppercase',
-                'flex h-7.5 w-full min-w-11 items-center justify-between rounded-lg px-3 text-start text-[13px] font-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'flex h-7.5 w-full min-w-11 items-center justify-between rounded-lg px-3 text-start text-[13px] font-medium text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               )}
             >
               <div>{item.label}</div>

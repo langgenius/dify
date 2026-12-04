@@ -284,7 +284,7 @@ function AllStartBlocks({
             {isPanelVariant && <MarketplaceFooterDivider />}
             <Link
               className={cn(
-                'inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 isPanelVariant && 'gap-1',
               )}
               href={marketplace.category(PluginCategoryEnum.trigger)}

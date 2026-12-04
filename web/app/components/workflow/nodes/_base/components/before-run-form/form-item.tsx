@@ -377,7 +377,7 @@ const FormItem: FC<Props> = ({
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
                     >
                       <RiDeleteBinLine className="size-3.5" aria-hidden />
@@ -409,7 +409,7 @@ const FormItem: FC<Props> = ({
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
                     >
                       <RiDeleteBinLine className="size-3.5" aria-hidden />

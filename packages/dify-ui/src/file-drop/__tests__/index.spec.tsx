@@ -206,7 +206,7 @@ it('opens the picker from its trigger and keeps the hidden input out of the tab 
   await userEvent.tab()
   const trigger = screen.getByRole('button', { name: 'browse' })
   await expect.element(trigger).toHaveFocus()
-  expect(getComputedStyle(trigger.element()).boxShadow).not.toBe('none')
+  expect(getComputedStyle(trigger.element()).outlineStyle).toBe('solid')
   await userEvent.keyboard('{Enter}')
   expect(pickerOpenings).toHaveBeenCalledTimes(1)
 

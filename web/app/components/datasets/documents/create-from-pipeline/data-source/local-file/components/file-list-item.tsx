@@ -47,7 +47,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
       <button
         type="button"
         onClick={handleClick}
-        className="flex min-w-0 grow items-center rounded-s-lg border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex min-w-0 grow items-center rounded-s-lg border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="flex w-12 shrink-0 items-center justify-center">
           <DocumentFileIcon
@@ -83,7 +83,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
         <button
           type="button"
           aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-          className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleRemove}
         >
           <RiDeleteBinLine className="size-4 text-text-tertiary" />

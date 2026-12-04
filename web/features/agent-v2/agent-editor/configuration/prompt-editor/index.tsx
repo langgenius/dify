@@ -1200,7 +1200,7 @@ export function AgentPromptEditor() {
                   aria-haspopup="dialog"
                   aria-expanded={isSlashMenuOpen}
                   aria-controls={isSlashMenuOpen ? agentPromptSlashMenuId : undefined}
-                  className="flex items-center gap-1 system-xs-medium hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="flex items-center gap-1 system-xs-medium hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={handleInsertSlash}
                 >
                   <span aria-hidden className="i-ri-slash-commands-2 size-3.5" />
