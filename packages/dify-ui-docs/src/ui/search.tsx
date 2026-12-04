@@ -1,4 +1,3 @@
-import type { PreparedIndex } from '../search/query'
 import type { SearchResult, SearchResultGroup } from '../search/types'
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import {
@@ -17,12 +16,13 @@ import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useRouter } from '@tanstack/react-router'
 import * as React from 'react'
-import { loadSearchIndex, searchIndex } from '../search/query'
+import { prefetchSearchIndex, useStaticDocsSearch } from '../search/client'
 import { findNavigationEntry } from '../site/navigation'
 import { pagePath } from '../site/paths'
 import { insetFocusRingClassName } from './focus'
 import { textLinkClassName } from './link'
 import { SearchResultItem } from './search/result'
+import { StateMessage } from './search/state-message'
 
 const searchHandle = createDialogHandle()
 
@@ -56,37 +56,8 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
   }),
 }))
 
-type IndexState =
-  | { status: 'loading' }
-  | { status: 'ready'; index: PreparedIndex }
-  | { status: 'error' }
-
-function useSearchIndex() {
-  const [attempt, setAttempt] = React.useState(0)
-  const [state, setState] = React.useState<IndexState>({ status: 'loading' })
-  const [slow, setSlow] = React.useState(false)
-  React.useEffect(() => {
-    let active = true
-    const timer = setTimeout(() => setSlow(true), 150)
-    loadSearchIndex().then(
-      (index) => {
-        if (active) setState({ status: 'ready', index })
-      },
-      () => {
-        if (active) setState({ status: 'error' })
-      },
-    )
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [attempt])
-  const retry = () => {
-    setState({ status: 'loading' })
-    setSlow(false)
-    setAttempt((value) => value + 1)
-  }
-  return { state, slow, retry }
+function useDocsSearch(query: string) {
+  return useStaticDocsSearch(query)
 }
 
 function isEditableTarget(target: EventTarget | null) {
@@ -138,29 +109,6 @@ function PlatformModifier() {
   )
 }
 
-function StateMessage({
-  icon,
-  title,
-  children,
-}: {
-  icon: string
-  title: React.ReactNode
-  children?: React.ReactNode
-}) {
-  return (
-    <div className="flex flex-col items-center gap-1 px-6 pt-8 pb-6 text-center">
-      <span
-        aria-hidden="true"
-        className="mb-2 flex size-10 items-center justify-center rounded-[10px] border-[0.5px] border-divider-subtle bg-background-default-subtle text-text-quaternary"
-      >
-        <span className={`${icon} size-5`} />
-      </span>
-      <p className="system-sm-medium wrap-anywhere text-text-secondary">{title}</p>
-      {children}
-    </div>
-  )
-}
-
 type SearchPanelProps = {
   inputRef: React.RefObject<HTMLInputElement | null>
   onNavigate: (url: string) => void
@@ -168,26 +116,12 @@ type SearchPanelProps = {
 
 function SearchPanel({ inputRef, onNavigate }: SearchPanelProps) {
   const [query, setQuery] = React.useState('')
-  const highlighted = React.useRef<SearchResult | undefined>(undefined)
-  const { state, slow, retry } = useSearchIndex()
-  const trimmed = query.trim()
-  const results =
-    trimmed !== '' && state.status === 'ready' ? searchIndex(state.index, trimmed) : null
-  const noResults = results?.length === 0
+  const highlightedRef = React.useRef<SearchResult | undefined>(undefined)
+  const { trimmed, results, noResults, isLoadingSlow, isError, status, retry } =
+    useDocsSearch(query)
   let groups: SearchResultGroup[] = []
   if (trimmed === '' || noResults) groups = suggestedGroups
   else if (results) groups = results
-  const count = results?.reduce((total, group) => total + group.items.length, 0) ?? 0
-
-  let status = ''
-  if (trimmed !== '') {
-    if (state.status === 'loading') status = slow ? 'Loading search…' : ''
-    else if (state.status === 'error') status = 'Search is unavailable.'
-    else
-      status = noResults
-        ? `No results for “${trimmed}”`
-        : `${count} ${count === 1 ? 'result' : 'results'}`
-  }
 
   return (
     <Autocomplete.Root
@@ -201,7 +135,7 @@ function SearchPanel({ inputRef, onNavigate }: SearchPanelProps) {
       onValueChange={setQuery}
       itemToStringValue={(item: SearchResult) => item.title}
       onItemHighlighted={(item: SearchResult | undefined) => {
-        highlighted.current = item
+        highlightedRef.current = item
       }}
       onOpenChange={(open, details) => {
         if (!open && details.reason === 'escape-key') searchHandle.close()
@@ -218,7 +152,7 @@ function SearchPanel({ inputRef, onNavigate }: SearchPanelProps) {
           enterKeyHint="go"
           className="h-full min-w-0 flex-1 bg-transparent text-base text-text-primary caret-primary-600 outline-hidden placeholder:text-text-placeholder"
           onKeyDown={(event) => {
-            const item = highlighted.current
+            const item = highlightedRef.current
             if (event.key !== 'Enter' || isComposing(event) || !item) return
             event.preventDefault()
             event.preventBaseUIHandler()
@@ -246,13 +180,13 @@ function SearchPanel({ inputRef, onNavigate }: SearchPanelProps) {
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         <Autocomplete.Status className="sr-only">{status}</Autocomplete.Status>
-        {trimmed !== '' && state.status === 'loading' && slow && (
+        {isLoadingSlow && (
           <StateMessage
             icon="i-ri-loader-4-line motion-safe:animate-spin"
             title="Loading search…"
           />
         )}
-        {trimmed !== '' && state.status === 'error' && (
+        {isError && (
           <StateMessage icon="i-ri-error-warning-line" title="Search is unavailable">
             <p className="system-xs-regular text-text-tertiary">
               The search index didn&rsquo;t load.{' '}
@@ -338,11 +272,11 @@ function focusHashTarget(hash: string) {
 function SearchDialog() {
   const router = useRouter()
   const inputRef = React.useRef<HTMLInputElement>(null)
-  const navigated = React.useRef(false)
+  const navigatedRef = React.useRef(false)
   useSearchShortcut()
 
   const navigate = (url: string) => {
-    navigated.current = true
+    navigatedRef.current = true
     searchHandle.close()
     const [pathname, hash] = url.split('#')
     const samePage = pathname === router.state.location.pathname
@@ -355,7 +289,7 @@ function SearchDialog() {
     <Dialog
       handle={searchHandle}
       onOpenChange={(open) => {
-        if (open) navigated.current = false
+        if (open) navigatedRef.current = false
       }}
     >
       <DialogPortal>
@@ -363,7 +297,7 @@ function SearchDialog() {
         <DialogViewport className="flex items-start justify-center sm:px-4 sm:pt-[12dvh]">
           <DialogPopup
             initialFocus={inputRef}
-            finalFocus={() => !navigated.current}
+            finalFocus={() => !navigatedRef.current}
             className="flex h-dvh w-full flex-col overflow-hidden bg-components-panel-bg outline-hidden transition-none sm:h-auto sm:max-h-[min(36rem,80dvh)] sm:max-w-160 sm:rounded-2xl sm:border-[0.5px] sm:border-components-panel-border sm:shadow-2xl"
           >
             <DialogTitle className="sr-only">Search documentation</DialogTitle>
@@ -375,10 +309,6 @@ function SearchDialog() {
   )
 }
 
-function prefetchIndex() {
-  loadSearchIndex().catch(() => {})
-}
-
 function SearchTrigger({ variant }: { variant: 'field' | 'icon' }) {
   if (variant === 'icon') {
     return (
@@ -387,8 +317,8 @@ function SearchTrigger({ variant }: { variant: 'field' | 'icon' }) {
           render={
             <DialogTrigger
               handle={searchHandle}
-              onPointerEnter={prefetchIndex}
-              onFocus={prefetchIndex}
+              onPointerEnter={prefetchSearchIndex}
+              onFocus={prefetchSearchIndex}
               render={
                 <IconButton size="lg" aria-label="Search docs">
                   <span aria-hidden="true" className="i-ri-search-line size-5" />
@@ -404,8 +334,8 @@ function SearchTrigger({ variant }: { variant: 'field' | 'icon' }) {
   return (
     <DialogTrigger
       handle={searchHandle}
-      onPointerEnter={prefetchIndex}
-      onFocus={prefetchIndex}
+      onPointerEnter={prefetchSearchIndex}
+      onFocus={prefetchSearchIndex}
       aria-keyshortcuts="Meta+K Control+K /"
       className="flex h-8 w-64 items-center gap-2 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal ps-2 pe-1.5 system-sm-regular text-components-input-text-placeholder hover:bg-components-input-bg-hover data-popup-open:border-components-input-border-active data-popup-open:bg-components-input-bg-active data-popup-open:shadow-xs"
     >
@@ -419,4 +349,12 @@ function SearchTrigger({ variant }: { variant: 'field' | 'icon' }) {
   )
 }
 
-export { SearchDialog, searchHandle, SearchTrigger }
+export {
+  focusHashTarget,
+  isComposing,
+  prefetchSearchIndex,
+  SearchDialog,
+  searchHandle,
+  SearchTrigger,
+  useDocsSearch,
+}

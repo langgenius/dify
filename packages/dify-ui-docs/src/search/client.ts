@@ -1,0 +1,162 @@
+import type { SearchResultItem, SearchResultRecord } from 'fumadocs-core/search/client'
+import type { ElementContent, Root } from 'hast'
+import type { SearchResult, SearchResultGroup } from './types'
+import { staticClient, useStaticSearch } from 'fumadocs-core/search/client/orama-static'
+import * as React from 'react'
+
+const searchEndpoint = '/search-index.json'
+const maxGroups = 8
+const maxItemsPerGroup = 4
+
+const defaultClient = staticClient({ from: searchEndpoint })
+
+function prefetchSearchIndex() {
+  void Promise.resolve(defaultClient.search('')).catch(() => {})
+}
+
+function collectHastText(nodes: readonly ElementContent[]): string {
+  let out = ''
+  for (const node of nodes) {
+    if (node.type === 'text') out += node.value
+    else if (node.type === 'element') out += collectHastText(node.children)
+  }
+  return out
+}
+
+function plainText(record: SearchResultRecord) {
+  const root: Root | undefined = record.hastContent
+  const text = root
+    ? collectHastText(
+        root.children.filter((node): node is ElementContent => node.type !== 'doctype'),
+      )
+    : record.content
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+function toResultItem(record: SearchResultRecord): SearchResult {
+  const kind = record.type === 'page' || record.type === 'heading' ? record.type : 'text'
+  return {
+    id: record.id,
+    url: record.url,
+    kind,
+    title: plainText(record),
+    parents: [],
+    excerpt: '',
+    inherited: false,
+  }
+}
+
+function groupSearchResults(items: SearchResultItem[], query: string): SearchResultGroup[] {
+  const groups: SearchResultGroup[] = []
+  let current: SearchResultGroup | undefined
+
+  const pushRecord = (record: SearchResultRecord) => {
+    if (record.type === 'page') {
+      if (groups.length >= maxGroups) {
+        current = undefined
+        return
+      }
+      current = {
+        id: record.url,
+        label: plainText(record),
+        meta: record.breadcrumbs?.at(-1) ?? '',
+        items: [toResultItem(record)],
+      }
+      groups.push(current)
+      return
+    }
+    if (!current) return
+    const pageItem = current.items[0]
+    if (
+      record.type === 'text' &&
+      pageItem &&
+      record.url === pageItem.url &&
+      pageItem.excerpt === ''
+    ) {
+      pageItem.excerpt = plainText(record)
+      return
+    }
+    if (current.items.length >= maxItemsPerGroup) return
+    current.items.push(toResultItem(record))
+  }
+
+  for (const item of items) {
+    if (item.type === 'table') {
+      for (const row of item.rows) pushRecord(row)
+    } else {
+      pushRecord(item)
+    }
+  }
+
+  const normalized = query.trim().toLowerCase()
+  if (normalized === '') return groups
+
+  const exact: SearchResultGroup[] = []
+  const rest: SearchResultGroup[] = []
+  for (const group of groups) {
+    if (group.label.toLowerCase() === normalized) exact.push(group)
+    else rest.push(group)
+  }
+  return [...exact, ...rest]
+}
+
+function useStaticDocsSearch(query: string) {
+  const [attempt, setAttempt] = React.useState(0)
+  const [slowForQuery, setSlowForQuery] = React.useState('')
+  const trimmed = query.trim()
+  const from = attempt === 0 ? searchEndpoint : `${searchEndpoint}?retry=${attempt}`
+  const { search, onSearchChange, isLoading, data, error } = useStaticSearch({
+    from,
+    delayMs: 0,
+  })
+
+  React.useEffect(() => {
+    if (trimmed !== search) onSearchChange(trimmed)
+  }, [trimmed, search, onSearchChange])
+
+  React.useEffect(() => {
+    if (trimmed === '' || !isLoading) return
+    const timer = setTimeout(() => setSlowForQuery(trimmed), 150)
+    return () => clearTimeout(timer)
+  }, [trimmed, isLoading])
+
+  const slow = trimmed !== '' && isLoading && slowForQuery === trimmed
+  const results = React.useMemo(
+    () =>
+      trimmed !== '' && data && data.query === trimmed
+        ? groupSearchResults(data.items, trimmed)
+        : null,
+    [trimmed, data],
+  )
+  const isError = trimmed !== '' && error !== undefined && !isLoading
+  const noResults = !isError && results !== null && results.length === 0
+  const count = results?.reduce((total, group) => total + group.items.length, 0) ?? 0
+
+  let status = ''
+  if (trimmed !== '') {
+    if (isLoading) status = slow ? 'Loading search…' : ''
+    else if (isError) status = 'Search is unavailable.'
+    else if (results !== null)
+      status = noResults
+        ? `No results for “${trimmed}”`
+        : `${count} ${count === 1 ? 'result' : 'results'}`
+  }
+
+  const retry = () => {
+    setSlowForQuery('')
+    setAttempt((value) => value + 1)
+  }
+
+  return {
+    trimmed,
+    hasQuery: trimmed !== '',
+    results,
+    noResults,
+    isLoadingSlow: slow,
+    isError,
+    status,
+    retry,
+  }
+}
+
+export { groupSearchResults, prefetchSearchIndex, useStaticDocsSearch }

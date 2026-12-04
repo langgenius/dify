@@ -75,6 +75,14 @@ export default defineConfig({
         plugins: [tailwindcss(), react()],
         resolve: {
           tsconfigPaths: true,
+          dedupe: ['react', 'react-dom'],
+        },
+        optimizeDeps: {
+          include: [
+            'fumadocs-core/search/client',
+            'fumadocs-core/search/client/orama-static',
+            'fumadocs-core/search/server',
+          ],
         },
         test: {
           name: 'browser',

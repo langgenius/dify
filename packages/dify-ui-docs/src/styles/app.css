@@ -140,6 +140,11 @@
     transition: none !important;
   }
 
+  ::highlight(fd-search) {
+    background-color: transparent;
+    color: var(--color-text-accent);
+  }
+
   @media print {
     [data-site-header],
     nav {

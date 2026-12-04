@@ -1,3 +1,4 @@
+import type { StructuredDataContent } from 'fumadocs-core/mdx-plugins/remark-structure'
 import type { Blockquote, Heading, Link, PhrasingContent, Root, RootContent, Table } from 'mdast'
 import type {
   MdxjsEsm,
@@ -7,6 +8,7 @@ import type {
 } from 'mdast-util-mdx'
 import type { VFile } from 'vfile'
 import type { ApiFunctionView, ApiPartView } from '../data/api-reference'
+import type { RichText, RichTextInline } from '../data/rich-text'
 import type { JsonValue } from './estree'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -157,11 +159,92 @@ function expressionAttribute(
   }
 }
 
+function inlinePlainText(nodes: RichTextInline[]): string {
+  return nodes
+    .map((node) => ('value' in node ? node.value : inlinePlainText(node.children)))
+    .join('')
+}
+
+function richPlainText(text: RichText) {
+  return text.map(inlinePlainText).join(' ').trim()
+}
+
+function apiStructuredData(
+  parts: ApiPartView[],
+  functions: ApiFunctionView[],
+): StructuredDataContent[] {
+  const contents: StructuredDataContent[] = []
+  for (const part of parts) {
+    const partId = part.name.toLowerCase()
+    const partDescription = richPlainText(part.description)
+    contents.push({
+      heading: partId,
+      content: partDescription ? `${part.name}: ${partDescription}` : part.name,
+    })
+    for (const prop of part.props) {
+      const description = richPlainText(prop.description)
+      contents.push({
+        heading: `${part.name}-${prop.name}`.toLowerCase(),
+        content: description
+          ? `${part.name} ${prop.name}: ${description}`
+          : `${part.name} ${prop.name}`,
+      })
+    }
+    if (part.inherited && part.inherited.props.length > 0) {
+      contents.push({
+        heading: partId,
+        content: `${part.name} inherited props: ${part.inherited.props.map((prop) => prop.name).join(', ')}`,
+      })
+    }
+    const attributes = [...part.dataAttributes, ...part.cssVariables]
+    if (attributes.length > 0) {
+      contents.push({
+        heading: partId,
+        content: `${part.name} attributes: ${attributes.map((attribute) => attribute.name).join(', ')}`,
+      })
+    }
+  }
+  for (const fn of functions) {
+    const fnId = fn.name.toLowerCase()
+    const fnDescription = richPlainText(fn.description)
+    contents.push({
+      heading: fnId,
+      content: fnDescription ? `${fn.name}: ${fnDescription}` : fn.name,
+    })
+    for (const parameter of fn.parameters) {
+      const cleanName = parameter.name.replace(/^\.\.\./, '')
+      const description = richPlainText(parameter.description)
+      contents.push({
+        heading: `${fn.name}-${cleanName}`.toLowerCase(),
+        content: description
+          ? `${fn.name} ${parameter.name}: ${description}`
+          : `${fn.name} ${parameter.name}: ${parameter.type}`,
+      })
+    }
+    for (const member of fn.returns?.members ?? []) {
+      const description = richPlainText(member.description)
+      contents.push({
+        heading: `${fn.name}-${member.name}`.toLowerCase(),
+        content: description
+          ? `${fn.name}.${member.name}: ${description}`
+          : `${fn.name}.${member.name}`,
+      })
+    }
+  }
+  return contents
+}
+
 function renderApiReference(
   node: MdxJsxFlowElement,
   data: { parts: ApiPartView[]; functions: ApiFunctionView[] },
   local: string,
 ): RootContent {
+  node.data = {
+    ...node.data,
+    structuredData: {
+      contents: apiStructuredData(data.parts, data.functions),
+    },
+  }
   const member = (property: 'parts' | 'functions') => ({
     type: 'MemberExpression' as const,
     object: { type: 'Identifier' as const, name: local },

@@ -1,4 +1,3 @@
-import type { SearchIndex } from '../../search/types'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,40 +7,44 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import axe from 'axe-core'
+import { createSearchAPI } from 'fumadocs-core/search/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { DocsShell } from '../layout'
 
-const index: SearchIndex = {
-  pages: [
+const searchApi = createSearchAPI('advanced', {
+  language: 'english',
+  indexes: [
     {
+      id: '/components/button',
       url: '/components/button',
       title: 'Button',
-      section: 'Components',
+      breadcrumbs: ['Dify UI', 'Components'],
       description: 'A button triggers an action.',
+      structuredData: {
+        headings: [],
+        contents: [],
+      },
     },
     {
+      id: '/components/dialog',
       url: '/components/dialog',
       title: 'Dialog',
-      section: 'Components',
+      breadcrumbs: ['Dify UI', 'Components'],
       description: 'A modal surface for a focused task.',
+      structuredData: {
+        headings: [{ id: 'scrolling-body', content: 'Scrolling body' }],
+        contents: [
+          {
+            heading: 'scrolling-body',
+            content: 'The body scrolls between the header and the footer.',
+          },
+        ],
+      },
     },
   ],
-  records: [
-    { page: 0, kind: 'page', title: 'Button', anchor: '', parents: [], text: '', inherited: false },
-    { page: 1, kind: 'page', title: 'Dialog', anchor: '', parents: [], text: '', inherited: false },
-    {
-      page: 1,
-      kind: 'heading',
-      title: 'Scrolling body',
-      anchor: 'scrolling-body',
-      parents: ['Examples'],
-      text: 'The body scrolls between the header and the footer.',
-      inherited: false,
-    },
-  ],
-}
+})
 
 async function renderShell() {
   const rootRoute = createRootRoute({
@@ -79,10 +82,11 @@ const input = () => page.getByRole('combobox', { name: 'Search documentation' })
 describe('SearchDialog', () => {
   beforeEach(async () => {
     await page.viewport(1280, 800)
+    const exported = await searchApi.export()
     const realFetch = globalThis.fetch
     vi.spyOn(globalThis, 'fetch').mockImplementation((request, init) =>
       (request instanceof Request ? request.url : request.toString()).endsWith('/search-index.json')
-        ? Promise.resolve(Response.json(index))
+        ? Promise.resolve(Response.json(exported))
         : realFetch(request, init),
     )
   })
@@ -134,21 +138,20 @@ describe('SearchDialog', () => {
     const dialogOption = page.getByRole('option', { name: /^Dialog/ })
     await expect.element(dialogOption).toHaveAttribute('data-highlighted')
     await expect.element(page.getByRole('group', { name: /Dialog/ })).toBeVisible()
-    await expect.element(page.getByText('2 results', { exact: true })).toBeInTheDocument()
+    await expect.element(page.getByText('1 result', { exact: true })).toBeInTheDocument()
 
     await userEvent.clear(input())
-    await userEvent.keyboard('body')
-    const heading = page.getByRole('option', { name: /Examples.*Scrolling body/ })
+    await userEvent.keyboard('scrolling')
+    const heading = page.getByRole('option', { name: /Scrolling body/ })
+    await expect.element(heading).toBeVisible()
+    await userEvent.keyboard('{ArrowDown}')
     await expect.element(heading).toHaveAttribute('data-highlighted')
     await expect.element(input()).toHaveAttribute('aria-activedescendant', heading.element().id)
 
     await userEvent.clear(input())
-    await userEvent.keyboard('a')
-    await userEvent.keyboard('{ArrowDown}')
-    await expect.element(page.getByRole('option').nth(1)).toHaveAttribute('data-highlighted')
-
-    await userEvent.clear(input())
-    await userEvent.keyboard('dialog{Enter}')
+    await userEvent.keyboard('dialog')
+    await expect.element(dialogOption).toHaveAttribute('data-highlighted')
+    await userEvent.keyboard('{Enter}')
     await expect.element(input()).not.toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/components/dialog')
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()

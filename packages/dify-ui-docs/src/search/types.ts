@@ -1,26 +1,4 @@
-type SearchRecordKind = 'page' | 'heading' | 'part' | 'prop'
-
-type SearchPage = {
-  url: string
-  title: string
-  section: string
-  description: string
-}
-
-type SearchRecord = {
-  page: number
-  kind: SearchRecordKind
-  title: string
-  anchor: string
-  parents: string[]
-  text: string
-  inherited: boolean
-}
-
-type SearchIndex = {
-  pages: SearchPage[]
-  records: SearchRecord[]
-}
+type SearchRecordKind = 'page' | 'heading' | 'text'
 
 type SearchResult = {
   id: string
@@ -39,11 +17,4 @@ type SearchResultGroup = {
   items: SearchResult[]
 }
 
-export type {
-  SearchIndex,
-  SearchPage,
-  SearchRecord,
-  SearchRecordKind,
-  SearchResult,
-  SearchResultGroup,
-}
+export type { SearchRecordKind, SearchResult, SearchResultGroup }

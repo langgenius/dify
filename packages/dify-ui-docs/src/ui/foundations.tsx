@@ -265,7 +265,9 @@ function UsageLine({ usage }: { usage: string[] }) {
 }
 
 function ColorTokens({ view }: { view: ColorGroupView }) {
-  if (asMarkdown()) return colorGroupMarkdown(view)
+  const target = asMarkdown()
+  if (target === 'search') return null
+  if (target === 'markdown') return colorGroupMarkdown(view)
   if (view.group === 'product')
     return (
       <div data-block="" className="flex flex-col gap-3">
@@ -298,7 +300,9 @@ function ColorTokens({ view }: { view: ColorGroupView }) {
 }
 
 function ColorPalette({ tokens }: { tokens: PaletteToken[] }) {
-  if (asMarkdown()) return paletteMarkdown(tokens)
+  const target = asMarkdown()
+  if (target === 'search') return null
+  if (target === 'markdown') return paletteMarkdown(tokens)
   return (
     <div data-block="" className="flex flex-col gap-3">
       <UsageLine usage={['bg-{token}', 'text-{token}', 'border-{token}']} />
@@ -327,7 +331,9 @@ function ColorPalette({ tokens }: { tokens: PaletteToken[] }) {
 }
 
 function TypeScale({ styles }: { styles: TypeStyle[] }) {
-  if (asMarkdown()) return typeScaleMarkdown(styles)
+  const target = asMarkdown()
+  if (target === 'search') return null
+  if (target === 'markdown') return typeScaleMarkdown(styles)
   return (
     <Table>
       <TableHead>
@@ -368,7 +374,9 @@ function TypeScale({ styles }: { styles: TypeStyle[] }) {
 }
 
 function ThemeKeys({ keys }: { keys: ThemeKey[] }) {
-  if (asMarkdown()) return themeKeysMarkdown(keys)
+  const target = asMarkdown()
+  if (target === 'search') return null
+  if (target === 'markdown') return themeKeysMarkdown(keys)
   return (
     <Table>
       <TableHead>
@@ -392,7 +400,9 @@ function ThemeKeys({ keys }: { keys: ThemeKey[] }) {
 }
 
 function ShadowGrid({ shadows }: { shadows: ShadowToken[] }) {
-  if (asMarkdown()) return shadowsMarkdown(shadows)
+  const target = asMarkdown()
+  if (target === 'search') return null
+  if (target === 'markdown') return shadowsMarkdown(shadows)
   return (
     <div data-block="">
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-10">
