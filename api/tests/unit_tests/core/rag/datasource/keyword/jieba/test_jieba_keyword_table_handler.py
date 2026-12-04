@@ -126,3 +126,43 @@ def test_expand_tokens_with_subtokens_filters_stopwords_from_subtokens() -> None
     assert "alpha" in expanded
     assert "beta" in expanded
     assert "during" not in expanded
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("교과서 예산은 얼마야", {"교과", "과서", "예산", "산은", "얼마", "마야"}),
+        ("디지털 교과서 예산을 확정했다", {"디지", "지털", "교과", "과서", "예산", "산을"}),
+    ],
+)
+def test_extract_keywords_keeps_hangul_bigrams(text: str, expected: set[str]) -> None:
+    handler = JiebaKeywordTableHandler()
+
+    keywords = handler.extract_keywords(text, max_keywords_per_chunk=10)
+
+    assert expected <= keywords
+    assert not any(keyword.startswith("zzdifykeyword") for keyword in keywords)
+
+
+def test_extract_keywords_leaves_chinese_text_unchanged() -> None:
+    handler = JiebaKeywordTableHandler()
+
+    keywords = handler.extract_keywords("教育部确定2027年数字教科书预算为495亿韩元。", max_keywords_per_chunk=10)
+
+    assert {"预算", "教科书", "教育部", "确定"} <= keywords
+    assert not any(keyword.startswith("zzdifykeyword") for keyword in keywords)
+
+
+def test_protect_multilingual_tokens_leaves_plain_text_unchanged() -> None:
+    protected, replacements = JiebaKeywordTableHandler._protect_multilingual_tokens("hello world")
+
+    assert protected == "hello world"
+    assert replacements == {}
+
+
+def test_protect_multilingual_tokens_replaces_hangul_runs_with_bigram_placeholders() -> None:
+    protected, replacements = JiebaKeywordTableHandler._protect_multilingual_tokens("예산을 확정했다")
+
+    assert set(replacements.values()) == {"예산", "산을", "확정", "정했", "했다"}
+    assert "예산을" not in protected
+    assert "확정했다" not in protected
