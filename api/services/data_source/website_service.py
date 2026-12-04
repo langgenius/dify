@@ -483,9 +483,28 @@ class WebsiteService:
                 f"https://r.jina.ai/{request.url}",
                 headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
             )
-            if response.json().get("code") != 200:
-                raise ValueError("Failed to crawl:")
-            return {"status": "active", "data": response.json().get("data")}
+            fallback = "Jina Reader failed to crawl the page."
+            try:
+                result = response.json()
+            except ValueError as error:
+                raise ValueError(fallback) from error
+            if not isinstance(result, dict):
+                raise ValueError(fallback)
+            if result.get("code") == 200:
+                return {"status": "active", "data": result.get("data")}
+
+            message = result.get("message")
+            if isinstance(message, str):
+                message = message.strip()
+                if (
+                    0 < len(message) <= 256
+                    and message.isprintable()
+                    and not message.startswith(("{", "[", "<"))
+                    and "traceback" not in message.lower()
+                    and (not api_key or str(api_key) not in message)
+                ):
+                    raise ValueError(message)
+            raise ValueError(fallback)
         else:
             response = _adaptive_http_client.post(
                 "https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
