@@ -502,3 +502,79 @@ def test_late_read_only_miss_cannot_erase_a_concurrently_bound_receipt(
     assert result.execution_ref == harness.backend.run_id
     assert result.wait_ended_at is None
     assert harness.backend.starts == []
+
+
+@pytest.mark.parametrize("workers_missed_recovery_window", [False, True])
+def test_deadline_persists_stop_before_read_only_lookup_of_lost_submission(
+    harness: _Harness,
+    sqlite_session_factory: sessionmaker[Session],
+    workers_missed_recovery_window: bool,
+) -> None:
+    now = naive_utc_now()
+    lookup_keys: list[str] = []
+
+    def lookup(key: str) -> str | None:
+        lookup_keys.append(key)
+        view = harness.calls.get_call(harness.scope, harness.call_id)
+        if len(lookup_keys) == 1:
+            assert view.stop_requested_at is None
+            return None
+        assert view.stop_requested_at is not None
+        assert view.stop_requested_reason == "deadline_exceeded"
+        return harness.backend.run_id if len(lookup_keys) > 2 else None
+
+    interval = timedelta(seconds=5)
+    scheduler = SqlAlchemyNativeCallScheduling(
+        sqlite_session_factory, submission_lease=timedelta(seconds=30), retry_interval=interval
+    )
+    worker = NativeAgentCallWorker(
+        calls=harness.calls,
+        work=AgentCallRuntimeRegistration(sqlite_session_factory),
+        runtime=harness.backend,
+        events=harness.backend,
+        clock=lambda: now,
+        scheduling=scheduler,
+        find_execution=lookup,
+    )
+    harness.backend.error = TimeoutError("response lost after submission")
+    assert worker.start(harness.call_id) is None
+    original = harness.calls.get_call(harness.scope, harness.call_id)
+    assert original.status == CallStatus.OUTCOME_UNKNOWN
+    assert original.wait_ended_reason == "native_submission_unknown"
+    assert original.deadline_at is not None
+
+    now = original.deadline_at
+    if workers_missed_recovery_window:
+        now += timedelta(minutes=6)
+    assert worker.due_recovery() == (harness.call_id,)
+    assert worker.start(harness.call_id) is None
+    unconfirmed = harness.calls.get_call(harness.scope, harness.call_id)
+    assert unconfirmed.status == CallStatus.STOP_UNCONFIRMED
+    assert unconfirmed.stop_requested_reason == "deadline_exceeded"
+    assert unconfirmed.wait_ended_at == original.wait_ended_at
+    assert unconfirmed.wait_ended_reason == original.wait_ended_reason
+    assert unconfirmed.execution_ref is None
+    assert unconfirmed.stop_confirmed_at is None
+    assert harness.backend.stops == []
+
+    now += interval
+    if workers_missed_recovery_window:
+        assert worker.due_recovery() == ()
+        assert worker.start(harness.call_id) is None
+        assert len(lookup_keys) == 2
+    else:
+        poll = worker.start(harness.call_id)
+        assert poll is not None
+        worker.observe(poll)
+        assert harness.backend.stops == [harness.backend.run_id]
+        assert harness.calls.get_call(harness.scope, harness.call_id).stop_confirmed_at is None
+        terminal = RunCancelledEvent(id="1-0", run_id=harness.backend.run_id)
+        harness.backend.pages["0-0"] = RunEventsResponse(run_id=harness.backend.run_id, events=[terminal])
+        now += interval
+        assert worker.observe(poll) is None
+        stopped = harness.calls.get_call(harness.scope, harness.call_id)
+        assert stopped.status == CallStatus.STOPPED
+        assert stopped.stop_confirmed_source == "native_run_event"
+        assert stopped.wait_ended_reason == original.wait_ended_reason
+    assert set(lookup_keys) == {f"agent-call-native:{harness.call_id}"}
+    assert len(harness.backend.starts) == 1
