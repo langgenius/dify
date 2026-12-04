@@ -1,26 +1,13 @@
 import type { TOCItemType } from 'fumadocs-core/toc'
 import type { TocEntry } from './toc'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  createDrawerHandle,
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerTrigger,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
+import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from '@langgenius/dify-ui/tooltip'
-import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import * as React from 'react'
 import { entryLocation, githubTree } from '../site/links'
@@ -28,13 +15,12 @@ import { defaultEntry, findNavigationEntry, navigation } from '../site/navigatio
 import { pagePath } from '../site/paths'
 import { CopyToastProvider } from './copy-button'
 import { focusRingClassName } from './focus'
+import { MobileNav } from './mobile-nav'
 import { PageActions, PageNav } from './page-chrome'
 import { SearchDialog, SearchTrigger } from './search'
 import { SideNav, SideNavItem, SideNavLabel, SideNavList, SideNavSection } from './side-nav'
 import { ThemeToggle } from './theme-toggle'
 import { Toc } from './toc'
-
-const mobileNavHandle = createDrawerHandle()
 
 function DifyWordmark() {
   return (
@@ -82,7 +68,11 @@ function SiteLogo() {
   )
 }
 
-function DocsNavigation({ onNavigate }: { onNavigate?: () => void }) {
+function DocsNavigation({
+  onNavigate,
+}: {
+  onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void
+}) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   return navigation
     .filter((section) => section.pages.length > 0)
@@ -109,94 +99,6 @@ function DocsNavigation({ onNavigate }: { onNavigate?: () => void }) {
     ))
 }
 
-function MobileNav() {
-  const closedByNavigation = React.useRef(false)
-  const wide = useMediaQuery('(min-width: 64rem)', {})
-
-  React.useEffect(() => {
-    if (wide) mobileNavHandle.close()
-  }, [wide])
-
-  return (
-    <Drawer
-      swipeDirection="left"
-      handle={mobileNavHandle}
-      onOpenChange={(open) => {
-        if (open) closedByNavigation.current = false
-      }}
-    >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DrawerTrigger
-              handle={mobileNavHandle}
-              render={
-                <IconButton size="lg" aria-label="Open navigation">
-                  <span aria-hidden="true" className="i-ri-menu-line size-5" />
-                </IconButton>
-              }
-            />
-          }
-        />
-        <TooltipContent>Navigation</TooltipContent>
-      </Tooltip>
-      <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
-          <DrawerPopup
-            className="w-80"
-            initialFocus={() =>
-              document.querySelector<HTMLElement>('[data-mobile-nav] a[aria-current="page"]') ??
-              true
-            }
-            finalFocus={() => !closedByNavigation.current}
-          >
-            <div className="flex h-14 shrink-0 items-center justify-between ps-5 pe-3">
-              <DrawerTitle className="flex items-center">
-                <DifyWordmark />
-                <span className="sr-only">Dify UI</span>
-              </DrawerTitle>
-              <DrawerClose
-                render={
-                  <IconButton size="lg" aria-label="Close navigation">
-                    <span aria-hidden="true" className="i-ri-close-line size-5" />
-                  </IconButton>
-                }
-              />
-            </div>
-            <DrawerContent data-mobile-nav="" className="overflow-hidden">
-              <SideNav aria-label="Documentation" className="h-full">
-                <DocsNavigation
-                  onNavigate={() => {
-                    closedByNavigation.current = true
-                    mobileNavHandle.close()
-                  }}
-                />
-              </SideNav>
-            </DrawerContent>
-            <div className="shrink-0 border-t border-divider-subtle p-3">
-              <a
-                href={githubTree}
-                className={cn(
-                  'docs-small flex min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-text-secondary hover:bg-state-base-hover hover:text-text-primary active:bg-state-base-active',
-                  focusRingClassName,
-                )}
-              >
-                <span aria-hidden="true" className="i-ri-github-fill size-4 shrink-0" />
-                GitHub repository
-                <span
-                  aria-hidden="true"
-                  className="ms-auto i-ri-arrow-right-up-line size-4 shrink-0 text-text-tertiary rtl:-scale-x-100"
-                />
-              </a>
-            </div>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
-  )
-}
-
 function SiteHeader() {
   return (
     <header
@@ -204,16 +106,10 @@ function SiteHeader() {
       className="fixed inset-x-0 top-0 z-1 h-(--docs-header-height) border-b border-divider-subtle bg-background-default/90 backdrop-blur-sm"
     >
       <div className="mx-auto flex h-full w-full max-w-(--docs-shell-max-width) items-center gap-2 px-4 lg:px-6">
-        <div className="lg:hidden">
-          <MobileNav />
-        </div>
         <div className="lg:w-[calc(var(--docs-sidebar-width)-1.5rem)]">
           <SiteLogo />
         </div>
         <div className="flex-1" />
-        <div className="lg:hidden">
-          <SearchTrigger variant="icon" />
-        </div>
         <div className="max-lg:hidden">
           <SearchTrigger variant="field" />
         </div>
@@ -231,7 +127,14 @@ function SiteHeader() {
           </TooltipTrigger>
           <TooltipContent>GitHub repository</TooltipContent>
         </Tooltip>
-        <ThemeToggle />
+        <div className="max-lg:hidden">
+          <ThemeToggle />
+        </div>
+        <div className="lg:hidden">
+          <MobileNav
+            renderNavigation={(onNavigate) => <DocsNavigation onNavigate={onNavigate} />}
+          />
+        </div>
       </div>
     </header>
   )

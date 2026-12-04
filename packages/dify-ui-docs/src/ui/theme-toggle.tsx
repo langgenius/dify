@@ -93,4 +93,4 @@ function ThemeToggle() {
   )
 }
 
-export { themeScript, ThemeToggle }
+export { themeScript, ThemeToggle, toggleTheme }
