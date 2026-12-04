@@ -286,8 +286,8 @@ class NativeAgentCallAdapter:
         """Create one child Conversation/participant per durable context, never a Parent workspace alias."""
         try:
             with self._sessions.begin() as session:
-                if self._locked_context(session, attempt) is None:
-                    raise NativeChildUnavailableError("native_context_unavailable")
+                # The dispatch claim is checked around preparation. Do not hold
+                # Parent or Call locks while the backend allocates the workspace.
                 facts = SQLAlchemyAgentCallTargetStore.read_targets_in_session(
                     session,
                     tenant_id=attempt.scope.tenant_id,
