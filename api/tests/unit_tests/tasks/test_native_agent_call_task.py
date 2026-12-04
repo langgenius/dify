@@ -41,7 +41,9 @@ def test_accepted_native_run_id_is_kept_in_task_retry(monkeypatch: pytest.Monkey
     retry_args: list[tuple[str, str]] = []
     task = native_agent_call_task.start_native_agent_call
 
-    def retry(*, args: tuple[str, str], kwargs: dict, exc: NativeBindingPendingError, countdown: int) -> Retry:
+    def retry(
+        *, args: tuple[str, str], kwargs: dict[str, object], exc: NativeBindingPendingError, countdown: int
+    ) -> Retry:
         assert kwargs == {}
         assert countdown == 1
         assert exc.execution_ref == args[1]
@@ -62,13 +64,16 @@ def test_accepted_native_run_id_is_kept_in_task_retry(monkeypatch: pytest.Monkey
     assert polls == [NativePoll("call")]
 
 
+type _TaskArgs = tuple[str] | tuple[str, str, bool]
+
+
 @dataclass
 class _Publisher:
     """Capture the concrete publish port; no broker or recursive task execution is substituted for a worker."""
 
-    messages: list[tuple[tuple[object, ...], str, int | None]] = field(default_factory=list)
+    messages: list[tuple[_TaskArgs, str, int | None]] = field(default_factory=list)
 
-    def __call__(self, *, args: tuple[object, ...], queue: str, countdown: int | None = None) -> None:
+    def __call__(self, *, args: _TaskArgs, queue: str, countdown: int | None = None) -> None:
         self.messages.append((args, queue, countdown))
 
 
@@ -98,7 +103,9 @@ def test_each_observation_schedules_one_delayed_poll_and_terminal_schedules_none
     assert worker.observed == [NativePoll("durable-call")]
     assert publisher.messages == [(("durable-call", "42-1", True), "conversation", 1)]
     # The caller relinquishes its worker slot; only a later delivered task performs another read.
-    native_agent_call_task.observe_native_agent_call.run(*publisher.messages[0][0])
+    args = publisher.messages[0][0]
+    assert len(args) == 3
+    native_agent_call_task.observe_native_agent_call.run(*args)
     assert worker.observed == [NativePoll("durable-call"), next_poll]
     assert len(publisher.messages) == 1
 
