@@ -13,7 +13,7 @@ There is no canonical spec for website crawling yet. This change adds one that r
 - Adds the `website-crawl` capability spec, which documents current crawl, status, ownership, stored-source, and retention behavior.
 - **Behavior correction 1 (error reporting):** expected crawl failures (invalid input, unsupported provider, unknown or unowned job, provider or network rejection) are still reported as a crawl failure with the same descriptive message. Unexpected internal faults are no longer reported as crawl failures carrying internal exception text. They are reported as generic server errors.
 - **Behavior correction 2 (workspace admission):** a signed-in account with no active workspace is rejected by standard console admission before any crawl work starts, the same as other migrated console endpoints. Today it fails later inside the crawl.
-- **API documentation correction:** the documented failure response for both crawl operations is corrected to match the response callers actually receive (crawl failed, server error class). This changes the generated API reference and contract text only, not the runtime response.
+- **API documentation correction:** the API reference documents request-validation failures for both crawl operations under the wrong response class. It is corrected to the class callers actually receive (unprocessable input). The crawl-failed response is already documented correctly. This changes the generated API reference and contract text only, not the runtime response.
 
 Out of scope:
 
