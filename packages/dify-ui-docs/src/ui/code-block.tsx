@@ -7,7 +7,6 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import * as React from 'react'
 import { CopyButton } from './copy-button'
-import { insetFocusRingClassName } from './focus'
 
 const plainLanguages = new Set(['text', 'plaintext', 'txt'])
 
@@ -47,7 +46,7 @@ function CodeBlockPre({ label, className, children, ...props }: CodeBlockPreProp
         role="group"
         aria-label={label}
         onKeyDown={selectCode}
-        className={cn('data-has-overflow-x:overscroll-x-contain', insetFocusRingClassName)}
+        className="data-has-overflow-x:overscroll-x-contain"
       >
         <pre
           ref={contextRef}

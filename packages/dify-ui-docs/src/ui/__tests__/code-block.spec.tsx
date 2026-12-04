@@ -43,6 +43,11 @@ describe('CodeBlock', () => {
     await expect.element(screen.getByRole('button', { name: 'Copy code' })).toHaveFocus()
     await userEvent.tab()
     await expect.element(viewport).toHaveFocus()
+    const viewportElement = viewport.element()
+    expect(getComputedStyle(viewportElement).outlineStyle).toBe('none')
+    const scrollArea = viewportElement.closest('[data-dify-scroll-area]')
+    expect(scrollArea).not.toBeNull()
+    expect(getComputedStyle(scrollArea!, '::after').borderTopWidth).toBe('2px')
 
     await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
     await expect.poll(() => viewport.element().scrollLeft).toBeGreaterThan(0)
