@@ -341,7 +341,9 @@ const VarReferencePicker: FC<Props> = ({
   const [isConstantFieldOpen, setIsConstantFieldOpen] = useState(false)
   const needsSelectedLabels = Boolean(isConstant && value.length)
   const providerCredentialId =
-    currentProvider && 'credential_id' in currentProvider ? currentProvider.credential_id : undefined
+    currentProvider && 'credential_id' in currentProvider
+      ? currentProvider.credential_id
+      : undefined
   const parameter = (schema as CredentialFormSchemaSelect | undefined)?.variable
   const query =
     isPluginDynamicSchema &&

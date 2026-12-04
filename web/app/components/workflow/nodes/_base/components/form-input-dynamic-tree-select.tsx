@@ -210,7 +210,7 @@ const FormInputDynamicTreeSelect: FC<Props> = ({
             type="button"
             className={cn(
               'group/dynamic-tree relative flex h-8 w-full grow items-center rounded-lg border-0 bg-components-input-bg-normal ps-3 pe-10 text-start',
-              'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt focus-visible:outline-hidden',
+              'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt',
               'disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:hover:bg-components-input-bg-disabled',
               'system-sm-regular',
               hasSelection
