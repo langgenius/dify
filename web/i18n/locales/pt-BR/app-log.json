@@ -126,7 +126,7 @@
   "export.timeRange": "Intervalo de tempo",
   "export.title": "Exportar logs",
   "export.upgradeDescription": "Faça upgrade do plano para exportar os logs deste aplicativo em CSV. Importe seus logs em planilhas ou ferramentas de BI para revisar atividades, identificar tendências e criar relatórios de auditoria ou operacionais.",
-  "export.upgradeTitle": "Faça upgrade para exportar logs",
+  "export.upgradeTitle": "Faça upgrade do seu plano para exportar logs.",
   "export.viewProgress": "Ver progresso",
   "filter.annotation.all": "Tudo",
   "filter.annotation.annotated": "Melhorias Anotadas ({{count}} itens)",

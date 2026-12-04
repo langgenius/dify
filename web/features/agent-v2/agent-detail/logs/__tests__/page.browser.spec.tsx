@@ -306,11 +306,13 @@ it('keeps identities selectable after narrowing the list and exports both select
 
 it('falls back to the default date preset when Cloud custom dates become unavailable', async () => {
   const paidPlan = createFeaturesFixture({ billing: { subscription: { plan: 'professional' } } })
+  const workspace = { ...initialWorkspaceSummary, id: TEST_WORKSPACE_ID, role: 'owner' as const }
   fake.console.features.get.mockResolvedValue(paidPlan)
+  fake.console.workspaces.current.summary.get.mockResolvedValue(workspace)
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
-    currentWorkspace: initialWorkspaceSummary,
+    currentWorkspace: workspace,
     features: paidPlan,
   })
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -336,6 +338,21 @@ it('falls back to the default date preset when Cloud custom dates become unavail
     await screen.getByRole('combobox', { name: 'Last 7 days' }).click()
     await expect.element(screen.getByRole('option', { name: 'Last 30 days' })).toBeVisible()
     await expect.element(screen.getByRole('option', { name: 'Custom' })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
+    await screen.getByRole('button', { name: 'Export logs' }).click()
+    const dialog = screen.getByRole('dialog', { name: 'Export logs' })
+    await expect.element(dialog.getByText(appLog['export.upgradeTitle'])).toBeVisible()
+    await expect.element(dialog.getByRole('button', { name: 'Export as CSV' })).toBeDisabled()
+    const exportRange = dialog.getByRole('combobox', { name: 'Time range' })
+    await expect.element(exportRange).toHaveTextContent('Last 7 days')
+    await exportRange.click()
+    await expect.element(page.getByRole('option', { name: 'Last 30 days' })).toBeVisible()
+    await expect.element(page.getByRole('option', { name: 'Custom' })).not.toBeInTheDocument()
+    const { logExports } = fake.console.agent.byAgentId
+    expect(logExports.latest.get).not.toHaveBeenCalled()
+    expect(logExports.preview.get).not.toHaveBeenCalled()
+    expect(logExports.post).not.toHaveBeenCalled()
   } finally {
     queryClient.clear()
   }

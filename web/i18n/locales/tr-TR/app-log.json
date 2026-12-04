@@ -120,7 +120,7 @@
   "export.timeRange": "Zaman aralığı",
   "export.title": "Günlükleri dışa aktar",
   "export.upgradeDescription": "Bu uygulamanın günlüklerini CSV olarak dışa aktarmak için planınızı yükseltin. Etkinlikleri incelemek, eğilimleri belirlemek ve denetim veya operasyon raporları oluşturmak için günlüklerinizi e-tablolara veya BI araçlarına aktarın.",
-  "export.upgradeTitle": "Günlükleri dışa aktarmak için planı yükseltin",
+  "export.upgradeTitle": "Günlükleri dışa aktarmak için planınızı yükseltin.",
   "export.viewProgress": "İlerlemeyi görüntüle",
   "filter.annotation.all": "Hepsi",
   "filter.annotation.annotated": "Açıklamalı İyileştirmeler ({{count}} öğe)",

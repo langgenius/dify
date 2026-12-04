@@ -1825,7 +1825,7 @@ export default interface Resources {
     'export.timeRange': 'Time range'
     'export.title': 'Export logs'
     'export.upgradeDescription': 'Upgrade to unlock CSV exports for this app. Bring your logs into spreadsheets or BI tools to review activity, spot trends, and create audit or operations reports.'
-    'export.upgradeTitle': 'Upgrade to export logs'
+    'export.upgradeTitle': 'Upgrade your plan to export logs.'
     'export.viewProgress': 'View progress'
     'filter.annotation.all': 'All'
     'filter.annotation.annotated': 'Annotated Improvements ({{count}} items)'

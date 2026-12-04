@@ -126,7 +126,7 @@
   "export.timeRange": "Période",
   "export.title": "Exporter les journaux",
   "export.upgradeDescription": "Passez à une offre supérieure pour exporter les journaux de cette application au format CSV. Importez vos journaux dans des tableurs ou des outils de BI pour examiner l’activité, repérer les tendances et créer des rapports d’audit ou d’exploitation.",
-  "export.upgradeTitle": "Changez de forfait pour exporter les journaux",
+  "export.upgradeTitle": "Passez à un forfait supérieur pour exporter les journaux.",
   "export.viewProgress": "Voir la progression",
   "filter.annotation.all": "Tous",
   "filter.annotation.annotated": "Améliorations annotées ({{count}} éléments)",

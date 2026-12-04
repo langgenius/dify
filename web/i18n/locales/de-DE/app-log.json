@@ -120,7 +120,7 @@
   "export.timeRange": "Zeitraum",
   "export.title": "Protokolle exportieren",
   "export.upgradeDescription": "Führe ein Upgrade durch, um die Protokolle dieser App als CSV zu exportieren. Importiere deine Protokolle in Tabellenkalkulationen oder BI-Tools, um Aktivitäten zu prüfen, Trends zu erkennen und Audit- oder Betriebsberichte zu erstellen.",
-  "export.upgradeTitle": "Upgrade für den Protokollexport",
+  "export.upgradeTitle": "Führe ein Upgrade für deinen Tarif durch, um Protokolle zu exportieren.",
   "export.viewProgress": "Fortschritt anzeigen",
   "filter.annotation.all": "Alle",
   "filter.annotation.annotated": "Markierte Verbesserungen ({{count}} Elemente)",

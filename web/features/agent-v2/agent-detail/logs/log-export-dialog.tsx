@@ -7,11 +7,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  LogExportFiltersForm,
-  LogExportTrigger,
-  LogExportUpgradeContent,
-} from '@/features/log-export/dialog'
+import { LogExportFiltersForm, LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportProgress } from '@/features/log-export/progress-content'
 import {
   logExportLatestQueryConfig,
@@ -49,16 +45,18 @@ function AgentLogExportFilters({
   currentFilters,
   sourcePicker,
   identityOptions,
+  planState,
   timezone,
   fileUrlForTask,
   onOpenProgress,
   appName,
-}: Omit<AgentLogExportDialogProps, 'planState'> & {
+}: AgentLogExportDialogProps & {
   appName: string
   fileUrlForTask: (taskId: string) => string | undefined
   onOpenProgress: (task: LogExportTaskStatus) => void
 }) {
   const { t } = useTranslation(['appLog', 'agentV2'])
+  const requiresUpgrade = planState === 'sandbox'
   const [selection, setSelection] = useState<AgentLogFilters>(() => ({
     ...currentFilters,
     period: defaultAgentLogFilters.period,
@@ -71,7 +69,7 @@ function AgentLogExportFilters({
 
   const latest = useQuery(
     exportsApi.latest.get.queryOptions({
-      input: { params },
+      input: requiresUpgrade ? skipToken : { params },
       ...logExportLatestQueryConfig,
     }),
   )
@@ -81,12 +79,20 @@ function AgentLogExportFilters({
       onSuccess: onOpenProgress,
     }),
   )
-  const { phase, taskInProgress, latestError, createError, markSubmitted, retryStatus } =
-    useLogExportFiltersPhase({
-      latest,
-      submitting: createMutation.isPending,
-      createError: createMutation.error,
-    })
+  const {
+    phase,
+    filtersDisabled: disabled,
+    taskInProgress,
+    latestError,
+    createError,
+    markSubmitted,
+    retryStatus,
+  } = useLogExportFiltersPhase({
+    latest,
+    submitting: createMutation.isPending,
+    createError: createMutation.error,
+    requiresUpgrade,
+  })
   const preview = useQuery(
     exportsApi.preview.get.queryOptions({
       input: phase === 'selecting' ? { params, query } : skipToken,
@@ -119,8 +125,6 @@ function AgentLogExportFilters({
       identities: logIdentityLabels(task.filters, task.identity_labels ?? []),
     }
   }
-
-  const disabled = phase !== 'selecting'
 
   return (
     <LogExportFiltersForm
@@ -161,6 +165,7 @@ function AgentLogExportFilters({
           setSelection((previous) => ({ ...previous, period, customRange }))
         }
         disabled={disabled}
+        allowCustom={!requiresUpgrade}
       />
       <AgentLogSourcePicker
         {...sourcePicker}
@@ -199,7 +204,7 @@ function AgentLogExportSession({
     onCanceled,
   })
 
-  if (progressTask) {
+  if (progressTask && props.planState === 'unrestricted') {
     return (
       <LogExportProgress
         byTaskId={exportsApi.byTaskId}
@@ -229,8 +234,7 @@ export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
-        {props.planState === 'sandbox' && <LogExportUpgradeContent />}
-        {props.planState === 'unrestricted' && (
+        {props.planState !== 'pending' && (
           <AgentLogExportSession {...props} onCanceled={dialog.close} />
         )}
       </DialogContent>

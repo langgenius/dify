@@ -120,7 +120,7 @@
   "export.timeRange": "Rentang waktu",
   "export.title": "Ekspor log",
   "export.upgradeDescription": "Tingkatkan paket untuk mengekspor log aplikasi ini sebagai CSV. Impor log Anda ke spreadsheet atau alat BI untuk meninjau aktivitas, menemukan tren, dan membuat laporan audit atau operasional.",
-  "export.upgradeTitle": "Tingkatkan paket untuk mengekspor log",
+  "export.upgradeTitle": "Tingkatkan paket Anda untuk mengekspor log.",
   "export.viewProgress": "Lihat progres",
   "filter.annotation.all": "Semua",
   "filter.annotation.annotated": "Peningkatan yang Diberi Catatan ({{count}} item)",

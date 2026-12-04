@@ -142,6 +142,7 @@ export function useLogExportFiltersPhase({
   latest,
   submitting,
   createError,
+  requiresUpgrade,
 }: {
   latest: {
     data?: { task: LogExportLatestTask | null }
@@ -154,6 +155,7 @@ export function useLogExportFiltersPhase({
   }
   submitting: boolean
   createError: unknown
+  requiresUpgrade: boolean
 }) {
   const [taskIdAtSubmit, setTaskIdAtSubmit] = useState<string>()
 
@@ -165,18 +167,16 @@ export function useLogExportFiltersPhase({
   const checking =
     latest.isPending || !latest.isFetchedAfterMount || (statusFailed && latest.isFetching)
 
-  const phase: LogExportPhase = submitting
-    ? 'exporting'
-    : checking
-      ? 'checking'
-      : statusFailed
-        ? 'retry-status'
-        : taskActive
-          ? 'exporting'
-          : 'selecting'
+  let phase: LogExportPhase = 'selecting'
+  if (requiresUpgrade) phase = 'upgrade'
+  else if (submitting) phase = 'exporting'
+  else if (checking) phase = 'checking'
+  else if (statusFailed) phase = 'retry-status'
+  else if (taskActive) phase = 'exporting'
 
   return {
     phase,
+    filtersDisabled: phase !== 'selecting' && phase !== 'upgrade',
     taskInProgress: phase === 'exporting' && taskActive,
     latestError: statusFailed ? latest.error : null,
     createError: createError != null && !recoveredTask ? createError : null,

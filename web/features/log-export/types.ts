@@ -8,7 +8,7 @@ import type { ConsoleClientContext } from '@/service/console'
 
 export type LogExportKind = 'conversation' | 'workflow' | 'agent'
 
-export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
+export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting' | 'upgrade'
 
 export type LogExportTaskStatus = {
   task_id: string

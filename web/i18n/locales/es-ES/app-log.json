@@ -126,7 +126,7 @@
   "export.timeRange": "Intervalo de tiempo",
   "export.title": "Exportar registros",
   "export.upgradeDescription": "Mejora tu plan para exportar los registros de esta aplicación a CSV. Importa tus registros en hojas de cálculo o herramientas de BI para revisar la actividad, detectar tendencias y crear informes de auditoría u operaciones.",
-  "export.upgradeTitle": "Actualiza tu plan para exportar registros",
+  "export.upgradeTitle": "Mejora tu plan para exportar registros.",
   "export.viewProgress": "Ver progreso",
   "filter.annotation.all": "Todos",
   "filter.annotation.annotated": "Mejoras Anotadas ({{count}} elementos)",

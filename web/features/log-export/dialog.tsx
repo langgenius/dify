@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
-import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -213,6 +213,7 @@ export function LogExportFiltersForm({
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
 
   const retryMode = phase === 'retry-status'
+  const requiresUpgrade = phase === 'upgrade'
   const noMatches = phase === 'selecting' && !pendingPreview && counts?.rows === 0
   const canExport = phase === 'selecting' && !pendingPreview && !noMatches
   const title = t(($) => $['export.title'], { ns: 'appLog' })
@@ -294,7 +295,8 @@ export function LogExportFiltersForm({
             </Alert>
           )}
           <div className="min-w-0 space-y-4">{children}</div>
-          {!taskInProgress && !retryMode && (
+          {requiresUpgrade && <LogExportUpgradeNotice />}
+          {!requiresUpgrade && !taskInProgress && !retryMode && (
             <div className="min-h-14 space-y-0.5 rounded-xl bg-background-section p-3">
               <p role="status" className="system-sm-semibold text-text-secondary">
                 {summary}
@@ -334,23 +336,15 @@ export function LogExportTrigger({ disabled }: { disabled: boolean }) {
   )
 }
 
-export function LogExportUpgradeContent() {
-  const { t } = useTranslation(['appLog', 'common'])
+function LogExportUpgradeNotice() {
+  const { t } = useTranslation(['appLog'])
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{t(($) => $['export.upgradeTitle'], { ns: 'appLog' })}</DialogTitle>
-        <DialogDescription>
-          {t(($) => $['export.upgradeDescription'], { ns: 'appLog' })}
-        </DialogDescription>
-        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-      </DialogHeader>
-      <DialogFooter>
-        <DialogClose render={<Button variant="secondary" />}>
-          {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </DialogClose>
-        <UpgradeBtn isShort className="shrink-0" loc="logs-export" />
-      </DialogFooter>
-    </>
+    <Alert type="info">
+      <AlertTitle>{t(($) => $['export.upgradeTitle'])}</AlertTitle>
+      <AlertDescription>{t(($) => $['export.upgradeDescription'])}</AlertDescription>
+      <AlertActions>
+        <UpgradeBtn size="custom" className="ms-auto h-8 rounded-lg px-2" loc="logs-export" />
+      </AlertActions>
+    </Alert>
   )
 }

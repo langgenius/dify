@@ -132,7 +132,7 @@
   "export.timeRange": "Zakres dat",
   "export.title": "Eksportuj dzienniki",
   "export.upgradeDescription": "Przejdź na wyższy plan, aby eksportować dzienniki tej aplikacji do plików CSV. Importuj dzienniki do arkuszy kalkulacyjnych lub narzędzi BI, aby przeglądać aktywność, wychwytywać trendy i tworzyć raporty audytowe lub operacyjne.",
-  "export.upgradeTitle": "Zmień plan, aby eksportować dzienniki",
+  "export.upgradeTitle": "Przejdź na wyższy plan, aby eksportować dzienniki.",
   "export.viewProgress": "Zobacz postęp",
   "filter.annotation.all": "Wszystkie",
   "filter.annotation.annotated": "Zanotowane usprawnienia ({{count}} elementów)",

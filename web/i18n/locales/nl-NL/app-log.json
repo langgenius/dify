@@ -120,7 +120,7 @@
   "export.timeRange": "Periode",
   "export.title": "Logboeken exporteren",
   "export.upgradeDescription": "Upgrade je abonnement om de logboeken van deze app als CSV te exporteren. Importeer je logboeken in spreadsheets of BI-tools om activiteiten te bekijken, trends te herkennen en audit- of operationele rapporten te maken.",
-  "export.upgradeTitle": "Upgrade om logboeken te exporteren",
+  "export.upgradeTitle": "Upgrade je abonnement om logboeken te exporteren.",
   "export.viewProgress": "Voortgang bekijken",
   "filter.annotation.all": "All",
   "filter.annotation.annotated": "Annotated Improvements ({{count}} items)",

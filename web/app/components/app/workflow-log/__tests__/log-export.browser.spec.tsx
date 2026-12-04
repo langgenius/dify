@@ -95,20 +95,22 @@ const fake = setupFakeApi(() => {
   }
 })
 
-async function renderLogs({
-  role = 'admin',
-  sandbox = false,
-}: {
-  role?: 'admin' | 'editor'
-  sandbox?: boolean
-} = {}) {
+async function renderLogs(
+  {
+    role = 'admin',
+    sandbox = false,
+  }: {
+    role?: 'admin' | 'editor'
+    sandbox?: boolean
+  } = {},
+  { wrapper: UrlState } = createNuqsTestWrapper(),
+) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role },
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: { billing: { subscription: { plan: sandbox ? 'sandbox' : 'professional' } } },
   })
-  const { wrapper: UrlState } = createNuqsTestWrapper()
   const screen = await render(
     <ConsoleProvider>
       <UrlState>
@@ -315,16 +317,34 @@ it('restores the completed export summary and download link when reopened', asyn
   await expect.element(last.getByText('Mia Chen', { exact: true })).toBeVisible()
 })
 
-it('shows the Cloud Sandbox upgrade to workspace managers and keeps the list filter available', async () => {
-  const screen = await renderLogs({ sandbox: true })
+it('lets Cloud Sandbox managers edit filters and open pricing without starting an export', async () => {
+  const urlState = createNuqsTestWrapper()
+  const screen = await renderLogs({ sandbox: true }, urlState)
   await expect
     .element(screen.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
     .toBeVisible()
   await screen.getByRole('button', { name: 'appLog.export.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
+  await expect.element(dialog.getByText('appLog.export.upgradeTitle')).toBeVisible()
   await expect
-    .element(page.getByRole('dialog', { name: 'appLog.export.upgradeTitle' }))
-    .toBeVisible()
+    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
+    .toBeEnabled()
+  await expect
+    .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
+    .toBeEnabled()
+  const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
+  await status.click()
+  await page.getByRole('option', { name: 'appLog.status.succeeded' }).click()
+  await expect.element(status).toHaveTextContent('appLog.status.succeeded')
+  await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeDisabled()
+
+  await dialog.getByRole('button', { name: 'billing.upgradeBtn.encourage' }).click()
+  await expect
+    .poll(() => urlState.onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing'))
+    .toBe('open')
+
   const { workflowLogExports } = fake.console.apps.byAppId
+  expect(workflowLogExports.latest.get).not.toHaveBeenCalled()
   expect(workflowLogExports.preview.get).not.toHaveBeenCalled()
   expect(workflowLogExports.post).not.toHaveBeenCalled()
 })

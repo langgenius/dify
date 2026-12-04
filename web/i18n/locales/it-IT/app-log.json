@@ -126,7 +126,7 @@
   "export.timeRange": "Intervallo di tempo",
   "export.title": "Esporta registri",
   "export.upgradeDescription": "Passa a un piano superiore per esportare i registri di questa app in formato CSV. Importa i registri in fogli di calcolo o strumenti di BI per esaminare le attività, individuare le tendenze e creare report di audit o operativi.",
-  "export.upgradeTitle": "Passa a un piano superiore per esportare i registri",
+  "export.upgradeTitle": "Passa a un piano superiore per esportare i registri.",
   "export.viewProgress": "Mostra avanzamento",
   "filter.annotation.all": "Tutti",
   "filter.annotation.annotated": "Miglioramenti Annotati ({{count}} elementi)",

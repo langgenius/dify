@@ -120,7 +120,7 @@
   "export.timeRange": "Khoảng thời gian",
   "export.title": "Xuất nhật ký",
   "export.upgradeDescription": "Nâng cấp gói để xuất nhật ký của ứng dụng này dưới dạng CSV. Nhập nhật ký vào bảng tính hoặc công cụ BI để xem lại hoạt động, phát hiện xu hướng và tạo báo cáo kiểm toán hoặc vận hành.",
-  "export.upgradeTitle": "Nâng cấp để xuất nhật ký",
+  "export.upgradeTitle": "Nâng cấp gói của bạn để xuất nhật ký.",
   "export.viewProgress": "Xem tiến độ",
   "filter.annotation.all": "Tất cả",
   "filter.annotation.annotated": "Đã chú thích ({{count}} mục)",

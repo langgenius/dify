@@ -11,11 +11,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  LogExportFiltersForm,
-  LogExportTrigger,
-  LogExportUpgradeContent,
-} from '@/features/log-export/dialog'
+import { LogExportFiltersForm, LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportProgress } from '@/features/log-export/progress-content'
 import {
   logExportLatestQueryConfig,
@@ -63,6 +59,7 @@ function ConversationLogExportFilters({
   onOpenProgress: (task: LogExportTaskStatus) => void
 }) {
   const { t } = useTranslation(['appLog'])
+  const requiresUpgrade = planState === 'sandbox'
   const [selection, setSelection] = useState<QueryParam>(() => ({
     ...currentQueryParams,
     period: defaultLogQueryParams.period,
@@ -78,7 +75,7 @@ function ConversationLogExportFilters({
 
   const latest = useQuery(
     exportsApi.latest.get.queryOptions({
-      input: { params },
+      input: requiresUpgrade ? skipToken : { params },
       ...logExportLatestQueryConfig,
     }),
   )
@@ -88,12 +85,20 @@ function ConversationLogExportFilters({
       onSuccess: onOpenProgress,
     }),
   )
-  const { phase, taskInProgress, latestError, createError, markSubmitted, retryStatus } =
-    useLogExportFiltersPhase({
-      latest,
-      submitting: createMutation.isPending,
-      createError: createMutation.error,
-    })
+  const {
+    phase,
+    filtersDisabled: disabled,
+    taskInProgress,
+    latestError,
+    createError,
+    markSubmitted,
+    retryStatus,
+  } = useLogExportFiltersPhase({
+    latest,
+    submitting: createMutation.isPending,
+    createError: createMutation.error,
+    requiresUpgrade,
+  })
   const preview = useQuery(
     exportsApi.preview.get.queryOptions({
       input: phase === 'selecting' ? { params, query } : skipToken,
@@ -139,8 +144,6 @@ function ConversationLogExportFilters({
     }
   }
 
-  const disabled = phase !== 'selecting'
-
   return (
     <LogExportFiltersForm
       appName={appName}
@@ -175,6 +178,7 @@ function ConversationLogExportFilters({
         onChange={(timeRange) => setSelection((previous) => ({ ...previous, ...timeRange }))}
         timezone={timezone}
         disabled={disabled}
+        allowCustom={filterOptions.allowCustom}
       />
       <LogSelectField
         label={t(($) => $['export.annotationStatus'], { ns: 'appLog' })}
@@ -212,7 +216,7 @@ function ConversationLogExportSession({
     onCanceled,
   })
 
-  if (progressTask) {
+  if (progressTask && props.planState === 'unrestricted') {
     return (
       <LogExportProgress
         byTaskId={exportsApi.byTaskId}
@@ -241,8 +245,7 @@ export function ConversationLogExportDialog(props: ConversationLogExportDialogPr
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
-        {props.planState === 'sandbox' && <LogExportUpgradeContent />}
-        {props.planState === 'unrestricted' && (
+        {props.planState !== 'pending' && (
           <ConversationLogExportSession {...props} onCanceled={dialog.close} />
         )}
       </DialogContent>
