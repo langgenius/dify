@@ -3,7 +3,7 @@ import { loader } from 'fumadocs-core/source'
 import { describe, expect, it } from 'vite-plus/test'
 import { readContentSource } from '../../pipeline/content-source'
 import { createNavigation } from '../navigation-model'
-import { createPaths, sectionPath } from '../paths'
+import { createPaths, renderRedirects, sectionPath } from '../paths'
 
 const source = readContentSource(path.resolve(import.meta.dirname, '../../../content'))
 const navigation = createNavigation(source)
@@ -40,18 +40,30 @@ describe('site paths', () => {
     expect(result.defaultEntry).toBe(result.navigationEntries[0])
   })
 
-  it('prerenders redirects, every page, its Markdown twin and the site files', () => {
+  it('prerenders every page, its Markdown twin and the site files, but not redirects', () => {
     const paths = prerenderPaths()
     for (const entry of navigationEntries) {
       expect(paths).toContain(`/${entry.section}/${entry.slug}`)
       expect(paths).toContain(`/${entry.section}/${entry.slug}.md`)
     }
     for (const first of sectionFirstEntries) {
-      expect(paths).toContain(sectionPath(first.section))
+      expect(paths).not.toContain(sectionPath(first.section))
     }
+    expect(paths).not.toContain('/')
     expect(paths).toEqual(
-      expect.arrayContaining(['/', '/llms.txt', '/llms-full.txt', '/search-index.json']),
+      expect.arrayContaining(['/llms.txt', '/llms-full.txt', '/search-index.json']),
     )
+  })
+
+  it('redirects the root and every section to its first page', () => {
+    const lines = renderRedirects(navigation).trim().split('\n')
+    expect(lines[0]).toBe(
+      `/ /${navigation.defaultEntry.section}/${navigation.defaultEntry.slug} 302`,
+    )
+    for (const first of sectionFirstEntries) {
+      expect(lines).toContain(`/${first.section} /${first.section}/${first.slug} 302`)
+      expect(lines).toContain(`/${first.section}/ /${first.section}/${first.slug} 302`)
+    }
   })
 
   it('accepts known paths with a hash and rejects unknown ones', () => {

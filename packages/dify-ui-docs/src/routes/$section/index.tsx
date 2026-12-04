@@ -1,23 +1,21 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { findSectionFirstEntry } from '../../site/navigation'
-import { formatPageTitle } from '../../site/seo'
-import { redirectHead, RedirectPage } from '../../ui/redirect-page'
 
 export const Route = createFileRoute('/$section/')({
   params: {
-    parse: ({ section }) => (findSectionFirstEntry(section) ? { section } : false),
+    parse: ({ section }) => {
+      const entry = findSectionFirstEntry(section)
+      return entry ? { section: entry.section } : false
+    },
     stringify: ({ section }) => ({ section }),
   },
-  head: ({ params }) => {
+  beforeLoad: ({ params }) => {
     const entry = findSectionFirstEntry(params.section)
-    return entry ? redirectHead(entry, formatPageTitle(entry.sectionTitle)) : {}
+    if (!entry) return
+    redirect({
+      to: '/$section/$slug',
+      params: { section: entry.section, slug: entry.slug },
+      throw: true,
+    })
   },
-  component: SectionRedirect,
 })
-
-function SectionRedirect() {
-  const { section } = Route.useParams()
-  const entry = findSectionFirstEntry(section)
-  if (!entry) return null
-  return <RedirectPage entry={entry} />
-}

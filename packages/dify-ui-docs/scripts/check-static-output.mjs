@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { globSync, readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -46,14 +46,24 @@ for (const page of pages) {
   assert.ok(searchIds.has(`/${page}`), `${page}: missing search entry`)
 }
 
+const redirects = new Map(
+  read('_redirects')
+    .trim()
+    .split('\n')
+    .map((line) => {
+      const [from, to, status] = line.split(' ')
+      assert.equal(status, '302', `${from}: redirect must be 302`)
+      return [from, to]
+    }),
+)
 for (const section of ['', ...sections]) {
-  const html = read(section ? `${section}.html` : 'index.html')
-  assert.match(html, /<meta name="robots" content="noindex"/, `/${section}: redirect is indexable`)
-  assert.doesNotMatch(html, /<link[^>]*rel="canonical"/, `/${section}: redirect has a canonical`)
-  const target = html.match(
-    /<meta\s[^>]*http-equiv="refresh"[^>]*content="0;\s*url=\/([^"]+)"/i,
-  )?.[1]
-  assert.ok(target && pages.includes(target), `/${section}: invalid redirect target ${target}`)
+  const target = redirects.get(`/${section}`)
+  if (section) assert.equal(redirects.get(`/${section}/`), target, `/${section}/: missing redirect`)
+  assert.ok(
+    target && pages.includes(target.slice(1)),
+    `/${section}: invalid redirect target ${target}`,
+  )
+  assert.ok(!existsSync(path.join(dist, section ? `${section}.html` : 'index.html')))
 }
 
 const notFound = read('404.html')

@@ -33,11 +33,11 @@ const pages = [
     prerender: { crawlLinks: false, outputPath: '/404.html' },
     sitemap: { exclude: true },
   },
-  {
-    path: '/robots.txt',
+  ...['/robots.txt', '/_redirects'].map((file) => ({
+    path: file,
     prerender: { crawlLinks: false },
     sitemap: { exclude: true },
-  },
+  })),
 ]
 
 const prerendered = new Set([...pages.map((page) => page.path), spaShellPath])
