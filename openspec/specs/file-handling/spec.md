@@ -2,44 +2,21 @@
 
 ## Purpose
 
-Define the observable behavior of file handling in Dify: how deployments configure file storage, how stored files are organized, how every category of file is accepted, persisted, served, and cleaned up (user-uploaded files, tool files, datasource files, model-created and transient audio files, agent configuration files, skill archives, agent-created files, KnowledgeFS files, transient transfers, and exports), and how internal and external file access are separated and secured. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
+Define the observable behavior of file handling in Dify: shared storage backend and directory organization contracts, internal versus external access and security hardening rules, and the creation, storage, access, and cleanup lifecycle for every file category in the system. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
 
 ## Requirements
 
-### Requirement: Configure file storage backends
+### Requirement: Configure file storage backends and directory organization
 
-The system SHALL select its primary file storage backend from the deployment's storage setting (local filesystem by default, or any supported cloud object-storage backend) and reject unsupported backends when configuration is loaded. Storage-level presigned URLs SHALL be supported only on S3-compatible storage. Workflow run archives and plugin artifacts SHALL use their own isolated storage backends.
+The system SHALL select its primary storage backend from configuration (local filesystem by default, or any supported cloud object-storage provider) and reject unsupported backends on load. Storage-level presigned URLs SHALL be supported only on S3-compatible storage. Workflow run archives and plugin artifacts SHALL use isolated backends, and persisted files SHALL follow deterministic domain directories with tenant isolation (`{tenant_id}`) for workspace data.
 
-#### Scenario: Default storage backend uses local filesystem
+#### Scenario: Storage backend selection and isolation
 
-- **GIVEN** no storage backend setting is specified
-- **WHEN** the application loads its configuration
-- **THEN** it selects the default local filesystem storage backend
+- **GIVEN** a deployment configuring its storage backends
+- **WHEN** no primary storage backend is specified, a supported backend is configured (OpenDAL, legacy local alias, Amazon S3, Aliyun OSS, Azure Blob, Baidu OBS, ClickZetta Volume, Google Cloud Storage, Huawei OBS, Oracle OCI, Supabase, Tencent COS, or Volcengine TOS), or an unsupported backend is configured
+- **THEN** the default selects local filesystem storage, supported backends initialize normally, unsupported backends fail with a configuration error, storage-level presigned URLs fail on non-S3 backends, and workflow archive storage and plugin storage remain isolated from primary storage
 
-#### Scenario: Supported storage backends and unsupported backend rejection
-
-- **GIVEN** a deployment configuring its primary storage backend
-- **WHEN** the backend is one of the supported local or cloud object-storage providers (OpenDAL, legacy local filesystem alias, Amazon S3, Aliyun OSS, Azure Blob, Baidu OBS, ClickZetta Volume, Google Cloud Storage, Huawei OBS, Oracle OCI, Supabase, Tencent COS, or Volcengine TOS)
-- **THEN** initialization succeeds for that backend
-- **AND** any unsupported storage backend fails initialization with a configuration error
-
-#### Scenario: Storage-level presigned URLs are restricted to S3
-
-- **GIVEN** a non-S3 primary storage backend is active
-- **WHEN** a storage-level presigned URL is requested
-- **THEN** the operation fails as unsupported
-
-#### Scenario: Archive storage and plugin storage remain isolated from primary storage
-
-- **GIVEN** a deployment with primary storage, workflow archive storage, and plugin storage configured
-- **WHEN** workflow run archives or plugin packages, assets, and plugin persistence data are written
-- **THEN** workflow run archives are stored only in archive storage and plugin files are stored only in plugin storage
-
-### Requirement: Organize stored files by domain and tenant
-
-Every file persisted in object storage SHALL be placed under a deterministic domain directory, isolating workspace-owned files under a tenant-scoped directory (`{tenant_id}`) so one workspace's files are separated from another's.
-
-#### Scenario: Directory organization in primary storage
+#### Scenario: Primary storage directory tree
 
 - **GIVEN** a deployment operating across all Dify features
 - **WHEN** enumerating all files persisted in primary storage
@@ -49,7 +26,7 @@ Every file persisted in object storage SHALL be placed under a deterministic dom
 <primary-storage-root>/
 ├── upload_files/{tenant_id}/{id}.{ext}                     # User uploads, remote uploads, extracted/generated text, offloaded workflow variables & node I/O, KnowledgeFS staged uploads & query images, IM avatars, imported agent files & icons
 ├── image_files/{tenant_id}/{id}.{ext}                      # Images extracted from uploaded documents during indexing
-├── tools/{tenant_id}/{id}.{ext}                            # Tool outputs, multimodal model-generated images, webhook/plugin uploads, agent-exported sandbox files, URL-fetched datasource files, normalized skill archives
+├── tools/{tenant_id}/{id}.{ext}                            # Tool outputs, multimodal model-generated images, webhook/plugin uploads, agent-exported files, URL-fetched datasource files, normalized skill archives
 ├── datasources/{tenant_id}/{id}.{ext}                      # Raw files fetched by online datasource integrations
 ├── privkeys/{tenant_id}/private.pem                        # Per-tenant private keys (local key management)
 ├── keyword_files/{tenant_id}/{dataset_id}.txt              # File-backed dataset keyword indexes
@@ -77,7 +54,7 @@ Every file persisted in object storage SHALL be placed under a deterministic dom
 └── {relative_name}.jsonl.gz                                # CLI conversation exports (cloud-storage export mode)
 ```
 
-#### Scenario: Directory organization in archive storage and plugin storage
+#### Scenario: Archive storage and plugin storage directory trees
 
 - **GIVEN** a deployment using workflow run archiving and plugins
 - **WHEN** enumerating files in archive storage and plugin storage
@@ -97,240 +74,53 @@ Every file persisted in object storage SHALL be placed under a deterministic dom
 └── {persistence_root}/{tenant_id}/{plugin_checksum}/{key}  # Tenant-isolated plugin key-value storage (default 100 MB quota)
 ```
 
-### Requirement: Validate and persist user-uploaded files
-
-All user upload surfaces (Console, WebApp, Service API, OpenAPI, Human-Input forms, deployed apps, and remote URL ingestion) SHALL enforce a shared upload policy before persisting files under `upload_files/{tenant_id}/`. Uploads SHALL reject path separators in filenames, truncate stems longer than 200 characters, reject blocked extensions, restrict dataset uploads to supported document types, and enforce per-category size limits.
-
-#### Scenario: Valid user upload persists file and returns signed access metadata
-
-- **GIVEN** an authenticated caller uploading a permitted file within its category size limit (defaults: 15 MiB general, 10 MiB image, 50 MiB audio, 100 MiB video, 2 MiB chunk attachment, 50 MiB skill archive)
-- **WHEN** the upload succeeds
-- **THEN** the file is stored under `upload_files/{tenant_id}/` with a content hash and the response returns status `201` with the file identifier, metadata, and a signed access link
-
-#### Scenario: Disallowed filenames, blocked extensions, and unsupported dataset types are rejected
-
-- **GIVEN** an upload whose filename contains `/` or `\`, whose extension is on the deployment's extension blocklist, or a non-document file uploaded for a dataset
-- **WHEN** the upload is validated
-- **THEN** the request fails with a client error (`400` for invalid filename or blocked extension, `415` for unsupported dataset file type) and nothing is written to storage
-
-#### Scenario: Oversized upload is rejected
-
-- **GIVEN** a direct upload or remote URL fetch exceeding the configured size limit for its file category
-- **WHEN** the upload is processed
-- **THEN** the request fails with `413` and nothing is persisted
-
-#### Scenario: Remote URL upload enforces SSRF protection and bounded streaming
-
-- **GIVEN** a caller submits a remote URL for file ingestion
-- **WHEN** the system fetches the remote resource
-- **THEN** the outbound request routes through the SSRF proxy, stops reading if streamed bytes exceed the category size limit, and stores the file under `upload_files/{tenant_id}/` with its source URL recorded
-
-### Requirement: Persist tool files, datasource files, and signed plugin uploads
-
-Files created by tools, plugins, webhooks, or online datasources SHALL be stored under `tools/{tenant_id}/` or, for raw online datasource payloads, under `datasources/{tenant_id}/`. Signed plugin runtime uploads SHALL verify the request signature, expiration, owning user, and any signed maximum-size constraint before persisting the file.
-
-#### Scenario: Tool binary and image outputs are persisted and exposed as signed links
-
-- **GIVEN** a tool or image-generation plugin returns raw file bytes or an image URL
-- **WHEN** the tool output is processed
-- **THEN** the content is stored under `tools/{tenant_id}/` (resolving Dify-signed URLs locally and external URLs through the SSRF proxy) and surfaced as a signed file link
-
-#### Scenario: Signed plugin upload enforces signature, expiration, and size cap
-
-- **GIVEN** a plugin runtime upload request
-- **WHEN** the signature is invalid or expired, the owning user does not exist, or the payload exceeds the signed maximum size
-- **THEN** the upload is rejected without writing to storage
-
-#### Scenario: Online datasource raw files are stored under datasources
-
-- **GIVEN** an online datasource integration returns raw file bytes
-- **WHEN** the file is persisted
-- **THEN** it is stored under `datasources/{tenant_id}/` and referenced as a datasource file
-
-### Requirement: Handle model-created files, extracted document images, and transient audio
-
-Images generated by multimodal language models SHALL be persisted under `tools/{tenant_id}/` and attached to the assistant response. Images extracted from uploaded documents during indexing SHALL be persisted under `image_files/{tenant_id}/` so repeated indexing reuses existing records. Text-to-Speech (TTS) outputs and Speech-to-Text (STT) inputs SHALL remain transient in memory and SHALL NOT be written to persistent storage.
-
-#### Scenario: Multimodal model image output is persisted as an assistant file
-
-- **GIVEN** a language model returns an image (by URL or base64 data)
-- **WHEN** the response is processed
-- **THEN** the image is persisted under `tools/{tenant_id}/` and linked to the assistant message for external display
-
-#### Scenario: TTS and STT audio are never written to object storage
-
-- **GIVEN** a text-to-speech or speech-to-text request
-- **WHEN** audio generation or transcription runs
-- **THEN** TTS streams audio directly over HTTP or server-sent events without storing files, and STT transcribes the in-memory upload without storing files
-
-#### Scenario: STT rejects oversized or unsupported audio
-
-- **GIVEN** a speech-to-text upload larger than 30 MiB or with an unsupported audio MIME type
-- **WHEN** the request is validated
-- **THEN** the request fails with a validation error before invoking the model
-
-#### Scenario: Document indexing extracts embedded images under image_files
-
-- **GIVEN** a PDF, Word, or Excel document containing embedded images is indexed
-- **WHEN** extraction runs
-- **THEN** each extracted image is stored under `image_files/{tenant_id}/` (reusing existing records on re-indexing) and referenced in the extracted document text via a preview link
-
-### Requirement: Manage agent configuration files and assets
-
-Agent configuration assets (files, skills, notes, prompts, and environment variables) SHALL be version-scoped across immutable published snapshots, shared drafts, and personal owner-only build drafts. Configuration files SHALL reference workspace-owned files using single-segment filenames, and agent-initiated config writes SHALL be permitted only against the caller's own build draft.
-
-#### Scenario: Version write guards protect snapshots and shared drafts
-
-- **GIVEN** an agent with a published snapshot, a shared draft, and a personal build draft
-- **WHEN** a Console caller attempts to modify a published snapshot, or an agent attempts to modify a published snapshot or shared draft
-- **THEN** the write is rejected (`403`), while agent writes to its own build draft succeed
-
-#### Scenario: Batch configuration file updates are atomic and tenant-scoped
-
-- **GIVEN** a batch update of agent configuration files where any file belongs to another workspace or uses a filename containing `/`, `\`, `.`, `..`, or control characters
-- **WHEN** the update is processed
-- **THEN** the entire batch fails without altering existing configuration files
-
-#### Scenario: Missing configuration asset reference fails download
-
-- **GIVEN** a configuration asset whose underlying stored file no longer exists (removing a config reference does not delete the stored file)
-- **WHEN** the asset list is inspected or the asset is downloaded or previewed
-- **THEN** the asset is reported as missing and download or preview fails with `409`
-
-### Requirement: Validate, normalize, and serve skill archives
-
-Dify SHALL support directly attached agent skills and workspace-level reusable skills, publishing normalized `.zip` skill archives as immutable files under `tools/{tenant_id}/`. Skill archive uploads SHALL enforce size, entry-count, path-safety, and `SKILL.md` metadata validation. At runtime, workspace skills SHALL resolve only to their latest published version, and directly attached skills SHALL override same-named workspace skills.
-
-#### Scenario: Valid skill archive is normalized and published
-
-- **GIVEN** a `.zip` or `.skill` archive within limits (50 MiB compressed, 200 MiB uncompressed, 5000 entries, 1 MiB `SKILL.md`) containing valid UTF-8 YAML frontmatter (`name` in lowercase hyphenated format up to 64 characters, non-empty `description` up to 1024 characters)
-- **WHEN** the archive is uploaded or a workspace skill draft is published
-- **THEN** entries are normalized relative to the shallowest `SKILL.md` and stored as an immutable `.zip` archive under `tools/{tenant_id}/` with a manifest and content hash
-
-#### Scenario: Unsafe archive paths or invalid SKILL.md are rejected
-
-- **GIVEN** a skill archive containing `..`, an absolute path, backslash, null byte, uncompressed size over 200 MiB, or missing/invalid `SKILL.md` metadata
-- **WHEN** validation runs
-- **THEN** the upload fails with a validation error and no archive is stored
-
-#### Scenario: Runtime skill resolution excludes unpublished drafts and applies precedence
-
-- **GIVEN** an agent bound to a workspace skill with unpublished draft edits, and a directly attached skill sharing a name with another bound workspace skill
-- **WHEN** the agent resolves available skills at runtime
-- **THEN** the workspace skill serves its latest published version only and the directly attached skill overrides the same-named workspace skill
-
-### Requirement: Transfer agent-created files between sandboxes and Dify
-
-Agents SHALL export sandbox-created files to users via signed uploads stored under `tools/{tenant_id}/` and import managed files through the sandbox file base URL. Console sandbox inspection SHALL authorize strictly by exact product context and enforce regular-file and symlink safety.
-
-#### Scenario: Agent exports a created file and imports a managed file
-
-- **GIVEN** an agent running inside a sandbox
-- **WHEN** it exports a created file or downloads a managed file into the sandbox
-- **THEN** export uploads the bytes into `tools/{tenant_id}/` and returns a canonical file reference and an optional external download link
-- **AND** download resolves managed file links through the sandbox file base URL (passing validated remote URLs unchanged) while sanitizing and deduplicating local filenames
-
-#### Scenario: Console sandbox inspection enforces context isolation and file safety
-
-- **GIVEN** a Console user inspecting an agent or workflow node sandbox
-- **WHEN** listing, reading, or downloading files
-- **THEN** access is authorized strictly for the requested product context without falling back to any other execution context, symlink traversal is not followed, reading a FIFO or special file fails with `400`, and downloads stage the file under `tools/{tenant_id}/` to return a signed external attachment link
-
-### Requirement: Expose KnowledgeFS files through a read-only virtual namespace
-
-KnowledgeFS documents SHALL be exposed to agents exclusively as a read-only virtual `/knowledge` command namespace rather than a mounted POSIX or FUSE filesystem, backed by KnowledgeFS object storage (64 MiB maximum object size) and staged uploads (24-hour TTL). Image evidence SHALL be delivered out-of-band after hash verification only when the agent's model supports vision.
-
-#### Scenario: KnowledgeFS enforces read-only access, budgets, and vision gating
-
-- **GIVEN** an agent with KnowledgeFS spaces configured
-- **WHEN** the agent queries `/knowledge`
-- **THEN** only read-only operations are permitted within per-run command and response budgets, stale space configurations are rejected with `409`, and image evidence is delivered out-of-band with verified hashes only if the model supports vision
-
 ### Requirement: Separate internal and external file access with signed links
 
-The system SHALL use the configured external file base URL for browser and client links and the configured internal file base URL (falling back to the external base URL) for internal service and plugin links. Managed file references SHALL use an opaque encoded reference format while remaining compatible with legacy raw UUIDs. Signed file links SHALL require a valid HMAC signature and an unexpired timestamp within the configured access timeout (default 300 seconds).
+The system SHALL use the external file base URL for browser links and the internal base URL (falling back to external) for internal and plugin links. Signed links SHALL require a valid signature within the access timeout (default 300s). Internal fetches of valid Dify-signed links SHALL read directly from storage without HTTP loopback, while external URLs SHALL route through the SSRF proxy. Runtime file resolution SHALL enforce workspace and end-user isolation.
 
-#### Scenario: Plugin parameters receive internal URLs while browsers receive external URLs
+#### Scenario: Internal versus external link generation and re-signing
 
 - **GIVEN** distinct external and internal file base URLs are configured
-- **WHEN** a managed file is passed to a plugin versus returned to a browser client
-- **THEN** the plugin receives a signed link rooted at the internal base URL and the browser receives a signed link rooted at the external base URL
+- **WHEN** a managed file is passed to a plugin, returned to a browser client, or re-signed in a stored message for external display
+- **THEN** plugins receive a signed link rooted at the internal base URL, browsers receive a signed link rooted at the external base URL, opaque managed file references remain backward-compatible with legacy raw UUIDs, and message re-signing refreshes legitimately signed expired links while ignoring forged links
 
-#### Scenario: Expired, tampered, or unauthorized signed links are rejected
+#### Scenario: Expired, tampered, or cross-tenant access is denied
 
-- **GIVEN** a signed preview, tool download, datasource download, or plugin upload link
-- **WHEN** its timestamp exceeds the configured access timeout, its signature or parameters are altered, or a scoped authorization nonce fails live verification
-- **THEN** the request is rejected with `403`
+- **GIVEN** a signed file link or a runtime file lookup
+- **WHEN** the timestamp exceeds the access timeout, the signature or parameters are altered, a scoped authorization nonce fails live verification, or a caller resolves a file belonging to another workspace or ungranted end-user
+- **THEN** access is denied (`403` for invalid/expired signed links; resolution failure without returning bytes for cross-tenant or unauthorized end-user lookups)
 
-#### Scenario: Message re-signing refreshes valid expired links and ignores forged links
+#### Scenario: Loopback short-circuit, SSRF proxying, and multimodal delivery
 
-- **GIVEN** a stored message or form containing both an expired legitimately signed file link and a forged file link
-- **WHEN** the message is prepared for external display
-- **THEN** the legitimately signed link is refreshed into a new external signed link, while the forged link is left unsigned
+- **GIVEN** an internal workflow, tool, or model invocation reading a file
+- **WHEN** fetching a valid Dify-signed link versus a third-party URL, or serializing a file for a multimodal model
+- **THEN** valid Dify-signed links load directly from storage without HTTP loopback, third-party URLs route through the SSRF proxy with request-scoped cookies and bounded response reading, and multimodal inputs send files as base64 (default) or external URLs per deployment configuration
 
-### Requirement: Short-circuit internal fetches, proxy remote URLs, and scope runtime access
+### Requirement: Harden file delivery against active-content attacks
 
-Internal fetches of valid Dify-signed links SHALL read directly from storage without HTTP loopback, while all other remote URLs SHALL route through the SSRF proxy with request-scoped cookies and bounded reads. Multimodal model inputs SHALL send files as base64 (default) or external URLs per deployment configuration. Runtime file resolution SHALL enforce tenant isolation and end-user access scoping.
+All file preview and download responses SHALL emit `X-Content-Type-Options: nosniff` and harden active content (HTML, XML, SVG, SVGZ, or missing MIME types) by forcing sandboxed attachment downloads except where inline `.svg` (never `.svgz`) is explicitly allowed under a script-free sandbox Content-Security-Policy. Audio and video previews SHALL advertise byte-range support (`Accept-Ranges: bytes`).
 
-#### Scenario: Internal fetch short-circuits Dify-signed links and proxies external URLs
+#### Scenario: HTML and attachment downloads are forced into a sandbox
 
-- **GIVEN** an internal workflow or tool fetches a valid Dify-signed link versus a third-party URL
-- **WHEN** the fetch executes
-- **THEN** the Dify-signed link is loaded directly from storage without HTTP loopback, and the third-party URL is fetched through the SSRF proxy
-
-#### Scenario: Cross-tenant or unauthorized end-user file access is denied
-
-- **GIVEN** an execution running for workspace A (or end-user X)
-- **WHEN** resolution of a file owned by workspace B (or an ungranted file of another end-user) is attempted
-- **THEN** resolution fails without returning file content
-
-### Requirement: Harden file delivery against active-content attacks and enforce delivery auth
-
-All file preview and download endpoints SHALL emit `X-Content-Type-Options: nosniff` and harden active content (HTML, XML, SVG, SVGZ, or missing MIME types) by forcing sandboxed attachment downloads except where inline `.svg` (never `.svgz`) is explicitly allowed under a script-free sandbox Content-Security-Policy. Audio and video previews SHALL advertise byte-range support (`Accept-Ranges: bytes`). Every delivery endpoint SHALL enforce its designated authentication model.
-
-#### Scenario: HTML file is forced to sandboxed download
-
-- **GIVEN** an uploaded HTML file requested via a valid signed preview link
+- **GIVEN** an uploaded HTML, XML, SVGZ, or missing-MIME file requested via a valid preview link, or any file requested as an explicit attachment download
 - **WHEN** the response is returned
 - **THEN** headers include `X-Content-Type-Options: nosniff`, `Content-Type: application/octet-stream`, `Content-Disposition: attachment`, and `Content-Security-Policy: default-src 'none'; sandbox`
 
-#### Scenario: SVG is sandboxed inline on allowed endpoints and forced to attachment otherwise
+#### Scenario: Inline SVG is sandboxed only on permitted endpoints
 
-- **GIVEN** a valid `.svg` image requested on an endpoint that allows inline SVG (image preview, workspace logo, or inline tool/Service API preview) versus general file preview or an explicit attachment download
+- **GIVEN** a valid `.svg` image requested on an endpoint that permits inline SVG (image preview, workspace logo, or inline tool/Service API preview) versus general file preview or an attachment download
 - **WHEN** each response is returned
-- **THEN** allowed endpoints serve `image/svg+xml` inline under a script-free sandbox CSP (`default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`), while general file preview and attachment requests force `application/octet-stream` downloads
-
-#### Scenario: Delivery endpoints enforce their respective authentication contracts
-
-- **GIVEN** requests to file delivery endpoints
-- **WHEN** callers request Service API message-file preview, account avatar delivery, deployed-app file content, or workspace logo
-- **THEN** Service API preview requires an app token and verifies the file belongs to a message of that app, account avatar delivery requires Console authentication for the assigned avatar, deployed-app content requires a per-file token and renders only PNG/JPEG/GIF/WEBP inline, and workspace logo is served publicly
-
-### Requirement: Support transient file transfers and specialized exports
-
-Transient file transfers SHALL park single files or ZIP folders under `file_transfers/{transfer_id}` behind a hashed bearer token with configurable TTL, size, per-owner, and concurrency caps. Cloud compliance downloads SHALL rate-limit and proxy an external URL without reading storage. App packages SHALL bundle referenced assets, and workflow archive exports SHALL sanitize CSV formulas.
-
-#### Scenario: Transient file transfer enforces caps, eviction, and bearer authentication
-
-- **GIVEN** an owner already holding the maximum number of active transfers
-- **WHEN** a new transfer is created or accessed
-- **THEN** expired transfers and then the oldest transfer are evicted to stay within the cap, oversized payloads are rejected, and access requires the matching bearer token
-
-#### Scenario: Cloud compliance download proxies an external URL without storage reads
-
-- **GIVEN** a Cloud workspace requesting a compliance document within rate limits
-- **WHEN** the request is processed
-- **THEN** the system returns a time-limited external URL obtained from the billing service without reading local or object storage
+- **THEN** permitted endpoints serve `image/svg+xml` inline with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`, while general file preview and attachment downloads force `application/octet-stream` downloads
 
 ### Requirement: Enforce opt-in malware scanning before knowledge ingestion
 
-When malware scanning is enabled globally and on a dataset or KnowledgeFS space, files SHALL be scanned before ingestion. A malware detection verdict SHALL always block ingestion, immediately delete the stored file without a quarantine bucket, and cache the infected verdict permanently per workspace, scanner, and file hash. Scanner authentication or quota errors SHALL always block without retry and mark the scanner provider in an error state.
+When malware scanning is enabled globally and on a dataset or KnowledgeFS space, files SHALL be scanned before ingestion. A malware detection verdict SHALL always block ingestion, immediately delete the stored file without a quarantine bucket, and cache the infected verdict permanently per workspace, scanner, and file hash. Scanner authentication or quota errors SHALL always block without retry and mark the scanner in an error state.
 
 #### Scenario: Infected file is blocked and immediately deleted
 
 - **GIVEN** malware scanning is enabled for a dataset or KnowledgeFS space
-- **WHEN** the scanner detects malware in an uploaded file
-- **THEN** ingestion is blocked, the file is deleted from storage immediately, and subsequent uploads of the same file hash for that workspace and scanner are blocked from cache
+- **WHEN** the scanner detects malware in a file
+- **THEN** ingestion is blocked, the stored file is deleted immediately, and subsequent uploads matching that workspace, scanner, and file hash are blocked from cache
 
 #### Scenario: Clean verdict caching and policy-driven failure handling
 
@@ -338,24 +128,258 @@ When malware scanning is enabled globally and on a dataset or KnowledgeFS space,
 - **WHEN** a scan returns clean, unscannable, temporarily unavailable, or an authentication/quota failure
 - **THEN** clean verdicts are cached for the configured TTL (default 24 hours), unscannable and transient failures follow the configured policy (retrying asynchronously for dataset indexing and returning retryable pending status for synchronous KnowledgeFS claims), and authentication or quota failures always block without retry and mark the scanner in error
 
-### Requirement: Reclaim and clean up stored files safely
+### Requirement: User-uploaded files lifecycle
 
-Deleting datasets, documents, segments, conversations, or apps SHALL reclaim uploaded files and extracted images via reference counting so shared files are preserved. App deletion SHALL remove app-exclusive files before database references while keeping account uploads, shared triggers, and telemetry. Scheduled retention SHALL sweep expired transient files and retired workspaces, and temporary local files SHALL be cleaned up on completion or error.
+User-uploaded files across all upload surfaces (Console, WebApp, Service API, OpenAPI, Human-Input forms, deployed apps, and remote URL ingestion) SHALL share a single validation policy, persist under `upload_files/{tenant_id}/`, enforce surface-appropriate access controls on delivery, and be reclaimed safely via reference counting.
 
-#### Scenario: Shared uploaded file survives deletion of one referencing record
+#### Scenario: Creation
 
-- **GIVEN** a stored upload referenced by two records
-- **WHEN** one referencing document or segment is deleted
-- **THEN** the stored file is retained until the last reference is removed
+- **GIVEN** an authenticated caller uploading a file directly or submitting a remote URL for ingestion
+- **WHEN** the upload is validated against filename rules (rejecting `/` and `\`; truncating stems over 200 characters), the extension blocklist, dataset document-type restrictions, and category size limits (defaults: 15 MiB general, 10 MiB image, 50 MiB audio, 100 MiB video, 2 MiB chunk attachment, 50 MiB skill archive)
+- **THEN** valid uploads succeed with status `201`, a content hash, and a signed access link (remote URLs fetched via the SSRF proxy with bounded streaming)
+- **AND** invalid filenames or blocked extensions fail with `400`, disallowed dataset file types fail with `415`, and oversized uploads fail with `413` without writing to storage
 
-#### Scenario: App deletion removes app-exclusive files while preserving account uploads
+#### Scenario: Storage
 
-- **GIVEN** an app with paused workflow state, unshared execution offloads, draft variable files, app-exclusive tool files, legacy trace objects, archive bundles, and an account-owned upload
-- **WHEN** the app is deleted
-- **THEN** app-exclusive stored files are deleted before database references are removed, while the account-owned upload remains intact
+- **GIVEN** a validated user upload or remote-fetched file
+- **WHEN** persisted
+- **THEN** bytes are stored under `upload_files/{tenant_id}/{id}.{ext}` with a content hash and optional source URL
 
-#### Scenario: Scheduled retention removes expired transient files and archives expired free-plan records
+#### Scenario: Access
 
-- **GIVEN** expired or orphaned file transfers, trace payloads older than 2 days, unreferenced website crawl receipts older than 48 hours, retired agent workspaces, and expired free-plan records
-- **WHEN** scheduled retention runs
-- **THEN** expired transient files and retired workspaces are deleted, and expired free-plan records are archived under `free_plan_tenant_expired_logs/` before database removal
+- **GIVEN** a persisted user-uploaded file
+- **WHEN** accessed externally or internally
+- **THEN** general previews require a valid signed link, Service API message-file preview requires an app token and verifies message ownership for that app, account avatar delivery requires Console authentication for the assigned avatar, deployed-app file delivery requires a per-file token and renders only PNG/JPEG/GIF/WEBP inline, and configured workspace logos are served publicly
+
+#### Scenario: Cleanup
+
+- **GIVEN** a stored user upload referenced by datasets, documents, segments, conversations, or apps
+- **WHEN** a referencing record is deleted
+- **THEN** reference-counted reclamation retains the file until its last reference is removed, and app deletion preserves account-owned uploads
+
+### Requirement: Knowledge and document files lifecycle
+
+Knowledge-domain files — extracted document images, dataset keyword indexes, website crawl caches and ownership receipts, and KnowledgeFS objects, staged uploads, and source previews — SHALL isolate workspace data, enforce KnowledgeFS read-only agent access, and clean up associated blobs when knowledge resources are deleted or expire.
+
+#### Scenario: Creation
+
+- **GIVEN** document indexing, website crawling, or KnowledgeFS upload and preview jobs
+- **WHEN** artifacts are generated
+- **THEN** embedded images from PDF, Word, and Excel documents are extracted with deterministic deduplication identity, file-backed keyword indexes are serialized per dataset, website crawls write cache and receipt pairs, KnowledgeFS staged uploads enforce allowed document types and optional malware scanning, and KnowledgeFS objects enforce a 64 MiB maximum size
+
+#### Scenario: Storage
+
+- **GIVEN** generated knowledge and document artifacts
+- **WHEN** persisted in primary storage
+- **THEN** extracted images are stored under `image_files/{tenant_id}/`, keyword indexes under `keyword_files/{tenant_id}/`, website crawl caches and receipts under `website_files/{tenant_id}/`, KnowledgeFS staged uploads and query images under `upload_files/{tenant_id}/`, KnowledgeFS source previews under `knowledge_fs/initial_source_previews/{tenant_id}/`, and KnowledgeFS objects and metadata sidecars under `knowledge-fs/objects/` and `knowledge-fs/object-metadata/`
+
+#### Scenario: Access
+
+- **GIVEN** stored knowledge and document files
+- **WHEN** accessed by users or agents
+- **THEN** extracted images are served via signed preview links, KnowledgeFS documents are exposed to agents exclusively as a read-only virtual `/knowledge` namespace within per-run budgets (rejecting stale space configurations with `409`), and KnowledgeFS image evidence is delivered out-of-band after hash verification only when the agent's model supports vision
+
+#### Scenario: Cleanup
+
+- **GIVEN** deleted datasets, documents, segments, or expired crawl/staging artifacts
+- **WHEN** deletion or scheduled cleanup runs
+- **THEN** extracted images are reclaimed via reference counting, dataset keyword indexes and unshared website crawl caches are deleted, unreferenced website crawl receipts older than 48 hours are swept, KnowledgeFS staged uploads expire after 24 hours, and temporary local extraction or batch-download ZIP files are removed on completion or error
+
+### Requirement: Tool, datasource, and plugin runtime files lifecycle
+
+Files produced by tools, image-generation plugins, webhooks, signed plugin runtime uploads, and online datasource integrations SHALL be persisted under tenant-scoped `tools/{tenant_id}/` or `datasources/{tenant_id}/` directories, served via signed links, and cleaned up when owning apps or conversations are deleted.
+
+#### Scenario: Creation
+
+- **GIVEN** a tool or plugin returning binary bytes or an image URL, an inbound webhook payload, a signed plugin runtime upload, or an online datasource returning raw file bytes
+- **WHEN** the file is ingested
+- **THEN** tool and webhook outputs are persisted (fetching Dify-signed URLs locally and external URLs via the SSRF proxy), signed plugin uploads verify signature, expiration, owning user, and any signed maximum-size cap (rejecting invalid requests without writing), and raw datasource payloads are persisted as datasource files
+
+#### Scenario: Storage
+
+- **GIVEN** validated tool, webhook, plugin, or datasource files
+- **WHEN** persisted in primary storage
+- **THEN** tool outputs, webhook payloads, plugin runtime uploads, and URL-fetched datasource files are stored under `tools/{tenant_id}/{id}.{ext}`, and raw online datasource files are stored under `datasources/{tenant_id}/{id}.{ext}`
+
+#### Scenario: Access
+
+- **GIVEN** a persisted tool or datasource file
+- **WHEN** accessed by internal services, plugins, or external clients
+- **THEN** access requires a valid signed link rooted at the internal base URL for plugins or the external base URL for browsers, applying active-content hardening (allowing sandboxed inline `.svg` unless downloaded as an attachment)
+
+#### Scenario: Cleanup
+
+- **GIVEN** app-exclusive tool files or conversation-linked tool files
+- **WHEN** the owning app or conversation is deleted
+- **THEN** app-exclusive and conversation-linked tool files are deleted from storage before database references are removed
+
+### Requirement: Model-created files and transient audio lifecycle
+
+Multimodal language model image outputs SHALL be persisted under `tools/{tenant_id}/` and attached to assistant messages, whereas Text-to-Speech (TTS) outputs and Speech-to-Text (STT) inputs SHALL remain transient in memory without writing to persistent storage.
+
+#### Scenario: Creation
+
+- **GIVEN** a multimodal model returning an image (by URL or base64), a TTS request, or an STT upload
+- **WHEN** processed
+- **THEN** model-generated images are persisted and linked to the assistant message, TTS streams audio directly over HTTP or server-sent events, and STT validates an audio MIME type and a 30 MiB maximum size in memory (rejecting oversized or unsupported audio before invoking the model)
+
+#### Scenario: Storage
+
+- **GIVEN** model-created media
+- **WHEN** handled by the runtime
+- **THEN** multimodal model images are stored under `tools/{tenant_id}/{id}.{ext}`, while TTS and STT audio are never written to object storage
+
+#### Scenario: Access
+
+- **GIVEN** a persisted multimodal model image
+- **WHEN** the assistant message is returned to clients
+- **THEN** the image is exposed via a fresh external signed link (re-signed on message serialization)
+
+#### Scenario: Cleanup
+
+- **GIVEN** multimodal model images or transient audio buffers
+- **WHEN** owning apps or conversations are deleted, or audio requests finish
+- **THEN** persisted model images follow tool-file cleanup on app or conversation deletion, and transient TTS/STT buffers are discarded immediately after the request completes
+
+### Requirement: Agent configuration files lifecycle
+
+Agent configuration files SHALL be version-scoped across immutable published snapshots, shared drafts, and personal owner-only build drafts, referencing workspace-owned files with single-segment filenames without deleting underlying blobs when references are removed.
+
+#### Scenario: Creation
+
+- **GIVEN** a Console batch update or an agent-initiated config write
+- **WHEN** configuration files are added or updated
+- **THEN** Console writes are permitted on shared drafts and owned build drafts but rejected (`403`) on published snapshots, agent-initiated writes are permitted exclusively on the caller's own build draft, and batch updates validate all entries atomically (rejecting cross-tenant files or filenames containing `/`, `\`, `.`, `..`, or control characters)
+
+#### Scenario: Storage
+
+- **GIVEN** accepted agent configuration file references
+- **WHEN** saved on a configuration version
+- **THEN** the configuration stores version-scoped references to existing workspace files under `upload_files/{tenant_id}/` or `tools/{tenant_id}/` without duplicating blobs
+
+#### Scenario: Access
+
+- **GIVEN** an agent configuration version with referenced files
+- **WHEN** inspected, previewed, or downloaded
+- **THEN** available files are served within the authorized workspace and version scope, while references whose underlying stored file no longer exists remain listed as missing and fail preview or download with `409`
+
+#### Scenario: Cleanup
+
+- **GIVEN** a configuration file reference removed or replaced in a draft
+- **WHEN** the configuration is updated
+- **THEN** only the reference is removed and the underlying stored file is left intact so other versions or snapshots are unaffected
+
+### Requirement: Skill files lifecycle
+
+Workspace reusable skills and directly attached agent skills SHALL validate and normalize `.zip` or `.skill` archives into immutable files under `tools/{tenant_id}/`, serving only published workspace skill versions at runtime with direct agent skills taking precedence by name.
+
+#### Scenario: Creation
+
+- **GIVEN** an uploaded `.zip` or `.skill` archive or a published workspace skill draft
+- **WHEN** validated and normalized
+- **THEN** archives within limits (50 MiB compressed, 200 MiB uncompressed, 5000 entries, 1 MiB `SKILL.md`) with valid UTF-8 YAML frontmatter (`name` in lowercase hyphenated format up to 64 characters, non-empty `description` up to 1024 characters) are normalized relative to the shallowest `SKILL.md`
+- **AND** archives containing `..`, absolute paths, backslashes, null bytes, excessive uncompressed size, or invalid `SKILL.md` metadata are rejected without writing to storage
+
+#### Scenario: Storage
+
+- **GIVEN** a normalized skill archive or workspace skill draft
+- **WHEN** persisted
+- **THEN** workspace drafts store inline text or referenced tool files, and every directly attached skill or published workspace skill version is stored as an immutable `.zip` archive under `tools/{tenant_id}/{id}.{ext}` with a manifest and content hash
+
+#### Scenario: Access
+
+- **GIVEN** an agent bound to workspace skills and directly attached skills
+- **WHEN** skills are resolved at runtime
+- **THEN** workspace skills resolve exclusively to their latest published version (never unpublished drafts) and directly attached skills override same-named workspace skills
+
+#### Scenario: Cleanup
+
+- **GIVEN** a workspace skill that is deleted
+- **WHEN** deletion runs
+- **THEN** its skill archive files are removed from storage while published agent references that lose their backing file surface as missing (`409`)
+
+### Requirement: Agent-created files lifecycle
+
+Agent-created files exported from sandboxes SHALL be uploaded via signed requests into `tools/{tenant_id}/`, managed files imported by agents SHALL resolve through the sandbox file base URL, and Console inspection of agent or workflow-node sandboxes SHALL enforce exact product-context isolation and regular-file safety.
+
+#### Scenario: Creation
+
+- **GIVEN** an agent exporting a file created during execution
+- **WHEN** the export runs
+- **THEN** the file is uploaded via a signed upload request into `tools/{tenant_id}/` and returns a canonical file reference plus an optional external download link
+
+#### Scenario: Storage
+
+- **GIVEN** files created by an agent during a run
+- **WHEN** retained in the agent's workspace or exported to Dify
+- **THEN** exported files are persisted in primary storage under `tools/{tenant_id}/{id}.{ext}`, while unexported files live only in the active execution workspace until retirement
+
+#### Scenario: Access
+
+- **GIVEN** an agent downloading a managed file or a Console user inspecting an agent or workflow-node sandbox
+- **WHEN** download or inspection runs
+- **THEN** agent downloads resolve managed links through the sandbox file base URL (passing validated remote URLs unchanged) with sanitized, deduplicated filenames
+- **AND** Console listing, reading, and downloading authorize strictly for the exact requested product context (no fallback to another context), do not follow symlinks, reject reading FIFOs or special files with `400`, and stage downloads under `tools/{tenant_id}/` to return a signed external attachment link
+
+#### Scenario: Cleanup
+
+- **GIVEN** a completed workflow run or retired agent workspace
+- **WHEN** workspace retirement and scheduled collection run
+- **THEN** retired execution workspaces are collected and removed, while exported files follow tool-file lifecycle rules
+
+### Requirement: Transient transfers, runtime offloads, and exports lifecycle
+
+Transient file transfers, runtime execution offloads, inbound trigger payloads, trace and telemetry payloads, evaluation reports, app packages, compliance downloads, and workflow run archives SHALL each follow their domain-specific storage, access, and retention rules without leaking temporary local files.
+
+#### Scenario: Creation
+
+- **GIVEN** an OpenAPI/CLI file transfer, paused workflow state, large workflow variable or node I/O offload, inbound plugin trigger, oversized trace (> 256 KB) or telemetry (> 1 MB) payload, evaluation report, app package export, compliance download, or workflow run archive export
+- **WHEN** created
+- **THEN** transient transfers validate single files or ZIP folders within size (default 32 MiB), per-owner (default 20, evicting expired then oldest), and concurrency (default 2 per process) caps; app packages bundle referenced icons, skills, and files; workflow archive downloads sanitize CSV formulas; and Cloud compliance downloads rate-limit per account and workspace
+
+#### Scenario: Storage
+
+- **GIVEN** these operational and export artifacts
+- **WHEN** persisted
+- **THEN** transient transfers live under `file_transfers/{transfer_id}`, paused workflow states at `workflow-state-{id}.json`, workflow variable/node offloads under `upload_files/{tenant_id}/`, trigger payloads under `triggers/`, trace payloads under `trace_payloads/{YYYY-MM-DD}/`, telemetry under `telemetry/{tenant_id}/`, evaluation reports under `evaluation_results/{tenant_id}/`, free-plan expired log archives under `free_plan_tenant_expired_logs/{tenant_id}/`, CLI exports as `{relative_name}.jsonl.gz`, and paid-plan workflow run archives and export ZIPs in isolated archive storage
+- **AND** Cloud compliance downloads do not read or write local or object storage
+
+#### Scenario: Access
+
+- **GIVEN** persisted transfers, reports, exports, or compliance documents
+- **WHEN** accessed
+- **THEN** transient transfers require a matching bearer token verified against a one-way digest, evaluation reports and archive downloads require authorized workspace access, and Cloud compliance downloads return a time-limited external URL proxied from billing
+
+#### Scenario: Cleanup
+
+- **GIVEN** expired transient transfers, resumed or timed-out workflow pauses, delivered traces, deleted apps or evaluation runs, or finished export jobs
+- **WHEN** completion, deletion, or scheduled retention runs
+- **THEN** expired and orphaned `file_transfers/` objects (default 30-minute TTL) are purged, `trace_payloads/` are deleted on delivery or swept after 2 days, paused workflow states are deleted on resume or timeout, app deletion cleans app-exclusive pauses, offloads, legacy `ops_trace/`, and archive bundles before database removal while preserving shared triggers and tenant telemetry, and all local temporary export/archive files are deleted upon completion or error
+
+### Requirement: Plugin service files lifecycle
+
+Plugin packages, cached plugin media assets, and plugin key-value persistence data SHALL be managed exclusively in the plugin service's isolated storage backend with tenant isolation for plugin key-value data.
+
+#### Scenario: Creation
+
+- **GIVEN** a plugin package upload, plugin installation, media asset extraction, or plugin key-value write
+- **WHEN** processed by the plugin service
+- **THEN** plugin packages and bundles enforce configured maximum package and bundle sizes, media assets are content-addressed, and tenant plugin key-value writes enforce the configured per-plugin storage quota (default 100 MB)
+
+#### Scenario: Storage
+
+- **GIVEN** persisted plugin artifacts
+- **WHEN** stored in plugin storage
+- **THEN** installed plugins, cached packages, and cached media assets are stored globally under their configured plugin storage directories, and plugin key-value entries are isolated under `{persistence_root}/{tenant_id}/{plugin_checksum}/{key}`
+
+#### Scenario: Access
+
+- **GIVEN** a request for a plugin icon, extracted plugin asset, or plugin key-value entry
+- **WHEN** served
+- **THEN** plugin icons and assets are served through the workspace plugin asset interface with cache headers, and plugin key-value reads are scoped strictly to the requesting workspace and plugin
+
+#### Scenario: Cleanup
+
+- **GIVEN** a plugin uninstallation or key-value deletion
+- **WHEN** cleanup runs
+- **THEN** removed plugin entries are deleted from plugin storage without affecting primary storage or archive storage
