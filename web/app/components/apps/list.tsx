@@ -19,6 +19,7 @@ import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
+import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
 import { buildAppListQueryInput } from './queries'
@@ -53,6 +54,9 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     useDifyBuilderAvailability()
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
+  const normalizedQuery: AppListUrlQuery = supportsPublishStatusFilter(urlQuery.category)
+    ? urlQuery
+    : { ...urlQuery, published: 'all' }
   const {
     category,
     keywords,
@@ -60,7 +64,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     tagIDs,
     sort_by: sortBy,
     published: publishStatus,
-  } = urlQuery
+  } = normalizedQuery
   const debouncedKeywords = useDebounce(keywords, { wait: APP_LIST_SEARCH_DEBOUNCE_MS })
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -99,12 +103,9 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   }
   const changeCategory = (nextCategory: AppListCategory) => {
     resetCatalogScroll()
-    // Publish status only applies to versioned app types; drop a stale filter when switching away.
-    const supportsPublishStatus =
-      nextCategory === 'all' || nextCategory === 'workflow' || nextCategory === 'advanced-chat'
     void setUrlQuery({
       category: nextCategory,
-      ...(supportsPublishStatus ? {} : { published: 'all' as const }),
+      published: supportsPublishStatusFilter(nextCategory) ? publishStatus : 'all',
     })
   }
   const changeTagIDs = (nextTagIDs: string[]) => {
@@ -164,8 +165,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   return (
     <StudioListNavigation
       path="/apps"
-      href={serializeAppListQuery('/apps', urlQuery)}
-      flush={() => setUrlQuery(urlQuery, { history: 'replace', limitUrlUpdates: throttle(0) })}
+      href={serializeAppListQuery('/apps', normalizedQuery)}
+      flush={() =>
+        setUrlQuery(normalizedQuery, { history: 'replace', limitUrlUpdates: throttle(0) })
+      }
     >
       <FileDrop
         accept=".yaml,.yml,.ifpkg"

@@ -172,7 +172,7 @@ class AppListQuery(AppListBaseQuery):
     )
 
 
-class StarredAppListQuery(AppListBaseQuery):
+class StarredAppListQuery(AppListQuery):
     pass
 
 

@@ -373,12 +373,16 @@ def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
     assert page.total == 1
 
 
-def test_published_filter_only_matches_versioned_apps_with_a_published_version(
-    repository: ConsoleAppRepository, sqlite_session: Session
+@pytest.mark.parametrize("params_type", [AppListParams, StarredAppListParams])
+def test_publish_status_filters_versioned_apps_by_existing_snapshot(
+    repository: ConsoleAppRepository, sqlite_session: Session, params_type: type[AppListParams | StarredAppListParams]
 ) -> None:
     published = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Published")
     draft_only = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Draft only")
-    persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
+    missing_snapshot = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, workflow_id=str(uuid4()))
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
+    for app in (published, draft_only, missing_snapshot, chat):
+        repository.star_app(app=app, account_id=ACTOR, session=sqlite_session)
     workflow = Workflow(
         id=str(uuid4()),
         tenant_id=WORKSPACE,
@@ -393,13 +397,13 @@ def test_published_filter_only_matches_versioned_apps_with_a_published_version(
     published.workflow_id = workflow.id
     sqlite_session.commit()
 
-    published_page = repository.list_apps(CONTEXT, AppListParams(published=True))
-    draft_page = repository.list_apps(CONTEXT, AppListParams(published=False))
+    published_page = repository.list_apps(CONTEXT, params_type(published=True))
+    draft_page = repository.list_apps(CONTEXT, params_type(published=False))
 
     assert [app.id for app in published_page.data] == [published.id]
-    assert [app.id for app in draft_page.data] == [draft_only.id]
+    assert {app.id for app in draft_page.data} == {draft_only.id, missing_snapshot.id}
     assert published_page.total == 1
-    assert draft_page.total == 1
+    assert draft_page.total == 2
 
 
 def test_trace_settings_default(repository: ConsoleAppRepository, sqlite_session: Session) -> None:

@@ -10,6 +10,7 @@ import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { isDefinedError } from '@orpc/client'
 import { hashKey } from '@tanstack/react-query'
+import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import {
   markAppDeletionFailed,
   markAppDeletionStarted,
@@ -978,6 +979,11 @@ function appMatchesStarredQuery(queryKey: QueryKey, app: AppPartial): boolean {
   const query = options?.input?.query
   if (!query) return true
   if (query.mode && query.mode !== 'all' && app.mode !== query.mode) return false
+  if (
+    query.published !== undefined &&
+    (!isWorkflowAppMode(app.mode) || Boolean(app.workflow) !== query.published)
+  )
+    return false
   const keyword = query.name?.trim().toLowerCase()
   if (keyword && !app.name.toLowerCase().includes(keyword)) return false
   if (query.creator_ids?.length && app.created_by && !query.creator_ids.includes(app.created_by))

@@ -5475,6 +5475,7 @@ export type GetAppsStarredData = {
     name?: string
     openapi_visible?: boolean
     page?: number
+    published?: boolean
     sort_by?: 'earliest_created' | 'last_modified' | 'recently_created'
     tag_ids?: Array<string>
   }

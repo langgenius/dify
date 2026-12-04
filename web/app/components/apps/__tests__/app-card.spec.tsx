@@ -597,6 +597,9 @@ describe('AppCard', () => {
     )
 
     expect(screen.getByTestId('app-publish-status')).toHaveTextContent('workflow.common.published')
+    expect(screen.getByRole('link', { name: 'Test App' })).toHaveAccessibleDescription(
+      'workflow.common.published Test app description',
+    )
   })
 
   it('shows the unpublished status for a workflow app without a published version', () => {
@@ -604,11 +607,19 @@ describe('AppCard', () => {
       <AppCard
         dialogs={dialogs}
         onDelete={onDelete}
-        app={createMockApp({ mode: 'workflow' as const, workflow: undefined })}
+        app={createMockApp({
+          mode: 'workflow',
+          workflow: undefined,
+          description: '',
+          permission_keys: [AppACLPermission.Preview],
+        })}
       />,
     )
 
     expect(screen.getByTestId('app-publish-status')).toHaveTextContent(
+      'workflow.common.unpublished',
+    )
+    expect(screen.getByRole('button', { name: 'Test App' })).toHaveAccessibleDescription(
       'workflow.common.unpublished',
     )
   })

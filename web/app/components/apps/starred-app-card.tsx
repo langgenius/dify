@@ -19,6 +19,8 @@ import { getRedirectionPath } from '@/utils/app-redirection'
 import { hasOnlyAppPreviewPermission } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
 import { AppCardInteractions } from './app-card/interactions'
+import { AppPublishStatus } from './app-publish-status'
+import { showsAppPublishStatus } from './app-type'
 import { StudioListLink } from './list-navigation'
 
 type StarredAppCardProps = {
@@ -82,6 +84,7 @@ export const StarredAppCard = memo(
       },
     })
     const appNameId = useId()
+    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
     const cardContent = (
       <>
         <div className="relative shrink-0">
@@ -93,8 +96,13 @@ export const StarredAppCard = memo(
           />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-          <div id={appNameId} className="truncate system-md-semibold text-text-secondary">
-            {app.name}
+          <div className="flex min-w-0 items-center gap-2">
+            <span id={appNameId} className="truncate system-md-semibold text-text-secondary">
+              {app.name}
+            </span>
+            {publishStatusId && (
+              <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
+            )}
           </div>
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
             {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
@@ -118,6 +126,7 @@ export const StarredAppCard = memo(
           <button
             type="button"
             aria-labelledby={appNameId}
+            aria-describedby={publishStatusId}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
             className={cn(cardClassName, 'text-start')}
@@ -134,6 +143,7 @@ export const StarredAppCard = memo(
             <StudioListLink
               href={href}
               aria-labelledby={appNameId}
+              aria-describedby={publishStatusId}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={cardClassName}

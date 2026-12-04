@@ -1441,6 +1441,40 @@ describe('app star optimistic policies', () => {
     }
   })
 
+  it('adds starred workflows only to the cache for their publish status', async () => {
+    const { client, consoleQuery, mutate } = await setup()
+    const apps = [
+      {
+        id: 'published',
+        name: 'Published',
+        mode: 'workflow',
+        workflow: { id: 'snapshot', type: 'workflow' },
+      },
+      { id: 'draft', name: 'Draft', mode: 'advanced-chat' },
+      { id: 'chat', name: 'Chatbot', mode: 'chat' },
+    ] as const
+    const starredKey = (published: boolean) =>
+      consoleQuery.apps.starred.get.queryKey({ input: { query: { published } } })
+    client.setQueryData(
+      consoleQuery.apps.get.queryKey({ input: {} }),
+      createPage(apps.map((app) => ({ ...app, icon_url: null, is_starred: false }))),
+    )
+    client.setQueryData(starredKey(true), createPage([]))
+    client.setQueryData(starredKey(false), createPage([]))
+
+    const star = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    for (const app of apps) await mutate(star, { params: { app_id: app.id } })
+
+    expect(client.getQueryData(starredKey(true))).toMatchObject({
+      total: 1,
+      data: [{ id: 'published' }],
+    })
+    expect(client.getQueryData(starredKey(false))).toMatchObject({
+      total: 1,
+      data: [{ id: 'draft' }],
+    })
+  })
+
   it('requires all selected tag IDs before inserting a starred app into a tag-filtered starred cache', async () => {
     const { client, consoleQuery, mutate } = await setup()
     const tagA = { id: 'tag-a', name: 'Tag A', type: 'app' }
