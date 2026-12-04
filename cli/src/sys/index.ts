@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -81,6 +81,13 @@ export async function runFile(
     timeout: opts.timeoutMs,
     windowsHide: true,
   })
+}
+
+/** Starts `path` in the background and returns at once; nothing waits on it or hears from it. */
+export function spawnDetached(path: string, args: readonly string[]): void {
+  const child = spawn(path, args, { detached: true, stdio: 'ignore', windowsHide: true })
+  child.on('error', () => {})
+  child.unref()
 }
 
 export type Platform = {

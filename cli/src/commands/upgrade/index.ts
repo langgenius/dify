@@ -9,6 +9,7 @@ import { runSignal } from '@/plugins/commands/cancel'
 import { Command } from '@/plugins/commands/command'
 import { ENV } from '@/plugins/env'
 import { io } from '@/plugins/io'
+import { upgradeNotice } from '@/plugins/upgrade-notice'
 import { arch, env, execPath, getEnv, isCompiledBinary, platform, runFile } from '@/sys'
 import { githubReleases, RELEASE_BASE_ENV, releaseTarget } from '@/upgrade/github'
 import { installer, sweepOld } from '@/upgrade/install'
@@ -88,7 +89,7 @@ export default class Upgrade extends Command<typeof INPUT> {
         source,
         installer: installer(path),
         probe,
-        record: async () => {},
+        record: (await ctx.get(upgradeNotice)).record,
         notice: streams.notice,
         signal: runSignal(),
       },
