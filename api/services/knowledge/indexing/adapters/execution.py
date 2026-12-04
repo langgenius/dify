@@ -29,7 +29,7 @@ from core.rag.index_processor.constant.index_type import IndexStructureType, Ind
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.rag.models.document import Document
-from extensions.application_services.data_sources import build_data_source_credentials, build_website_service
+from extensions.application_services.data_sources import build_data_source_credentials, build_website_crawl_services
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from extensions.otel import propagate_context
@@ -41,11 +41,10 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
 from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
-from services.data_source.website_service import WebsiteService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import ExtractionResult
 from services.extraction.images import ExtractionImageWriter
-from services.extraction.processor import ExtractProcessor
+from services.extraction.processor import ExtractProcessor, WebsitePageReader
 from services.file_adapters import build_file_service
 from services.file_scan import FileScanBlockedError, FileScanService, ScanScope
 from services.file_scan.entities import SCOPE_DATASET
@@ -95,7 +94,7 @@ class IndexingExecutionAdapter:
         segments: SQLAlchemySegmentRepository,
         sources: CompositeStoredSourceResolver,
         files: FileService,
-        website: WebsiteService,
+        website: WebsitePageReader,
     ) -> None:
         self._session_factory = session_factory
         self._documents = documents
@@ -159,7 +158,7 @@ class IndexingExecutionAdapter:
                     setting,
                     is_automatic=document.processing_rule["mode"] in ("automatic", "hierarchical"),
                     image_writer=image_writer,
-                    website_service=self._website,
+                    website_pages=self._website,
                     capture_source_version=True,
                 )
                 # A commit exception has an unknown outcome. From this point,
@@ -400,7 +399,7 @@ def build_document_indexing_service(
     uploads = SQLAlchemyKnowledgeUploadRepository(session_factory=session_factory)
     files = build_file_service(session_factory=session_factory)
     credentials = build_data_source_credentials(database_client=session_factory)
-    website_jobs = build_website_service(database_client=session_factory)
+    website_jobs = build_website_crawl_services(credentials=credentials.providers, documents=documents).jobs
     sources = CompositeStoredSourceResolver(
         adapters={
             DataSourceType.UPLOAD_FILE: FileSourceAdapter(uploads=uploads),

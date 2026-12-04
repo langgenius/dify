@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.workflow.file_reference import resolve_file_record_id
+from domain.website_crawl.job_ref import StoredWebsiteSource
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models import Account
@@ -855,6 +856,40 @@ class SQLAlchemyDocumentRepository:
         session_factory: sessionmaker[Session],
     ) -> None:
         self._session_factory = session_factory
+
+    def list_website_source_refs(
+        self,
+        tenant_id: str,
+        *,
+        dataset_id: str | None = None,
+        excluding_dataset_id: str | None = None,
+    ) -> tuple[StoredWebsiteSource, ...]:
+        """Return the crawl jobs referenced by a workspace's website documents.
+
+        Scoped to ``tenant_id``, and optionally to one dataset or to every dataset but one. Documents whose
+        stored source does not name a job are skipped.
+        """
+        statement = select(Document.data_source_info).where(
+            Document.tenant_id == tenant_id,
+            Document.data_source_type == DataSourceType.WEBSITE_CRAWL,
+        )
+        if dataset_id is not None:
+            statement = statement.where(Document.dataset_id == dataset_id)
+        if excluding_dataset_id is not None:
+            statement = statement.where(Document.dataset_id != excluding_dataset_id)
+        refs: list[StoredWebsiteSource] = []
+        with self._session_factory() as session:
+            for info in session.scalars(statement.execution_options(yield_per=500)):
+                if not info:
+                    continue
+                try:
+                    decoded = json.loads(info)
+                except ValueError:
+                    continue
+                source = StoredWebsiteSource.parse(decoded)
+                if source is not None:
+                    refs.append(source)
+        return tuple(refs)
 
     def get_hit_testing_document_filter(self, ref: DatasetRef, conditions: dict[str, object]) -> list[str]:
         """Resolve manual metadata filters only within the active owned document set."""
