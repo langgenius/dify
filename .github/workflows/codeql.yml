@@ -1,0 +1,117 @@
+name: CodeQL
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+  schedule:
+    - cron: '27 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check-changes:
+    name: Check Changed Files
+    runs-on: depot-ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      actions: ${{ github.event_name != 'pull_request' || steps.changes.outputs.actions == 'true' }}
+      go: ${{ github.event_name != 'pull_request' || steps.changes.outputs.go == 'true' }}
+      python: ${{ github.event_name != 'pull_request' || steps.changes.outputs.python == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
+        id: changes
+        with:
+          filters: |
+            shared: &shared
+              - '.github/workflows/codeql.yml'
+              - '.github/codeql/**'
+            actions:
+              - *shared
+              - '.github/workflows/**'
+              - '.github/actions/**'
+            go:
+              - *shared
+              - '**/*.go'
+              - '**/go.mod'
+              - '**/go.sum'
+            python:
+              - *shared
+              - '**/*.py'
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: check-changes
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: go
+            build-mode: autobuild
+          - language: python
+            build-mode: none
+    steps:
+      # Steps are skipped instead of the job so the check names stay stable for
+      # branch protection when a pull request does not touch a language.
+      - name: Decide whether to analyze
+        id: gate
+        env:
+          RUN: ${{ needs.check-changes.outputs[matrix.language] }}
+        run: |
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          if [ "$RUN" != "true" ]; then
+            echo "No ${{ matrix.language }} changes; skipping CodeQL analysis."
+          fi
+
+      - name: Checkout repository
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        if: steps.gate.outputs.run == 'true' && matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: dify-agent-runtime/go.mod
+          cache-dependency-path: dify-agent-runtime/go.sum
+
+      - name: Initialize CodeQL
+        if: steps.gate.outputs.run == 'true'
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Autobuild
+        if: steps.gate.outputs.run == 'true' && matrix.build-mode == 'autobuild'
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          working-directory: dify-agent-runtime
+
+      - name: Perform CodeQL Analysis
+        if: steps.gate.outputs.run == 'true'
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
