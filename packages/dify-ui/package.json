@@ -2,6 +2,14 @@
   "name": "@langgenius/dify-ui",
   "version": "0.1.0",
   "description": "Dify design system primitives, design tokens and Tailwind CSS v4 styles, built on Base UI.",
+  "keywords": [
+    "base-ui",
+    "components",
+    "design-system",
+    "dify",
+    "react",
+    "tailwindcss"
+  ],
   "homepage": "https://ui.langgenius.app",
   "bugs": {
     "url": "https://github.com/langgenius/dify/issues"
@@ -188,8 +196,14 @@
   },
   "peerDependencies": {
     "@base-ui/react": "catalog:public-dify-ui",
+    "@types/react": "catalog:public-dify-ui",
     "react": "catalog:public-dify-ui",
     "react-dom": "catalog:public-dify-ui",
     "tailwindcss": "catalog:public-dify-ui"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
   }
 }

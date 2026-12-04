@@ -91,6 +91,7 @@ catalog:
   # Match the supported Node 24 runtime instead of exposing newer Node APIs.
   '@types/node': 24.19.2
   '@types/picomatch': 4.0.3
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   '@types/react': 19.3.0
   '@types/react-dom': 19.3.0
   '@types/sortablejs': 1.15.9
@@ -247,6 +248,7 @@ catalogs:
     '@base-ui/utils': ^0.5.0
     '@date-fns/tz': ^1.5.0
     '@daypicker/react': ^10.0.2
+    '@types/react': ^19.3.0
     class-variance-authority: ^0.7.1
     cn: ^0.5.2
     date-fns: ^4.4.0
