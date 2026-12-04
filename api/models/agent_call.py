@@ -43,6 +43,7 @@ class AgentCallParentRun(TypeBase, kw_only=True):
     parent_node_execution_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     parent_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     closed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    config: Mapped[dict[str, JsonValue] | None] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
 
 
 class AgentCallContext(TypeBase, kw_only=True):

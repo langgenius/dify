@@ -15,10 +15,11 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
+from uuid import UUID
 
 from pydantic import JsonValue
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -31,6 +32,7 @@ from services.agent_calls.contracts import (
     AdmissionRequest,
     CallMessage,
     CallNotFoundError,
+    CallPolicyUnavailableError,
     CallStatus,
     CallView,
     ContextBusyError,
@@ -39,6 +41,7 @@ from services.agent_calls.contracts import (
     InvalidAgentCallError,
     InvalidCallStateError,
     MessageKind,
+    ParentCallConfig,
     ParentNotActiveError,
     ParentRegistration,
     ParentScope,
@@ -54,6 +57,92 @@ from services.agent_calls.contracts import (
 
 _KNOWN_TERMINAL = frozenset({CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED, CallStatus.NOT_EXECUTED})
 _ACTIVE = frozenset({CallStatus.QUEUED, CallStatus.DISPATCHING, CallStatus.RUNNING})
+
+
+def _parent_config_payload(config: ParentCallConfig | None) -> dict[str, JsonValue] | None:
+    """Copy a trusted frozen config into deterministic JSON before entering the registration transaction."""
+    if config is None:
+        return None
+    if (
+        not isinstance(config, ParentCallConfig)
+        or not isinstance(config.configuration_id, str)
+        or not config.configuration_id.strip()
+        or len(config.configuration_id) > 255
+        or type(config.allow_temporary) is not bool
+        or not isinstance(config.configured_targets, frozenset)
+        or not isinstance(config.granted_upload_ids, frozenset)
+    ):
+        raise InvalidAgentCallError("invalid_parent_config")
+    targets: list[JsonValue] = []
+    try:
+        ordered = sorted(config.configured_targets, key=lambda target: (target.kind.value, target.id))
+        for target in ordered:
+            if not isinstance(target.kind, TargetKind):
+                raise InvalidAgentCallError("invalid_parent_config")
+            targets.append({"kind": target.kind.value, "id": str(UUID(target.id))})
+        uploads: list[JsonValue] = []
+        uploads.extend(sorted({str(UUID(identifier)) for identifier in config.granted_upload_ids}))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise InvalidAgentCallError("invalid_parent_config") from exc
+    return {
+        "configuration_id": config.configuration_id,
+        "configured_targets": targets,
+        "allow_temporary": config.allow_temporary,
+        "granted_upload_ids": uploads,
+    }
+
+
+def _read_parent_config(value: object) -> ParentCallConfig | None:
+    """Fail closed for absent or malformed retained authority without interpreting it as a fresh grant."""
+    if not isinstance(value, dict):
+        return None
+    identifier, targets, temporary = (
+        value.get("configuration_id"),
+        value.get("configured_targets"),
+        value.get("allow_temporary"),
+    )
+    uploads = value.get("granted_upload_ids", [])
+    if (
+        not isinstance(identifier, str)
+        or not isinstance(targets, list)
+        or type(temporary) is not bool
+        or not isinstance(uploads, list)
+    ):
+        return None
+    configured: set[Target] = set()
+    grants: set[str] = set()
+    try:
+        for target in targets:
+            if (
+                not isinstance(target, dict)
+                or not isinstance(target.get("kind"), str)
+                or not isinstance(target.get("id"), str)
+            ):
+                return None
+            configured.add(Target(TargetKind(target["kind"]), str(UUID(target["id"]))))
+        for upload in uploads:
+            if not isinstance(upload, str):
+                return None
+            grants.add(str(UUID(upload)))
+        config = ParentCallConfig(identifier, frozenset(configured), temporary, frozenset(grants))
+        _parent_config_payload(config)
+        return config
+    except (InvalidAgentCallError, ValueError, TypeError):
+        return None
+
+
+def _owning_call(session: Session, parent: AgentCallParentRun) -> AgentCall | None:
+    """Verify the stored caller edge without granting authority from a bare Call identifier."""
+    return session.scalar(
+        select(AgentCall).where(
+            AgentCall.id == parent.parent_call_id,
+            AgentCall.tenant_id == parent.tenant_id,
+            AgentCall.root_run_id == parent.root_run_id,
+            AgentCall.execution_ref == parent.id,
+            AgentCall.target_id == parent.parent_agent_id,
+            AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
+        )
+    )
 
 
 def _time(value: datetime) -> datetime:
@@ -337,10 +426,11 @@ class SqlAlchemyAgentCallRepository:
         """
         scope = registration.scope
         deadline = _time(registration.deadline_at)
+        config = _parent_config_payload(registration.config)
         with self._sessions.begin() as session:
             existing = session.scalar(select(AgentCallParentRun).where(*_scope_filters(scope)))
             if existing is not None:
-                if existing.deadline_at != deadline:
+                if existing.deadline_at != deadline or existing.config != config:
                     raise IdempotencyConflictError("parent_registration_changed")
                 return
             self._check_parent_link(session, registration)
@@ -361,13 +451,67 @@ class SqlAlchemyAgentCallRepository:
                             parent_node_execution_id=scope.parent_node_execution_id,
                             parent_call_id=scope.parent_call_id,
                             deadline_at=deadline,
+                            config=config,
                         )
                     )
                     session.flush()
             except IntegrityError:
                 existing = _parent(session, scope, lock=True)
-                if existing.deadline_at != deadline:
+                if existing.deadline_at != deadline or existing.config != config:
                     raise IdempotencyConflictError("parent_registration_changed") from None
+
+    def get_parent_config(self, scope: ParentScope) -> ParentCallConfig | None:
+        """Read the exact registered Parent's frozen authority; legacy and Temporary children cannot delegate."""
+        try:
+            with self._sessions() as session:
+                parent = _parent(session, scope, lock=False)
+                if parent.parent_call_id is not None:
+                    owning = _owning_call(session, parent)
+                    if (
+                        owning is None
+                        or owning.target_kind == TargetKind.TEMPORARY
+                        or owning.terminal_at is not None
+                        or owning.stop_requested_at is not None
+                        or CallStatus(owning.status) not in _ACTIVE
+                    ):
+                        return None
+                return _read_parent_config(parent.config)
+        except (SQLAlchemyError, ValueError) as exc:
+            raise CallPolicyUnavailableError("parent_config_unavailable") from exc
+
+    def get_root_principal_app_id(self, scope: ParentScope) -> str | None:
+        """Follow stored actual-run edges to the root actor App, preserving cross-App recursion.
+
+        Every edge retains tenant, logical root and principal identity. The
+        logical Workflow root need not be a backend Parent ID. Agent IDs may
+        repeat; only repeated actual Parent run IDs identify a corrupt cycle.
+        """
+        try:
+            with self._sessions() as session:
+                parent = _parent(session, scope, lock=False)
+                visited: set[str] = set()
+                while parent.id not in visited:
+                    visited.add(parent.id)
+                    if parent.parent_call_id is None:
+                        return parent.app_id
+                    owning = _owning_call(session, parent)
+                    if owning is None:
+                        return None
+                    ancestor = session.scalar(
+                        select(AgentCallParentRun).where(
+                            AgentCallParentRun.id == owning.parent_run_id,
+                            AgentCallParentRun.tenant_id == scope.tenant_id,
+                            AgentCallParentRun.root_run_id == scope.root_run_id,
+                            AgentCallParentRun.principal_kind == scope.principal_kind.value,
+                            AgentCallParentRun.principal_id == scope.principal_id,
+                        )
+                    )
+                    if ancestor is None:
+                        return None
+                    parent = ancestor
+                return None
+        except (SQLAlchemyError, ValueError) as exc:
+            raise CallPolicyUnavailableError("parent_lineage_unavailable") from exc
 
     def _check_parent_link(self, session: Session, registration: ParentRegistration) -> None:
         """Bind a new child Parent only to its exact live execution, under ancestor-first locks.
@@ -501,10 +645,10 @@ class SqlAlchemyAgentCallRepository:
     ) -> AdmissionReceipt:
         """Atomically accept one keyed Call and claim its child context or accept nothing.
 
-        The service supplies a current allowed policy decision with an exact
-        snapshot. Parent lifecycle, replay fingerprint, stable owner, snapshot
-        and idle context are rechecked under locks. Busy/rejected admission
-        creates neither a second Call nor any message.
+        The service supplies a current allowed policy decision. Native Calls
+        require an exact snapshot. New External Calls may defer the connection
+        pin. Parent lifecycle, replay, ownership and context are rechecked under
+        locks. Busy or rejected admission creates no Call or message.
         """
         with self._sessions.begin() as session:
             parent = _parent(session, scope, lock=True)
@@ -513,7 +657,7 @@ class SqlAlchemyAgentCallRepository:
                 return _receipt(existing, request)
             now = self._now(now)
             _require_active(parent, now)
-            if not decision.allowed or not decision.snapshot_id:
+            if not decision.allowed or (not decision.snapshot_id and request.target.kind != TargetKind.EXTERNAL):
                 raise AdmissionDeniedError(decision.reason or "snapshot_unavailable")
             call_id = str(uuidv7())
             context: AgentCallContext | None = None
@@ -640,19 +784,21 @@ class SqlAlchemyAgentCallRepository:
                 else decision.reason or "policy_denied"
                 if not decision.allowed
                 else "snapshot_unavailable"
-                if decision.snapshot_id != call.snapshot_id
+                if decision.snapshot_id is None
+                or (call.snapshot_id is not None and decision.snapshot_id != call.snapshot_id)
+                or (call.snapshot_id is None and queued.target.kind != TargetKind.EXTERNAL)
                 or (context is not None and context.snapshot_id != call.snapshot_id)
                 else None
             )
             if reason is not None:
                 _not_executed(session, call, context, reason, now)
                 return None
-            if call.snapshot_id is None:
-                raise InvalidCallStateError("snapshot_unavailable")
+            assert decision.snapshot_id is not None
+            call.snapshot_id = decision.snapshot_id
             token = str(uuidv7())
             call.dispatch_token = token
             call.status = CallStatus.DISPATCHING.value
-            return DispatchPermit(call.id, token, queued.target, call.snapshot_id, call.context_id)
+            return DispatchPermit(call.id, token, queued.target, decision.snapshot_id, call.context_id)
 
     def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]:
         """Return ordered detached exchanges only after exact actual-Parent authorization."""

@@ -2382,3 +2382,23 @@ forbidden_modules =
     repositories
     werkzeug
 allow_indirect_imports = True
+
+[importlinter:contract:agent-call-service-boundary]
+name = Agent Call admission depends on consumer ports and detached runtime facts
+type = forbidden
+source_modules =
+    services.agent_calls
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True

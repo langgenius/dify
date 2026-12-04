@@ -16,6 +16,9 @@ from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_material_access import RuntimeCallMaterialAccess
+from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from adapters.agent_call_runtime_access import RuntimeAgentCallAccess
 from adapters.agent_call_target_access import ConsoleAgentCallTargetAccess
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
@@ -84,6 +87,7 @@ from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -153,7 +157,9 @@ from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
-from services.agent_call_targets.service import CallTargetCatalog
+from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
+from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
+from services.agent_calls.service import AgentCallService
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
@@ -422,6 +428,8 @@ class ApplicationServices:
     workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposer
     call_target_catalog: CallTargetCatalog
+    agent_calls: AgentCallService
+    agent_call_parents: AgentCallParentRuntime
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
@@ -741,6 +749,26 @@ def build_application_services(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
         queries=AppScopedEndUserQueryService(end_users=app_scoped_end_user_repository),
     )
+    call_target_store = SQLAlchemyAgentCallTargetStore(session_factory=database_client)
+    call_repository = SqlAlchemyAgentCallRepository(session_factory=database_client)
+    call_access = RuntimeAgentCallAccess(
+        parents=call_repository,
+        apps=console_apps,
+        workspaces=workspace_repository,
+        end_users=app_scoped_end_user_repository,
+        resources=rbac.queries,
+        rbac_enabled=dify_config.RBAC_ENABLED,
+        external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
+    )
+    agent_calls = AgentCallService(
+        call_repository,
+        RuntimeAgentCallPolicy(
+            parents=call_repository,
+            access=call_access,
+            targets=RuntimeTargetResolver(store=call_target_store, access=call_access),
+            materials=RuntimeCallMaterialAccess(session_factory=database_client),
+        ),
+    )
     remote_file_service = RemoteFileService(files=file_service)
     passwords = DefaultAccountPasswordHasher()
     web_identity = WebIdentityService(
@@ -978,7 +1006,7 @@ def build_application_services(
         workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
         call_target_catalog=CallTargetCatalog(
-            store=SQLAlchemyAgentCallTargetStore(session_factory=database_client),
+            store=call_target_store,
             access=ConsoleAgentCallTargetAccess(
                 workspaces=workspace_repository,
                 visibility=AgentListVisibilityGateway(members=rbac.members),
@@ -986,6 +1014,8 @@ def build_application_services(
                 external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
             ),
         ),
+        agent_calls=agent_calls,
+        agent_call_parents=AgentCallParentRuntime(agent_calls),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(

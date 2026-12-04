@@ -73,7 +73,7 @@ class AgentCallService:
         deadline_at = _as_naive_utc(registration.deadline_at)
         if deadline_at <= self._now():
             raise InvalidAgentCallError("invalid_parent_deadline")
-        self._repository.register_parent(ParentRegistration(scope, deadline_at))
+        self._repository.register_parent(ParentRegistration(scope, deadline_at, config=registration.config))
 
     def admit(self, scope: ParentScope, request: AdmissionRequest) -> AdmissionReceipt:
         """Return one receipt for an authorized operation or reject before creating a Call."""
@@ -93,8 +93,10 @@ class AgentCallService:
             else None
         )
         decision = self._policy.check_admission(scope, request, pinned_snapshot)
+        allows_deferred_pin = request.target.kind == TargetKind.EXTERNAL and request.previous_call_id is None
+        valid_pin = _valid_text(decision.snapshot_id) or (allows_deferred_pin and decision.snapshot_id is None)
         snapshot_matches = pinned_snapshot is None or decision.snapshot_id == pinned_snapshot
-        if not (decision.allowed and _valid_text(decision.snapshot_id) and snapshot_matches):
+        if not (decision.allowed and valid_pin and snapshot_matches):
             # A concurrent request may have already accepted this operation during the policy read.
             receipt = self._repository.find_admission(scope, request, self._now())
             if receipt is not None:
@@ -111,7 +113,10 @@ class AgentCallService:
         if queued is None:
             return None
         decision = self._policy.check_dispatch(scope, queued)
-        if decision.allowed and decision.snapshot_id != queued.pinned_snapshot_id:
+        if decision.allowed and (
+            not _valid_text(decision.snapshot_id)
+            or (queued.pinned_snapshot_id is not None and decision.snapshot_id != queued.pinned_snapshot_id)
+        ):
             decision = PolicyDecision(False, reason="snapshot_unavailable")
         if not decision.allowed and not _valid_text(decision.reason, limit=96):
             decision = PolicyDecision(False, reason="policy_denied")

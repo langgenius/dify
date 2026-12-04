@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -61,12 +63,28 @@ class ParentScope:
 class ParentRegistration:
     scope: ParentScope
     deadline_at: datetime
+    config: ParentCallConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Target:
     kind: TargetKind
     id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ParentCallConfig:
+    """Minimal delegation authority captured from the actual server-selected Parent configuration.
+
+    This contains neither a Soul nor caller-provided tool arguments. The
+    producer freezes the exact effective configuration and explicit upload
+    grants once, including when a debug draft can later change in place.
+    """
+
+    configuration_id: str
+    configured_targets: frozenset[Target]
+    allow_temporary: bool
+    granted_upload_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,3 +204,7 @@ class AdmissionDeniedError(AgentCallError):
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
+
+
+class CallPolicyUnavailableError(AgentCallError):
+    """A required runtime policy source could not provide authoritative facts."""

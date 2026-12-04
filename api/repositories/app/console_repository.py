@@ -444,6 +444,16 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         with self._session_factory() as session:
             return list(session.scalars(select(App.id).where(App.tenant_id == tenant_id)).all())
 
+    def has_active_app(self, *, tenant_id: str, app_id: str) -> bool:
+        """Check that a runtime-scoped App still exists in the tenant and is active."""
+        with self._session_factory() as session:
+            return (
+                session.scalar(
+                    select(App.id).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
+                )
+                is not None
+            )
+
     @override
     def find_visible_app(self, app_id: str, tenant_id: str) -> AppSummary | None:
         with self._session_factory() as session:

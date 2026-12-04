@@ -10,11 +10,13 @@ from .contracts import (
     CallView,
     DispatchPermit,
     MessageKind,
+    ParentCallConfig,
     ParentRegistration,
     ParentScope,
     PolicyDecision,
     QueuedCall,
     ResultOffer,
+    Target,
     TerminalResult,
 )
 
@@ -24,9 +26,9 @@ class AgentCallPolicy(Protocol):
 
     Admission and dispatch both verify the saved candidate or temporary creation grant,
     caller and target authorization, material access, and applicable runtime guards.
-    An allowed admission identifies the exact authorized snapshot. Continuation
-    admission and every dispatch must reauthorize the snapshot already pinned by the
-    originating admission. The executor must use the snapshot in its dispatch permit.
+    A native admission identifies its exact authorized snapshot. Continuations
+    and dispatch reauthorize existing pins. A new External Call can validate
+    the current connection at admission and defer its pin until dispatch.
     """
 
     def check_admission(
@@ -34,6 +36,32 @@ class AgentCallPolicy(Protocol):
     ) -> PolicyDecision: ...
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision: ...
+
+
+class ParentCallConfigReader(Protocol):
+    """Read effective delegation configuration from the verified Parent registration."""
+
+    def get_parent_config(self, scope: ParentScope) -> ParentCallConfig | None: ...
+
+
+class ParentExecutionAccess(Protocol):
+    """Reauthorize the admitted runtime actor without substituting the App owner."""
+
+    def can_run_parent(self, scope: ParentScope) -> bool: ...
+
+
+class CallMaterialAccess(Protocol):
+    """Validate explicit references without granting, delivering or looking up URLs."""
+
+    def check_materials(
+        self,
+        scope: ParentScope,
+        target: Target,
+        material_ids: tuple[str, ...],
+        *,
+        granted_upload_ids: frozenset[str],
+        input_modes: tuple[str, ...] | None,
+    ) -> str | None: ...
 
 
 class AgentCallRepository(Protocol):

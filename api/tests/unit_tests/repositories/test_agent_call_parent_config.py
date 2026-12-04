@@ -1,0 +1,284 @@
+"""Frozen Parent delegation authority, exact replay and root actor lineage on real SQL."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.orm import Session, sessionmaker
+
+from adapters.agent_call_parent import parent_call_config_from_soul
+from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
+from models.agent_config_entities import AgentSoulConfig
+from models.base import TypeBase
+from repositories.agent_calls import SqlAlchemyAgentCallRepository
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallNotFoundError,
+    CallPolicyUnavailableError,
+    CallStatus,
+    IdempotencyConflictError,
+    ParentCallConfig,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    Target,
+    TargetKind,
+)
+
+_NOW = datetime(2026, 12, 4)
+_DEADLINE = _NOW + timedelta(hours=1)
+_TABLES = (AgentCallParentRun, AgentCallContext, AgentCall, AgentCallMessage)
+
+
+def _id() -> str:
+    return str(uuid4())
+
+
+def _scope(surface: ParentSurface) -> ParentScope:
+    run, root = _id(), _id()
+    return ParentScope(
+        tenant_id=_id(),
+        app_id=_id(),
+        root_run_id=run if surface == ParentSurface.AGENT_APP else root,
+        parent_run_id=run,
+        parent_agent_id=_id(),
+        principal_kind=PrincipalKind.END_USER,
+        principal_id=_id(),
+        surface=surface,
+        conversation_id=_id() if surface == ParentSurface.AGENT_APP else None,
+        workflow_run_id=root if surface == ParentSurface.WORKFLOW else None,
+        parent_node_execution_id=_id() if surface == ParentSurface.WORKFLOW else None,
+    )
+
+
+def _config() -> ParentCallConfig:
+    return ParentCallConfig(
+        configuration_id=_id(),
+        configured_targets=frozenset({Target(TargetKind.DIFY, _id()), Target(TargetKind.EXTERNAL, _id())}),
+        allow_temporary=True,
+        granted_upload_ids=frozenset({_id(), _id()}),
+    )
+
+
+@dataclass(frozen=True)
+class _Store:
+    sessions: sessionmaker[Session]
+    repository: SqlAlchemyAgentCallRepository
+
+    def child(self, parent: ParentScope, *, target: Target, app_id: str) -> ParentScope:
+        """Drive real Call lifecycle rows; target policy is deliberately separate from lineage tests."""
+        decision = PolicyDecision(True, _id())
+        call = self.repository.admit(parent, AdmissionRequest(_id(), target, None), decision, _NOW)
+        queued = self.repository.inspect_queued(parent, call.call_id, _NOW)
+        assert queued is not None
+        permit = self.repository.claim_dispatch(parent, queued, decision, _NOW)
+        assert permit is not None
+        run_id = _id()
+        self.repository.record_started(parent, call.call_id, permit.dispatch_token, run_id, _NOW)
+        scope = replace(
+            parent, parent_run_id=run_id, parent_agent_id=target.id, parent_call_id=call.call_id, app_id=app_id
+        )
+        self.repository.register_parent(ParentRegistration(scope, _DEADLINE, _config()))
+        return scope
+
+
+@pytest.fixture
+def store() -> Iterator[_Store]:
+    engine = sa.create_engine("sqlite://")
+    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in _TABLES])
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield _Store(sessions, SqlAlchemyAgentCallRepository(sessions, clock=lambda: _NOW))
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+def test_registered_config_roundtrips_and_replays_without_mutating_authority(
+    store: _Store, surface: ParentSurface
+) -> None:
+    scope, config = _scope(surface), _config()
+    registration = ParentRegistration(scope, _DEADLINE, config)
+    store.repository.register_parent(registration)
+    store.repository.register_parent(registration)
+    actual = store.repository.get_parent_config(scope)
+    assert actual == config
+    assert actual is not config
+    assert actual is not None
+    assert isinstance(actual.configured_targets, frozenset)
+    assert isinstance(actual.granted_upload_ids, frozenset)
+    assert store.repository.get_root_principal_app_id(scope) == scope.app_id
+    with store.sessions() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(AgentCallParentRun)) == 1
+    store.repository.close_parent(scope, _NOW)
+    store.repository.register_parent(registration)
+    with store.sessions() as session:
+        assert session.get_one(AgentCallParentRun, scope.parent_run_id).closed_at == _NOW
+
+
+@pytest.mark.parametrize(
+    "change", ["configuration_id", "configured_targets", "allow_temporary", "granted_upload_ids", "unbound"]
+)
+def test_registration_cannot_rebind_an_existing_run_config(store: _Store, change: str) -> None:
+    scope, config = _scope(ParentSurface.AGENT_APP), _config()
+    store.repository.register_parent(ParentRegistration(scope, _DEADLINE, config))
+    changes: dict[str, ParentCallConfig | None] = {
+        "configuration_id": replace(config, configuration_id=_id()),
+        "configured_targets": replace(config, configured_targets=frozenset({Target(TargetKind.DIFY, _id())})),
+        "allow_temporary": replace(config, allow_temporary=False),
+        "granted_upload_ids": replace(config, granted_upload_ids=frozenset({_id()})),
+        "unbound": None,
+    }
+    proposed = changes[change]
+    with pytest.raises(IdempotencyConflictError, match="parent_registration_changed"):
+        store.repository.register_parent(ParentRegistration(scope, _DEADLINE, proposed))
+    assert store.repository.get_parent_config(scope) == config
+
+
+def test_legacy_registration_and_malformed_stored_config_fail_closed(store: _Store) -> None:
+    scope = _scope(ParentSurface.AGENT_APP)
+    store.repository.register_parent(ParentRegistration(scope, _DEADLINE))
+    assert store.repository.get_parent_config(scope) is None
+    with pytest.raises(IdempotencyConflictError):
+        store.repository.register_parent(ParentRegistration(scope, _DEADLINE, _config()))
+    with store.sessions.begin() as session:
+        session.get_one(AgentCallParentRun, scope.parent_run_id).config = {"configuration_id": "orphan"}
+    assert store.repository.get_parent_config(scope) is None
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "tenant_id",
+        "app_id",
+        "root_run_id",
+        "parent_run_id",
+        "parent_agent_id",
+        "principal_id",
+        "principal_kind",
+        "surface",
+        "conversation_id",
+        "workflow_run_id",
+        "parent_node_execution_id",
+        "parent_call_id",
+    ],
+)
+def test_config_and_root_reads_require_the_complete_actual_parent_owner(store: _Store, field: str) -> None:
+    scope = _scope(ParentSurface.WORKFLOW)
+    store.repository.register_parent(ParentRegistration(scope, _DEADLINE, _config()))
+    variants = {
+        "tenant_id": replace(scope, tenant_id=_id()),
+        "app_id": replace(scope, app_id=_id()),
+        "root_run_id": replace(scope, root_run_id=_id()),
+        "parent_run_id": replace(scope, parent_run_id=_id()),
+        "parent_agent_id": replace(scope, parent_agent_id=_id()),
+        "principal_id": replace(scope, principal_id=_id()),
+        "principal_kind": replace(scope, principal_kind=PrincipalKind.ACCOUNT),
+        "surface": replace(scope, surface=ParentSurface.AGENT_APP),
+        "conversation_id": replace(scope, conversation_id=_id()),
+        "workflow_run_id": replace(scope, workflow_run_id=_id()),
+        "parent_node_execution_id": replace(scope, parent_node_execution_id=_id()),
+        "parent_call_id": replace(scope, parent_call_id=_id()),
+    }
+    foreign = variants[field]
+    with pytest.raises(CallNotFoundError):
+        store.repository.get_parent_config(foreign)
+    with pytest.raises(CallNotFoundError):
+        store.repository.get_root_principal_app_id(foreign)
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+def test_root_actor_app_follows_cross_app_actual_run_chain_and_allows_agent_recursion(
+    store: _Store, surface: ParentSurface
+) -> None:
+    root = _scope(surface)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    child = store.child(root, target=Target(TargetKind.DIFY, _id()), app_id=_id())
+    repeated_agent = store.child(child, target=Target(TargetKind.DIFY, root.parent_agent_id), app_id=_id())
+    assert repeated_agent.parent_agent_id == root.parent_agent_id
+    assert len({root.parent_run_id, child.parent_run_id, repeated_agent.parent_run_id}) == 3
+    assert store.repository.get_root_principal_app_id(child) == root.app_id
+    assert store.repository.get_root_principal_app_id(repeated_agent) == root.app_id
+    with store.sessions.begin() as session:
+        session.get_one(AgentCallParentRun, root.parent_run_id).principal_id = _id()
+    assert store.repository.get_root_principal_app_id(repeated_agent) is None
+
+
+def test_temporary_child_never_receives_delegation_config_but_keeps_lifecycle_and_root_lineage(store: _Store) -> None:
+    root = _scope(ParentSurface.AGENT_APP)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    temporary = store.child(root, target=Target(TargetKind.TEMPORARY, _id()), app_id=_id())
+    assert store.repository.get_parent_config(temporary) is None
+    assert store.repository.get_root_principal_app_id(temporary) == root.app_id
+    store.repository.close_parent(temporary, _NOW)
+    assert store.repository.get_parent_config(temporary) is None
+
+
+def test_broken_actual_run_edge_cannot_borrow_an_ancestor_principal_app(store: _Store) -> None:
+    root = _scope(ParentSurface.AGENT_APP)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    child = store.child(root, target=Target(TargetKind.DIFY, _id()), app_id=_id())
+    with store.sessions.begin() as session:
+        session.get_one(AgentCall, child.parent_call_id).execution_ref = _id()
+    assert store.repository.get_root_principal_app_id(child) is None
+    assert store.repository.get_parent_config(child) is None
+
+
+@pytest.mark.parametrize("closure", ["terminal", "stop", "unknown"])
+def test_linked_parent_loses_delegation_authority_when_its_owning_call_is_not_active(
+    store: _Store, closure: str
+) -> None:
+    root = _scope(ParentSurface.AGENT_APP)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    child = store.child(root, target=Target(TargetKind.DIFY, _id()), app_id=_id())
+    assert store.repository.get_parent_config(child) is not None
+    with store.sessions.begin() as session:
+        call = session.get_one(AgentCall, child.parent_call_id)
+        if closure == "terminal":
+            call.terminal_at = _NOW
+            call.status = CallStatus.SUCCEEDED.value
+        elif closure == "stop":
+            call.stop_requested_at = _NOW
+        else:
+            call.status = CallStatus.OUTCOME_UNKNOWN.value
+    assert store.repository.get_parent_config(child) is None
+    assert store.repository.get_root_principal_app_id(child) == root.app_id
+
+
+def test_soul_adapter_copies_exact_effective_configuration_and_only_explicit_upload_grants() -> None:
+    target, upload = _id(), _id()
+    soul = AgentSoulConfig.model_validate(
+        {
+            "call_agents": [{"agent_id": target, "kind": "dify"}],
+            "allow_temporary_agents": True,
+        }
+    )
+    config = parent_call_config_from_soul(
+        configuration_id="actual-debug-draft", soul=soul, granted_upload_ids=frozenset({upload})
+    )
+    soul.call_agents.clear()
+    soul.allow_temporary_agents = False
+    assert config.configuration_id == "actual-debug-draft"
+    assert config.configured_targets == frozenset({Target(TargetKind.DIFY, target)})
+    assert config.allow_temporary
+    assert config.granted_upload_ids == frozenset({upload})
+    assert (
+        parent_call_config_from_soul(configuration_id="another-effective-config", soul=soul).granted_upload_ids
+        == frozenset()
+    )
+
+
+def test_config_policy_database_failures_are_explicitly_unavailable() -> None:
+    engine = sa.create_engine("sqlite://")
+    repository = SqlAlchemyAgentCallRepository(sessionmaker(engine))
+    try:
+        for read in (repository.get_parent_config, repository.get_root_principal_app_id):
+            with pytest.raises(CallPolicyUnavailableError):
+                read(_scope(ParentSurface.AGENT_APP))
+    finally:
+        engine.dispose()
