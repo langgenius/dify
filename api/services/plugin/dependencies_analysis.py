@@ -7,6 +7,7 @@ from werkzeug.exceptions import NotFound
 
 from configs import dify_config
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
+from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.helper import marketplace
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
 from core.plugin.impl.plugin import PluginInstaller
@@ -241,14 +242,14 @@ class DependenciesAnalysisService:
 
 def _knowledge_retrieval_providers(node: KnowledgeRetrievalNodeData) -> list[str]:
     match node.retrieval_mode:
-        case "multiple" if node.multiple_retrieval_config:
+        case DatasetRetrieveConfigEntity.RetrieveStrategy.MULTIPLE if node.multiple_retrieval_config:
             config = node.multiple_retrieval_config
             if config.reranking_mode == RerankMode.RERANKING_MODEL and config.reranking_model:
                 return [config.reranking_model.provider]
             if config.reranking_mode == RerankMode.WEIGHTED_SCORE and config.weights:
                 return [config.weights.vector_setting.embedding_provider_name]
             return []
-        case "single" if node.single_retrieval_config:
+        case DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE if node.single_retrieval_config:
             return [node.single_retrieval_config.model.provider]
         case _:
             return []
