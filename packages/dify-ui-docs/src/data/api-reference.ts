@@ -15,7 +15,7 @@ type ApiPropCombination = {
 }
 
 type ApiInheritedProps = {
-  part: string | null
+  part: string
   url: string
   props: ApiProp[]
 }

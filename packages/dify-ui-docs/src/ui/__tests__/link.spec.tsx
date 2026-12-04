@@ -126,7 +126,7 @@ describe('ApiPart inherited links', () => {
       props: [],
       combinations: [],
       inherited: {
-        part: null,
+        part: 'Dialog.Trigger',
         url: 'https://base-ui.com/react/components/dialog#trigger',
         props: [inheritedProp],
       },
@@ -137,6 +137,11 @@ describe('ApiPart inherited links', () => {
       ...passthroughPart,
       name: 'CustomButton',
       props: [{ ...inheritedProp, name: 'variant', type: "'primary'" }],
+      inherited: {
+        part: 'Button',
+        url: 'https://base-ui.com/react/components/button',
+        props: [inheritedProp],
+      },
     }
 
     await renderWithRouter(
@@ -147,12 +152,12 @@ describe('ApiPart inherited links', () => {
     )
 
     const passthroughLinks = page
-      .getByRole('link', { name: 'Base UI CustomTrigger docs' })
+      .getByRole('link', { name: 'Base UI Dialog.Trigger docs' })
       .elements()
     expect(passthroughLinks).toHaveLength(1)
     expect(passthroughLinks[0]).toHaveAttribute('href', passthroughPart.inherited?.url)
 
-    const hybridLinks = page.getByRole('link', { name: 'Base UI CustomButton docs' }).elements()
+    const hybridLinks = page.getByRole('link', { name: 'Base UI Button docs' }).elements()
     expect(hybridLinks).toHaveLength(2)
     expect(
       hybridLinks.every((link) => link.getAttribute('href') === hybridPart.inherited?.url),

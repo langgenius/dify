@@ -52,6 +52,17 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     expect(content?.cssVariables.map((variable) => variable.name)).toContain('--available-height')
   })
 
+  it('prefers Dify JSDoc and keeps shared props on parts without a Base UI part', async () => {
+    const parts = await extractApiReference('date-picker')
+    const clear = parts.find((part) => part.name === 'DatePickerClear')
+    expect(JSON.stringify(clear?.description)).toContain('Clears the committed value.')
+    expect(clear?.inherited?.part).toBe('Button')
+    const group = parts.find((part) => part.name === 'DatePickerGroup')
+    expect(JSON.stringify(group?.description)).toContain('Groups Trigger and Clear')
+    expect(group?.inherited).toBeNull()
+    expect(group?.props.map((prop) => prop.name)).toEqual(['className', 'style'])
+  })
+
   it('leaves native element parts without inherited props', async () => {
     const parts = await extractApiReference('dialog')
     const body = parts.find((part) => part.name === 'DialogBody')

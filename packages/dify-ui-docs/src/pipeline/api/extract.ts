@@ -82,8 +82,6 @@ type ApiInspection = ApiReference & {
 
 type ModuleFile = ReturnType<typeof readModuleGraph>[number]
 
-const sharedBaseUiPropsUrl = 'https://base-ui.com/react/handbook/composition'
-
 const formatFlags =
   TypeFormatFlags.NoTruncation | TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
 
@@ -512,14 +510,22 @@ function readModuleSymbols(
     if ((symbol.flags & SymbolFlags.Value) === 0) continue
     const declaration = symbol.valueDeclaration?.resolve(loaded.project)
     const documentation = cleanDocumentation(checker.getDocumentationCommentOfSymbol(symbol))
+    const type = checker.getTypeOfSymbol(symbol)
+    const target = type.getSymbol()
     if (partNames.includes(exported.name)) {
-      parts.set(exported.name, { description: documentation })
+      const isDifyTarget =
+        target &&
+        propOrigin(target.declarations.map((targetDeclaration) => targetDeclaration.path)) ===
+          'dify'
+      parts.set(exported.name, {
+        description:
+          documentation ||
+          (isDifyTarget ? cleanDocumentation(checker.getDocumentationCommentOfSymbol(target)) : ''),
+      })
       continue
     }
-    const type = checker.getTypeOfSymbol(symbol)
     const signatures = checker.getSignaturesOfType(type, SignatureKind.Call)
     if (signatures.length === 0 || !declaration) continue
-    const target = type.getSymbol()
     const documented = documentation || !target ? symbol : target
     const context = { checker, location: declaration }
     const overloads = signatures.map((signature) => {
@@ -657,13 +663,11 @@ async function extractPart(
   return {
     name: part,
     description: parseRichText(description),
-    props: difyProps,
+    props: primary ? difyProps : [...difyProps, ...inheritedProps],
     combinations: analysis?.combinations ?? [],
     inherited:
-      inheritedProps.length > 0
-        ? primary
-          ? { part: baseUiPartLabel(primary), url: baseUiPartUrl(primary), props: inheritedProps }
-          : { part: null, url: sharedBaseUiPropsUrl, props: inheritedProps }
+      primary && inheritedProps.length > 0
+        ? { part: baseUiPartLabel(primary), url: baseUiPartUrl(primary), props: inheritedProps }
         : null,
     dataAttributes: dedupeAttributes(
       [
@@ -743,7 +747,7 @@ async function extractModule(
   }
 }
 
-const cacheSchemaVersion = 'v3'
+const cacheSchemaVersion = 'v5'
 
 const baseUiVersion = (() => {
   const pkgPath = createRequire(import.meta.url).resolve('@base-ui/react/package.json')

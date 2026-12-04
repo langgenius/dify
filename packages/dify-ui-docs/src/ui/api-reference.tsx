@@ -26,8 +26,8 @@ function propAnchor(part: string, prop: string) {
   return `${part}-${prop}`.toLowerCase()
 }
 
-function inheritedDocsLabel(part: ApiPartView) {
-  return `Base UI ${part.inherited?.part ?? part.name} docs`
+function inheritedDocsLabel(inherited: NonNullable<ApiPartView['inherited']>) {
+  return `Base UI ${inherited.part} docs`
 }
 
 function useHashMatch(match: (hash: string) => boolean, onMatch: (hash: string) => void) {
@@ -191,7 +191,7 @@ function InheritedProps({ part, colSpan }: { part: ApiPartView; colSpan: number 
                 />
               </Button>
               <TextLink href={inherited.url} className="inline-flex min-h-6 items-center">
-                {inheritedDocsLabel(part)}
+                {inheritedDocsLabel(inherited)}
               </TextLink>
             </div>
           </TableCell>
@@ -363,7 +363,7 @@ function ApiPart({ part }: { part: ApiPartView }) {
           {part.inherited && (
             <p>
               <TextLink href={part.inherited.url} className="inline-flex min-h-6 items-center">
-                {inheritedDocsLabel(part)}
+                {inheritedDocsLabel(part.inherited)}
               </TextLink>
             </p>
           )}
