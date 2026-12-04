@@ -107,17 +107,20 @@ class TestWorkspacePermissionHelper:
         mock_enterprise_service.WorkspacePermissionService.get_permission.assert_called_once_with("test-workspace-id")
 
     @patch("libs.workspace_permission.EnterpriseService")
-    def test_enterprise_service_error_fails_open(
+    def test_enterprise_service_error_denies_invite(
         self, mock_enterprise_service: Mock, config_overrides: Callable[..., None], caplog: pytest.LogCaptureFixture
     ) -> None:
-        """On enterprise service error, should fail-open (allow) and log error."""
+        """When the enterprise policy cannot be read, the invitation must be denied, not allowed."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
 
-        # Simulate enterprise service error
+        # Simulate enterprise service error (e.g. HTTP 503, a timeout, or an unparsable payload)
         mock_enterprise_service.WorkspacePermissionService.get_permission.side_effect = Exception("Service unavailable")
 
-        # Should not raise (fail-open)
-        with caplog.at_level(logging.ERROR, logger="libs.workspace_permission"):
+        with (
+            caplog.at_level(logging.WARNING, logger="libs.workspace_permission"),
+            pytest.raises(Forbidden, match="Workspace policy could not be verified"),
+        ):
             check_workspace_member_invite_permission("test-workspace-id")
 
         assert "Failed to check workspace invite permission for test-workspace-id" in caplog.text
+        assert "denying the invitation" in caplog.text
