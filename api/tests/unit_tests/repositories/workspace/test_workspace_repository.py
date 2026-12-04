@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
-from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
+from models.human_input_v2 import HumanInputContactIdentity
 from models.knowledge_fs import (
     KnowledgeFSAuthorizationRevision,
     KnowledgeFSCapabilityIssuanceAudit,
@@ -18,7 +18,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSLifecycleOutbox,
 )
-from repositories.workspace.workspace_repository import WorkspaceRepository
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 from services.enterprise.base import EnterpriseRequest
 from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnknownError
 from services.errors.workspace import (
@@ -531,35 +531,20 @@ class TestWorkspaceRepositoryCases:
         return WorkspaceRepository(sqlite_session_factory)
 
     @staticmethod
-    def test_provision_existing_account_creates_and_reuses_contact_identity(
+    def test_creating_workspace_for_existing_account_does_not_provision_contact_identity(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1)))
 
         repository = WorkspaceRepository(sqlite_session_factory)
-        contact_ids: list[str] = []
-        for workspace_id in ("first", "second"):
-            prepare = partial(WorkspaceCreation, workspace_id, "Workspace", "public-key", 0, {})
+        prepare = partial(WorkspaceCreation, "workspace", "Workspace", "public-key", 0, {})
+        created = repository.provision(prepare, owner_id="owner", before_commit=lambda: None)
 
-            created = repository.provision(prepare, owner_id="owner", before_commit=lambda: None)
-
-            assert created is not None
-            assert created.id == workspace_id
-            with sqlite_session_factory() as session:
-                membership = session.scalar(
-                    select(TenantAccountJoin).where(
-                        TenantAccountJoin.tenant_id == workspace_id,
-                        TenantAccountJoin.account_id == "owner",
-                    )
-                )
-                assert membership is not None
-                assert membership.role == TenantAccountRole.OWNER
-                identity = session.scalars(select(HumanInputContactIdentity)).one()
-                assert identity.subject_type == ContactSubjectType.ACCOUNT
-                assert identity.account_id == "owner"
-                contact_ids.append(identity.id)
-        assert contact_ids[0] == contact_ids[1]
+        assert created is not None
+        assert repository.owner_id(created.id) == "owner"
+        with sqlite_session_factory() as session:
+            assert session.scalar(select(HumanInputContactIdentity.id)) is None
 
     @staticmethod
     def test_active_owner_id_requires_a_normal_workspace_and_owner_role(
@@ -667,33 +652,41 @@ class TestWorkspaceRepositoryCases:
                 ]
             )
 
-        repository = WorkspaceRepository(sqlite_session_factory)
-        with pytest.raises(WorkspaceNotFoundError):
-            repository.remove_member(
+        with pytest.raises(WorkspaceNotFoundError), sqlite_session_factory.begin() as session:
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id="missing-workspace",
                 account_id=accounts["member"].id,
-                operator_account_id=accounts["owner"].id,
+                actor_account_id=accounts["owner"].id,
                 require_privileged_operator=True,
             )
-        with pytest.raises(NoPermissionError, match="no longer a workspace member"):
-            repository.remove_member(
+        with (
+            pytest.raises(NoPermissionError, match="no longer a workspace member"),
+            sqlite_session_factory.begin() as session,
+        ):
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id=workspace.id,
                 account_id=accounts["member"].id,
-                operator_account_id=accounts["outsider"].id,
+                actor_account_id=accounts["outsider"].id,
                 require_privileged_operator=True,
             )
-        with pytest.raises(NoPermissionError, match="no longer has permission"):
-            repository.remove_member(
+        with (
+            pytest.raises(NoPermissionError, match="no longer has permission"),
+            sqlite_session_factory.begin() as session,
+        ):
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id=workspace.id,
                 account_id=accounts["member"].id,
-                operator_account_id=accounts["normal-operator"].id,
+                actor_account_id=accounts["normal-operator"].id,
                 require_privileged_operator=True,
             )
-        with pytest.raises(NoPermissionError, match="owner cannot be removed"):
-            repository.remove_member(
+        with (
+            pytest.raises(NoPermissionError, match="owner cannot be removed"),
+            sqlite_session_factory.begin() as session,
+        ):
+            WorkspaceMemberRemovalRepository(session).remove_member(
                 workspace_id=workspace.id,
                 account_id=accounts["owner"].id,
-                operator_account_id=accounts["owner"].id,
+                actor_account_id=accounts["owner"].id,
                 require_privileged_operator=False,
             )
 

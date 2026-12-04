@@ -123,7 +123,7 @@
   "code.password_mismatch": "Şifreler eşleşmiyor.",
   "code.pending_invitation_not_found": "Çalışma alanında bu e-posta için bekleyen bir davet yok.",
   "code.pipeline_not_found": "İşlem hattı bulunamadı.",
-  "code.provider_configuration_updated": "Kanal yapılandırması güncellendi. Sayfayı yenileyip tekrar deneyin.",
+  "code.provider_configuration_updated": "Bildirim kanalının yapılandırması güncellendi. Sayfayı yenileyip tekrar deneyin.",
   "code.provider_not_support_speech_to_text": "Model sağlayıcı sesten metne dönüştürmeyi desteklemiyor.",
   "code.provider_not_support_text_to_speech": "Model sağlayıcı metinden sese dönüştürmeyi desteklemiyor.",
   "code.provider_quota_exceeded": "Barındırılan model sağlayıcının kotası doldu. Ayarlar > Model Sağlayıcı bölümünden kendi kimlik bilgilerinizi ekleyin.",

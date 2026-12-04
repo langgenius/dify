@@ -23,6 +23,12 @@ class _UnexpectedTelemetry:
         pytest.fail("telemetry must not run for a failed setup")
 
 
+class _LocalCredentialKeys:
+    def provision(self) -> str:
+        """Supply a deterministic key reference for compensation tests."""
+        return "test-deployment-key"
+
+
 def test_setup_marker_failure_can_retry_the_same_installation(
     account_domain: AccountDomain,
     sqlite_session_factory: sessionmaker[Session],
@@ -49,6 +55,7 @@ def test_setup_marker_failure_can_retry_the_same_installation(
         workspaces=account_domain.provisioning,
         installation=installation,
         telemetry=Telemetry(),
+        credential_keys=_LocalCredentialKeys(),
     )
     setup = SetupInput(
         email="owner@example.com",
@@ -104,6 +111,7 @@ def test_post_commit_workspace_notification_failure_removes_the_committed_aggreg
         workspaces=account_domain.provisioning,
         installation=installation,
         telemetry=Telemetry(),
+        credential_keys=_LocalCredentialKeys(),
     )
 
     setup = SetupInput(
@@ -185,6 +193,7 @@ def test_account_commit_with_lost_ack_is_reconciled_by_stable_account_id(
         workspaces=account_domain.provisioning,
         installation=InstallationStateRepository(session_factory=sqlite_session_factory),
         telemetry=_UnexpectedTelemetry(),
+        credential_keys=_LocalCredentialKeys(),
     )
 
     with pytest.raises(ValueError, match="account commit acknowledgement lost"):
@@ -230,6 +239,7 @@ def test_workspace_commit_with_lost_ack_is_reconciled_from_attempt_account(
         workspaces=account_domain.provisioning,
         installation=InstallationStateRepository(session_factory=sqlite_session_factory),
         telemetry=_UnexpectedTelemetry(),
+        credential_keys=_LocalCredentialKeys(),
     )
 
     with pytest.raises(ValueError, match="workspace commit acknowledgement lost"):
@@ -257,6 +267,7 @@ def test_setup_marker_commit_with_lost_ack_removes_only_the_attempt_marker(
         workspaces=account_domain.provisioning,
         installation=CommitThenLoseAckInstallation(session_factory=sqlite_session_factory),
         telemetry=_UnexpectedTelemetry(),
+        credential_keys=_LocalCredentialKeys(),
     )
 
     with pytest.raises(ValueError, match="setup marker commit acknowledgement lost"):

@@ -123,7 +123,7 @@
   "code.password_mismatch": "رمزهای عبور مطابقت ندارند.",
   "code.pending_invitation_not_found": "هیچ دعوت در انتظاری برای این ایمیل در فضای کاری وجود ندارد.",
   "code.pipeline_not_found": "خط لوله پیدا نشد.",
-  "code.provider_configuration_updated": "پیکربندی کانال به‌روزرسانی شد. صفحه را تازه‌سازی کنید و دوباره امتحان کنید.",
+  "code.provider_configuration_updated": "پیکربندی کانال اعلان به‌روز شد. صفحه را بازخوانی کنید و دوباره تلاش کنید.",
   "code.provider_not_support_speech_to_text": "ارائه دهنده مدل از تبدیل گفتار به متن پشتیبانی نمی‌کند.",
   "code.provider_not_support_text_to_speech": "ارائه‌دهنده مدل از تبدیل متن به گفتار پشتیبانی نمی‌کند.",
   "code.provider_quota_exceeded": "سهمیه ارائه دهنده مدل میزبانی‌شده تمام شده است. اعتبارنامه‌های خود را در تنظیمات > ارائه دهنده مدل اضافه کنید.",

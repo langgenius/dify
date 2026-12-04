@@ -104,16 +104,14 @@ def channel_client(
 
 
 @pytest.mark.parametrize("role", list(TenantAccountRole))
-@pytest.mark.parametrize("rbac_enabled", [False, True])
-def test_authenticated_workspace_members_can_discover_test_channels_without_an_app(
+def test_without_rbac_workspace_members_can_discover_test_channels_without_an_app(
     channel_client: tuple[FlaskClient, Account],
     monkeypatch: pytest.MonkeyPatch,
     role: TenantAccountRole,
-    rbac_enabled: bool,
 ) -> None:
     client, account = channel_client
     account.role = role
-    monkeypatch.setattr(dify_config, "RBAC_ENABLED", rbac_enabled)
+    monkeypatch.setattr(dify_config, "RBAC_ENABLED", False)
 
     response = client.get(_TEST_CHANNELS_URL)
 
@@ -299,7 +297,6 @@ def _build_template_service(
         account_id=AccountId(account_id),
         account_email=account_email,
         email_repository_factory=SQLAlchemyEmailChannelRepository,
-        email_gateway=ResendProviderGateway(),
         im_adapter_factory=build_adapter,
         form_service=HumanInputDeliveryTestFormService(
             session_factory=sessions,

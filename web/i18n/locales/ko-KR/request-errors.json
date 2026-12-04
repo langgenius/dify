@@ -123,7 +123,7 @@
   "code.password_mismatch": "비밀번호가 일치하지 않습니다.",
   "code.pending_invitation_not_found": "이 워크스페이스에 이 이메일로 보낸 대기 중인 초대가 없습니다.",
   "code.pipeline_not_found": "파이프라인을 찾을 수 없습니다.",
-  "code.provider_configuration_updated": "채널 구성이 업데이트되었습니다. 페이지를 새로 고친 후 다시 시도하세요.",
+  "code.provider_configuration_updated": "알림 채널 설정이 업데이트되었습니다. 새로 고침한 후 다시 시도하세요.",
   "code.provider_not_support_speech_to_text": "모델 제공자가 음성에서 텍스트로 변환을 지원하지 않습니다.",
   "code.provider_not_support_text_to_speech": "모델 제공자가 텍스트에서 음성으로 변환을 지원하지 않습니다.",
   "code.provider_quota_exceeded": "호스팅된 모델 제공자의 할당량이 모두 소진되었습니다. 설정 > 모델 제공자에서 자체 자격 증명을 추가하세요.",

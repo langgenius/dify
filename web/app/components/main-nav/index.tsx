@@ -11,12 +11,10 @@ import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import StepByStepTourMount from '@/app/components/step-by-step-tour/mount'
-import {
-  isCurrentWorkspaceDatasetOperatorAtom,
-  isCurrentWorkspaceManagerAtom,
-} from '@/context/workspace-state'
+import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { isContactsManagementEnabled } from '@/features/contacts/management/feature-flag'
+import { canViewContactsAtom } from '@/features/contacts/permissions'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useCanViewSkills } from '@/features/skills/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -60,7 +58,7 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
   const { t } = useTranslation(['common', 'navigation', 'contacts'])
   const pathname = usePathname()
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canViewContacts = useAtomValue(canViewContactsAtom)
   const marketplaceEnabled = useMarketplace() !== null
   const agentV2Enabled = isAgentV2Enabled()
   const contactsEnabled = isContactsManagementEnabled()
@@ -76,7 +74,7 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
       MAIN_NAV_ROUTES.filter((route) =>
         isMainNavRouteVisible(route, {
           agentV2Enabled,
-          canViewContacts: isCurrentWorkspaceManager,
+          canViewContacts,
           contactsEnabled,
           canViewSkills,
           isCurrentWorkspaceDatasetOperator,
@@ -101,11 +99,11 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
       }),
     [
       agentV2Enabled,
+      canViewContacts,
       contactsEnabled,
       canViewSkills,
       enableSkill,
       isCurrentWorkspaceDatasetOperator,
-      isCurrentWorkspaceManager,
       marketplaceEnabled,
       t,
     ],

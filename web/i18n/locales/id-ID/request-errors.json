@@ -123,7 +123,7 @@
   "code.password_mismatch": "Kata sandi tidak cocok.",
   "code.pending_invitation_not_found": "Tidak ada undangan tertunda untuk email ini di workspace.",
   "code.pipeline_not_found": "Alur pengetahuan tidak ditemukan.",
-  "code.provider_configuration_updated": "Konfigurasi saluran telah diperbarui. Segarkan halaman dan coba lagi.",
+  "code.provider_configuration_updated": "Konfigurasi saluran notifikasi telah diperbarui. Muat ulang halaman dan coba lagi.",
   "code.provider_not_support_speech_to_text": "Penyedia model tidak mendukung ucapan ke teks.",
   "code.provider_not_support_text_to_speech": "Penyedia model tidak mendukung teks ke ucapan.",
   "code.provider_quota_exceeded": "Kuota penyedia model yang di-hosting sudah habis. Tambahkan kredensial Anda sendiri di Pengaturan > Penyedia Model.",

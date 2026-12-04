@@ -123,7 +123,7 @@
   "code.password_mismatch": "Parolele nu se potrivesc.",
   "code.pending_invitation_not_found": "Nu există nicio invitație în așteptare pentru acest e-mail în spațiul de lucru.",
   "code.pipeline_not_found": "Pipeline-ul nu a fost găsit.",
-  "code.provider_configuration_updated": "Configurația canalului a fost actualizată. Reîmprospătați pagina și încercați din nou.",
+  "code.provider_configuration_updated": "Configurația canalului de notificare a fost actualizată. Reîncarcă pagina și încearcă din nou.",
   "code.provider_not_support_speech_to_text": "Furnizorul de modele nu acceptă conversia vorbire în text.",
   "code.provider_not_support_text_to_speech": "Furnizorul de modele nu acceptă conversia text în vorbire.",
   "code.provider_quota_exceeded": "Cota furnizorului de modele găzduit a fost epuizată. Adăugați propriile credențiale în Setări > Furnizor de modele.",
