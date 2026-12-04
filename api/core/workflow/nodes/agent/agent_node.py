@@ -99,6 +99,7 @@ class AgentNode(Node[AgentNodeData]):
 
     @override
     def _run(self) -> Generator[NodeEventBase, None, None]:
+        """Run the Agent node and associate streamed logs with this execution."""
         from core.plugin.impl.exc import PluginDaemonClientSideError
 
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
@@ -181,7 +182,7 @@ class AgentNode(Node[AgentNodeData]):
                 conversation_id=conversation_id,
                 node_type=self.node_type,
                 node_id=self._node_id,
-                node_execution_id=self.id,
+                node_execution_id=self.execution_id,
             )
         except PluginDaemonClientSideError as e:
             transform_error = AgentMessageTransformError(

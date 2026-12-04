@@ -1,4 +1,9 @@
+import type { WorkflowTranslate } from '@/app/components/workflow/run/utils/format-log/parallel'
 import { act, renderHook } from '@testing-library/react'
+import { createMultiRoundTrace } from '@/app/components/workflow/__tests__/fixtures'
+import formatNodeList from '@/app/components/workflow/run/utils/format-log'
+import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
+import { withSelectorKey } from '@/test/i18n-mock'
 import { useChat } from '../../hooks'
 
 const mockHandleRun = vi.fn()
@@ -729,20 +734,21 @@ describe('useChat – handleSend SSE callbacks', () => {
       expect(trace!.status).toBe('running')
     })
 
-    it('should update existing tracing entry with same node_id', () => {
+    it('replays the same execution without duplicating its trace or losing extras', () => {
       const { result } = setupAndSend()
       startWorkflow()
-      startNode('node-1', 'trace-1')
-      startNode('node-1', 'trace-1-v2')
+      startNode('node-1', 'trace-1', { extras: { icon: 'saved-icon' } })
+      startNode('node-1', 'trace-1', { extras: {} })
 
       const answer = result.current.chatList.find(
         (item) => item.isAnswer && !item.isOpeningStatement,
       )
       expect(answer!.workflowProcess!.tracing).toHaveLength(1)
       const trace = answer!.workflowProcess!.tracing[0]
-      expect(trace!.id).toBe('trace-1-v2')
+      expect(trace!.id).toBe('trace-1')
       expect(trace!.node_id).toBe('node-1')
       expect(trace!.status).toBe('running')
+      expect(trace!.extras).toEqual({ icon: 'saved-icon' })
     })
 
     it('should push retry data to tracing', () => {
@@ -812,104 +818,84 @@ describe('useChat – handleSend SSE callbacks', () => {
     })
   })
 
-  describe('onAgentLog', () => {
-    function setupWithNode() {
-      const hook = setupAndSend()
-      startWorkflow()
-      return hook
-    }
-
-    it('should create execution_metadata.agent_log when no execution_metadata exists', () => {
-      const { result } = setupWithNode()
-      startNode('agent-node', 'trace-agent')
-
-      act(() => {
-        capturedCallbacks.onAgentLog({
-          data: { node_id: 'agent-node', message_id: 'log-1', content: 'init' },
-        })
-      })
-
-      const answer = result.current.chatList.find(
-        (item) => item.isAnswer && !item.isOpeningStatement,
-      )
-      const agentTrace = answer!.workflowProcess!.tracing.find(
-        (t: any) => t.node_id === 'agent-node',
-      )
-      expect(agentTrace!.execution_metadata!.agent_log).toHaveLength(1)
-    })
-
-    it('should create agent_log array when execution_metadata exists but no agent_log', () => {
-      const { result } = setupWithNode()
-      startNode('agent-node', 'trace-agent', { execution_metadata: { parallel_id: 'p1' } })
-
-      act(() => {
-        capturedCallbacks.onAgentLog({
-          data: { node_id: 'agent-node', message_id: 'log-1', content: 'step1' },
-        })
-      })
-
-      const answer = result.current.chatList.find(
-        (item) => item.isAnswer && !item.isOpeningStatement,
-      )
-      const agentTrace = answer!.workflowProcess!.tracing.find(
-        (t: any) => t.node_id === 'agent-node',
-      )
-      expect(agentTrace!.execution_metadata!.agent_log).toHaveLength(1)
-    })
-
-    it('should update existing agent_log entry by message_id', () => {
-      const { result } = setupWithNode()
-      startNode('agent-node', 'trace-agent', {
-        execution_metadata: { agent_log: [{ message_id: 'log-1', content: 'v1' }] },
-      })
-
-      act(() => {
-        capturedCallbacks.onAgentLog({
-          data: { node_id: 'agent-node', message_id: 'log-1', content: 'v2' },
-        })
-      })
-
-      const answer = result.current.chatList.find(
-        (item) => item.isAnswer && !item.isOpeningStatement,
-      )
-      const agentTrace = answer!.workflowProcess!.tracing.find(
-        (t: any) => t.node_id === 'agent-node',
-      )
-      expect(agentTrace!.execution_metadata!.agent_log).toHaveLength(1)
-      expect((agentTrace!.execution_metadata!.agent_log as any[])[0].content).toBe('v2')
-    })
-
-    it('should push new agent_log entry when message_id does not match', () => {
-      const { result } = setupWithNode()
-      startNode('agent-node', 'trace-agent', {
-        execution_metadata: { agent_log: [{ message_id: 'log-1', content: 'v1' }] },
-      })
-
-      act(() => {
-        capturedCallbacks.onAgentLog({
-          data: { node_id: 'agent-node', message_id: 'log-2', content: 'new' },
-        })
-      })
-
-      const answer = result.current.chatList.find(
-        (item) => item.isAnswer && !item.isOpeningStatement,
-      )
-      const agentTrace = answer!.workflowProcess!.tracing.find(
-        (t: any) => t.node_id === 'agent-node',
-      )
-      expect(agentTrace!.execution_metadata!.agent_log).toHaveLength(2)
-    })
-  })
-
-  describe('onHumanInputRequired', () => {
-    it('should add form data to humanInputFormDataList', () => {
+  it.each(['iteration', 'parallel iteration', 'loop'] as const)(
+    'keeps the input for each %s round in the preview trace',
+    (mode) => {
+      const { container, events } = createMultiRoundTrace(mode)
       const { result } = setupAndSend()
       startWorkflow()
-      startNode('human-node', 'trace-human')
+      const isLoop = mode === 'loop'
+
+      act(() => {
+        const start = isLoop ? capturedCallbacks.onLoopStart : capturedCallbacks.onIterationStart
+        const finish = isLoop ? capturedCallbacks.onLoopFinish : capturedCallbacks.onIterationFinish
+        start({ data: container })
+        for (const { type, data } of events) {
+          if (type === 'started') capturedCallbacks.onNodeStarted({ data })
+          else capturedCallbacks.onNodeFinished({ data })
+        }
+        finish({ data: container })
+      })
+
+      const traces = result.current.chatList.find((item) => item.isAnswer)!.workflowProcess!.tracing
+      const t = withSelectorKey((key: string) => key, 'workflow') as WorkflowTranslate
+      const [formatted] = formatNodeList(traces, t)
+      const rounds = formatted!.details
+      expect(rounds?.map(([node]) => node?.inputs.arg1)).toEqual([1, 2, 3])
+    },
+  )
+
+  it.each([undefined, { parallel_id: 'p1' }])(
+    'accumulates agent logs for the matching execution without losing metadata: %j',
+    (metadata) => {
+      const { result } = setupAndSend()
+      startWorkflow()
+      startNode('agent-node', 'trace-agent-first')
+      startNode('agent-node', 'trace-agent', { execution_metadata: metadata })
+      const logData = { node_id: 'agent-node', node_execution_id: 'trace-agent' }
+      act(() => {
+        capturedCallbacks.onAgentLog({
+          data: { ...logData, id: 'log-1', data: { text: 'initial' } },
+        })
+        capturedCallbacks.onAgentLog({
+          data: { ...logData, id: 'log-2', data: { text: 'second' } },
+        })
+        capturedCallbacks.onAgentLog({
+          data: { ...logData, id: 'log-1', data: { text: 'updated' } },
+        })
+      })
+      const [first, current] = result.current.chatList.find((item) => item.isAnswer)!
+        .workflowProcess!.tracing
+      expect(first!.execution_metadata?.agent_log).toBeUndefined()
+      expect(current!.execution_metadata).toEqual({
+        ...metadata,
+        agent_log: [
+          { ...logData, message_id: 'log-1', data: { text: 'updated' } },
+          { ...logData, message_id: 'log-2', data: { text: 'second' } },
+        ],
+      })
+    },
+  )
+
+  describe('onHumanInputRequired', () => {
+    it('adds the pending form and pauses only its execution', () => {
+      const { result } = setupAndSend()
+      startWorkflow()
+      startNode('human-node', 'prior-form', { node_type: BlockEnum.HumanInput, loop_id: 'loop' })
+      act(() => {
+        capturedCallbacks.onNodeFinished({
+          data: { id: 'prior-form', node_id: 'human-node', status: NodeRunningStatus.Succeeded },
+        })
+      })
+      startNode('human-node', 'form-human-node', {
+        node_type: BlockEnum.HumanInput,
+        loop_id: 'loop',
+      })
 
       act(() => {
         capturedCallbacks.onHumanInputRequired({
           data: {
+            form_id: 'form-human-node',
             node_id: 'human-node',
             form_token: 'token-1',
             form_content: '{{#$output.answer#}}',
@@ -923,7 +909,11 @@ describe('useChat – handleSend SSE callbacks', () => {
       )
       expect(answer!.humanInputFormDataList).toHaveLength(1)
       expect(answer!.humanInputFormDataList![0]!.node_id).toBe('human-node')
-      expect((answer!.humanInputFormDataList![0] as any).form_token).toBe('token-1')
+      expect(answer!.humanInputFormDataList![0]!.form_token).toBe('token-1')
+      expect(answer!.workflowProcess!.tracing).toMatchObject([
+        { id: 'prior-form', status: NodeRunningStatus.Succeeded },
+        { id: 'form-human-node', status: NodeRunningStatus.Paused },
+      ])
     })
 
     it('should update existing form for same node_id', () => {
@@ -986,7 +976,7 @@ describe('useChat – handleSend SSE callbacks', () => {
 
       act(() => {
         capturedCallbacks.onHumanInputRequired({
-          data: { node_id: 'human-node', form_token: 'token-1' },
+          data: { form_id: 'trace-human', node_id: 'human-node', form_token: 'token-1' },
         })
       })
 

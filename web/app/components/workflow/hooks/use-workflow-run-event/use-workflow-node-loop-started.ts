@@ -2,6 +2,7 @@ import type { LoopStartedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
+import { startNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
 import { useWorkflowStore } from '@/app/components/workflow/store'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 
@@ -24,10 +25,7 @@ export const useWorkflowNodeLoopStarted = () => {
       const nodes = getNodes()
       setWorkflowRunningData(
         produce(workflowRunningData!, (draft) => {
-          draft.tracing!.push({
-            ...data,
-            status: NodeRunningStatus.Running,
-          })
+          startNodeTrace(draft.tracing!, data)
         }),
       )
 

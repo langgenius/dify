@@ -41,6 +41,7 @@ export type AgentLogItemWithChildren = AgentLogItem & {
 
 export type NodeTracing = {
   id: string
+  node_execution_id?: string | null
   index: number
   predecessor_node_id: string
   node_id: string
@@ -62,9 +63,9 @@ export type NodeTracing = {
   error?: string
   elapsed_time: number
   execution_metadata?: {
-    total_tokens: number
-    total_price: number
-    currency: string
+    total_tokens?: number
+    total_price?: number
+    currency?: string
     iteration_id?: string
     iteration_index?: number
     loop_id?: string
@@ -337,14 +338,27 @@ export type TextReplaceResponse = {
   }
 }
 
+export type AgentLogStreamData = {
+  node_execution_id: string
+  id: string
+  label: string
+  parent_id?: string | null
+  error?: string | null
+  status: string
+  data: Record<string, unknown>
+  metadata?: Record<string, unknown>
+  node_id: string
+}
+
 export type AgentLogResponse = {
   task_id: string
   event: string
-  data: AgentLogItemWithChildren
+  data: AgentLogStreamData
 }
 
 export type HumanInputFormData = {
   form_id: string
+  node_execution_id?: string
   node_id: string
   node_title: string
   form_content: string

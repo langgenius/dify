@@ -286,6 +286,7 @@ class HumanInputRequiredResponse(StreamResponse):
         """
 
         form_id: str
+        node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
         node_id: str
         node_title: str
         form_content: str
@@ -310,6 +311,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
 
     TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
     form_id: str
+    node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     node_id: str
     node_title: str
     form_content: str
@@ -325,6 +327,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     def from_response_data(cls, data: HumanInputRequiredResponse.Data) -> "HumanInputRequiredPauseReasonPayload":
         return cls(
             form_id=data.form_id,
+            node_execution_id=data.node_execution_id,
             node_id=data.node_id,
             node_title=data.node_title,
             form_content=data.form_content,
