@@ -196,15 +196,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 it('renders real starred links before the workspace catalog', async () => {
-  api.starred.mockResolvedValue(page([app({ id: 'starred', name: 'Starred app' })]))
+  api.starred.mockResolvedValue(
+    page([app({ id: 'starred', name: 'Starred app', mode: 'workflow', workflow: null })]),
+  )
   await setup()
   const lists = within(catalog()).getAllByRole('list')
   expect(lists[0]).toHaveAccessibleName('app.studio.starred')
   expect(lists[1]).toHaveAccessibleName('app.studio.allApps')
-  expect(within(lists[0]!).getByRole('link', { name: 'Starred app' })).toHaveAttribute(
-    'href',
-    '/app/starred/configuration',
-  )
+  const starredLink = within(lists[0]!).getByRole('link', { name: 'Starred app' })
+  expect(starredLink).toHaveAttribute('href', '/app/starred/workflow')
+  expect(starredLink).toHaveAccessibleDescription('workflow.common.unpublished')
+  expect(within(starredLink).getByText('workflow.common.unpublished')).toBeVisible()
   expect(within(lists[1]!).getByRole('link', { name: 'Workflow app' })).toHaveAttribute(
     'href',
     '/app/app-2/workflow',
@@ -467,11 +469,20 @@ it('clears the publish status filter back to all apps', async () => {
   })
 })
 
-it('hides the publish status filter for app types without publishing', async () => {
-  await setup('?category=chat')
+it('ignores an incompatible publish filter in a direct link and on the next category change', async () => {
+  const { user, onUrlUpdate } = await setup('?category=chat&published=unpublished')
   expect(
     screen.queryByRole('combobox', { name: 'app.studio.filters.publishStatus' }),
   ).not.toBeInTheDocument()
+  expect(api.apps).toHaveBeenLastCalledWith({
+    query: expect.not.objectContaining({ published: expect.anything() }),
+  })
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.types' }))
+  await user.click(await screen.findByRole('option', { name: 'app.types.workflow' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('category')).toBe('workflow'),
+  )
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has('published')).toBe(false)
 })
 
 it('drops the publish status filter when switching to a non-versioned category', async () => {

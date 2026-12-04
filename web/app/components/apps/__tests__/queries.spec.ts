@@ -98,6 +98,9 @@ describe('studio apps route queries', () => {
         },
       )
       expect(buildAppListQueryInput(parseAppsListUrlQuery())).not.toHaveProperty('published')
+      expect(
+        buildAppListQueryInput(parseAppsListUrlQuery('?category=chat&published=unpublished')),
+      ).not.toHaveProperty('published')
     })
   })
 

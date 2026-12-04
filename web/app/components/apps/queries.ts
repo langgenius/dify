@@ -3,6 +3,7 @@ import type { AppListUrlQuery } from './query-params'
 import { keepPreviousData } from '@tanstack/react-query'
 import { createLoader } from 'nuqs/server'
 import { consoleQuery } from '@/service/console'
+import { supportsPublishStatusFilter } from './app-type'
 import { appListQueryParsers } from './query-params'
 
 export type AppListQuery = NonNullable<GetAppsData['query']>
@@ -49,7 +50,9 @@ export function buildAppListQueryInput({
     ...(tagIDs.length ? { tag_ids: tagIDs } : {}),
     ...(creatorIDs.length ? { creator_ids: creatorIDs } : {}),
     ...(category !== 'all' ? { mode: category } : {}),
-    ...(published !== 'all' ? { published: published === 'published' } : {}),
+    ...(supportsPublishStatusFilter(category) && published !== 'all'
+      ? { published: published === 'published' }
+      : {}),
   }
 }
 

@@ -687,8 +687,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         Preconditions: params is transport-validated and session is caller-owned.
         Postconditions: Agent tags match roster IDs while App tags match App IDs;
         an unknown, foreign or wrong-type selected tag yields an empty result.
-        ``published`` only constrains workflow and advanced-chat apps, where
-        ``False`` selects apps that have no published workflow snapshot.
+        Both Studio lists match a publication filter only for workflow and
+        advanced-chat apps, using the snapshot returned on the app record.
         """
         filters = [App.tenant_id == tenant_id, App.is_universal.is_(False)]
 
@@ -722,14 +722,15 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             # arrives would make `total` page-dependent.
             if params.openapi_visible:
                 filters.append(App.enable_api.is_(True))
-            # Only workflow and advanced-chat apps carry a published snapshot.
-            if params.published is not None:
-                filters.extend(
-                    (
-                        App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
-                        App.workflow_id.is_not(None) if params.published else App.workflow_id.is_(None),
-                    )
+
+        if params.published is not None:
+            has_snapshot = sa.exists().where(Workflow.id == App.workflow_id)
+            filters.extend(
+                (
+                    App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
+                    has_snapshot if params.published else ~has_snapshot,
                 )
+            )
 
         if params.is_created_by_me:
             filters.append(App.created_by == user_id)

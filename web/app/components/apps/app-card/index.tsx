@@ -25,6 +25,8 @@ import {
   hasPermission,
 } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
+import { AppPublishStatus } from '../app-publish-status'
+import { showsAppPublishStatus } from '../app-type'
 import { StudioListLink } from '../list-navigation'
 import { AppCardInteractions } from './interactions'
 
@@ -55,7 +57,7 @@ export const AppCard = memo(
     stepByStepTourActionMenuHighlightPart,
   }: AppCardProps) => {
     const itemRef = useRef<HTMLLIElement>(null)
-    const { t } = useTranslation(['app', 'common', 'time', 'workflow'])
+    const { t } = useTranslation(['app', 'common', 'time'])
     const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
     const { data: currentUserId } = useSuspenseQuery({
       ...userProfileQueryOptions(),
@@ -110,11 +112,6 @@ export const AppCard = memo(
       }
     }, [app.mode, app.workflow_kind, t])
 
-    const showPublishStatus =
-      (app.mode === 'workflow' || app.mode === 'advanced-chat') &&
-      app.workflow_kind !== 'evaluation'
-    const isPublished = Boolean(app.workflow)
-
     const onlinePresenceUsers = useMemo(() => {
       return uniqBy(
         onlineUsers.map((user, index) => ({
@@ -127,6 +124,9 @@ export const AppCard = memo(
     }, [app.id, onlineUsers])
     const appNameId = useId()
     const appDescriptionId = useId()
+    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
+    const describedBy =
+      [publishStatusId, app.description && appDescriptionId].filter(Boolean).join(' ') || undefined
 
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
     const appCardClassName = cn(
@@ -155,22 +155,12 @@ export const AppCard = memo(
           typeLabel={
             <span className="flex min-w-0 items-center gap-1">
               <span className="truncate">{appModeLabel}</span>
-              {showPublishStatus && (
+              {publishStatusId && (
                 <>
                   <span aria-hidden="true" className="shrink-0">
                     ·
                   </span>
-                  <span
-                    data-testid="app-publish-status"
-                    className={cn(
-                      'shrink-0',
-                      isPublished ? 'text-text-success' : 'text-text-warning',
-                    )}
-                  >
-                    {isPublished
-                      ? t(($) => $['common.published'], { ns: 'workflow' })
-                      : t(($) => $['common.unpublished'], { ns: 'workflow' })}
-                  </span>
+                  <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
                 </>
               )}
             </span>
@@ -213,7 +203,7 @@ export const AppCard = memo(
           <button
             type="button"
             aria-labelledby={appNameId}
-            aria-describedby={app.description ? appDescriptionId : undefined}
+            aria-describedby={describedBy}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
             className={cn(appCardClassName, 'text-start')}
@@ -232,7 +222,7 @@ export const AppCard = memo(
             <StudioListLink
               href={appHref}
               aria-labelledby={appNameId}
-              aria-describedby={app.description ? appDescriptionId : undefined}
+              aria-describedby={describedBy}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={appCardClassName}

@@ -19,6 +19,7 @@ import { CreateAppEntry } from '@/features/app-creation/entry'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { AppPublishFilter } from './app-publish-filter'
 import { AppSortFilter } from './app-sort-filter'
+import { supportsPublishStatusFilter } from './app-type'
 import { AppTypeFilter } from './app-type-filter'
 import CreatorsFilter from './creators-filter'
 import { StudioListLink } from './list-navigation'
@@ -87,8 +88,6 @@ export function AppListHeader({
   const activeStudioGuide = activeStudioGuides[activeStepByStepTourGuideIndex ?? 0]
   const shouldOpenStepByStepTourCreateMenu =
     activeStudioGuide?.target === STEP_BY_STEP_TOUR_TARGETS.studioWithAppsCreate
-  const supportsPublishStatus =
-    category === 'all' || category === 'workflow' || category === 'advanced-chat'
   const createMenuProps = {
     onCreateTemplate,
     onImportDSL,
@@ -112,7 +111,7 @@ export function AppListHeader({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <AppTypeFilter value={category} onValueChange={onCategoryChange} />
-          {supportsPublishStatus && (
+          {supportsPublishStatusFilter(category) && (
             <AppPublishFilter value={publishStatus} onValueChange={onPublishStatusChange} />
           )}
           <TagFilter
