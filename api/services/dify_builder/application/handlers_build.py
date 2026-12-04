@@ -473,6 +473,8 @@ def _discover_and_offer_resources(
         requirements=_knowledge_requirements(fc),
         reply_language=fc.reply_language or None,
     )
+    if isinstance(options, ResourceDiscovery):
+        fc.resource_selection["knowledge_picker"] = True
     # Server result controls this gate; trace projection is observational only.
     fc.resource_selection["knowledge_source_unavailable"] = (
         isinstance(options, ResourceDiscovery) and options.knowledge_source_unavailable
@@ -885,19 +887,24 @@ def handle_resource_recommendation(env: Env, turn: Turn, s: Session, fc: DifyBui
             env, s, fc, unavailable=True, execution=progress.finish(status=ExecutionProgressStatus.ERROR)
         )
     selected_space_ids = knowledge_spaces.selected_spaces(resource_ids)
-    if not selected_space_ids and not requested_knowledge and _knowledge_discovery_required(fc):
+    classic_ids = knowledge_spaces.selected_spaces(resource_ids, knowledge_spaces.DATASET_PREFIX)
+    if not (selected_space_ids or classic_ids or requested_knowledge) and _knowledge_discovery_required(fc):
         progress.fail_step("build-bind-resources")
         progress.finish(status=ExecutionProgressStatus.ERROR)
-        if knowledge_spaces.get_knowledge_fs_features().enabled:
-            message = (
-                "请选择一个可查询的 Agent 知识库。如果列表为空，请先添加知识库并启用 Workflow 访问。"
-                if fc.reply_language.lower().startswith("zh")
-                else "Choose an Agent Knowledge Base. If the list is empty, add a space and enable Workflow access."
-            )
-            return StepResult(
-                next=PcState.BUILD_RESOURCE_RECOMMENDATION, context=fc, items=append_assistant(env, s, fc, message)
-            )
-        return _ask_knowledge_decision(env, turn, s, fc)
+        if (
+            not fc.resource_selection.get("knowledge_picker")
+            and not knowledge_spaces.get_knowledge_fs_features().enabled
+        ):
+            # Restored discovery-only cards retain their original retain/waive actions.
+            return _ask_knowledge_decision(env, turn, s, fc)
+        message = (
+            "请选择一个可用于工作流的知识库。可以按名称搜索经典或 Agent 知识库。"
+            if fc.reply_language.lower().startswith("zh")
+            else "Select a knowledge base available to this workflow. Search classic and Agent knowledge bases by name."
+        )
+        return StepResult(
+            next=PcState.BUILD_RESOURCE_RECOMMENDATION, context=fc, items=append_assistant(env, s, fc, message)
+        )
     try:
         plan = env.agent.reconcile_resource_plan(
             WorkflowPlan(fc.plan_title, fc.plan_input_summary, fc.plan_output_summary, list(fc.plan_items)),
@@ -1095,7 +1102,10 @@ def handle_plan_approval(env: Env, turn: Turn, s: Session, fc: DifyBuilderContex
     current_graph, _current_hash = env.dify.read_graph(s.app_id, turn.actor)
     progress.activate("build-apply-graph")
     confirmed_resources: dict[str, Any] = {}
-    if any(item.startswith(("agent:", knowledge_spaces.SPACE_PREFIX)) for item in selected_resource_ids):
+    if any(
+        item.startswith(("agent:", knowledge_spaces.SPACE_PREFIX, knowledge_spaces.DATASET_PREFIX))
+        for item in selected_resource_ids
+    ):
         confirmed_resources["confirmed_resource_ids"] = selected_resource_ids
     try:
         to_apply = build_intents_for_draft(

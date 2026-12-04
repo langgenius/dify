@@ -23,6 +23,7 @@ export function createMockBuilderConsole(
     resume: { post: noop },
   }
   const difyBuilder = {
+    knowledgeBases: actual.consoleClient.difyBuilder.knowledgeBases,
     sessions: {
       post: noop,
       ...sessions,

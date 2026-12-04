@@ -118,8 +118,8 @@ def test_missing_or_malformed_semantics_keep_the_conservative_gate(
             action=Action(kind="confirm_resources", payload={"resource_ids": [MODEL]}, base_version=current.version),
         ),
     )
-    assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
-    assert repo.get_session(current.id)[1].resource_selection["knowledge_decision_pending"]
+    assert result.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
+    assert not repo.get_session(current.id)[1].checkpoint_id
 
 
 @pytest.mark.parametrize(
@@ -561,8 +561,7 @@ def test_actual_pending_business_form_stop_resume_keeps_logical_task_requirement
     assert calls == model.calls == []
     assert "knowledge_scope_decision" not in context.resource_selection
     assert context.confirmed_requirement_sources["language"]["value"] == "English"
-    # The existing current form and explicit waiver still own the goal change
-    # after Resume; neither the generation bump nor model metadata replaces it.
+    # Confirming no sources after Resume must leave the goal intact.
     pending = runner.advance(
         session.id,
         Turn(
@@ -571,23 +570,10 @@ def test_actual_pending_business_form_stop_resume_keeps_logical_task_requirement
         ),
     )
     context = repo.get_session(session.id)[1]
-    field = context.form_fields[0]
-    waived = runner.advance(
-        session.id,
-        Turn(
-            actor=_actor(),
-            action=Action(
-                kind="submit_requirements", payload={field["key"]: field["options"][1]}, base_version=pending.version
-            ),
-        ),
-    )
-    context = repo.get_session(session.id)[1]
-    assert waived.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
-    assert context.resource_selection["knowledge_scope_decision"]["choice"] == "waive"
-    assert context.resource_selection["knowledge_scope_decision"]["original_goal"] == goal
-    assert context.goal_text.startswith(goal)
-    assert context.goal_text != goal
-    assert len(calls) == len(model.calls) == 1
+    assert pending.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
+    assert context.goal_text == goal
+    assert "knowledge_scope_decision" not in context.resource_selection
+    assert calls == model.calls == []
     assert context.built_node_ids == []
 
 

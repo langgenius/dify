@@ -79,6 +79,24 @@ export const zDifyBuilderTaskControlPayload = z.object({
 })
 
 /**
+ * BuilderKnowledgeChoice
+ */
+export const zBuilderKnowledgeChoice = z.object({
+  disabled_reason: z.enum(['permission', 'unavailable', 'workflow_disabled']).nullable(),
+  id: z.string(),
+  label: z.string(),
+})
+
+/**
+ * BuilderKnowledgePage
+ */
+export const zBuilderKnowledgePage = z.object({
+  data: z.array(zBuilderKnowledgeChoice),
+  has_more: z.boolean(),
+  page: z.int(),
+})
+
+/**
  * BuilderErrorCode
  *
  * Stable HTTP error codes returned by the Builder console routes.
@@ -2314,6 +2332,17 @@ export const zDifyBuilderStreamEventResponse = z.discriminatedUnion('event', [
  * Success
  */
 export const zPostDifyBuilderAgentPingResponse = z.record(z.string(), z.unknown())
+
+export const zGetDifyBuilderKnowledgeBasesQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(30),
+  page: z.int().gte(1).optional().default(1),
+  query: z.string().max(255).optional().default(''),
+})
+
+/**
+ * Member-visible knowledge bases
+ */
+export const zGetDifyBuilderKnowledgeBasesResponse = zBuilderKnowledgePage
 
 export const zPostDifyBuilderSessionsBody = zDifyBuilderCreateSessionPayload
 
