@@ -1,14 +1,14 @@
-# Spec Delta
+# CLI Self-Upgrade
 
 ## Purpose
 
 Define how a released `difyctl` binary replaces itself with another released build, where it finds those builds, what it refuses, and how it tells an interactive user that a newer build exists. This covers the client contract only, not the release pipeline that publishes the builds.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Upgrade the running binary
 
-`difyctl upgrade [<version>] [--dry-run]` SHALL replace the running binary with another released build, talking only to the release host and never to a Dify server, so it works logged out. With no version it SHALL install the latest stable release only when that release is newer; `--dry-run` SHALL resolve and compare without downloading; a version `<v>` SHALL install exactly `<v>`, newer, older or the same version. These names follow `deno upgrade` and `uv self update`. It SHALL print `{from, to, update_available, updated, path}` on stdout and SHALL never prompt.
+`difyctl upgrade [<version>] [--dry-run]` SHALL replace the running binary with another released build, talking only to the release host and never to a Dify server, so it works logged out. With no version it SHALL install the latest stable release only when that release is newer; `--dry-run` SHALL resolve and compare without downloading; a version `<v>` SHALL install exactly `<v>`, newer, older or the same version. It SHALL print `{from, to, update_available, updated, path}` on stdout and SHALL never prompt.
 
 #### Scenario: Upgrade to a newer release
 
