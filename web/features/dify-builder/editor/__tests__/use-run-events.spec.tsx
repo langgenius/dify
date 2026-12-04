@@ -232,13 +232,14 @@ describe('Builder run event handlers', () => {
 
   it('keeps distinct native agent log IDs and updates the matching log', () => {
     const { result, workflow } = setup()
+    const started = nodeStarted()
     const log = {
       task_id: 'task-1',
       event: 'agent_log' as const,
       data: {
         id: 'log-1',
-        node_id: 'answer',
-        node_execution_id: 'exec-1',
+        node_id: started.data.node_id,
+        node_execution_id: started.data.id,
         label: 'Tool',
         status: 'started',
         data: { input: 'query' },
@@ -247,7 +248,7 @@ describe('Builder run event handlers', () => {
     act(() => {
       const send = result.current.events.onWorkflowEvent
       send(workflowEvent(runStarted()))
-      send(workflowEvent(nodeStarted()))
+      send(workflowEvent(started))
       send(workflowEvent(log))
       send(workflowEvent({ ...log, data: { ...log.data, id: 'log-2' } }))
       send(
@@ -258,7 +259,11 @@ describe('Builder run event handlers', () => {
       )
     })
     // The shared stream mapping stores each stream `id` as `message_id`.
-    const entry = { node_id: 'answer', node_execution_id: 'exec-1', label: 'Tool' }
+    const entry = {
+      node_id: started.data.node_id,
+      node_execution_id: started.data.id,
+      label: 'Tool',
+    }
     expect(
       workflow.getState().workflowRunningData?.tracing?.[0]?.execution_metadata?.agent_log,
     ).toEqual([
