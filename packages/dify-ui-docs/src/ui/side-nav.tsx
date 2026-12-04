@@ -12,11 +12,11 @@ import * as React from 'react'
 import { insetFocusRingClassName } from './focus'
 import { isModifiedClick, scrollToTop } from './link-click'
 
-const scrollFadeMargin = 24
-
 function revealCurrent(viewport: HTMLElement | null, selector: string) {
   const item = viewport?.querySelector<HTMLElement>(selector)
   if (!viewport || !item) return
+  const scrollFadeMargin =
+    Number.parseFloat(getComputedStyle(viewport).scrollPaddingBlockStart) || 0
   const top = item.offsetTop
   const bottom = top + item.offsetHeight
   const topEdge = viewport.scrollTop > 0 ? viewport.scrollTop + scrollFadeMargin : 0
