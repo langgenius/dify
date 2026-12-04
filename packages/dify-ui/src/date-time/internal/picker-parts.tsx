@@ -629,7 +629,7 @@ function PickerIcon({ className, glyph, ...props }: PickerIconProps & { glyph: s
         glyph,
         'size-4 shrink-0 text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none',
         'group-data-popup-open/picker-trigger:text-text-secondary group-[:enabled:not([data-readonly]):hover]/picker-trigger:text-text-secondary',
-        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-focus-within/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible any-pointer-coarse:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
+        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-has-[:focus-visible]/picker:invisible any-pointer-coarse:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
         className,
       )}
     />
@@ -719,7 +719,7 @@ function PickerClear({
       className={(state) =>
         cn(
           'absolute inset-y-0 end-0 flex items-center ps-0.5 pe-2 text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:text-text-tertiary disabled:invisible any-pointer-coarse:ps-2',
-          'opacity-0 group-focus-within/picker:opacity-100 group-hover/picker:opacity-100 any-pointer-coarse:opacity-100',
+          'opacity-0 group-hover/picker:opacity-100 group-has-[:focus-visible]/picker:opacity-100 any-pointer-coarse:opacity-100',
           resolveClassName(className, state),
         )
       }

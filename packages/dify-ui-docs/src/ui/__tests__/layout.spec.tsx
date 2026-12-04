@@ -133,6 +133,61 @@ describe('DocsShell layout', () => {
       )
     }
   })
+
+  it('skips navigation into main without letting main capture pointer focus from inputs', async () => {
+    await page.viewport(1440, 720)
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div id="app" className="h-dvh overflow-y-auto">
+          <DocsShell>
+            <Outlet />
+          </DocsShell>
+        </div>
+      ),
+    })
+    const pageRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/$section/$slug',
+      component: () => (
+        <DocsMain>
+          <article className="docs-prose pt-8 pb-24 lg:pt-12">
+            <h1 tabIndex={-1}>Input</h1>
+            <button type="button">Copy page</button>
+            <div data-docs-demo="" className="flex min-h-40 items-center justify-center p-10">
+              <input aria-label="App name" />
+            </div>
+          </article>
+        </DocsMain>
+      ),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/components/input'] }),
+    })
+    await router.load()
+    const screen = await render(<RouterProvider router={router} />)
+
+    const main = screen.getByRole('main')
+    const skipLink = screen.getByRole('link', { name: 'Skip to content' })
+    const copyButton = screen.getByRole('button', { name: 'Copy page' })
+    const input = screen.getByRole('textbox', { name: 'App name' })
+
+    await expect.element(main).not.toHaveAttribute('tabindex')
+
+    await userEvent.tab()
+    await expect.element(skipLink).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.tab()
+    await expect.element(copyButton).toHaveFocus()
+
+    await input.click()
+    await expect.element(input).toHaveFocus()
+
+    const demo = screen.container.querySelector<HTMLElement>('[data-docs-demo]')!
+    await userEvent.click(demo, { position: { x: 12, y: 80 } })
+    await expect.element(input).not.toHaveFocus()
+    expect(document.activeElement).not.toBe(main.element())
+  })
 })
 
 describe('PageActions', () => {

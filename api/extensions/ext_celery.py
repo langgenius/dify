@@ -68,6 +68,7 @@ class CelerySentinelTransportDict(TypedDict, total=False):
     sentinel_kwargs: _CelerySentinelKwargsDict
     global_keyprefix: str
     visibility_timeout: int
+    socket_timeout: float
 
 
 class CelerySSLOptionsDict(TypedDict):
@@ -141,6 +142,11 @@ def get_celery_broker_transport_options() -> CelerySentinelTransportDict | dict[
         )
     else:
         transport_options = {}
+
+    # Without a socket timeout, a publish on a connection the broker dropped without closing
+    # blocks until the kernel gives up retransmitting, which takes about 15 minutes on Linux.
+    if dify_config.CELERY_BROKER_SOCKET_TIMEOUT is not None:
+        transport_options["socket_timeout"] = dify_config.CELERY_BROKER_SOCKET_TIMEOUT
 
     global_keyprefix = get_celery_redis_global_keyprefix()
     if global_keyprefix:

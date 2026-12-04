@@ -192,11 +192,7 @@ type DocsMainProps = {
 function DocsMain({ toc = [], children }: DocsMainProps) {
   return (
     <div className="px-4 sm:px-8 lg:px-10 xl:grid xl:grid-cols-[minmax(0,1fr)_var(--docs-toc-width)] xl:gap-10 xl:ps-10 xl:pe-6">
-      <main
-        id="main"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-(--docs-content-max-width) min-w-0 outline-hidden"
-      >
+      <main id="main" className="mx-auto w-full max-w-(--docs-content-max-width) min-w-0">
         {children}
       </main>
       {toc.length >= 2 && (

@@ -56,36 +56,34 @@ export function ContextMenuAnchoredDemo() {
           </ContextMenuPositioner>
         </ContextMenuPortal>
       </ContextMenu>
-      <div className="absolute end-2.5 top-2.5">
-        <Menu>
-          <MenuTrigger
-            render={
-              <IconButton
-                aria-label="More actions for Knowledge retrieval"
-                className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
-              >
-                <span aria-hidden="true" className="i-ri-more-fill size-4" />
-              </IconButton>
-            }
-          />
-          <MenuContent align="end" className="w-44">
-            {actions.map((action) => (
-              <MenuItem key={action.label}>
-                <span
-                  aria-hidden="true"
-                  className={`${action.icon} size-4 shrink-0 text-text-tertiary`}
-                />
-                {action.label}
-              </MenuItem>
-            ))}
-            <MenuSeparator />
-            <MenuItem variant="destructive">
-              <span aria-hidden="true" className="i-ri-delete-bin-line size-4 shrink-0" />
-              Delete
+      <Menu>
+        <MenuTrigger
+          render={
+            <IconButton
+              aria-label="More actions for Knowledge retrieval"
+              className="absolute end-2.5 top-2.5 active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+            >
+              <span aria-hidden="true" className="i-ri-more-fill size-4" />
+            </IconButton>
+          }
+        />
+        <MenuContent align="end" className="w-44">
+          {actions.map((action) => (
+            <MenuItem key={action.label}>
+              <span
+                aria-hidden="true"
+                className={`${action.icon} size-4 shrink-0 text-text-tertiary`}
+              />
+              {action.label}
             </MenuItem>
-          </MenuContent>
-        </Menu>
-      </div>
+          ))}
+          <MenuSeparator />
+          <MenuItem variant="destructive">
+            <span aria-hidden="true" className="i-ri-delete-bin-line size-4 shrink-0" />
+            Delete
+          </MenuItem>
+        </MenuContent>
+      </Menu>
     </div>
   )
 }

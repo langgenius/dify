@@ -95,43 +95,43 @@ export function ContextMenuCanvasDemo() {
           </ContextMenuCheckboxItem>
         </ContextMenuContent>
       </ContextMenu>
-      <div className="absolute end-3 top-3 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg p-0.5 shadow-xs">
-        <Menu>
-          <MenuTrigger
-            render={
-              <IconButton
-                aria-label="Canvas actions"
-                className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
-              >
-                <span aria-hidden="true" className="i-ri-more-fill size-4" />
-              </IconButton>
-            }
-          />
-          <MenuContent align="end" className="w-48">
-            <MenuSubmenu>
-              <MenuSubmenuTrigger>Add block</MenuSubmenuTrigger>
-              <MenuContent className="w-48">
-                {blocks.map((block) => (
-                  <MenuItem key={block.label}>
-                    <span
-                      aria-hidden="true"
-                      className={`${block.icon} size-4 shrink-0 text-text-tertiary`}
-                    />
-                    {block.label}
-                  </MenuItem>
-                ))}
-              </MenuContent>
-            </MenuSubmenu>
-            <MenuItem>Add note</MenuItem>
-            <MenuItem disabled>Paste here</MenuItem>
-            <MenuSeparator />
-            <MenuCheckboxItem checked={showMinimap} onCheckedChange={setShowMinimap}>
-              Show minimap
-              <MenuCheckboxItemIndicator />
-            </MenuCheckboxItem>
-          </MenuContent>
-        </Menu>
-      </div>
+      <Menu>
+        <MenuTrigger
+          render={
+            <IconButton
+              aria-label="Canvas actions"
+              size="lg"
+              variant="secondary"
+              className="absolute end-3 top-3 active:bg-components-button-secondary-bg-hover data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover"
+            >
+              <span aria-hidden="true" className="i-ri-more-fill size-4" />
+            </IconButton>
+          }
+        />
+        <MenuContent align="end" className="w-48">
+          <MenuSubmenu>
+            <MenuSubmenuTrigger>Add block</MenuSubmenuTrigger>
+            <MenuContent className="w-48">
+              {blocks.map((block) => (
+                <MenuItem key={block.label}>
+                  <span
+                    aria-hidden="true"
+                    className={`${block.icon} size-4 shrink-0 text-text-tertiary`}
+                  />
+                  {block.label}
+                </MenuItem>
+              ))}
+            </MenuContent>
+          </MenuSubmenu>
+          <MenuItem>Add note</MenuItem>
+          <MenuItem disabled>Paste here</MenuItem>
+          <MenuSeparator />
+          <MenuCheckboxItem checked={showMinimap} onCheckedChange={setShowMinimap}>
+            Show minimap
+            <MenuCheckboxItemIndicator />
+          </MenuCheckboxItem>
+        </MenuContent>
+      </Menu>
     </div>
   )
 }
