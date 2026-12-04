@@ -238,23 +238,40 @@ def test_workflow_registration_uses_resolved_snapshot_and_actual_node_actor_with
 
 
 @pytest.mark.parametrize(
-    ("owner", "attribute"),
+    "field",
     [
-        ("snapshot", "tenant_id"),
-        ("agent", "tenant_id"),
-        ("snapshot", "agent_id"),
-        ("binding", "agent_id"),
-        ("binding", "tenant_id"),
-        ("binding", "app_id"),
-        ("binding", "workflow_id"),
-        ("binding", "node_id"),
+        "snapshot_tenant",
+        "agent_tenant",
+        "snapshot_agent",
+        "binding_agent",
+        "binding_tenant",
+        "binding_app",
+        "binding_workflow",
+        "binding_node",
     ],
 )
 def test_workflow_registration_rejects_mismatched_owner_tuple_before_registering(
-    boundary: _RegistrationBoundary, owner: str, attribute: str
+    boundary: _RegistrationBoundary, field: str
 ) -> None:
     context = _workflow_context(roster=False, user_from=UserFrom.ACCOUNT)
-    setattr(getattr(context, owner), attribute, _id())
+    foreign_id = _id()
+    match field:
+        case "snapshot_tenant":
+            context.snapshot.tenant_id = foreign_id
+        case "agent_tenant":
+            context.agent.tenant_id = foreign_id
+        case "snapshot_agent":
+            context.snapshot.agent_id = foreign_id
+        case "binding_agent":
+            context.binding.agent_id = foreign_id
+        case "binding_tenant":
+            context.binding.tenant_id = foreign_id
+        case "binding_app":
+            context.binding.app_id = foreign_id
+        case "binding_workflow":
+            context.binding.workflow_id = foreign_id
+        case "binding_node":
+            context.binding.node_id = foreign_id
     with pytest.raises(InvalidAgentCallError, match="parent_binding_unavailable"):
         boundary.adapter.register_workflow(context, backend_run_id=uuid4().hex, deadline_at=_DEADLINE)
     boundary.calls.register_parent.assert_not_called()
