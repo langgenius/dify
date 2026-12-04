@@ -46,6 +46,14 @@ const config: KnipConfig = {
       // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/plugins/icons.ts`.
       ignoreDependencies: ['@iconify-json/ri'],
     },
+    'packages/dify-ui-docs': {
+      // Demos are imported by the content/**/index.mdx pages that reference them, and `attributes.ts` beside a page
+      // is loaded by the API reference pipeline at build time; knip follows neither.
+      // The font stylesheet is linked by URL in the root route.
+      entry: ['content/**/demos/*.tsx', 'content/**/attributes.ts', 'public/fonts/paper-mono.css'],
+      // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/styles/icons.ts`.
+      ignoreDependencies: ['@iconify-json/ri'],
+    },
     'packages/image-resources': {
       // Paired with `vite-plus` (`vp test`) via catalog override.
       ignoreDependencies: ['vite'],

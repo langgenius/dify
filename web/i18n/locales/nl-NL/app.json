@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "Begin met een leeg canvas wanneer je weet wat je wilt bouwen.",
   "firstEmpty.builder.importDescription": "Importeer een .yml-bestand dat uit een andere Dify-app is geëxporteerd.",
   "firstEmpty.builder.templateDescription": "Kies een kant-en-klare app en pas die aan.",
-  "firstEmpty.builder.title": "Nog geen app",
+  "firstEmpty.builder.title": "Bouw je eerste app",
   "firstEmpty.chatflowDescription": "Voert een gesprek",
   "firstEmpty.importDescription": "Importeer een app-pakket of DSL-bestand om een gedeelde app of back-up te herstellen.",
   "firstEmpty.importTitle": "DSL-bestand importeren",

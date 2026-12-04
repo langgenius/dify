@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "เริ่มจากแคนวาสว่างเมื่อคุณรู้แล้วว่าจะสร้างอะไร",
   "firstEmpty.builder.importDescription": "นำเข้าไฟล์ .yml ที่ส่งออกจากแอป Dify อื่น",
   "firstEmpty.builder.templateDescription": "เลือกแอปที่เตรียมไว้แล้วและปรับแต่งได้เลย",
-  "firstEmpty.builder.title": "ยังไม่มีแอป",
+  "firstEmpty.builder.title": "สร้างแอปแรกของคุณ",
   "firstEmpty.chatflowDescription": "สนทนาโต้ตอบกัน",
   "firstEmpty.importDescription": "นำเข้าแพ็กเกจแอปหรือไฟล์ DSL เพื่อกู้คืนแอปที่แชร์หรือสำรองไว้",
   "firstEmpty.importTitle": "นำเข้าไฟล์ DSL",

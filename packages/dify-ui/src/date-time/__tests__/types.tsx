@@ -155,11 +155,11 @@ export function pickerTypeContracts(
   const clearSize = <DatePickerClear aria-label="Clear date" size="sm" />
   const clearNamed = <DatePickerClear aria-label="Clear date" ref={triggerRef} />
   const clearLabelledBy = <DatePickerClear aria-labelledby="clear-date-text" />
-  // @ts-expect-error Clear inherits IconButton's required accessible name.
+  // @ts-expect-error Clear requires an accessible name.
   const unnamedClear = <DatePickerClear />
   // @ts-expect-error Use the inherited ARIA props instead of a custom label alias.
   const legacyClearLabel = <DatePickerClear label="Clear date" />
-  // @ts-expect-error IconButton accepts one accessible-name source.
+  // @ts-expect-error Clear accepts one accessible-name source.
   const conflictingClearNames = <DatePickerClear aria-label="Clear" aria-labelledby="clear-text" />
   // @ts-expect-error Content focus on entry belongs to the picker.
   const customInitialFocus = <DatePickerContent initialFocus={false} />

@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "무엇을 만들지 알고 있다면 빈 캔버스에서 시작하세요.",
   "firstEmpty.builder.importDescription": "다른 Dify 앱에서 내보낸 .yml 파일을 가져오세요.",
   "firstEmpty.builder.templateDescription": "준비된 앱을 선택하고 수정하세요.",
-  "firstEmpty.builder.title": "아직 앱이 없습니다",
+  "firstEmpty.builder.title": "첫 번째 앱 만들기",
   "firstEmpty.chatflowDescription": "대화를 주고받습니다",
   "firstEmpty.importDescription": "앱 패키지 또는 DSL 파일을 가져와 공유하거나 백업한 앱을 복원하세요.",
   "firstEmpty.importTitle": "DSL 파일 가져오기",

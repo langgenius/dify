@@ -1,0 +1,104 @@
+---
+title: Autocomplete
+description: A text input that suggests values as the user types.
+---
+
+import { AutocompleteGroupsDemo } from './demos/groups'
+import { AutocompleteHeroDemo } from './demos/hero'
+import { AutocompleteInlineCompletionDemo } from './demos/inline-completion'
+
+<Demo preview={<AutocompleteHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Autocomplete` for free-form text with optional suggestions; the value is the typed text. Use `Combobox` to select and remember one or more values from a searchable collection, and `Select` to choose from a closed, scannable list without text entry.
+- Give the input an accessible name with `FieldLabel` inside a `Field`, or `aria-label` when the layout already labels it visually.
+- Pass `items` to the root so filtering and the list share one source. For groups, pass an array of `{ label, items }` objects and render them with `useAutocompleteFilteredItems`, `AutocompleteGroup` and `AutocompleteCollection`.
+- Use `AutocompleteClear` in the input group to clear the typed text. `AutocompleteTrigger` is optional and opens the suggestions without typing.
+- Keep `AutocompleteEmpty` when the empty state needs explanation, for example that the typed text is kept as entered. When omitting `AutocompleteEmpty`, add `data-empty:hidden` to `AutocompletePositioner` so an empty popup frame does not stay visible when nothing matches.
+- The popup follows the input group width and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
+
+## Anatomy
+
+```tsx
+import {
+  Autocomplete,
+  AutocompleteClear,
+  AutocompleteCollection,
+  AutocompleteEmpty,
+  AutocompleteGroup,
+  AutocompleteGroupLabel,
+  AutocompleteInput,
+  AutocompleteInputGroup,
+  AutocompleteItem,
+  AutocompleteItemText,
+  AutocompleteList,
+  AutocompletePopup,
+  AutocompletePortal,
+  AutocompletePositioner,
+  AutocompleteSeparator,
+  AutocompleteStatus,
+  AutocompleteTrigger,
+} from '@langgenius/dify-ui/autocomplete'
+```
+
+```tsx
+<Autocomplete>
+  <AutocompleteInputGroup>
+    <AutocompleteInput />
+    <AutocompleteClear />
+    <AutocompleteTrigger />
+  </AutocompleteInputGroup>
+  <AutocompletePortal>
+    <AutocompletePositioner>
+      <AutocompletePopup>
+        <AutocompleteStatus />
+        <AutocompleteEmpty />
+        <AutocompleteList>
+          <AutocompleteGroup>
+            <AutocompleteGroupLabel />
+            <AutocompleteCollection>
+              <AutocompleteItem>
+                <AutocompleteItemText />
+              </AutocompleteItem>
+            </AutocompleteCollection>
+            <AutocompleteSeparator />
+          </AutocompleteGroup>
+        </AutocompleteList>
+      </AutocompletePopup>
+    </AutocompletePositioner>
+  </AutocompletePortal>
+</Autocomplete>
+```
+
+## Examples
+
+### Grouped suggestions
+
+Group suggestions under an `AutocompleteGroupLabel`. The filter keeps the group shape, so a group with no matches disappears.
+
+<Demo preview={<AutocompleteGroupsDemo />}>
+  <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
+</Demo>
+
+### Inline completion
+
+With `mode="both"`, the input previews the highlighted suggestion while the list filters. Omitting `AutocompleteEmpty` and setting `data-empty:hidden` on `AutocompletePositioner` hides the popup cleanly when no saved instruction matches, while keeping any text the user enters.
+
+<Demo preview={<AutocompleteInlineCompletionDemo />}>
+  <include meta='title="inline-completion.tsx"'>./demos/inline-completion.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ArrowDown`, `ArrowUp` | Opens the suggestions and moves the highlight. With `mode="both"`, the input previews the highlighted one. |
+| `Enter`                | Fills the input with the highlighted suggestion and closes the suggestions.                                |
+| `Escape`               | Closes the suggestions and keeps the typed text. With the suggestions closed, clears the input.            |
+
+## API reference
+
+<ApiReference module="autocomplete" />

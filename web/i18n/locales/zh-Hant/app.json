@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "當你知道要建構什麼時，從空白畫布開始。",
   "firstEmpty.builder.importDescription": "匯入從其他 Dify 應用匯出的 .yml 檔案。",
   "firstEmpty.builder.templateDescription": "選擇現成應用並加以修改。",
-  "firstEmpty.builder.title": "尚無應用程式",
+  "firstEmpty.builder.title": "打造你的第一個應用程式",
   "firstEmpty.chatflowDescription": "持續往返對話",
   "firstEmpty.importDescription": "匯入應用程式套件或 DSL 檔案，以還原已分享或備份的應用程式。",
   "firstEmpty.importTitle": "匯入 DSL 檔案",

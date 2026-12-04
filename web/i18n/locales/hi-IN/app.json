@@ -93,7 +93,7 @@
   "firstEmpty.blankDescription": "जब आपको पता हो कि क्या बनाना है, तो खाली कैनवास से शुरू करें।",
   "firstEmpty.builder.importDescription": "किसी दूसरे Dify ऐप से निर्यात की गई .yml फ़ाइल लाएँ।",
   "firstEmpty.builder.templateDescription": "तैयार ऐप चुनें और उसमें बदलाव करें।",
-  "firstEmpty.builder.title": "अभी कोई ऐप नहीं है",
+  "firstEmpty.builder.title": "अपना पहला ऐप बनाएँ",
   "firstEmpty.chatflowDescription": "आगे-पीछे बातचीत करता है",
   "firstEmpty.importDescription": "साझा या बैकअप किए गए ऐप को पुनर्स्थापित करने के लिए ऐप पैकेज या DSL फ़ाइल आयात करें।",
   "firstEmpty.importTitle": "DSL फ़ाइल आयात करें",
