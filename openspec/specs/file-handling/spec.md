@@ -43,38 +43,59 @@ Every file persisted in object storage SHALL be placed under a deterministic dom
 
 - **GIVEN** a deployment operating across all Dify features
 - **WHEN** enumerating all files persisted in primary storage
-- **THEN** workspace-scoped files are organized under:
-  - `upload_files/{tenant_id}/{id}.{ext}` — user uploads, remote-fetched uploads, extracted or generated text files, offloaded large workflow variables and node inputs/outputs, KnowledgeFS staged uploads and query images, synced IM contact avatars, and imported agent package files and icons
-  - `image_files/{tenant_id}/{id}.{ext}` — images extracted from uploaded documents during indexing
-  - `tools/{tenant_id}/{id}.{ext}` — tool-generated files, multimodal model-generated images, webhook and plugin runtime uploads, agent-exported sandbox files, URL-fetched datasource files, and normalized skill archives
-  - `datasources/{tenant_id}/{id}.{ext}` — raw files fetched by online datasource integrations
-  - `privkeys/{tenant_id}/private.pem` — per-tenant private keys when local key management is active
-  - `keyword_files/{tenant_id}/{dataset_id}.txt` — file-backed dataset keyword indexes
-  - `website_files/{tenant_id}/{provider}/{provider_instance}/{job}.json` and `.receipt.json` — website crawl caches and ownership receipts
-  - `evaluation_results/{tenant_id}/{id}.xlsx` — evaluation run spreadsheet reports
-  - `telemetry/{tenant_id}/{event_id}.json` — offloaded enterprise telemetry payloads larger than 1 MB
-  - `knowledge_fs/initial_source_previews/{tenant_id}/{account_id}/{job_id}/{url_hash}.md` — temporary KnowledgeFS initial-source crawl previews
-  - `free_plan_tenant_expired_logs/{tenant_id}/{table}/{date}-{timestamp}.json` — archived expired free-plan records
-- **AND** logical or deployment-scoped files are organized under:
-  - `knowledge-fs/objects/{logical_key}` and `knowledge-fs/object-metadata/{prefix}/{hash}.json` — KnowledgeFS objects (up to 64 MiB) and metadata sidecars, with workspace isolation enforced in the logical key and adopted upload paths
-  - `file_transfers/{transfer_id}` — short-lived parked file transfers
-  - `workflow-state-{id}.json` — paused workflow execution state
-  - `triggers/{request_id}.raw` and `triggers/{request_id}.payload` — inbound plugin trigger raw requests and parsed payloads
-  - `trace_payloads/{date}/events/{event_id}.json` and `trace_payloads/{date}/exports/{id}.json` — offloaded trace events (> 256 KB) and retry payloads
-  - `ops_trace/{app_id}/{file_id}.json` — retired legacy trace payloads retained only for drain and cleanup
-  - `.dify_secret_key` — auto-generated fallback signing key when no signing key is configured
-  - `{relative_name}.jsonl.gz` — CLI conversation exports written to cloud storage
+- **THEN** workspace-scoped and deployment-scoped files follow this directory tree:
+
+```text
+<primary-storage-root>/
+├── upload_files/{tenant_id}/{id}.{ext}                     # User uploads, remote uploads, extracted/generated text, offloaded workflow variables & node I/O, KnowledgeFS staged uploads & query images, IM avatars, imported agent files & icons
+├── image_files/{tenant_id}/{id}.{ext}                      # Images extracted from uploaded documents during indexing
+├── tools/{tenant_id}/{id}.{ext}                            # Tool outputs, multimodal model-generated images, webhook/plugin uploads, agent-exported sandbox files, URL-fetched datasource files, normalized skill archives
+├── datasources/{tenant_id}/{id}.{ext}                      # Raw files fetched by online datasource integrations
+├── privkeys/{tenant_id}/private.pem                        # Per-tenant private keys (local key management)
+├── keyword_files/{tenant_id}/{dataset_id}.txt              # File-backed dataset keyword indexes
+├── website_files/{tenant_id}/{provider}/{instance}/
+│   ├── {job}.json                                          # Website crawl caches
+│   └── {job}.receipt.json                                  # Crawl ownership receipts
+├── evaluation_results/{tenant_id}/{id}.xlsx                # Evaluation run spreadsheet reports
+├── telemetry/{tenant_id}/{event_id}.json                   # Offloaded enterprise telemetry payloads (> 1 MB)
+├── knowledge_fs/
+│   └── initial_source_previews/{tenant_id}/{account_id}/{job_id}/{url_hash}.md  # Temporary KnowledgeFS source previews
+├── free_plan_tenant_expired_logs/{tenant_id}/{table}/{date}-{timestamp}.json    # Archived expired free-plan records
+├── knowledge-fs/
+│   ├── objects/{logical_key}                               # KnowledgeFS objects (max 64 MiB; tenant-scoped in logical key)
+│   └── object-metadata/{prefix}/{hash}.json                # KnowledgeFS metadata sidecars
+├── file_transfers/{transfer_id}                            # Short-lived parked file transfers
+├── triggers/
+│   ├── {request_id}.raw                                    # Inbound plugin trigger raw requests
+│   └── {request_id}.payload                                # Inbound plugin trigger parsed payloads
+├── trace_payloads/{YYYY-MM-DD}/
+│   ├── events/{event_id}.json                              # Offloaded trace events (> 256 KB)
+│   └── exports/{id}.json                                   # Trace retry export payloads
+├── ops_trace/{app_id}/{file_id}.json                       # Retired legacy trace payloads (drain/cleanup only)
+├── workflow-state-{id}.json                                # Paused workflow execution state
+├── .dify_secret_key                                        # Auto-generated fallback signing key
+└── {relative_name}.jsonl.gz                                # CLI conversation exports (cloud-storage export mode)
+```
 
 #### Scenario: Directory organization in archive storage and plugin storage
 
 - **GIVEN** a deployment using workflow run archiving and plugins
 - **WHEN** enumerating files in archive storage and plugin storage
-- **THEN** archive storage organizes files under:
-  - `workflow-runs/v2/tenant_prefix={prefix}/tenant_id={tenant_id}/year={YYYY}/month={MM}/...` for archived run bundles and manifests
-  - `{download_root}tenant_prefix={prefix}/tenant_id={tenant_id}/year={YYYY}/month={MM}/{download_id}/{execution_id}.zip` for prepared archive export downloads
-- **AND** plugin storage organizes files under:
-  - global directories for installed plugins, cached plugin packages, and cached plugin media assets
-  - `{persistence_root}/{tenant_id}/{plugin_checksum}/{key}` for tenant-isolated plugin key-value storage (default 100 MB quota)
+- **THEN** archive storage and plugin storage follow these directory trees:
+
+```text
+<archive-storage-root>/
+├── workflow-runs/v2/tenant_prefix={prefix}/tenant_id={tenant_id}/year={YYYY}/month={MM}/
+│   └── ...                                                 # Archived run bundles and manifests
+└── {download_root}/tenant_prefix={prefix}/tenant_id={tenant_id}/year={YYYY}/month={MM}/{download_id}/
+    └── {execution_id}.zip                                  # Prepared archive export downloads
+
+<plugin-storage-root>/
+├── {installed_plugins_root}/{plugin_unique_id}             # Installed plugins (global)
+├── {package_cache_root}/{plugin_unique_id}                 # Cached plugin packages (global)
+├── {media_cache_root}/{sha256}.{ext}                       # Cached plugin media assets (global)
+└── {persistence_root}/{tenant_id}/{plugin_checksum}/{key}  # Tenant-isolated plugin key-value storage (default 100 MB quota)
+```
 
 ### Requirement: Validate and persist user-uploaded files
 
@@ -180,7 +201,21 @@ Agent configuration assets (files, skills, notes, prompts, and environment varia
 
 - **GIVEN** an agent with configured files, skills, note, and prompt starting a new run
 - **WHEN** configuration assets are pulled into the sandbox
-- **THEN** they are placed under `./.dify_conf/files/<name>`, `./.dify_conf/skills/<name>.zip`, `./.dify_conf/skills/<name>/SKILL.md`, `./.dify_conf/note.md`, and `./.dify_conf/prompt.md`, with prompt-referenced files and skills pulled before first model invocation
+- **THEN** they are materialized in the working directory with prompt-referenced files and skills pulled before first model invocation:
+
+```text
+<workspace_dir>/
+└── .dify_conf/
+    ├── files/
+    │   └── <name>                  # Pulled configuration files
+    ├── skills/
+    │   ├── <name>.zip              # Downloaded skill archive
+    │   └── <name>/
+    │       ├── SKILL.md            # Extracted skill definition
+    │       └── ...                 # Bundled skill files
+    ├── note.md                     # Agent configuration note
+    └── prompt.md                   # Agent system prompt
+```
 
 ### Requirement: Validate, normalize, and serve skill archives
 
@@ -212,8 +247,24 @@ Agent sandboxes SHALL run commands with the working directory and temporary dire
 
 - **GIVEN** an agent running on a configured sandbox backend
 - **WHEN** commands execute in the sandbox
-- **THEN** `home_dir` and `workspace_dir` are `/home/dify/<binding_id>` and `/workspace/<workspace_id>` on Local, `/home/dify` and `/workspace` on E2B and Enterprise, and `/home/dify` and `/home/dify/workspace` on OpenShell
-- **AND** home snapshots never include `workspace_dir`
+- **THEN** `home_dir` and `workspace_dir` follow the backend layout below, and home snapshots never include `workspace_dir`:
+
+```text
+Local backend:
+├── /home/dify/<binding_id>/        # home_dir (captured by home snapshots)
+└── /workspace/<workspace_id>/      # workspace_dir (cwd & TMPDIR; never in home snapshots)
+    └── .dify_conf/
+
+E2B / Enterprise backend:
+├── /home/dify/                     # home_dir (captured by home snapshots)
+└── /workspace/                     # workspace_dir (cwd & TMPDIR; never in home snapshots)
+    └── .dify_conf/
+
+OpenShell backend:
+└── /home/dify/                     # home_dir (image-fresh; no snapshots)
+    └── workspace/                  # workspace_dir (cwd & TMPDIR)
+        └── .dify_conf/
+```
 
 #### Scenario: Agent exports a created file and imports a managed file
 
