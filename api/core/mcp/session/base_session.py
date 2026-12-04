@@ -178,23 +178,24 @@ class BaseSession[
     def __exit__(
         self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None
     ):
+        """Stop an entered receiver and shut down its owned executor on every exit.
+
+        Receiver failures propagate unchanged. Shutdown remains non-blocking when
+        the bounded wait expires, so a stuck receiver cannot hold up the caller.
+        """
         self._read_stream.put(None)
         self._write_stream.put(None)
 
-        # Wait for the receiver loop to finish
-        if self._receiver_future:
-            try:
-                self._receiver_future.result(timeout=5.0)  # Wait up to 5 seconds
-            except TimeoutError:
-                # If the receiver loop is still running after timeout, we'll force shutdown
-                # Cancel the future to interrupt the receiver loop
-                self._receiver_future.cancel()
-
-        # Shutdown the executor
-        if self._executor:
-            # Use non-blocking shutdown to prevent hanging
-            # The receiver thread should have already exited due to the None message in the queue
-            self._executor.shutdown(wait=False)
+        try:
+            if self._receiver_future:
+                try:
+                    self._receiver_future.result(timeout=5.0)
+                except TimeoutError:
+                    self._receiver_future.cancel()
+        finally:
+            # A failed receiver still owns a live executor until shutdown is requested.
+            if self._executor:
+                self._executor.shutdown(wait=False)
 
     def send_request[T: BaseModel](
         self,
