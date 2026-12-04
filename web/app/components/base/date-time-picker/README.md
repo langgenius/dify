@@ -1,7 +1,8 @@
 # Web date and time pickers
 
 Use the local `date-picker`, `time-picker`, or `date-time-picker` entry in Web. Each exports
-the localized Root plus the matching Dify UI Label, Trigger, Value, Clear, Content and prop types.
+the localized Root plus the matching Dify UI Label, Group, Trigger, Value, Clear, Content and prop
+types, and Icon where a call site customizes the Trigger.
 
 These roots own application language, calendar-locale mapping, direction, translated actions,
 validation messages and default placeholders. They preserve the library props and caller overrides.
@@ -29,8 +30,8 @@ Use the picker Label for clickable visible text. Do not point a native label or 
 the trigger: that can activate its button and open the popup. Existing external text can supply
 `aria-labelledby` on Trigger and Content; its owner is responsible for focus forwarding.
 Without a Label, provide an accessible name on each part; Root has no naming props. Keep help actions beside Label.
-Clear uses `aria-label` or `aria-labelledby` and may share a visual container with Trigger; do not nest
-it inside the trigger button. Values and submission behavior follow the [Dify UI picker contract].
+Place Clear after Trigger inside Group and name it with `aria-label` or `aria-labelledby`; it takes
+the trailing icon's place. Size the field on Group. Values and submission behavior follow the [Dify UI picker contract].
 
 ## Business owners
 

@@ -4,6 +4,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -21,6 +23,8 @@ import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -165,22 +169,20 @@ type TimePickerContentProps = PickerContentProps
 type TimePickerClearProps = PickerClearProps
 type TimePickerLabelProps = PickerLabelProps
 type TimePickerValueProps = PickerValueProps
-function TimePickerTrigger({ children, ...props }: TimePickerTriggerProps) {
-  return (
-    <PickerTrigger {...props}>
-      {children ?? (
-        <React.Fragment>
-          <PickerValue />
-          <span
-            aria-hidden="true"
-            className="i-ri-time-line size-4 shrink-0 text-text-tertiary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
-          />
-        </React.Fragment>
-      )}
-    </PickerTrigger>
-  )
+function TimePickerTrigger(props: TimePickerTriggerProps) {
+  return <PickerTrigger {...props} glyph="i-ri-time-line" />
 }
 const TimePickerClear = PickerClear
+type TimePickerGroupProps = PickerGroupProps
+type TimePickerIconProps = PickerIconProps
+const TimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function TimePickerIcon(props: TimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-ri-time-line" />
+}
 const TimePickerLabel = PickerLabel
 const TimePickerValue = PickerValue
 function TimePickerContent(props: TimePickerContentProps) {
@@ -280,6 +282,8 @@ export {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
+  TimePickerIcon,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
@@ -289,6 +293,8 @@ export type {
   TimePickerChangeEventReason,
   TimePickerClearProps,
   TimePickerContentProps,
+  TimePickerGroupProps,
+  TimePickerIconProps,
   TimePickerLabelProps,
   TimePickerProps,
   TimePickerTriggerProps,
