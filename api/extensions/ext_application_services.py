@@ -756,6 +756,7 @@ def build_application_services(
         apps=console_apps,
         workspaces=workspace_repository,
         end_users=app_scoped_end_user_repository,
+        webapp_access=webapp_access,
         resources=rbac.queries,
         rbac_enabled=dify_config.RBAC_ENABLED,
         external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,

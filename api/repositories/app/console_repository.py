@@ -29,7 +29,7 @@ from core.app.public_runtime import published_app_filter
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
-from models.account import Account, AccountStatus, Tenant
+from models.account import Account, AccountStatus, Tenant, TenantStatus
 from models.account_webapp import AccountWebApp
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
@@ -445,14 +445,19 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             return list(session.scalars(select(App.id).where(App.tenant_id == tenant_id)).all())
 
     def has_active_app(self, *, tenant_id: str, app_id: str) -> bool:
-        """Check that a runtime-scoped App still exists in the tenant and is active."""
-        with self._session_factory() as session:
-            return (
-                session.scalar(
-                    select(App.id).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
-                )
-                is not None
+        """Check that the runtime-scoped App and its tenant are still available."""
+        statement = (
+            select(App.id)
+            .join(Tenant, Tenant.id == App.tenant_id)
+            .where(
+                App.id == app_id,
+                App.tenant_id == tenant_id,
+                App.status == AppStatus.NORMAL,
+                Tenant.status != TenantStatus.ARCHIVE,
             )
+        )
+        with self._session_factory() as session:
+            return session.scalar(statement) is not None
 
     @override
     def find_visible_app(self, app_id: str, tenant_id: str) -> AppSummary | None:

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from enums import WorkflowKind
 from fields.app_fields import AppDetailWithSite, AppPagination
 from machinery.context import RequestContext
-from models.account import Account, AccountStatus
+from models.account import Account, AccountStatus, Tenant, TenantStatus
 from models.account_webapp import AccountWebApp
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.enums import CustomizeTokenStrategy, EndUserType
@@ -63,6 +63,21 @@ def persist_app(session: Session, **changes: object) -> App:
 @pytest.fixture
 def repository(sqlite_session_factory: sessionmaker[Session]) -> ConsoleAppRepository:
     return ConsoleAppRepository(session_factory=sqlite_session_factory)
+
+
+def test_runtime_app_requires_an_unarchived_tenant_without_requiring_the_api_surface(
+    sqlite_session: Session, repository: ConsoleAppRepository
+) -> None:
+    tenant = Tenant(name="Workspace")
+    tenant.id = WORKSPACE
+    sqlite_session.add(tenant)
+    app = persist_app(sqlite_session, enable_api=False)
+    assert repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
+
+    tenant.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+
+    assert not repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
 
 
 @pytest.mark.parametrize("case", ["visible", "missing", "disabled_api", "disabled_status", "foreign_workspace"])

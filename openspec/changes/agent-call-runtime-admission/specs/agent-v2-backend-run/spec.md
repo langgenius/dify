@@ -33,6 +33,12 @@ The platform SHALL recheck execution ownership, actor and target authorization, 
 - **THEN** the Call stays on the previously authorized version if it is still usable
 - **AND** an unavailable pin causes Not executed
 
+#### Scenario: An App's API surface is disabled with Calls queued
+
+- **GIVEN** an App-scoped API execution has an accepted Call
+- **WHEN** the App API surface is disabled before dispatch
+- **THEN** the Call is retained as Not executed and the receiver gets no request
+
 #### Scenario: A new External Call is dispatched after the connection changes
 
 - **GIVEN** a new External Call passed preflight without a pinned connection

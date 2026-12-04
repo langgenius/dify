@@ -42,6 +42,7 @@ from services.agent_calls.contracts import (
     InvalidCallStateError,
     MessageKind,
     ParentCallConfig,
+    ParentEntryPoint,
     ParentNotActiveError,
     ParentRegistration,
     ParentScope,
@@ -71,6 +72,7 @@ def _parent_config_payload(config: ParentCallConfig | None) -> dict[str, JsonVal
         or type(config.allow_temporary) is not bool
         or not isinstance(config.configured_targets, frozenset)
         or not isinstance(config.granted_upload_ids, frozenset)
+        or (config.entry_point is not None and not isinstance(config.entry_point, ParentEntryPoint))
     ):
         raise InvalidAgentCallError("invalid_parent_config")
     targets: list[JsonValue] = []
@@ -89,6 +91,7 @@ def _parent_config_payload(config: ParentCallConfig | None) -> dict[str, JsonVal
         "configured_targets": targets,
         "allow_temporary": config.allow_temporary,
         "granted_upload_ids": uploads,
+        "entry_point": config.entry_point.value if config.entry_point is not None else None,
     }
 
 
@@ -102,6 +105,7 @@ def _read_parent_config(value: object) -> ParentCallConfig | None:
         value.get("allow_temporary"),
     )
     uploads = value.get("granted_upload_ids", [])
+    entry_point = value.get("entry_point")
     if (
         not isinstance(identifier, str)
         or not isinstance(targets, list)
@@ -124,11 +128,27 @@ def _read_parent_config(value: object) -> ParentCallConfig | None:
             if not isinstance(upload, str):
                 return None
             grants.add(str(UUID(upload)))
-        config = ParentCallConfig(identifier, frozenset(configured), temporary, frozenset(grants))
+        if entry_point is not None and not isinstance(entry_point, str):
+            return None
+        config = ParentCallConfig(
+            identifier,
+            frozenset(configured),
+            temporary,
+            frozenset(grants),
+            ParentEntryPoint(entry_point) if entry_point is not None else None,
+        )
         _parent_config_payload(config)
         return config
     except (InvalidAgentCallError, ValueError, TypeError):
         return None
+
+
+def _same_parent_config(value: object, proposed: dict[str, JsonValue] | None) -> bool:
+    """Compare immutable authority semantically, preserving absent optional-field compatibility."""
+    if value is None:
+        return proposed is None
+    decoded = _read_parent_config(value)
+    return decoded is not None and _parent_config_payload(decoded) == proposed
 
 
 def _owning_call(session: Session, parent: AgentCallParentRun) -> AgentCall | None:
@@ -143,6 +163,32 @@ def _owning_call(session: Session, parent: AgentCallParentRun) -> AgentCall | No
             AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
         )
     )
+
+
+def _root_parent(session: Session, scope: ParentScope) -> AgentCallParentRun | None:
+    """Find the root through exact stored run edges; repeated Agent IDs are legitimate recursion."""
+    parent = _parent(session, scope, lock=False)
+    visited: set[str] = set()
+    while parent.id not in visited:
+        visited.add(parent.id)
+        if parent.parent_call_id is None:
+            return parent
+        owning = _owning_call(session, parent)
+        if owning is None:
+            return None
+        ancestor = session.scalar(
+            select(AgentCallParentRun).where(
+                AgentCallParentRun.id == owning.parent_run_id,
+                AgentCallParentRun.tenant_id == scope.tenant_id,
+                AgentCallParentRun.root_run_id == scope.root_run_id,
+                AgentCallParentRun.principal_kind == scope.principal_kind.value,
+                AgentCallParentRun.principal_id == scope.principal_id,
+            )
+        )
+        if ancestor is None:
+            return None
+        parent = ancestor
+    return None
 
 
 def _time(value: datetime) -> datetime:
@@ -430,7 +476,7 @@ class SqlAlchemyAgentCallRepository:
         with self._sessions.begin() as session:
             existing = session.scalar(select(AgentCallParentRun).where(*_scope_filters(scope)))
             if existing is not None:
-                if existing.deadline_at != deadline or existing.config != config:
+                if existing.deadline_at != deadline or not _same_parent_config(existing.config, config):
                     raise IdempotencyConflictError("parent_registration_changed")
                 return
             self._check_parent_link(session, registration)
@@ -457,7 +503,7 @@ class SqlAlchemyAgentCallRepository:
                     session.flush()
             except IntegrityError:
                 existing = _parent(session, scope, lock=True)
-                if existing.deadline_at != deadline or existing.config != config:
+                if existing.deadline_at != deadline or not _same_parent_config(existing.config, config):
                     raise IdempotencyConflictError("parent_registration_changed") from None
 
     def get_parent_config(self, scope: ParentScope) -> ParentCallConfig | None:
@@ -465,6 +511,7 @@ class SqlAlchemyAgentCallRepository:
         try:
             with self._sessions() as session:
                 parent = _parent(session, scope, lock=False)
+                config = _read_parent_config(parent.config)
                 if parent.parent_call_id is not None:
                     owning = _owning_call(session, parent)
                     if (
@@ -473,9 +520,11 @@ class SqlAlchemyAgentCallRepository:
                         or owning.terminal_at is not None
                         or owning.stop_requested_at is not None
                         or CallStatus(owning.status) not in _ACTIVE
+                        or config is None
+                        or config.configuration_id != owning.snapshot_id
                     ):
                         return None
-                return _read_parent_config(parent.config)
+                return config
         except (SQLAlchemyError, ValueError) as exc:
             raise CallPolicyUnavailableError("parent_config_unavailable") from exc
 
@@ -486,30 +535,18 @@ class SqlAlchemyAgentCallRepository:
         logical Workflow root need not be a backend Parent ID. Agent IDs may
         repeat; only repeated actual Parent run IDs identify a corrupt cycle.
         """
+        entry = self.get_root_principal_entry(scope)
+        return entry[0] if entry is not None else None
+
+    def get_root_principal_entry(self, scope: ParentScope) -> tuple[str, ParentEntryPoint | None] | None:
+        """Return the root App and frozen invocation entry, never a mutable EndUser.type classification."""
         try:
             with self._sessions() as session:
-                parent = _parent(session, scope, lock=False)
-                visited: set[str] = set()
-                while parent.id not in visited:
-                    visited.add(parent.id)
-                    if parent.parent_call_id is None:
-                        return parent.app_id
-                    owning = _owning_call(session, parent)
-                    if owning is None:
-                        return None
-                    ancestor = session.scalar(
-                        select(AgentCallParentRun).where(
-                            AgentCallParentRun.id == owning.parent_run_id,
-                            AgentCallParentRun.tenant_id == scope.tenant_id,
-                            AgentCallParentRun.root_run_id == scope.root_run_id,
-                            AgentCallParentRun.principal_kind == scope.principal_kind.value,
-                            AgentCallParentRun.principal_id == scope.principal_id,
-                        )
-                    )
-                    if ancestor is None:
-                        return None
-                    parent = ancestor
-                return None
+                root = _root_parent(session, scope)
+                if root is None:
+                    return None
+                config = _read_parent_config(root.config)
+                return root.app_id, config.entry_point if config is not None else None
         except (SQLAlchemyError, ValueError) as exc:
             raise CallPolicyUnavailableError("parent_lineage_unavailable") from exc
 
@@ -573,6 +610,12 @@ class SqlAlchemyAgentCallRepository:
             ):
                 raise CallNotFoundError("parent_call_unavailable")
             _require_claim(call, context)
+            if (
+                call.target_kind == TargetKind.DIFY
+                and registration.config is not None
+                and registration.config.configuration_id != call.snapshot_id
+            ):
+                raise InvalidAgentCallError("parent_snapshot_mismatch")
             if (
                 call.terminal_at is not None
                 or call.stop_requested_at is not None

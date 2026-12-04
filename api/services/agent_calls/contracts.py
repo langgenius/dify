@@ -17,6 +17,13 @@ class PrincipalKind(StrEnum):
     END_USER = "end_user"
 
 
+class ParentEntryPoint(StrEnum):
+    SERVICE_API = "service-api"
+    OPENAPI = "openapi"
+    WEB_APP = "web-app"
+    TRIGGER = "trigger"
+
+
 class TargetKind(StrEnum):
     DIFY = "dify"
     TEMPORARY = "temporary"
@@ -85,6 +92,7 @@ class ParentCallConfig:
     configured_targets: frozenset[Target]
     allow_temporary: bool
     granted_upload_ids: frozenset[str] = frozenset()
+    entry_point: ParentEntryPoint | None = None
 
 
 @dataclass(frozen=True, slots=True)

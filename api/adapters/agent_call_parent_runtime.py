@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING, TypedDict
 from uuid import UUID
 
 from adapters.agent_call_parent import parent_call_config_from_soul
-from core.app.entities.app_invoke_entities import DifyRunContext, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from models.agent_config_entities import AgentSoulConfig
 from services.agent_calls.contracts import (
     InvalidAgentCallError,
+    ParentEntryPoint,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -21,6 +22,13 @@ from services.agent_calls.service import AgentCallService
 if TYPE_CHECKING:
     from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
     from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeBuildContext
+
+_END_USER_ENTRIES = {
+    InvokeFrom.SERVICE_API: ParentEntryPoint.SERVICE_API,
+    InvokeFrom.OPENAPI: ParentEntryPoint.OPENAPI,
+    InvokeFrom.WEB_APP: ParentEntryPoint.WEB_APP,
+    InvokeFrom.TRIGGER: ParentEntryPoint.TRIGGER,
+}
 
 
 class AgentCallParentRuntime:
@@ -57,6 +65,7 @@ class AgentCallParentRuntime:
             configuration_id=context.agent_config_snapshot_id,
             soul=context.agent_soul,
             granted_upload_ids=granted_upload_ids,
+            entry_point=_END_USER_ENTRIES.get(context.dify_context.invoke_from),
         )
         self._calls.register_parent(ParentRegistration(scope, deadline_at, config=config))
         return scope
@@ -98,6 +107,7 @@ class AgentCallParentRuntime:
             configuration_id=snapshot.id,
             soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
             granted_upload_ids=granted_upload_ids,
+            entry_point=_END_USER_ENTRIES.get(runtime.invoke_from),
         )
         self._calls.register_parent(ParentRegistration(scope, deadline_at, config=config))
         return scope

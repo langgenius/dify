@@ -20,6 +20,7 @@ from services.agent_calls.contracts import (
     CallPolicyUnavailableError,
     CallStatus,
     IdempotencyConflictError,
+    InvalidAgentCallError,
     ParentCallConfig,
     ParentRegistration,
     ParentScope,
@@ -70,7 +71,9 @@ class _Store:
     sessions: sessionmaker[Session]
     repository: SqlAlchemyAgentCallRepository
 
-    def child(self, parent: ParentScope, *, target: Target, app_id: str) -> ParentScope:
+    def child(
+        self, parent: ParentScope, *, target: Target, app_id: str, configuration_id: str | None = None
+    ) -> ParentScope:
         """Drive real Call lifecycle rows; target policy is deliberately separate from lineage tests."""
         decision = PolicyDecision(True, _id())
         call = self.repository.admit(parent, AdmissionRequest(_id(), target, None), decision, _NOW)
@@ -83,7 +86,8 @@ class _Store:
         scope = replace(
             parent, parent_run_id=run_id, parent_agent_id=target.id, parent_call_id=call.call_id, app_id=app_id
         )
-        self.repository.register_parent(ParentRegistration(scope, _DEADLINE, _config()))
+        config = replace(_config(), configuration_id=configuration_id or permit.snapshot_id)
+        self.repository.register_parent(ParentRegistration(scope, _DEADLINE, config))
         return scope
 
 
@@ -227,6 +231,40 @@ def test_broken_actual_run_edge_cannot_borrow_an_ancestor_principal_app(store: _
         session.get_one(AgentCall, child.parent_call_id).execution_ref = _id()
     assert store.repository.get_root_principal_app_id(child) is None
     assert store.repository.get_parent_config(child) is None
+
+
+def test_native_parent_registration_must_use_the_snapshot_in_its_dispatch_permit(store: _Store) -> None:
+    root = _scope(ParentSurface.AGENT_APP)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    target, child_app = Target(TargetKind.DIFY, _id()), _id()
+    with pytest.raises(InvalidAgentCallError, match="parent_snapshot_mismatch"):
+        store.child(root, target=target, app_id=child_app, configuration_id=_id())
+    with store.sessions() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(AgentCallParentRun)) == 1
+        call = session.scalar(sa.select(AgentCall).where(AgentCall.parent_run_id == root.parent_run_id))
+        assert call is not None
+        assert call.execution_ref is not None
+        legacy = replace(
+            root, parent_run_id=call.execution_ref, parent_agent_id=target.id, parent_call_id=call.id, app_id=child_app
+        )
+    # A prior unbound lifecycle registration remains compatible, but receives no
+    # delegation authority and cannot silently bind a different configuration.
+    store.repository.register_parent(ParentRegistration(legacy, _DEADLINE))
+    assert store.repository.get_parent_config(legacy) is None
+    assert store.repository.get_root_principal_app_id(legacy) == root.app_id
+
+
+def test_retained_native_config_mismatching_owning_snapshot_fails_closed(store: _Store) -> None:
+    root = _scope(ParentSurface.WORKFLOW)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    child = store.child(root, target=Target(TargetKind.DIFY, _id()), app_id=_id())
+    assert store.repository.get_parent_config(child) is not None
+    with store.sessions.begin() as session:
+        parent = session.get_one(AgentCallParentRun, child.parent_run_id)
+        assert parent.config is not None
+        parent.config = {**parent.config, "configuration_id": _id()}
+    assert store.repository.get_parent_config(child) is None
+    assert store.repository.get_root_principal_app_id(child) == root.app_id
 
 
 @pytest.mark.parametrize("closure", ["terminal", "stop", "unknown"])
