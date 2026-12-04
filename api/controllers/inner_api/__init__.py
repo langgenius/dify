@@ -94,8 +94,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 api.add_namespace(inner_api_ns)
 
 __all__ = [
-    "_agent_config",
     "_agent_calls",
+    "_agent_config",
     "_agent_files",
     "_agent_knowledge",
     "_agent_llm",
