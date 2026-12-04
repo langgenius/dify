@@ -615,15 +615,16 @@ class DatasetDocumentApplicationService:
 
         Preconditions: the admitted caller can access ``dataset_id`` and the
         dataset has an indexing technique in either its defaults or ``settings``.
-        Postconditions: an omitted document form inherits the dataset form and an
-        omitted language falls back to English; indexing and model prerequisites
-        are checked before the source upload.
+        Postconditions: an omitted document form or indexing technique inherits
+        the dataset's value and an omitted language falls back to English; indexing
+        and model prerequisites are checked before the source upload.
         """
         ref = self._dataset(context, dataset_id)
         defaults = self._creation_defaults(ref)
         resolved = {
             "doc_form": defaults.doc_form or "text_model",
             "doc_language": "English",
+            "indexing_technique": defaults.indexing_technique,
             **settings,
         }
         if not defaults.indexing_technique and not resolved.get("indexing_technique"):
