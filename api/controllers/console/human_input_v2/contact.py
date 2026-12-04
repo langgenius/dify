@@ -8,6 +8,7 @@ from uuid import UUID
 
 from flask import abort, request
 from flask_restx import Resource
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from controllers.common.human_input_v2.im_sync import (
@@ -70,6 +71,7 @@ from controllers.common.schema import (
 )
 from controllers.common.session import with_session
 from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import IMBindingReadOnlyError, WorkspaceIMOverrideNotAllowedError
 from controllers.console.wraps import (
     account_initialization_required,
@@ -94,10 +96,12 @@ from core.human_input_v2.shared import (
     TenantId,
     WorkspaceScope,
 )
+from fields.base import ResponseModel
 from libs.datetime_utils import naive_utc_now
 from libs.helper import build_avatar_url, dump_response
 from libs.login import login_required
 from libs.uuid_utils import uuidv7
+from machinery.context import RequestContext
 from models.account import Account
 from repositories.human_input_v2.contact import (
     Contact,
@@ -119,7 +123,11 @@ from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlc
 from services.enterprise.human_input_contact_composition import build_enterprise_contact_management_service
 from services.feature_service import FeatureService
 from services.human_input_v2.composition import build_human_input_node_data_migration_service
-from services.human_input_v2.contact_service import ContactManagementService, ContactWithIMBindings
+from services.human_input_v2.contact_service import (
+    ContactManagementService,
+    ContactWithIMBindings,
+    count_workspace_member_contacts,
+)
 from services.human_input_v2.im_contact_sync.composition import build_im_contact_sync_application
 from services.human_input_v2.im_contact_sync.errors import IMWriteUnavailableError
 from services.human_input_v2.im_contact_sync.service import (
@@ -131,6 +139,11 @@ from services.human_input_v2.im_contact_sync.service import (
 from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
 
 from ._decorators import require_channel_manage, require_contact_manage, require_contact_options, require_contact_view
+
+
+class WorkspaceMemberContactCountResponse(ResponseModel):
+    total: int = Field(ge=0)
+
 
 register_enum_models(
     console_ns,
@@ -164,6 +177,7 @@ register_response_schema_models(
     ExternalContactUpdateResponse,
     AddPlatformContactsResponse,
     ListContactsResponse,
+    WorkspaceMemberContactCountResponse,
     ListContactOptionsResponse,
     BatchGetContactOptionsResponse,
     RemoveContactsResponse,
@@ -384,6 +398,20 @@ class WorkspaceContactApi(Resource):
                 ],
             },
         )
+
+
+@console_ns.route("/workspaces/current/human-input/v2/member-contacts/count")
+class WorkspaceMemberContactCountApi(Resource):
+    @console_ns.doc(description="Count the current workspace's available member Contacts for a signed-in member.")
+    @console_ns.response(200, "Success", console_ns.models[WorkspaceMemberContactCountResponse.__name__])
+    @console_account_admission()
+    @with_session(write=False)
+    def get(self, session: Session, context: RequestContext):
+        """Return the current workspace's member Contact count to an admitted Console account."""
+        total = count_workspace_member_contacts(
+            SQLAlchemyContactRepository(session), TenantId(context.active_workspace_id)
+        )
+        return WorkspaceMemberContactCountResponse(total=total).model_dump(mode="json")
 
 
 @console_ns.route("/workspaces/current/human-input/v2/contact-options")

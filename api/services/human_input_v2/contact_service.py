@@ -35,6 +35,11 @@ from repositories.human_input_v2.im_identity_repository import IMIdentity, IMIde
 from services.account_errors import AccountNotFoundError
 
 
+def count_workspace_member_contacts(contact_repository: ContactRepository, tenant_id: TenantId) -> int:
+    """Count available member Contacts in the caller's workspace without loading their bindings."""
+    return contact_repository.count_contact(tenant_id, ContactQuery(contact_type=ContactType.WORKSPACE))
+
+
 class AccountContactIdentityMissingError(Exception):
     """An existing Account has no persisted Contact identity."""
 

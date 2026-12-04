@@ -25,6 +25,7 @@ const appNetworkAccessGroupPath = 'apps.byAppId.networkAccessGroup'
 const humanInputContactPaths = [
   'workspaces.current.humanInput.v2.contacts',
   'workspaces.current.humanInput.v2.contactOptions',
+  'workspaces.current.humanInput.v2.memberContacts.count',
   'workspaces.current.humanInput.v2.imIdentities',
   'workspaces.current.humanInput.v2.organizationCandidates',
 ]

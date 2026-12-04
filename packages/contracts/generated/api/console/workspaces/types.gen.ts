@@ -447,6 +447,10 @@ export type ListLatestImSyncRunResultsResponse = {
   total: number
 }
 
+export type WorkspaceMemberContactCountResponse = {
+  total: number
+}
+
 export type NodeDataMigrationPayload = {
   nodes: Array<NodeDataMigrationInput>
 }
@@ -5984,6 +5988,27 @@ export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses = {
 
 export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses[keyof GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses]
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/human-input/v2/member-contacts/count'
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountError =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors]
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses = {
+  200: WorkspaceMemberContactCountResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses]
 
 export type PostWorkspacesCurrentHumanInputV2NodeDataMigrationData = {
   body: NodeDataMigrationPayload

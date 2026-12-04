@@ -4,6 +4,7 @@ import type {
   CurrentWorkspaceSummaryResponse,
   ListContactOptionsResponse,
   ListContactsResponse,
+  WorkspaceMemberContactCountResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactElement } from 'react'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
@@ -20,6 +21,7 @@ export const contactApi = {
   features: vi.fn<() => Promise<GetFeaturesResponse>>(),
   summary: vi.fn<() => Promise<CurrentWorkspaceSummaryResponse>>(),
   contacts: vi.fn<() => Promise<ListContactsResponse>>(),
+  memberContactCount: vi.fn<() => Promise<WorkspaceMemberContactCountResponse>>(),
   options:
     vi.fn<
       (input: {
@@ -41,6 +43,7 @@ export const testConsoleQuery = createTanstackQueryUtils({
       humanInput: {
         v2: {
           contacts: { get: contactApi.contacts },
+          memberContacts: { count: { get: contactApi.memberContactCount } },
           contactOptions: { get: contactApi.options, batch: { get: contactApi.batch } },
         },
       },
@@ -66,6 +69,7 @@ export function resetContactApi() {
     .mockReset()
     .mockResolvedValue(createFeaturesFixture({ im_centrally_managed: true }))
   contactApi.contacts.mockReset().mockResolvedValue({ data: [], total: 7, page: 1, limit: 1 })
+  contactApi.memberContactCount.mockReset().mockResolvedValue({ total: 7 })
   contactApi.options
     .mockReset()
     .mockResolvedValue({ data: [contact, organizationContact], total: 2, page: 1, limit: 20 })

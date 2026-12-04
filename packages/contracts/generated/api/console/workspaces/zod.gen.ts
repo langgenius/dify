@@ -301,6 +301,13 @@ export const zSetContactImOverrideRequest = z.object({
 })
 
 /**
+ * WorkspaceMemberContactCountResponse
+ */
+export const zWorkspaceMemberContactCountResponse = z.object({
+  total: z.int().gte(0),
+})
+
+/**
  * MemberInvitePayload
  */
 export const zMemberInvitePayload = z.object({
@@ -7245,6 +7252,12 @@ export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsQuery = z.o
  */
 export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   zListLatestImSyncRunResultsResponse
+
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  zWorkspaceMemberContactCountResponse
 
 export const zPostWorkspacesCurrentHumanInputV2NodeDataMigrationBody = zNodeDataMigrationPayload
 

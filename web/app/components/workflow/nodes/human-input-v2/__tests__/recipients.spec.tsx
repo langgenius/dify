@@ -399,43 +399,35 @@ describe('recipient selection through generated queries', () => {
     expect(observe).not.toHaveBeenCalled()
   })
 
-  it.each([
-    { rbacEnabled: true, role: 'editor', permissionKeys: ['contact.view'] },
-    { rbacEnabled: false, role: 'admin', permissionKeys: [] },
-  ] as const)(
-    'shows the workspace recipient count with RBAC enabled=$rbacEnabled',
-    async (access) => {
-      renderContactOwner(<Harness initial={[{ type: 'all_workspace_contacts' }]} />, access)
+  it.each([true, false])(
+    'shows the workspace recipient count to a read-only viewer with RBAC enabled=%s',
+    async (rbacEnabled) => {
+      renderContactOwner(<Harness initial={[{ type: 'all_workspace_contacts' }]} readonly />, {
+        rbacEnabled,
+      })
       expect(await screen.findByText('7')).toBeVisible()
+      expect(contactApi.memberContactCount).toHaveBeenCalledOnce()
+      expect(contactApi.contacts).not.toHaveBeenCalled()
+      expect(contactApi.options).not.toHaveBeenCalled()
     },
   )
 
-  it('shows the workspace recipient count in the picker to a directory manager', async () => {
+  it('lets an editor select all workspace contacts when the count is unavailable', async () => {
+    contactApi.memberContactCount.mockRejectedValue(new Error('Count unavailable'))
     const user = userEvent.setup()
-    renderContactOwner(<Harness />, { permissionKeys: ['contact.manage'] })
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />, {
+      role: 'editor',
+      permissionKeys: ['app.acl.edit'],
+    })
     await openPicker(user)
     const workspace = await screen.findByRole('gridcell', { name: 'QA workspace' })
-    expect(await within(workspace).findByText('7')).toBeVisible()
+    await user.click(workspace)
+    expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
+    expect(screen.queryByText('7')).not.toBeInTheDocument()
+    expect(contactApi.memberContactCount).toHaveBeenCalledOnce()
+    expect(contactApi.contacts).not.toHaveBeenCalled()
   })
-
-  it.each([
-    { rbacEnabled: true, role: 'admin', permissionKeys: [] },
-    { rbacEnabled: false, role: 'editor', permissionKeys: ['contact.manage'] },
-  ] as const)(
-    'selects all workspace contacts without directory access with RBAC enabled=$rbacEnabled',
-    async (access) => {
-      const user = userEvent.setup()
-      const observe = vi.fn()
-      renderContactOwner(<Harness observe={observe} />, access)
-      await openPicker(user)
-      const workspace = await screen.findByRole('gridcell', { name: 'QA workspace' })
-      expect(within(workspace).queryByText('7')).not.toBeInTheDocument()
-      await user.click(workspace)
-      expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
-      expect(screen.queryByText('7')).not.toBeInTheDocument()
-      expect(contactApi.contacts).not.toHaveBeenCalled()
-    },
-  )
 
   it('preserves readonly recipients without editable actions', async () => {
     renderContactOwner(<Harness initial={[{ type: 'contact', contact_id: contact.id }]} readonly />)
