@@ -11,10 +11,15 @@ import {
 
 export function NumberFieldSizesDemo() {
   return (
-    <div className="grid w-80 gap-3">
+    <div className="grid w-full max-w-80 gap-3">
       <Field name="timeout">
-        <FieldLabel>Request timeout</FieldLabel>
-        <NumberField defaultValue={30} min={1} max={600}>
+        <div className="flex items-baseline justify-between gap-2">
+          <FieldLabel>Request timeout</FieldLabel>
+          <span aria-hidden="true" className="system-xs-regular text-text-tertiary">
+            medium
+          </span>
+        </div>
+        <NumberField defaultValue={30} min={1} max={600} smallStep={1}>
           <NumberFieldGroup>
             <NumberFieldInput />
             <NumberFieldUnit>seconds</NumberFieldUnit>
@@ -27,8 +32,13 @@ export function NumberFieldSizesDemo() {
         <FieldDescription>From 1 to 600 seconds.</FieldDescription>
       </Field>
       <Field name="maxTokens">
-        <FieldLabel>Max tokens</FieldLabel>
-        <NumberField defaultValue={512} min={1} max={4096} step={32}>
+        <div className="flex items-baseline justify-between gap-2">
+          <FieldLabel>Max tokens</FieldLabel>
+          <span aria-hidden="true" className="system-xs-regular text-text-tertiary">
+            large
+          </span>
+        </div>
+        <NumberField defaultValue={512} min={1} max={4096} step={32} smallStep={32}>
           <NumberFieldGroup size="large">
             <NumberFieldInput size="large" />
             <NumberFieldUnit size="large">tokens</NumberFieldUnit>

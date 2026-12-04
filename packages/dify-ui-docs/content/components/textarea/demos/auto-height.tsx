@@ -8,7 +8,7 @@ export function TextareaAutoHeightDemo() {
   )
 
   return (
-    <Field name="systemPrompt" className="w-80">
+    <Field name="systemPrompt" className="w-full max-w-80">
       <FieldLabel>System prompt</FieldLabel>
       <Textarea
         value={prompt}

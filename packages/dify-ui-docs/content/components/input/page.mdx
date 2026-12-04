@@ -41,7 +41,7 @@ import { Input } from '@langgenius/dify-ui/input'
 
 ### States
 
-Set `invalid` on the `Field` when application code owns the validity, and pair it with `<FieldError match>`. `disabled` on the `Field` disables the label and the input together. A read-only input keeps its focus ring so keyboard users can reach and copy the value.
+Set `invalid` on the `Field` when application code owns the validity, and render `<FieldError match>` while it is invalid; editing the URL to include `https://` clears the error. `disabled` on the `Field` disables the label and the input together. A read-only input keeps its focus ring so keyboard users can reach and copy the value.
 
 <Demo preview={<InputStatesDemo />}>
   <include meta='title="states.tsx"'>./demos/states.tsx</include>

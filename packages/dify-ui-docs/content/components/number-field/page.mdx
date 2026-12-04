@@ -71,7 +71,7 @@ import {
 
 ### States
 
-Set `invalid` on the `Field` when application code owns the validity, and pair it with `<FieldError match>`. `readOnly` and `disabled` go on `NumberField`; both stop the steppers, and a read-only value stays focusable.
+Set `invalid` on the `Field` when application code owns the validity, and render `<FieldError match>` while it is invalid; bringing the value back into range clears the error. Set `disabled` on `Field` to disable the label, input and steppers together, and `readOnly` on `NumberField` so the value stays focusable while the steppers stop.
 
 <Demo preview={<NumberFieldStatesDemo />}>
   <include meta='title="states.tsx"'>./demos/states.tsx</include>

@@ -10,7 +10,7 @@ import {
 
 export function NumberFieldHeroDemo() {
   return (
-    <Field name="topK" className="w-80">
+    <Field name="topK" className="w-full max-w-80">
       <FieldLabel>Top K</FieldLabel>
       <NumberField defaultValue={3} min={1} max={10} smallStep={1}>
         <NumberFieldGroup>

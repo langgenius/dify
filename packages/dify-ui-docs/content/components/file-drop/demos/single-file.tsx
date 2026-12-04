@@ -33,12 +33,14 @@ export function FileDropSingleFileDemo() {
             <span className="min-w-0 flex-1 truncate system-sm-medium text-text-secondary">
               {file.name}
             </span>
-            <FileDropTrigger render={<Button size="small" />}>Replace file</FileDropTrigger>
+            <FileDropTrigger render={<Button size="small" className="shrink-0" />}>
+              Replace file
+            </FileDropTrigger>
           </React.Fragment>
         ) : (
           <p className="flex-1 system-sm-regular text-text-tertiary">
             Drag a CSV of question and answer pairs here, or{' '}
-            <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent hover:underline">
+            <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent hover:underline active:opacity-80">
               browse
             </FileDropTrigger>
           </p>

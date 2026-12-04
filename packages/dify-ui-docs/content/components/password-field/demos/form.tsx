@@ -1,4 +1,3 @@
-import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -14,42 +13,41 @@ type PasswordValues = {
   newPassword: string
 }
 
-async function changePassword(values: PasswordValues) {
-  await new Promise((resolve) => setTimeout(resolve, 800))
-  if (values.currentPassword === 'incorrect') return { code: 'wrong_password' as const }
-  return { code: 'ok' as const }
-}
-
 export function PasswordFieldFormDemo() {
   const [errors, setErrors] = React.useState<Record<string, string>>({})
-  const [status, setStatus] = React.useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  const [status, setStatus] = React.useState<'idle' | 'saving' | 'saved'>('idle')
+  const timerRef = React.useRef<number | null>(null)
 
-  async function submit(values: PasswordValues) {
+  React.useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    }
+  }, [])
+
+  function submit(values: PasswordValues) {
     if (status === 'saving') return
     setStatus('saving')
-    try {
-      const result = await changePassword(values)
-      if (result.code === 'wrong_password') {
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      if (values.currentPassword === 'incorrect') {
         setErrors({ currentPassword: 'The current password is incorrect.' })
         setStatus('idle')
         return
       }
       setErrors({})
       setStatus('saved')
-    } catch {
-      setStatus('failed')
-    }
+    }, 800)
   }
 
   return (
     <Form<PasswordValues>
       aria-label="Change password"
-      className="flex w-80 flex-col gap-4"
+      className="flex w-full max-w-80 flex-col gap-4"
       errors={errors}
       onChange={() => {
         if (status === 'saved') setStatus('idle')
       }}
-      onFormSubmit={(values) => void submit(values)}
+      onFormSubmit={submit}
     >
       <input
         type="text"
@@ -66,7 +64,7 @@ export function PasswordFieldFormDemo() {
         <FieldLabel>Current password</FieldLabel>
         <PasswordField>
           <PasswordFieldInput autoComplete="current-password" />
-          <PasswordFieldToggle aria-label="Show password" />
+          <PasswordFieldToggle aria-label="Show current password" />
         </PasswordField>
         <FieldError />
       </Field>
@@ -74,24 +72,19 @@ export function PasswordFieldFormDemo() {
         <FieldLabel>New password</FieldLabel>
         <PasswordField>
           <PasswordFieldInput autoComplete="new-password" required minLength={8} />
-          <PasswordFieldToggle aria-label="Show password" />
+          <PasswordFieldToggle aria-label="Show new password" />
         </PasswordField>
         <FieldDescription>At least 8 characters.</FieldDescription>
         <FieldError match="valueMissing">Enter a new password.</FieldError>
         <FieldError match="tooShort">Use at least 8 characters.</FieldError>
       </Field>
-      {status === 'failed' && (
-        <Alert type="error">
-          <AlertDescription>Could not change the password. Try again.</AlertDescription>
-        </Alert>
-      )}
-      <div className="flex items-center gap-3">
-        <Button type="submit" variant="primary" loading={status === 'saving'}>
-          Change password
-        </Button>
-        <span role="status" className="system-xs-regular text-text-success">
+      <div className="flex items-center justify-between gap-3">
+        <span role="status" className="min-w-0 truncate system-xs-regular text-text-success">
           {status === 'saved' ? 'Password changed' : ''}
         </span>
+        <Button type="submit" variant="primary" loading={status === 'saving'} className="shrink-0">
+          Change password
+        </Button>
       </div>
     </Form>
   )

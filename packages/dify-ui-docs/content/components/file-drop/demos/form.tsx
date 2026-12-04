@@ -2,33 +2,31 @@ import { Button } from '@langgenius/dify-ui/button'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import * as React from 'react'
 
-async function installPlugin(file: File) {
-  await new Promise((resolve) => setTimeout(resolve, 1000))
-  if (file.size === 0) return { code: 'invalid_package' as const }
-  return { code: 'ok' as const }
-}
-
 export function FileDropFormDemo() {
   const [file, setFile] = React.useState<File | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [status, setStatus] = React.useState<'idle' | 'installing' | 'installed'>('idle')
   const errorId = React.useId()
+  const timerRef = React.useRef<number | null>(null)
 
-  async function install(selected: File) {
+  React.useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    }
+  }, [])
+
+  function install(selected: File) {
     setStatus('installing')
     setError(null)
-    try {
-      const result = await installPlugin(selected)
-      if (result.code === 'invalid_package') {
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      if (selected.size === 0) {
         setError(`${selected.name} is empty or damaged.`)
         setStatus('idle')
         return
       }
       setStatus('installed')
-    } catch {
-      setError('Could not install the plugin. Try again.')
-      setStatus('idle')
-    }
+    }, 1000)
   }
 
   return (
@@ -42,7 +40,7 @@ export function FileDropFormDemo() {
           setError('Choose a .difypkg file to install.')
           return
         }
-        void install(file)
+        install(file)
       }}
     >
       <FileDrop
@@ -55,9 +53,9 @@ export function FileDropFormDemo() {
         }}
         onFilesReject={() => setError('Plugins are installed from a single .difypkg file.')}
         render={<section aria-label="Plugin package upload" />}
-        className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center transition-colors data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
+        className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center transition-colors data-disabled:cursor-not-allowed data-disabled:border-divider-regular data-disabled:bg-background-section data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
       >
-        <p className="system-sm-regular text-text-secondary">
+        <p className="w-full truncate system-sm-regular text-text-secondary">
           {file ? file.name : 'Drop a .difypkg plugin package here'}
         </p>
         <FileDropTrigger
@@ -72,11 +70,16 @@ export function FileDropFormDemo() {
           {error}
         </p>
       )}
-      <div className="flex items-center justify-end gap-3">
-        <span role="status" className="system-xs-regular text-text-success">
-          {status === 'installed' && file ? `${file.name} installed` : ''}
+      <div className="flex items-center justify-between gap-3">
+        <span role="status" className="min-w-0 truncate system-xs-regular text-text-success">
+          {status === 'installed' && file ? `Installed ${file.name}` : ''}
         </span>
-        <Button type="submit" variant="primary" loading={status === 'installing'}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={status === 'installing'}
+          className="shrink-0"
+        >
           Install plugin
         </Button>
       </div>

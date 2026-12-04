@@ -3,6 +3,11 @@ import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
 
+type SelectedFile = {
+  id: number
+  file: File
+}
+
 const maxFiles = 5
 const maxFileSize = 15 * 1024 * 1024
 
@@ -19,8 +24,9 @@ const rejectionLabels: Record<FileDropRejection['reason'], string> = {
 }
 
 export function FileDropHeroDemo() {
-  const [files, setFiles] = React.useState<File[]>([])
+  const [files, setFiles] = React.useState<SelectedFile[]>([])
   const [skipped, setSkipped] = React.useState<{ event: Event; messages: string[] }>()
+  const nextIdRef = React.useRef(0)
 
   const reportSkipped = (event: Event, messages: string[]) =>
     setSkipped((current) =>
@@ -36,10 +42,10 @@ export function FileDropHeroDemo() {
         multiple
         maxFiles={maxFiles - files.length}
         onFilesSelect={(accepted, { event }) => {
-          setFiles((current) => [
-            ...current,
-            ...accepted.filter((file) => file.size <= maxFileSize),
-          ])
+          const valid = accepted
+            .filter((file) => file.size <= maxFileSize)
+            .map((file) => ({ id: ++nextIdRef.current, file }))
+          setFiles((current) => [...current, ...valid])
           reportSkipped(
             event,
             accepted
@@ -59,7 +65,7 @@ export function FileDropHeroDemo() {
         <span aria-hidden="true" className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
         <p className="system-sm-regular text-text-secondary">
           Drag documents here, or{' '}
-          <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent hover:underline">
+          <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent hover:underline active:opacity-80">
             browse
           </FileDropTrigger>
         </p>
@@ -74,9 +80,9 @@ export function FileDropHeroDemo() {
       )}
       {files.length > 0 && (
         <ul aria-label="Selected documents" className="flex flex-col gap-1">
-          {files.map((file, index) => (
+          {files.map(({ id, file }) => (
             <li
-              key={`${file.name}-${file.lastModified}-${index}`}
+              key={id}
               className="flex items-center gap-2 rounded-lg border border-components-panel-border bg-components-panel-bg py-1 ps-3 pe-1"
             >
               <span
@@ -86,13 +92,17 @@ export function FileDropHeroDemo() {
               <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">
                 {file.name}
               </span>
-              <span className="shrink-0 system-xs-regular text-text-tertiary">
+              <span className="shrink-0 system-xs-regular text-text-tertiary tabular-nums">
                 {sizeFormat.format(file.size)}
               </span>
               <IconButton
                 aria-label={`Remove ${file.name}`}
                 size="md"
-                onClick={() => setFiles((current) => current.filter((item) => item !== file))}
+                className="active:bg-state-base-active"
+                onClick={() => {
+                  setFiles((current) => current.filter((item) => item.id !== id))
+                  setSkipped(undefined)
+                }}
               >
                 <span aria-hidden="true" className="i-ri-close-line size-4" />
               </IconButton>

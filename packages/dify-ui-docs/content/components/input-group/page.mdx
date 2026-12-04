@@ -4,6 +4,7 @@ description: A text input that shares one surface with a prefix, suffix or actio
 ---
 
 import { InputGroupActionsDemo } from './demos/actions'
+import { InputGroupDisabledDemo } from './demos/disabled'
 import { InputGroupHeroDemo } from './demos/hero'
 import { InputGroupIconDemo } from './demos/icon'
 import { InputGroupSuffixDemo } from './demos/suffix'
@@ -50,7 +51,7 @@ The search icon is decorative and renders visually first through the default `in
 
 ### Suffix
 
-`align="inline-end"` places the unit after the value. Clicking the unit focuses the input.
+`align="inline-end"` places a fixed suffix after the value. Clicking the suffix focuses the input. For numeric values with units and steppers, use [`NumberField`](/components/number-field) instead.
 
 <Demo preview={<InputGroupSuffixDemo />}>
   <include meta='title="suffix.tsx"'>./demos/suffix.tsx</include>
@@ -62,6 +63,14 @@ Interactive addons are real controls: a text `Button` copies a read-only value, 
 
 <Demo preview={<InputGroupActionsDemo />}>
   <include meta='title="actions.tsx"'>./demos/actions.tsx</include>
+</Demo>
+
+### Disabled
+
+Setting `disabled` on `Field` disables `InputGroupInput`, and the group dims the surface and its non-interactive addons together.
+
+<Demo preview={<InputGroupDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
 </Demo>
 
 ### Validation

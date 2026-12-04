@@ -51,7 +51,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 
 ### States
 
-Set `invalid` on the `Field` when application code owns the validity, and pair it with `<FieldError match>`. A read-only textarea stays focusable so its value can be selected and copied; a disabled one leaves the tab order and is not submitted.
+Set `invalid` on the `Field` when application code owns the validity, and render `<FieldError match>` while it is invalid; typing at least 20 characters clears the error. A read-only textarea stays focusable so its value can be selected and copied; a disabled one leaves the tab order and is not submitted.
 
 <Demo preview={<TextareaStatesDemo />}>
   <include meta='title="states.tsx"'>./demos/states.tsx</include>

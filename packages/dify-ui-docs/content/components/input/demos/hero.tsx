@@ -3,7 +3,7 @@ import { Input } from '@langgenius/dify-ui/input'
 
 export function InputHeroDemo() {
   return (
-    <Field name="appName" className="w-80">
+    <Field name="appName" className="w-full max-w-80">
       <FieldLabel>App name</FieldLabel>
       <Input defaultValue="Customer support bot" autoComplete="off" />
       <FieldDescription>Shown in the app list and on the published WebApp.</FieldDescription>

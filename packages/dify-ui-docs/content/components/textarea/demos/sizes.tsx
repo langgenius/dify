@@ -3,7 +3,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 
 export function TextareaSizesDemo() {
   return (
-    <div className="grid w-80 gap-3">
+    <div className="grid w-full max-w-80 gap-3">
       <Field name="noteSmall">
         <FieldLabel>Small</FieldLabel>
         <Textarea size="small" placeholder="Add a note for reviewers…" />

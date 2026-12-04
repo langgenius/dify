@@ -10,7 +10,7 @@ import {
 
 export function NumberFieldStepsDemo() {
   return (
-    <Field name="temperature" className="w-80">
+    <Field name="temperature" className="w-full max-w-80">
       <FieldLabel>Temperature</FieldLabel>
       <NumberField
         defaultValue={0.7}
@@ -19,6 +19,7 @@ export function NumberFieldStepsDemo() {
         step={0.1}
         smallStep={0.01}
         largeStep={0.5}
+        allowWheelScrub
         format={{ maximumFractionDigits: 2 }}
       >
         <NumberFieldGroup>
@@ -29,7 +30,7 @@ export function NumberFieldStepsDemo() {
           </NumberFieldControls>
         </NumberFieldGroup>
       </NumberField>
-      <FieldDescription>Higher values make responses more varied.</FieldDescription>
+      <FieldDescription>From 0 to 2. Higher values make responses more varied.</FieldDescription>
     </Field>
   )
 }

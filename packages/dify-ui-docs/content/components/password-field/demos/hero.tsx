@@ -7,7 +7,7 @@ import {
 
 export function PasswordFieldHeroDemo() {
   return (
-    <Field name="password" className="w-80">
+    <Field name="password" className="w-full max-w-80">
       <FieldLabel>Password</FieldLabel>
       <PasswordField>
         <PasswordFieldInput autoComplete="current-password" />

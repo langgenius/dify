@@ -7,16 +7,16 @@ import {
 
 export function PasswordFieldStatesDemo() {
   return (
-    <div className="flex w-80 flex-col gap-4">
+    <div className="flex w-full max-w-80 flex-col gap-4">
       <Field name="temporaryPassword">
         <FieldLabel>Temporary password</FieldLabel>
         <PasswordField>
           <PasswordFieldInput autoComplete="new-password" defaultValue="vX7q-2mLp-9tRw" readOnly />
-          <PasswordFieldToggle aria-label="Show password" />
+          <PasswordFieldToggle aria-label="Show temporary password" />
         </PasswordField>
         <FieldDescription>Share it with the new member. It expires in 24 hours.</FieldDescription>
       </Field>
-      <Field name="password">
+      <Field name="password" disabled>
         <FieldLabel>Password</FieldLabel>
         <PasswordField disabled>
           <PasswordFieldInput autoComplete="current-password" />

@@ -18,7 +18,7 @@ import { PasswordFieldTokenDemo } from './demos/token'
 - Set `autoComplete` on `PasswordFieldInput`; the types require it. Use `current-password` for an existing password and `new-password` for a password being set, so password managers fill or suggest the right value. `PasswordFieldInput` owns `type`.
 - Wrap the field in [`Field`](/components/field) with a `FieldLabel` for the label, validation and errors.
 - `PasswordFieldToggle` is optional. Give it an `aria-label` that stays the same in both states; `aria-pressed` reports whether the value is revealed. It is a `type="button"` button, so it never submits the form. Pressing it with a pointer keeps focus in the input, and it stays available while the input is read-only.
-- Set `disabled` on `PasswordField` to disable both the input and the toggle. A disabled `Field` reaches only the input.
+- Set `disabled` on `PasswordField` to disable both the input and the toggle, and on the surrounding `Field` so `FieldLabel` receives `data-disabled` as well. A disabled `Field` alone reaches only the input.
 - Keep `PasswordField` for the user's own account password. Credentials for other services, such as API keys, tokens and database passwords, use [`Input`](/components/input) with `type="password"` and `autoComplete="off"`: `current-password` invites the browser to fill the account password into them, and `new-password` makes it suggest a generated one. Some password managers ignore `autoComplete="off"` on masked inputs, so keep these fields out of sign-in and password forms.
 - Ask for a new password once. The reveal toggle lets the user check what they typed, so a second "confirm password" input is unnecessary.
 
@@ -53,7 +53,7 @@ A password change form asks for the current password and one new password. A hid
 
 ### Read-only and disabled
 
-A read-only temporary password can still be revealed. `disabled` on the root disables the input and the toggle together, and the description says why.
+A read-only temporary password can still be revealed. Setting `disabled` on both `Field` and `PasswordField` disables the label, input and toggle together, and the description says why.
 
 <Demo preview={<PasswordFieldStatesDemo />}>
   <include meta='title="states.tsx"'>./demos/states.tsx</include>

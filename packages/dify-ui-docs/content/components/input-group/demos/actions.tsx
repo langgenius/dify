@@ -6,9 +6,11 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/me
 import * as React from 'react'
 
 const endpoint = 'https://api.dify.ai/v1'
+const defaultVariableName = 'summary'
 
 export function InputGroupActionsDemo() {
   const [copyCount, setCopyCount] = React.useState(0)
+  const [variableName, setVariableName] = React.useState(defaultVariableName)
   const copied = copyCount > 0
 
   React.useEffect(() => {
@@ -31,9 +33,9 @@ export function InputGroupActionsDemo() {
       <Field name="apiEndpoint">
         <FieldLabel>API endpoint</FieldLabel>
         <InputGroup>
-          <InputGroupInput value={endpoint} readOnly />
+          <InputGroupInput defaultValue={endpoint} readOnly />
           <InputGroupAddon align="inline-end">
-            <Button size="small" variant="tertiary" onClick={() => void handleCopy()}>
+            <Button size="small" variant="secondary" onClick={() => void handleCopy()}>
               <span className="inline-grid place-items-center">
                 <span
                   aria-hidden={copied || undefined}
@@ -65,22 +67,36 @@ export function InputGroupActionsDemo() {
       <Field name="variableName">
         <FieldLabel>Output variable</FieldLabel>
         <InputGroup>
-          <InputGroupInput defaultValue="summary" autoComplete="off" spellCheck={false} />
+          <InputGroupInput
+            value={variableName}
+            onValueChange={setVariableName}
+            autoCapitalize="none"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+          />
           <InputGroupAddon align="inline-end">
             <Menu>
               <MenuTrigger
                 render={
                   <IconButton
-                    aria-label="More actions"
-                    className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                    aria-label="Output variable actions"
+                    className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                   >
                     <span aria-hidden="true" className="i-ri-more-fill size-4" />
                   </IconButton>
                 }
               />
               <MenuContent align="end">
-                <MenuItem>Insert from context</MenuItem>
-                <MenuItem>Reset to default</MenuItem>
+                <MenuItem onClick={() => setVariableName('context_summary')}>
+                  Use suggested name
+                </MenuItem>
+                <MenuItem
+                  disabled={variableName === defaultVariableName}
+                  onClick={() => setVariableName(defaultVariableName)}
+                >
+                  Reset to default
+                </MenuItem>
               </MenuContent>
             </Menu>
           </InputGroupAddon>

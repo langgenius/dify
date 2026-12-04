@@ -3,13 +3,19 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 
 export function InputGroupSuffixDemo() {
   return (
-    <Field name="timeout" className="w-56">
-      <FieldLabel>Request timeout</FieldLabel>
+    <Field name="documentFileName" className="w-full max-w-80">
+      <FieldLabel>Document file name</FieldLabel>
       <InputGroup>
-        <InputGroupInput type="number" min={1} max={600} defaultValue={60} />
-        <InputGroupAddon align="inline-end">seconds</InputGroupAddon>
+        <InputGroupInput
+          defaultValue="refund-policy"
+          autoCapitalize="none"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        <InputGroupAddon align="inline-end">.md</InputGroupAddon>
       </InputGroup>
-      <FieldDescription>Between 1 and 600 seconds.</FieldDescription>
+      <FieldDescription>Saved as a Markdown file in the knowledge base.</FieldDescription>
     </Field>
   )
 }
