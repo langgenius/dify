@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from http import HTTPStatus
 from inspect import unwrap
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from flask import Blueprint, Flask
+from flask.testing import FlaskClient
 from redis import Redis
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
@@ -38,7 +40,6 @@ from controllers.console.app.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
-from controllers.console.wraps import _is_setup_completed
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services, build_application_services
@@ -49,12 +50,11 @@ from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
-from models import Account, AppModelConfig, DifySetup, Message, Tenant, TenantAccountJoin
+from models import Account, AppModelConfig, Message, Tenant, TenantAccountJoin
 from models import App as _audio_App
 from models import AppMode as _audio_AppMode
 from models.account import AccountStatus, TenantAccountRole
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
-from models.engine import db
 from models.enums import ConversationFromSource
 from models.model import App as _agent_audio_readonly_App
 from models.model import AppMode as _agent_audio_readonly_AppMode
@@ -685,16 +685,22 @@ def _seed_chat_app(
     return model
 
 
+@dataclass(frozen=True)
+class _ConsoleAudioHarness:
+    client: FlaskClient
+    account_id: str
+    tenant_id: str
+    headers: dict[str, str]
+
+
 class TestConsoleAudioSessionBoundary:
     @pytest.fixture
     @staticmethod
-    def console_audio_harness(
-        sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
-    ) -> Iterator[Harness]:
+    def console_audio_harness(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_ConsoleAudioHarness]:
         with (
             Redis() as redis_client,
             config_overrides_context(
-                DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+                DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
                 RBAC_ENABLED=False,
                 LOGIN_DISABLED=False,
                 INIT_PASSWORD="",
@@ -706,15 +712,13 @@ class TestConsoleAudioSessionBoundary:
             flask_app = Flask(__name__)
             flask_app.config.update(
                 TESTING=True,
-                SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url),
                 RESTX_MASK_HEADER="X-Fields",
             )
-            db.init_app(flask_app)
             redis = RedisClientWrapper()
             redis.initialize(redis_client)
             services = build_application_services(
                 database_client=sqlite_session_factory,
-                deployment_edition=DeploymentEdition.COMMUNITY,
+                deployment_edition=DeploymentEdition.CLOUD,
                 initialization_password="",
                 redis=redis,
             )
@@ -740,7 +744,7 @@ class TestConsoleAudioSessionBoundary:
                 )
                 account.last_active_at = now
                 tenant = Tenant(name="Workspace")
-                session.add_all([account, tenant, DifySetup(version="test")])
+                session.add_all([account, tenant])
                 session.flush()
                 session.add(
                     TenantAccountJoin(
@@ -752,11 +756,6 @@ class TestConsoleAudioSessionBoundary:
                 )
                 account_id, tenant_id = account.id, tenant.id
 
-            with flask_app.app_context():
-                _is_setup_completed.reset_success()
-                assert _is_setup_completed()
-                db.session.remove()
-
             client = flask_app.test_client()
             csrf = generate_csrf_token(account_id)
             client.set_cookie(_real_cookie_name("csrf_token"), csrf)
@@ -764,13 +763,7 @@ class TestConsoleAudioSessionBoundary:
                 "Authorization": f"Bearer {PassportService().issue({'user_id': account_id})}",
                 HEADER_NAME_CSRF_TOKEN: csrf,
             }
-            try:
-                yield Harness(client, sqlite_session_factory, account_id, tenant_id, headers)
-            finally:
-                _is_setup_completed.reset_success()
-                with flask_app.app_context():
-                    db.session.remove()
-                    db.engine.dispose()
+            yield _ConsoleAudioHarness(client, account_id, tenant_id, headers)
 
     @pytest.fixture
     @staticmethod
@@ -819,7 +812,7 @@ class TestConsoleAudioSessionBoundary:
 
     @staticmethod
     def test_audio_to_text_shares_request_session_across_app_lookup_and_service(
-        console_audio_harness: Harness,
+        console_audio_harness: _ConsoleAudioHarness,
         sqlite_session: Session,
         audio_runtime: AudioRuntimeObservations,
         orm_query_sessions: list[tuple[type[object], Session]],
@@ -844,11 +837,10 @@ class TestConsoleAudioSessionBoundary:
         queried_models = {model for model, _ in orm_query_sessions}
         assert {_audio_App, AppModelConfig} <= queried_models
         assert len({session for _, session in orm_query_sessions}) == 1
-        assert not db.session.registry.has()
 
     @staticmethod
     def test_audio_to_text_rejects_disabled_stt_through_request_session(
-        console_audio_harness: Harness,
+        console_audio_harness: _ConsoleAudioHarness,
         sqlite_session: Session,
         audio_runtime: AudioRuntimeObservations,
         orm_query_sessions: list[tuple[type[object], Session]],
@@ -876,13 +868,12 @@ class TestConsoleAudioSessionBoundary:
         assert audio_runtime.daemon_calls == []
         assert persistence_events == []
         assert len({session for _, session in orm_query_sessions}) == 1
-        assert not db.session.registry.has()
 
     @staticmethod
     @pytest.mark.parametrize("owner", ["current", "other-app", "other-account"])
     def test_text_to_audio_shares_request_session_and_scopes_owned_message(
         owner: str,
-        console_audio_harness: Harness,
+        console_audio_harness: _ConsoleAudioHarness,
         sqlite_session: Session,
         audio_runtime: AudioRuntimeObservations,
         orm_query_sessions: list[tuple[type[object], Session]],
@@ -937,7 +928,6 @@ class TestConsoleAudioSessionBoundary:
         assert {_audio_App, Message} <= queried_models
         assert len({session for _, session in orm_query_sessions}) == 1
         assert persistence_events == []
-        assert not db.session.registry.has()
         if owner == "current":
             assert audio_runtime.tts_calls == [{"content_text": "persisted console answer", "voice": "echo"}]
         else:
