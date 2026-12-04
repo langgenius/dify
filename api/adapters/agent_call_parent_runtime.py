@@ -16,6 +16,7 @@ from services.agent_calls.contracts import (
     ParentScope,
     ParentSurface,
     PrincipalKind,
+    TemporaryCallConfiguration,
 )
 from services.agent_calls.service import AgentCallService
 
@@ -45,6 +46,7 @@ class AgentCallParentRuntime:
         backend_run_id: str,
         deadline_at: datetime,
         granted_upload_ids: frozenset[str] = frozenset(),
+        temporary_configuration: TemporaryCallConfiguration | None = None,
     ) -> ParentScope:
         """Freeze the admitted conversation's actual Soul, not the App's latest draft.
 
@@ -65,6 +67,7 @@ class AgentCallParentRuntime:
             configuration_id=context.agent_config_snapshot_id,
             soul=context.agent_soul,
             granted_upload_ids=granted_upload_ids,
+            temporary_configuration=temporary_configuration,
             entry_point=_END_USER_ENTRIES.get(context.dify_context.invoke_from),
         )
         self._calls.register_parent(ParentRegistration(scope, deadline_at, config=config))
@@ -77,6 +80,7 @@ class AgentCallParentRuntime:
         backend_run_id: str,
         deadline_at: datetime,
         granted_upload_ids: frozenset[str] = frozenset(),
+        temporary_configuration: TemporaryCallConfiguration | None = None,
     ) -> ParentScope:
         """Freeze the owned node's actual snapshot and scope it to that node execution."""
         workflow_run_id = context.workflow_run_id
@@ -107,6 +111,7 @@ class AgentCallParentRuntime:
             configuration_id=snapshot.id,
             soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
             granted_upload_ids=granted_upload_ids,
+            temporary_configuration=temporary_configuration,
             entry_point=_END_USER_ENTRIES.get(runtime.invoke_from),
         )
         self._calls.register_parent(ParentRegistration(scope, deadline_at, config=config))

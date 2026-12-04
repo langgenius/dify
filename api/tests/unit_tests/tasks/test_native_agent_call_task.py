@@ -78,7 +78,7 @@ class _Publisher:
 
 
 @pytest.mark.parametrize("kind", list(TargetKind))
-def test_admission_publishes_only_native_call_id_to_conversation_queue(
+def test_admission_publishes_local_agent_calls_to_conversation_queue(
     monkeypatch: pytest.MonkeyPatch, kind: TargetKind
 ) -> None:
     publisher = _Publisher()
@@ -86,7 +86,9 @@ def test_admission_publishes_only_native_call_id_to_conversation_queue(
 
     native_agent_call_task.enqueue_native_call(kind, "durable-call")
 
-    assert publisher.messages == ([(("durable-call",), "conversation", None)] if kind == TargetKind.DIFY else [])
+    assert publisher.messages == (
+        [(("durable-call",), "conversation", None)] if kind in (TargetKind.DIFY, TargetKind.TEMPORARY) else []
+    )
 
 
 def test_each_observation_schedules_one_delayed_poll_and_terminal_schedules_none(

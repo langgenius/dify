@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, JsonValue
 
 from adapters.agent_call_parent import parent_call_config_from_soul
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from adapters.agent_call_temporary_plan import seal_temporary_configuration
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
@@ -30,6 +31,7 @@ from services.agent_calls.contracts import (
     ParentScope,
     ParentSurface,
     TargetKind,
+    TemporaryCallConfiguration,
 )
 from services.agent_calls.ports import ParentCallConfigReader
 from services.agent_calls.service import AgentCallService
@@ -113,7 +115,11 @@ class AgentCallLaunchGateway:
         self._workflow_timeout = workflow_timeout
 
     def agent_app(
-        self, context: AgentAppRuntimeBuildContext, *, granted_upload_ids: frozenset[str]
+        self,
+        context: AgentAppRuntimeBuildContext,
+        *,
+        granted_upload_ids: frozenset[str],
+        temporary_configuration: TemporaryCallConfiguration | None = None,
     ) -> AgentCallLaunch | None:
         """Use the actual server-owned conversation turn as the stable launch namespace."""
         if not self._secret or not (context.agent_soul.call_agents or context.agent_soul.allow_temporary_agents):
@@ -124,11 +130,22 @@ class AgentCallLaunchGateway:
             context,
             backend_run_id=launch_id,
             granted_upload_ids=granted_upload_ids,
+            temporary_configuration=seal_temporary_configuration(
+                temporary_configuration,
+                secret=self._secret,
+                tenant_id=context.dify_context.tenant_id,
+                source_run_id=launch_id,
+            ),
         )
         return self._prepare(launch_id, register, self._app_timeout)
 
     def workflow(
-        self, context: WorkflowAgentRuntimeBuildContext, *, soul: AgentSoulConfig, granted_upload_ids: frozenset[str]
+        self,
+        context: WorkflowAgentRuntimeBuildContext,
+        *,
+        soul: AgentSoulConfig,
+        granted_upload_ids: frozenset[str],
+        temporary_configuration: TemporaryCallConfiguration | None = None,
     ) -> AgentCallLaunch | None:
         """Give every actual Workflow Agent attempt a separate call owner."""
         if not self._secret or context.workflow_run_id is None:
@@ -148,6 +165,12 @@ class AgentCallLaunchGateway:
                 context,
                 backend_run_id=launch_id,
                 granted_upload_ids=granted_upload_ids,
+                temporary_configuration=seal_temporary_configuration(
+                    temporary_configuration,
+                    secret=self._secret,
+                    tenant_id=context.dify_context.tenant_id,
+                    source_run_id=launch_id,
+                ),
             ),
             self._workflow_timeout,
             started_at=started_at,
@@ -162,6 +185,7 @@ class AgentCallLaunchGateway:
         soul: AgentSoulConfig,
         granted_upload_ids: frozenset[str],
         deadline_at: datetime,
+        temporary_configuration: TemporaryCallConfiguration | None = None,
     ) -> AgentCallLaunch | None:
         """Use only the child's own published configuration and inherit the owning Call's root."""
         if (
@@ -184,7 +208,15 @@ class AgentCallLaunchGateway:
             parent_call_id=permit.call_id,
         )
         config = parent_call_config_from_soul(
-            configuration_id=permit.snapshot_id, soul=soul, granted_upload_ids=granted_upload_ids
+            configuration_id=permit.snapshot_id,
+            soul=soul,
+            granted_upload_ids=granted_upload_ids,
+            temporary_configuration=seal_temporary_configuration(
+                temporary_configuration,
+                secret=self._secret,
+                tenant_id=scope.tenant_id,
+                source_run_id=permit.call_id,
+            ),
         )
         self._calls.register_parent(
             ParentRegistration(child_scope, deadline_at, config=config, dispatch_token=permit.dispatch_token)

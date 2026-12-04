@@ -42,6 +42,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import OperationalError
 
 from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from adapters.agent_call_temporary_plan import ResolvedRuntimeSkill, capture_temporary_configuration
 from clients.agent_backend import (
     AgentBackendModelConfig,
     AgentBackendOutputConfig,
@@ -264,8 +265,40 @@ class WorkflowAgentRuntimeRequestBuilder:
             and file_scope.user_from == context.dify_context.user_from
             else frozenset()
         )
+        model_config = AgentBackendModelConfig(
+            plugin_id=model_plugin_id,
+            model_provider=model_provider,
+            model=agent_soul.model.model,
+            model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
+            context_window_tokens=model_profile.context_window_tokens,
+            supported_modalities=model_profile.supported_modalities,
+        )
+        knowledge = build_knowledge_layer_config(agent_soul, variable_pool=context.variable_pool)
+        agent_mode = self._agent_backend_agent_mode(context.dify_context.invoke_from)
+        temporary_configuration = capture_temporary_configuration(
+            configuration_id=context.snapshot.id,
+            configuration_kind="snapshot",
+            soul=agent_soul,
+            model=model_config,
+            invoke_from=context.dify_context.invoke_from,
+            agent_mode=agent_mode,
+            connection_context=context.dify_context.connection_context,
+            workflow_id=context.workflow_id,
+            node_id=context.node_id,
+            tools=tool_layers.inherited_tool_grants,
+            knowledge=knowledge,
+            knowledge_fs=knowledge_fs_config,
+            shell=shell_config,
+            config=config_layer_config,
+            runtime_skills=runtime_config_skills,
+        )
         delegation = (
-            self._call_launch.workflow(context, soul=agent_soul, granted_upload_ids=upload_grants)
+            self._call_launch.workflow(
+                context,
+                soul=agent_soul,
+                granted_upload_ids=upload_grants,
+                temporary_configuration=temporary_configuration,
+            )
             if self._call_launch is not None
             else None
         )
@@ -275,14 +308,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         tracing_hooks = application_tracing_hooks()
         request = self._request_builder.build_for_workflow_node(
             AgentBackendWorkflowNodeRunInput(
-                model=AgentBackendModelConfig(
-                    plugin_id=model_plugin_id,
-                    model_provider=model_provider,
-                    model=agent_soul.model.model,
-                    model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
-                    context_window_tokens=model_profile.context_window_tokens,
-                    supported_modalities=model_profile.supported_modalities,
-                ),
+                model=model_config,
                 # The execution-context layer is now the only public protocol
                 # carrier for Dify tenant/user/run identifiers. ``user_id`` and
                 # ``user_from`` must be forwarded here because downstream plugin-
@@ -302,7 +328,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                     agent_id=context.agent.id,
                     agent_config_version_id=context.snapshot.id,
                     agent_config_version_kind="snapshot",
-                    agent_mode=self._agent_backend_agent_mode(context.dify_context.invoke_from),
+                    agent_mode=agent_mode,
                     invoke_from=cast(DifyExecutionContextInvokeFrom, context.dify_context.invoke_from.value),
                     trace_id=context.dify_context.trace_session_id,
                     tracing=(
@@ -327,7 +353,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 ),
                 tools=tool_layers.plugin_tools,
                 core_tools=tool_layers.core_tools,
-                knowledge=build_knowledge_layer_config(agent_soul, variable_pool=context.variable_pool),
+                knowledge=knowledge,
                 knowledge_fs=knowledge_fs_config,
                 config_layer_config=config_layer_config,
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
@@ -1063,8 +1089,9 @@ def load_runtime_agent_skill_configs(*, tenant_id: str, agent_id: str) -> list[D
             raise
         runtime_skills = []
     return [
-        DifyConfigSkillConfig(
+        ResolvedRuntimeSkill(
             name=str(item["name"]),
+            archive_id=str(item["file_id"]),
             description=str(item.get("description") or ""),
             size=cast(int | None, item.get("size")),
             mime_type=cast(str | None, item.get("mime_type")),

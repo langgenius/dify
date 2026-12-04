@@ -11,7 +11,7 @@ and Agent Soul knowledge config is mapped into the same fixed
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
@@ -31,6 +31,7 @@ from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 from dify_agent.protocol.snapshot import SessionSnapshot
 
 from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from adapters.agent_call_temporary_plan import capture_temporary_configuration
 from clients.agent_backend import (
     AgentBackendAgentAppRunInput,
     AgentBackendModelConfig,
@@ -68,6 +69,7 @@ from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulCon
 from models.provider_ids import ModelProviderID
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
+from services.agent_calls.contracts import TemporaryCallConfiguration
 
 
 class AgentAppRuntimeRequestBuildError(ValueError):
@@ -98,6 +100,9 @@ class AgentAppRuntimeBuildContext:
     agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot"
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
+    prepare_child_delegation: Callable[[TemporaryCallConfiguration | None], AgentCallLaunch | None] | None = field(
+        default=None, repr=False
+    )
 
 
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
@@ -118,6 +123,7 @@ class AgentAppRuntimeRequest:
     available_tools: tuple[AgentAppRuntimeToolDefinition, ...] = ()
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
     delegation: AgentCallLaunch | None = None
+    temporary_configuration: TemporaryCallConfiguration | None = field(default=None, repr=False)
 
 
 class AgentAppRuntimeRequestBuilder:
@@ -196,7 +202,7 @@ class AgentAppRuntimeRequestBuilder:
             ModelProviderID(agent_soul.model.model_provider),
             agent_soul.model.plugin_id,
         )
-        user_files = self._build_user_files(
+        user_files = self.build_user_files(
             files=context.files,
             supports_vision="vision" in model_profile.supported_modalities,
             image_detail_config=context.image_detail_config,
@@ -205,9 +211,37 @@ class AgentAppRuntimeRequestBuilder:
 
         tracing_hooks = application_tracing_hooks()
         shell_config = build_shell_layer_config(agent_soul)
-        delegation = (
-            self._call_launch.agent_app(
+        model_config = AgentBackendModelConfig(
+            plugin_id=model_plugin_id,
+            model_provider=model_provider,
+            model=agent_soul.model.model,
+            model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
+            context_window_tokens=model_profile.context_window_tokens,
+            supported_modalities=model_profile.supported_modalities,
+        )
+        knowledge = build_knowledge_layer_config(agent_soul)
+        temporary_configuration = capture_temporary_configuration(
+            configuration_id=context.agent_config_snapshot_id,
+            configuration_kind=context.agent_config_version_kind,
+            soul=agent_soul,
+            model=model_config,
+            invoke_from=context.dify_context.invoke_from,
+            agent_mode="agent_app",
+            connection_context=context.dify_context.connection_context,
+            tools=tool_layers.inherited_tool_grants,
+            knowledge=knowledge,
+            knowledge_fs=knowledge_fs_config,
+            shell=shell_config,
+            config=config_layer_config,
+            runtime_skills=runtime_config_skills,
+        )
+        delegation = None
+        if context.prepare_child_delegation is not None:
+            delegation = context.prepare_child_delegation(temporary_configuration)
+        elif self._call_launch is not None:
+            delegation = self._call_launch.agent_app(
                 context,
+                temporary_configuration=temporary_configuration,
                 granted_upload_ids=frozenset(
                     record_id
                     for file in context.files
@@ -215,21 +249,11 @@ class AgentAppRuntimeRequestBuilder:
                     and (record_id := resolve_file_record_id(file.reference)) is not None
                 ),
             )
-            if self._call_launch is not None
-            else None
-        )
         if delegation is not None:
             soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
-                model=AgentBackendModelConfig(
-                    plugin_id=model_plugin_id,
-                    model_provider=model_provider,
-                    model=agent_soul.model.model,
-                    model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
-                    context_window_tokens=model_profile.context_window_tokens,
-                    supported_modalities=model_profile.supported_modalities,
-                ),
+                model=model_config,
                 execution_context=DifyExecutionContextLayerConfig(
                     tenant_id=context.dify_context.tenant_id,
                     user_id=context.dify_context.user_id,
@@ -255,7 +279,7 @@ class AgentAppRuntimeRequestBuilder:
                 user_files=user_files,
                 tools=tool_layers.plugin_tools,
                 core_tools=tool_layers.core_tools,
-                knowledge=build_knowledge_layer_config(agent_soul),
+                knowledge=knowledge,
                 knowledge_fs=knowledge_fs_config,
                 config_layer_config=config_layer_config,
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
@@ -274,6 +298,7 @@ class AgentAppRuntimeRequestBuilder:
             metadata=metadata,
             binding_id=context.binding_id,
             delegation=delegation,
+            temporary_configuration=temporary_configuration,
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
             available_tools=(
                 build_runtime_tool_definitions(
@@ -286,7 +311,7 @@ class AgentAppRuntimeRequestBuilder:
         )
 
     @staticmethod
-    def _build_user_files(
+    def build_user_files(
         *,
         files: tuple[File, ...],
         supports_vision: bool,

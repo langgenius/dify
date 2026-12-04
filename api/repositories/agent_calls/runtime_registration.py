@@ -59,7 +59,7 @@ class AgentCallRuntimeRegistration:
                 .join(AgentCall, AgentCall.parent_run_id == AgentCallParentRun.id)
                 .where(
                     AgentCall.id == call_id,
-                    AgentCall.target_kind == TargetKind.DIFY,
+                    AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
                     AgentCall.tenant_id == AgentCallParentRun.tenant_id,
                     AgentCall.root_run_id == AgentCallParentRun.root_run_id,
                 )

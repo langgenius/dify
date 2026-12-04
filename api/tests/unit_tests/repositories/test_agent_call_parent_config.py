@@ -31,6 +31,7 @@ from services.agent_calls.contracts import (
     PrincipalKind,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
 
@@ -69,6 +70,13 @@ def _config() -> ParentCallConfig:
     )
 
 
+def _captured(config: ParentCallConfig) -> ParentCallConfig:
+    return replace(
+        config,
+        temporary_configuration=TemporaryCallConfiguration(config.configuration_id, "snapshot", {"model": "frozen"}),
+    )
+
+
 @dataclass(frozen=True)
 class _Store:
     sessions: sessionmaker[Session]
@@ -84,7 +92,7 @@ class _Store:
         entry_point: ParentEntryPoint | None = None,
     ) -> ParentScope:
         """Drive real Call lifecycle rows; target policy is deliberately separate from lineage tests."""
-        decision = PolicyDecision(True, _id())
+        decision = PolicyDecision(True, parent.parent_run_id if target.kind == TargetKind.TEMPORARY else _id())
         call = self.repository.admit(parent, AdmissionRequest(_id(), target, None), decision, _NOW)
         queued = self.repository.inspect_queued(parent, call.call_id, _NOW)
         assert queued is not None
@@ -155,10 +163,10 @@ def test_native_launch_alias_freezes_parent_before_backend_start_and_preserves_h
 )
 def test_native_launch_alias_rejects_forged_or_stopped_claim_without_registering(store: _Store, invalid: str) -> None:
     root = _scope(ParentSurface.AGENT_APP)
-    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _captured(_config())))
     kind = TargetKind.TEMPORARY if invalid == "temporary" else TargetKind.DIFY
     target = Target(kind, _id())
-    decision = PolicyDecision(True, _id())
+    decision = PolicyDecision(True, root.parent_run_id if kind == TargetKind.TEMPORARY else _id())
     receipt = store.repository.admit(root, AdmissionRequest(_id(), target, None), decision, _NOW)
     queued = store.repository.inspect_queued(root, receipt.call_id, _NOW)
     assert queued is not None
@@ -337,7 +345,7 @@ def test_root_actor_app_follows_cross_app_actual_run_chain_and_allows_agent_recu
 
 def test_temporary_child_never_receives_delegation_config_but_keeps_lifecycle_and_root_lineage(store: _Store) -> None:
     root = _scope(ParentSurface.AGENT_APP)
-    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _captured(_config())))
     temporary = store.child(root, target=Target(TargetKind.TEMPORARY, _id()), app_id=_id())
     assert store.repository.get_parent_config(temporary) is None
     assert store.repository.get_root_principal_app_id(temporary) == root.app_id

@@ -62,7 +62,14 @@ class RuntimeAgentCallPolicy:
             if target.kind == TargetKind.TEMPORARY:
                 if not config.allow_temporary:
                     return PolicyDecision(False, reason="temporary_agents_disabled")
-                snapshot_id = pinned_snapshot_id or config.configuration_id
+                snapshot_id = pinned_snapshot_id or scope.parent_run_id
+                inherited = (
+                    config.temporary_configuration
+                    if snapshot_id == scope.parent_run_id
+                    else self._parents.get_temporary_configuration(scope, snapshot_id)
+                )
+                if inherited is None:
+                    return PolicyDecision(False, reason="temporary_configuration_unavailable")
             else:
                 if target.id == scope.parent_agent_id:
                     return PolicyDecision(False, reason="self_reference")

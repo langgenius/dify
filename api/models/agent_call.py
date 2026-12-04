@@ -72,6 +72,8 @@ class AgentCallContext(TypeBase, kw_only=True):
     snapshot_id: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     active_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     generation: Mapped[int] = mapped_column(sa.Integer, default=0)
+    last_checkpoint_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    native_checkpoint_fingerprint: Mapped[str | None] = mapped_column(sa.String(64), default=None)
 
 
 class AgentCall(TypeBase, kw_only=True):

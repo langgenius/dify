@@ -1,7 +1,13 @@
 """Capture delegation authority from the Soul already selected by a trusted runtime producer."""
 
 from models.agent_config_entities import AgentSoulConfig
-from services.agent_calls.contracts import ParentCallConfig, ParentEntryPoint, Target, TargetKind
+from services.agent_calls.contracts import (
+    ParentCallConfig,
+    ParentEntryPoint,
+    Target,
+    TargetKind,
+    TemporaryCallConfiguration,
+)
 
 
 def parent_call_config_from_soul(
@@ -10,8 +16,9 @@ def parent_call_config_from_soul(
     soul: AgentSoulConfig,
     granted_upload_ids: frozenset[str] = frozenset(),
     entry_point: ParentEntryPoint | None = None,
+    temporary_configuration: TemporaryCallConfiguration | None = None,
 ) -> ParentCallConfig:
-    """Freeze only config identity, typed candidates, temporary permission and explicit upload grants.
+    """Freeze the trusted config identity, candidates, and scoped temporary execution authority.
 
     The handler supplies the exact resolved Soul and version/draft ID. This
     adapter never reloads a global latest version, reconstructs an actor/scope,
@@ -23,4 +30,5 @@ def parent_call_config_from_soul(
         allow_temporary=soul.allow_temporary_agents,
         granted_upload_ids=frozenset(granted_upload_ids),
         entry_point=entry_point,
+        temporary_configuration=temporary_configuration,
     )

@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
@@ -58,11 +58,37 @@ from services.agent_calls.contracts import (
     ResultOffer,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
 
 _KNOWN_TERMINAL = frozenset({CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED, CallStatus.NOT_EXECUTED})
 _ACTIVE = frozenset({CallStatus.QUEUED, CallStatus.DISPATCHING, CallStatus.RUNNING})
+_TEMPORARY_DATA = TypeAdapter(dict[str, JsonValue])
+
+
+def _temporary_payload(value: TemporaryCallConfiguration | None, configuration_id: str) -> dict[str, JsonValue] | None:
+    """Validate/detach the private capture envelope; runtime-specific interpretation belongs to its trusted adapter."""
+    if value is None:
+        return None
+    if (
+        not isinstance(value, TemporaryCallConfiguration)
+        or value.configuration_id != configuration_id
+        or not isinstance(value.configuration_kind, str)
+        or not value.configuration_kind.strip()
+        or len(value.configuration_kind) > 32
+    ):
+        raise InvalidAgentCallError("invalid_parent_config")
+    try:
+        data = _TEMPORARY_DATA.validate_python(value.data, strict=True)
+    except ValidationError:
+        raise InvalidAgentCallError("invalid_parent_config") from None
+    _fingerprint(data)
+    return {
+        "configuration_id": value.configuration_id,
+        "configuration_kind": value.configuration_kind,
+        "data": deepcopy(data),
+    }
 
 
 def _parent_config_payload(config: ParentCallConfig | None) -> dict[str, JsonValue] | None:
@@ -97,6 +123,7 @@ def _parent_config_payload(config: ParentCallConfig | None) -> dict[str, JsonVal
         "allow_temporary": config.allow_temporary,
         "granted_upload_ids": uploads,
         "entry_point": config.entry_point.value if config.entry_point is not None else None,
+        "temporary_configuration": _temporary_payload(config.temporary_configuration, config.configuration_id),
     }
 
 
@@ -111,6 +138,7 @@ def _read_parent_config(value: object) -> ParentCallConfig | None:
     )
     uploads = value.get("granted_upload_ids", [])
     entry_point = value.get("entry_point")
+    captured = value.get("temporary_configuration")
     if (
         not isinstance(identifier, str)
         or not isinstance(targets, list)
@@ -135,12 +163,25 @@ def _read_parent_config(value: object) -> ParentCallConfig | None:
             grants.add(str(UUID(upload)))
         if entry_point is not None and not isinstance(entry_point, str):
             return None
+        inherited = None
+        if captured is not None:
+            if (
+                not isinstance(captured, dict)
+                or not isinstance(captured.get("configuration_id"), str)
+                or not isinstance(captured.get("configuration_kind"), str)
+                or not isinstance(captured.get("data"), dict)
+            ):
+                return None
+            inherited = TemporaryCallConfiguration(
+                captured["configuration_id"], captured["configuration_kind"], captured["data"]
+            )
         config = ParentCallConfig(
             identifier,
             frozenset(configured),
             temporary,
             frozenset(grants),
             ParentEntryPoint(entry_point) if entry_point is not None else None,
+            inherited,
         )
         _parent_config_payload(config)
         return config
@@ -188,6 +229,63 @@ def _owning_call(session: Session, parent: AgentCallParentRun) -> AgentCall | No
             AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
         )
     )
+
+
+def _active_parent_config(session: Session, parent: AgentCallParentRun) -> ParentCallConfig | None:
+    """Read frozen authority for a live linked native Parent; Temporary children cannot delegate."""
+    config = _read_parent_config(parent.config)
+    if parent.parent_call_id is not None:
+        owning = _owning_call(session, parent)
+        if (
+            owning is None
+            or owning.target_kind == TargetKind.TEMPORARY
+            or owning.terminal_at is not None
+            or owning.stop_requested_at is not None
+            or owning.status not in _ACTIVE
+            or config is None
+            or config.configuration_id != owning.snapshot_id
+        ):
+            return None
+    return config
+
+
+def _temporary_configuration(
+    session: Session, scope: ParentScope, configuration_pin: str
+) -> TemporaryCallConfiguration | None:
+    """Resolve the original capture through a complete stable continuation owner, never by a global config ID.
+
+    App continuation may have a different actual/root run in the same
+    conversation. Workflow continuation must retain the same run and node
+    execution. Historical source Parents may have ended; the current Parent's
+    separate live opt-in is checked before admission/dispatch.
+    """
+    try:
+        if str(UUID(configuration_pin)) != configuration_pin:
+            return None
+    except (ValueError, TypeError):
+        return None
+    parent = session.scalar(
+        select(AgentCallParentRun).where(
+            AgentCallParentRun.id == configuration_pin,
+            AgentCallParentRun.tenant_id == scope.tenant_id,
+            AgentCallParentRun.app_id == scope.app_id,
+            AgentCallParentRun.parent_agent_id == scope.parent_agent_id,
+            AgentCallParentRun.principal_kind == scope.principal_kind.value,
+            AgentCallParentRun.principal_id == scope.principal_id,
+            AgentCallParentRun.surface == scope.surface.value,
+            AgentCallParentRun.conversation_id == scope.conversation_id,
+            AgentCallParentRun.workflow_run_id == scope.workflow_run_id,
+            AgentCallParentRun.parent_node_execution_id == scope.parent_node_execution_id,
+        )
+    )
+    if parent is None:
+        return None
+    if parent.parent_call_id is not None:
+        owning = _owning_call(session, parent)
+        if owning is None or owning.target_kind == TargetKind.TEMPORARY:
+            return None
+    config = _read_parent_config(parent.config)
+    return config.temporary_configuration if config is not None and config.allow_temporary else None
 
 
 def _root_parent(session: Session, scope: ParentScope) -> AgentCallParentRun | None:
@@ -635,22 +733,20 @@ class SqlAlchemyAgentCallRepository:
         try:
             with self._sessions() as session:
                 parent = _parent(session, scope, lock=False)
-                config = _read_parent_config(parent.config)
-                if parent.parent_call_id is not None:
-                    owning = _owning_call(session, parent)
-                    if (
-                        owning is None
-                        or owning.target_kind == TargetKind.TEMPORARY
-                        or owning.terminal_at is not None
-                        or owning.stop_requested_at is not None
-                        or CallStatus(owning.status) not in _ACTIVE
-                        or config is None
-                        or config.configuration_id != owning.snapshot_id
-                    ):
-                        return None
-                return config
+                return _active_parent_config(session, parent)
         except (SQLAlchemyError, ValueError) as exc:
             raise CallPolicyUnavailableError("parent_config_unavailable") from exc
+
+    def get_temporary_configuration(
+        self, scope: ParentScope, configuration_pin: str
+    ) -> TemporaryCallConfiguration | None:
+        """Read a detached original capture after exact current Parent authority and stable source ownership checks."""
+        try:
+            with self._sessions() as session:
+                _parent(session, scope, lock=False)
+                return _temporary_configuration(session, scope, configuration_pin)
+        except (SQLAlchemyError, ValueError) as exc:
+            raise CallPolicyUnavailableError("temporary_configuration_unavailable") from exc
 
     def get_root_principal_app_id(self, scope: ParentScope) -> str | None:
         """Follow stored actual-run edges to the root actor App, preserving cross-App recursion.
@@ -842,6 +938,16 @@ class SqlAlchemyAgentCallRepository:
             if not decision.allowed or (not decision.snapshot_id and not deferred_pin):
                 raise AdmissionDeniedError(decision.reason or "snapshot_unavailable")
             snapshot_id = None if fresh_native else decision.snapshot_id
+            if request.target.kind == TargetKind.TEMPORARY:
+                current = _active_parent_config(session, parent)
+                if (
+                    current is None
+                    or not current.allow_temporary
+                    or snapshot_id is None
+                    or (request.previous_call_id is None and snapshot_id != scope.parent_run_id)
+                    or _temporary_configuration(session, scope, snapshot_id) is None
+                ):
+                    raise AdmissionDeniedError("temporary_configuration_unavailable")
             call_id = str(uuidv7())
             context: AgentCallContext | None = None
             claim_generation: int | None = None
@@ -969,6 +1075,14 @@ class SqlAlchemyAgentCallRepository:
                 or (context is not None and context.snapshot_id != call.snapshot_id)
                 else None
             )
+            if reason is None and call.target_kind == TargetKind.TEMPORARY:
+                current = _active_parent_config(session, parent)
+                if (
+                    current is None
+                    or not current.allow_temporary
+                    or _temporary_configuration(session, scope, decision.snapshot_id or "") is None
+                ):
+                    reason = "temporary_configuration_unavailable"
             if reason is not None:
                 _not_executed(session, call, context, reason, now)
                 return None
@@ -1006,6 +1120,11 @@ class SqlAlchemyAgentCallRepository:
                     or call.terminal_at is not None
                 ):
                     raise InvalidCallStateError("dispatch_not_active")
+            inherited = None
+            if call.target_kind == TargetKind.TEMPORARY:
+                inherited = _temporary_configuration(session, scope, call.snapshot_id)
+                if inherited is None:
+                    raise InvalidCallStateError("temporary_configuration_unavailable")
             return DispatchInput(
                 scope=scope,
                 permit=DispatchPermit(
@@ -1024,6 +1143,7 @@ class SqlAlchemyAgentCallRepository:
                 execution_ref=call.execution_ref,
                 stop_requested_at=call.stop_requested_at,
                 parent_closed_at=parent.closed_at,
+                temporary_configuration=inherited,
             )
 
     def reject_dispatch(

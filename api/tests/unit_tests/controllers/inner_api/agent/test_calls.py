@@ -8,6 +8,7 @@ import pytest
 from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Flask
 from flask.testing import FlaskClient
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
@@ -18,6 +19,7 @@ from controllers.inner_api.agent import calls as calls_module
 from controllers.inner_api.agent import child_calls as child_calls_module
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from models.agent_call import AgentCall
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
@@ -32,6 +34,7 @@ from services.agent_calls.contracts import (
     QueuedCall,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
 from services.agent_calls.service import AgentCallService
@@ -58,7 +61,11 @@ class _Policy:
         assert request.idempotency_key
         if request.target.kind != TargetKind.TEMPORARY and not self.allow_native:
             return PolicyDecision(False, reason="target_not_configured")
-        return PolicyDecision(True, pinned_snapshot_id or "test-snapshot")
+        return PolicyDecision(
+            True,
+            pinned_snapshot_id
+            or (scope.parent_run_id if request.target.kind == TargetKind.TEMPORARY else "test-snapshot"),
+        )
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
         assert scope.parent_run_id
@@ -78,25 +85,43 @@ class _Transport:
     services: _Services
     policy: _Policy
 
-    def launch(self, *, tenant_id: str | None = None) -> AgentCallLaunch:
+    def launch(
+        self,
+        *,
+        tenant_id: str | None = None,
+        prior: AgentCallLaunch | None = None,
+        allow_temporary: bool = True,
+        trusted_capture: bool = True,
+    ) -> AgentCallLaunch:
+        previous = prior.scope if prior is not None else None
+        configuration_id = _id()
         context = AgentAppRuntimeBuildContext(
             dify_context=DifyRunContext(
-                tenant_id=tenant_id or _id(),
-                app_id=_id(),
-                user_id=_id(),
+                tenant_id=tenant_id or (previous.tenant_id if previous else _id()),
+                app_id=previous.app_id if previous else _id(),
+                user_id=previous.principal_id if previous else _id(),
                 user_from=UserFrom.ACCOUNT,
                 invoke_from=InvokeFrom.DEBUGGER,
             ),
-            agent_id=_id(),
-            agent_config_snapshot_id=_id(),
-            agent_soul=AgentSoulConfig(allow_temporary_agents=True),
-            conversation_id=_id(),
+            agent_id=previous.parent_agent_id if previous else _id(),
+            agent_config_snapshot_id=configuration_id,
+            agent_soul=AgentSoulConfig(
+                allow_temporary_agents=allow_temporary,
+                call_agents=[] if allow_temporary else [{"kind": "dify", "agent_id": _id()}],
+            ),
+            conversation_id=previous.conversation_id if previous and previous.conversation_id is not None else _id(),
             user_query="Parent",
             idempotency_key=_id(),
             binding_id=_id(),
             backend_binding_ref="runtime-fixture",
         )
-        launch = self.services.agent_call_launch.agent_app(context, granted_upload_ids=frozenset())
+        launch = self.services.agent_call_launch.agent_app(
+            context,
+            granted_upload_ids=frozenset(),
+            temporary_configuration=TemporaryCallConfiguration(configuration_id, "snapshot", {"fixture": "transport"})
+            if trusted_capture
+            else None,
+        )
         assert launch is not None
         return launch
 
@@ -265,6 +290,55 @@ def test_same_tenant_tools_cannot_change_another_parents_running_call(transport:
     assert service.get_call(parent, call_id).stop_requested_at is not None
     assert transport.post(owner, run_id, "close").get_json() == {"kind": "closed"}
     assert transport.post(owner, run_id, "wait", call_id=call_id).get_json() == {"kind": "closed", "call_id": call_id}
+
+
+def test_legacy_parent_without_capture_cannot_start_temporary_call(
+    transport: _Transport, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    launch = transport.launch(trusted_capture=False)
+
+    response = transport.post(
+        launch, uuid4().hex, "start", target_kind="temporary", target_id=_id(), idempotency_key="legacy"
+    )
+
+    assert response.get_json() == {"kind": "error", "reason": "temporary_configuration_unavailable"}
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AgentCall)) == 0
+
+
+def test_current_parent_opt_out_refuses_temporary_continuation_without_changing_old_call(
+    transport: _Transport, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    original = transport.launch()
+    target_id = _id()
+    receipt = transport.post(
+        original, uuid4().hex, "start", target_kind="temporary", target_id=target_id, idempotency_key="first"
+    ).get_json()
+    calls = transport.services.agent_calls
+    permit = calls.dispatch(original.scope, receipt["call_id"])
+    assert permit is not None
+    calls.record_started(original.scope, permit.call_id, permit.dispatch_token, _id())
+    calls.finish_call(
+        original.scope, permit.call_id, permit.dispatch_token, TerminalResult("partial", CallStatus.FAILED, "preserved")
+    )
+    current = transport.launch(prior=original, allow_temporary=False)
+
+    response = transport.post(
+        current,
+        uuid4().hex,
+        "continue",
+        target_kind="temporary",
+        target_id=target_id,
+        previous_call_id=permit.call_id,
+        idempotency_key="disabled-continuation",
+    )
+
+    assert response.get_json() == {"kind": "error", "reason": "temporary_configuration_unavailable"}
+    saved = calls.get_call(original.scope, permit.call_id)
+    assert saved.status == CallStatus.FAILED
+    assert saved.output_data == "preserved"
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AgentCall)) == 1
 
 
 def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _Transport) -> None:

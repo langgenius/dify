@@ -19,6 +19,7 @@ from services.agent_calls.contracts import (
     QueuedCall,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
 )
 from services.agent_calls.ports import CallMaterialAccess, ParentCallConfigReader, ParentExecutionAccess
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
@@ -105,14 +106,51 @@ def test_native_dispatch_reuses_original_pin_and_validates_exact_materials(harne
 
 
 def test_enabled_temporary_uses_parent_config_and_materials_without_catalog(harness: _PolicyHarness) -> None:
-    harness.parents.get_parent_config.return_value = replace(_CONFIG, allow_temporary=True)
+    inherited = TemporaryCallConfiguration(_CONFIG.configuration_id, "draft", {"model": "frozen"})
+    harness.parents.get_parent_config.return_value = replace(
+        _CONFIG, allow_temporary=True, temporary_configuration=inherited
+    )
     assert harness.service.check_admission(_SCOPE, AdmissionRequest("key", _TEMP, None, ("file",)), None) == (
-        PolicyDecision(True, "config")
+        PolicyDecision(True, _SCOPE.parent_run_id)
     )
     harness.targets.resolve.assert_not_called()
     harness.materials.check_materials.assert_called_once_with(
         _SCOPE, _TEMP, ("file",), granted_upload_ids=_GRANTS, input_modes=None
     )
+
+
+def test_temporary_continuation_resolves_original_capture_with_current_parent_opt_in(harness: _PolicyHarness) -> None:
+    harness.parents.get_parent_config.return_value = replace(
+        _CONFIG, configuration_id="new-draft", allow_temporary=True
+    )
+    harness.parents.get_temporary_configuration.return_value = TemporaryCallConfiguration(
+        "old-draft", "draft", {"model": "original"}
+    )
+
+    assert harness.service.check_dispatch(
+        _SCOPE, QueuedCall("queued", _TEMP, (), "original-parent-run")
+    ) == PolicyDecision(True, "original-parent-run")
+
+    harness.parents.get_temporary_configuration.assert_called_once_with(_SCOPE, "original-parent-run")
+    harness.parents.get_parent_config.return_value = _CONFIG
+    assert harness.service.check_dispatch(
+        _SCOPE, QueuedCall("queued", _TEMP, (), "original-parent-run")
+    ) == PolicyDecision(False, reason="temporary_agents_disabled")
+    assert harness.parents.get_temporary_configuration.call_count == 1
+
+
+@pytest.mark.parametrize("pin", [None, "old-parent"])
+def test_temporary_legacy_configuration_without_trusted_capture_is_denied(
+    harness: _PolicyHarness, pin: str | None
+) -> None:
+    harness.parents.get_parent_config.return_value = replace(_CONFIG, allow_temporary=True)
+    harness.parents.get_temporary_configuration.return_value = None
+
+    assert harness.service.check_admission(_SCOPE, AdmissionRequest("key", _TEMP, None), pin) == PolicyDecision(
+        False, reason="temporary_configuration_unavailable"
+    )
+    harness.targets.resolve.assert_not_called()
+    harness.materials.check_materials.assert_not_called()
 
 
 def test_known_text_only_modes_are_preserved_for_material_rejection(harness: _PolicyHarness) -> None:

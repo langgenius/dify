@@ -14,7 +14,7 @@ _QUEUE = "conversation"
 
 def enqueue_native_call(kind: TargetKind, call_id: str) -> None:
     """Publish after admission commits, keeping the broker payload free of authority."""
-    if kind != TargetKind.DIFY:
+    if kind not in (TargetKind.DIFY, TargetKind.TEMPORARY):
         return
     try:
         start_native_agent_call.apply_async(args=(call_id,), queue=_QUEUE)

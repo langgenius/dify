@@ -35,6 +35,7 @@ from services.agent_calls.contracts import (
     InvalidAgentCallError,
     InvalidCallStateError,
     MessageKind,
+    ParentCallConfig,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -43,6 +44,7 @@ from services.agent_calls.contracts import (
     QueuedCall,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
 from services.agent_calls.service import AgentCallService
@@ -77,8 +79,8 @@ class Policy:
         self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
     ) -> PolicyDecision:
         """Resolve the requested pinned snapshot unless this case intentionally changes it."""
-        _ = scope, request
-        snapshot = self.snapshot if self.override_pinned else pinned_snapshot_id or self.snapshot
+        current = scope.parent_run_id if request.target.kind == TargetKind.TEMPORARY else self.snapshot
+        snapshot = self.snapshot if self.override_pinned else pinned_snapshot_id or current
         return PolicyDecision(self.allowed, snapshot_id=snapshot, reason=None if self.allowed else "probe_denied")
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
@@ -394,7 +396,16 @@ def run_surface(
     scope = scope_for(surface)
     policy = Policy()
     api = service(engine, policy)
-    api.register_parent(ParentRegistration(scope, datetime.now(UTC) + timedelta(minutes=20)))
+    configuration_id = uid()
+    config = ParentCallConfig(
+        configuration_id,
+        frozenset(),
+        True,
+        temporary_configuration=TemporaryCallConfiguration(
+            configuration_id, "snapshot", {"fixture": "durable-lifecycle-only"}
+        ),
+    )
+    api.register_parent(ParentRegistration(scope, datetime.now(UTC) + timedelta(minutes=20), config))
     request = AdmissionRequest(uid(), Target(TargetKind.DIFY, uid()), {"task": "synthetic durable proof"})
     before = row_counts(engine)
     policy.allowed = False

@@ -307,7 +307,9 @@ def test_parent_call_layer_uses_saved_identity_and_keeps_capability_out_of_reque
 
     result = AgentAppRuntimeRequestBuilder(call_launch=gateway, dify_tools_builder=_NoToolsBuilder()).build(context)
 
-    gateway.agent_app.assert_called_once_with(context, granted_upload_ids=frozenset({upload_id}))
+    gateway.agent_app.assert_called_once_with(
+        context, granted_upload_ids=frozenset({upload_id}), temporary_configuration=None
+    )
     assert result.delegation is launch
     assert result.request.composition.layers[-1] == launch.layer
     prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")

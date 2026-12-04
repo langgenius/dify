@@ -51,6 +51,7 @@ from services.agent_calls.contracts import (
     QueuedCall,
     Target,
     TargetKind,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
 from services.agent_calls.ports import AgentCallPolicy
@@ -296,7 +297,8 @@ def test_child_launch_uses_own_published_config_and_settles_only_bound_native_ch
     def dispatch(scope: ParentScope, target: Target) -> DispatchPermit:
         # Trusted policy decisions are explicit; this fixture never submits a backend run.
         now = naive_utc_now()
-        decision = PolicyDecision(True, published_id)
+        pin = scope.parent_run_id if target.kind == TargetKind.TEMPORARY else published_id
+        decision = PolicyDecision(True, pin)
         accepted = launch.repository.admit(scope, AdmissionRequest(_id(), target, "task"), decision, now)
         queued = launch.repository.inspect_queued(scope, accepted.call_id, now)
         assert queued is not None
@@ -314,6 +316,7 @@ def test_child_launch_uses_own_published_config_and_settles_only_bound_native_ch
         soul=own_soul,
         granted_upload_ids=grants,
         deadline_at=deadline,
+        temporary_configuration=TemporaryCallConfiguration(published_id, "snapshot", {}),
     )
     assert child is not None
     assert child.scope.root_run_id == root.scope.root_run_id
@@ -330,6 +333,8 @@ def test_child_launch_uses_own_published_config_and_settles_only_bound_native_ch
     assert own_config.configured_targets == frozenset()
     assert own_config.granted_upload_ids == grants
     assert own_config.allow_temporary
+    assert own_config.temporary_configuration is not None
+    assert set(own_config.temporary_configuration.data) == {"sealed"}
     layer = AgentCallLayerConfig.model_validate(child.layer.config)
     assert layer.candidates == []
     run_id = uuid4().hex

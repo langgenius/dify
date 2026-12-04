@@ -51,7 +51,6 @@ from models.model import App, AppMode, Conversation, Message, UploadFile
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
-from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
 from services.agent.workspace_service import AgentWorkspaceService
 from services.agent_call_targets.contracts import TargetState
 from services.agent_calls.contracts import (
@@ -61,6 +60,7 @@ from services.agent_calls.contracts import (
     PrincipalKind,
     QueuedCall,
     TargetKind,
+    TemporaryCallConfiguration,
 )
 from services.agent_calls.native_execution import (
     NativeChildUnavailableError,
@@ -169,18 +169,21 @@ class NativeAgentCallAdapter:
         self._ensure_runtime_app(attempt)
         child = self._prepare_session(attempt)
         grants = frozenset(str(UUID(identifier)) for identifier in attempt.material_ids)
-        try:
-            delegation = self._launches.child(
-                attempt.scope,
-                attempt.permit,
-                app_id=child.app_id,
-                soul=child.soul,
-                granted_upload_ids=grants,
-                deadline_at=attempt.deadline_at,
-            )
-        except AgentCallError as exc:
-            raise NativeChildUnavailableError("native_delegation_unavailable") from exc
-        soul = _render_mentions(child.soul, delegation)
+
+        def prepare_child_delegation(capture: TemporaryCallConfiguration | None) -> AgentCallLaunch | None:
+            try:
+                return self._launches.child(
+                    attempt.scope,
+                    attempt.permit,
+                    app_id=child.app_id,
+                    soul=child.soul,
+                    granted_upload_ids=grants,
+                    deadline_at=attempt.deadline_at,
+                    temporary_configuration=capture,
+                )
+            except AgentCallError as exc:
+                raise NativeChildUnavailableError("native_delegation_unavailable") from exc
+
         context = AgentAppRuntimeBuildContext(
             dify_context=DifyRunContext(
                 tenant_id=child.tenant_id,
@@ -195,7 +198,7 @@ class NativeAgentCallAdapter:
             ),
             agent_id=child.agent_id,
             agent_config_snapshot_id=child.snapshot_id,
-            agent_soul=soul,
+            agent_soul=child.soul,
             conversation_id=child.conversation_id,
             user_query=_task(attempt.input_data),
             idempotency_key=f"agent-call-native:{attempt.permit.call_id}",
@@ -204,6 +207,7 @@ class NativeAgentCallAdapter:
             session_snapshot=child.history,
             files=child.files,
             inputs=attempt.input_data if isinstance(attempt.input_data, dict) else {},
+            prepare_child_delegation=prepare_child_delegation,
         )
         file_scope = FileAccessScope(
             tenant_id=child.tenant_id,
@@ -217,13 +221,8 @@ class NativeAgentCallAdapter:
                 prepared = self._builder.build(context)
         except (AgentAppRuntimeRequestBuildError, AgentBackendRequestBuildError, ValueError) as exc:
             raise NativeChildUnavailableError("native_request_unavailable") from exc
-        if prepared.delegation is not None:
-            prepared.delegation.close()
-            raise NativeChildUnavailableError("native_builder_delegation_misconfigured")
         request = prepared.request.model_copy(deep=True)
         request.idempotency_key = context.idempotency_key
-        if delegation is not None:
-            request.composition.layers.append(delegation.layer)
         # These dispatch credentials are added only after the normal builder's redacted view exists.
         request.composition.layers.append(
             RunLayerSpec(
@@ -576,17 +575,3 @@ class NativeAgentCallAdapter:
                 )
                 session.add(message)
         self._launches.settle_child(attempt.permit.call_id, event.run_id, snapshot)
-
-
-def _render_mentions(soul: AgentSoulConfig, launch: AgentCallLaunch | None) -> AgentSoulConfig:
-    """Render only Agent aliases, preserving all other markers for the ordinary App builder."""
-    if launch is None:
-        return soul
-    rendered = soul.model_copy(deep=True)
-    prompt = soul.prompt.system_prompt
-    resolver = launch.mention_resolver(lambda _mention: None)
-    for mention in reversed(parse_prompt_mentions(prompt)):
-        if mention.kind == MentionKind.AGENT:
-            prompt = prompt[: mention.start] + (resolver(mention) or "[Unavailable Call Agent]") + prompt[mention.end :]
-    rendered.prompt.system_prompt = prompt
-    return rendered

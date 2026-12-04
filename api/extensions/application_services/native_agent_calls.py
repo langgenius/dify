@@ -1,5 +1,8 @@
 """Compose the actual Native Agent runtime for durable Call work."""
 
+from dataclasses import dataclass
+from functools import partial
+
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunchGateway
@@ -8,9 +11,26 @@ from clients.agent_backend.factory import allocate_execution_binding, create_age
 from clients.agent_backend.native_events import NativeAgentBackendEvents
 from configs import dify_config
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
-from services.agent_calls.native_execution import NativeAgentCallWorker
+from services.agent_calls.contracts import DispatchInput, TargetKind
+from services.agent_calls.native_execution import NativeAgentCallWorker, NativeChildRuntime, NativeTerminal
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
 from services.agent_calls.service import AgentCallService
+
+
+@dataclass(frozen=True)
+class _ChildRuntimes:
+    """Choose the runtime jointly for submission and checkpointing of the same permitted target."""
+
+    existing: NativeChildRuntime
+    temporary: NativeChildRuntime
+
+    def start(self, attempt: DispatchInput) -> str:
+        runtime = self.temporary if attempt.permit.target.kind == TargetKind.TEMPORARY else self.existing
+        return runtime.start(attempt)
+
+    def record_terminal(self, attempt: DispatchInput, event: NativeTerminal) -> None:
+        runtime = self.temporary if attempt.permit.target.kind == TargetKind.TEMPORARY else self.existing
+        runtime.record_terminal(attempt, event)
 
 
 def build_native_agent_calls(
@@ -24,18 +44,34 @@ def build_native_agent_calls(
 ) -> NativeAgentCallWorker:
     """Use the same configured backend as Agent App and Workflow runtime requests."""
     from adapters.agent_call_native import NativeAgentCallAdapter
+    from adapters.agent_call_temporary import TemporaryAgentCallAdapter
+    from adapters.agent_call_temporary_runtime import prepare_temporary_run
 
     sdk = create_agent_backend_client(
         base_url=backend_url,
         api_token=dify_config.AGENT_BACKEND_API_TOKEN,
         stream_timeout=dify_config.AGENT_BACKEND_STREAM_READ_TIMEOUT_SECONDS,
     )
-    runtime = NativeAgentCallAdapter(
+    client = DifyAgentBackendRunClient(sdk)
+    existing = NativeAgentCallAdapter(
         session_factory=database_client,
-        client=DifyAgentBackendRunClient(sdk),
+        client=client,
         allocate=allocate_execution_binding,
         launches=launches,
         policy=policy,
         calls=calls,
     )
-    return NativeAgentCallWorker(calls=calls, work=registrations, runtime=runtime, events=NativeAgentBackendEvents(sdk))
+    temporary = TemporaryAgentCallAdapter(
+        session_factory=database_client,
+        client=client,
+        allocate=allocate_execution_binding,
+        prepare=partial(prepare_temporary_run, secret=dify_config.SECRET_KEY.encode()),
+        policy=policy,
+        calls=calls,
+    )
+    return NativeAgentCallWorker(
+        calls=calls,
+        work=registrations,
+        runtime=_ChildRuntimes(existing, temporary),
+        events=NativeAgentBackendEvents(sdk),
+    )

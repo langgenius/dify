@@ -304,6 +304,19 @@ class AgentConfigService:
             missing_message="config file payload is missing",
         )
 
+    def request_captured_skill_download(self, *, tenant_id: str, archive_id: str, name: str) -> ConfigDownloadRequest:
+        """Sign an exact archive after the private caller proves its captured skill grant."""
+        name = validate_config_skill_name(name)
+        return self._resolve_download_request(
+            tenant_id=tenant_id,
+            file_kind="tool_file",
+            file_id=archive_id,
+            filename=f"{name}.zip",
+            default_mime_type="application/zip",
+            missing_code="config_skill_not_found",
+            missing_message="config skill payload is missing",
+        )
+
     def download_skill_url(
         self,
         *,

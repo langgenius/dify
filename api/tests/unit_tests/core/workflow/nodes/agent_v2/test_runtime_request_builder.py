@@ -291,7 +291,9 @@ def test_workflow_parent_call_layer_uses_actual_node_context_and_trusted_upload_
     with bind_file_access_scope(file_scope):
         result = WorkflowAgentRuntimeRequestBuilder(call_launch=gateway).build(context)
 
-    gateway.workflow.assert_called_once_with(context, soul=soul, granted_upload_ids=frozenset({"file-1"}))
+    gateway.workflow.assert_called_once_with(
+        context, soul=soul, granted_upload_ids=frozenset({"file-1"}), temporary_configuration=None
+    )
     assert result.delegation is launch
     assert result.request.composition.layers[-1] == launch.layer
     prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")

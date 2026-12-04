@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
@@ -96,6 +96,15 @@ class Target:
 
 
 @dataclass(frozen=True, slots=True)
+class TemporaryCallConfiguration:
+    """Private immutable Parent runtime capture; adapters validate the supported runtime data schema."""
+
+    configuration_id: str
+    configuration_kind: str
+    data: dict[str, JsonValue] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class ParentCallConfig:
     """Minimal delegation authority captured from the actual server-selected Parent configuration.
 
@@ -109,6 +118,7 @@ class ParentCallConfig:
     allow_temporary: bool
     granted_upload_ids: frozenset[str] = frozenset()
     entry_point: ParentEntryPoint | None = None
+    temporary_configuration: TemporaryCallConfiguration | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +180,7 @@ class DispatchInput:
     execution_ref: str | None
     stop_requested_at: datetime | None
     parent_closed_at: datetime | None
+    temporary_configuration: TemporaryCallConfiguration | None = None
 
 
 @dataclass(frozen=True, slots=True)

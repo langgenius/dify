@@ -20,6 +20,7 @@ from .contracts import (
     QueuedCall,
     ResultOffer,
     Target,
+    TemporaryCallConfiguration,
     TerminalResult,
 )
 
@@ -46,6 +47,11 @@ class ParentCallConfigReader(Protocol):
     """Read effective delegation configuration from the verified Parent registration."""
 
     def get_parent_config(self, scope: ParentScope) -> ParentCallConfig | None: ...
+    def get_temporary_configuration(
+        self, scope: ParentScope, configuration_pin: str
+    ) -> TemporaryCallConfiguration | None:
+        """Read an original private capture only within the same tenant, actor and stable Parent continuation owner."""
+        ...
 
 
 class ParentExecutionAccess(Protocol):

@@ -47,6 +47,7 @@ from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from services.agent.prompt_mentions import expand_prompt_mentions
 from services.agent_call_targets.contracts import RuntimeTargetAccess
 from services.agent_call_targets.service import RuntimeTargetResolver
 from services.agent_calls.contracts import (
@@ -133,6 +134,10 @@ class _CaptureBuilder(AgentAppRuntimeRequestBuilder):
         assert scope.user_id == context.dify_context.user_id
         if self.before_build is not None:
             self.before_build()
+        launch = context.prepare_child_delegation(None) if context.prepare_child_delegation is not None else None
+        prefix = context.agent_soul.prompt.system_prompt
+        if launch is not None:
+            prefix = expand_prompt_mentions(prefix, launch.mention_resolver(lambda _mention: None))
         request = CreateRunRequest(
             composition=RunComposition(
                 layers=[
@@ -140,7 +145,7 @@ class _CaptureBuilder(AgentAppRuntimeRequestBuilder):
                         name="llm", config={"plugin_id": "fixture", "model_provider": "fixture", "model": "fixture"}
                     ),
                     RunLayerSpec(name="history"),
-                    RunLayerSpec(name="agent_soul_prompt", config={"prefix": context.agent_soul.prompt.system_prompt}),
+                    RunLayerSpec(name="agent_soul_prompt", config={"prefix": prefix}),
                     RunLayerSpec(name="agent_app_user_prompt", config={"user": context.user_query}),
                 ]
             ),
@@ -152,7 +157,10 @@ class _CaptureBuilder(AgentAppRuntimeRequestBuilder):
             redacted_request=request.model_dump(mode="json"),
             metadata={},
             binding_id=context.binding_id,
+            delegation=launch,
         )
+        if launch is not None:
+            request.composition.layers.append(launch.layer)
         self.prepared.append(prepared)
         return prepared
 
@@ -418,9 +426,10 @@ def test_real_sdk_request_uses_own_pinned_resources_explicit_inputs_and_private_
     assert context.conversation_id == attempt.permit.context_id != native.scope.conversation_id
     assert len(context.files) == 1
     assert context.files[0].filename == "test.txt"
-    assert "call_agent selector=" + native.child_id in context.agent_soul.prompt.system_prompt
     assert "[§skill:own:Own skill§]" in context.agent_soul.prompt.system_prompt
     wire = native.wire_runs[0]
+    prompt = next(layer for layer in wire.composition.layers if layer.name == "agent_soul_prompt")
+    assert "call_agent selector=" + native.child_id in str(prompt.config["prefix"])
     assert wire.idempotency_key == f"agent-call-native:{attempt.permit.call_id}"
     assert "private-parent-history" not in wire.model_dump_json()
     assert "parent-variable" not in wire.model_dump_json()
