@@ -17,7 +17,7 @@ function HeadingAnchor({ as: Tag, id, className, children, ...props }: HeadingAn
     )
   }
   return (
-    <Tag id={id} tabIndex={-1} className={cn('outline-hidden', className)} {...props}>
+    <Tag id={id} tabIndex={-1} className={cn('relative outline-hidden', className)} {...props}>
       <a
         href={`#${id}`}
         className={cn(
@@ -28,10 +28,8 @@ function HeadingAnchor({ as: Tag, id, className, children, ...props }: HeadingAn
         {children}
         <span
           aria-hidden="true"
-          className="ms-2 text-text-tertiary opacity-0 group-hover/anchor:text-text-accent group-hover/anchor:opacity-100 group-focus-visible/anchor:text-text-accent group-focus-visible/anchor:opacity-100 [@media(hover:none)]:opacity-100"
-        >
-          #
-        </span>
+          className="pointer-events-none absolute end-full top-[0.5lh] me-2 i-ri-link hidden size-4 -translate-y-1/2 text-text-quaternary opacity-0 group-hover/anchor:opacity-100 group-focus-visible/anchor:opacity-100 sm:[@media(hover:hover)]:block"
+        />
       </a>
     </Tag>
   )

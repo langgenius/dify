@@ -66,6 +66,19 @@ describe('TextLink', () => {
 })
 
 describe('HeadingAnchor and Toc', () => {
+  it('links the heading text without exposing a decorative anchor glyph', async () => {
+    await render(
+      <HeadingAnchor as="h2" id="overview">
+        Overview
+      </HeadingAnchor>,
+    )
+
+    const link = page.getByRole('link', { name: 'Overview', exact: true })
+    await expect.element(link).toHaveAttribute('href', '#overview')
+    expect(link.element().textContent).toBe('Overview')
+    expect(link.element().querySelector('.i-ri-link')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('makes anchor headings programmatically focusable and marks active TOC items with aria-current="location"', async () => {
     await render(
       <div>
