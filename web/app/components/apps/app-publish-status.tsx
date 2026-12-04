@@ -11,7 +11,7 @@ export function AppPublishStatus({ id, published }: { id: string; published: boo
       data-testid="app-publish-status"
       className={cn(
         'shrink-0 system-xs-regular',
-        published ? 'text-text-success' : 'text-text-warning',
+        published ? 'text-util-colors-green-green-700' : 'text-util-colors-warning-warning-700',
       )}
     >
       {published

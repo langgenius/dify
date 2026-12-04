@@ -105,12 +105,11 @@ describe('studio apps route queries', () => {
   })
 
   describe('query options parity and pagination', () => {
-    it('produces identical keys for apps.get infinite options regardless of refetchInterval', () => {
+    it('uses the console infinite query key and advances only when another page exists', () => {
       const appListQuery = buildAppListQueryInput(
         parseAppsListUrlQuery('?category=workflow&keywords=sales&tagIDs=tag-1'),
       )
       const baseOptions = appsListInfiniteOptions(appListQuery)
-      const pollingOptions = appsListInfiniteOptions(appListQuery, { refetchInterval: 10000 })
       const directOptions = consoleQuery.apps.get.infiniteOptions({
         input: (pageParam) => ({
           query: {
@@ -123,8 +122,6 @@ describe('studio apps route queries', () => {
       })
 
       expect(baseOptions.queryKey).toEqual(directOptions.queryKey)
-      expect(pollingOptions.queryKey).toEqual(baseOptions.queryKey)
-      expect(pollingOptions.refetchInterval).toBe(10000)
 
       const page1 = zAppPagination.parse({
         data: [],

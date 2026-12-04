@@ -68,7 +68,7 @@ export const StarredAppCard = memo(
     })
     const cardClassName = cn(
       'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed opacity-60',
+      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -96,15 +96,14 @@ export const StarredAppCard = memo(
           />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-          <div className="flex min-w-0 items-center gap-2">
-            <span id={appNameId} className="truncate system-md-semibold text-text-secondary">
-              {app.name}
-            </span>
+          <div id={appNameId} className="truncate system-md-semibold text-text-secondary">
+            {app.name}
+          </div>
+          <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
             {publishStatusId && (
               <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
             )}
-          </div>
-          <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
+            {publishStatusId && (app.author_name || editTimeText) && <span aria-hidden>·</span>}
             {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}

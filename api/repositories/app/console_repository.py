@@ -685,29 +685,23 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         """Build tenant-owned filters, matching all tags in the resource's own pool.
 
         Preconditions: params is transport-validated and session is caller-owned.
-        Postconditions: Agent tags match roster IDs while App tags match App IDs;
-        an unknown, foreign or wrong-type selected tag yields an empty result.
+        Postconditions: an explicit mode matches only that mode. Agent tags
+        match roster IDs while App tags match App IDs.
+        An unknown, foreign or wrong-type selected tag yields an empty result.
         Both Studio lists match a publication filter only for workflow and
         advanced-chat apps, using the snapshot returned on the app record.
         """
         filters = [App.tenant_id == tenant_id, App.is_universal.is_(False)]
 
-        if params.mode == "workflow":
-            filters.append(App.mode == AppMode.WORKFLOW)
-        elif params.mode == "completion":
-            filters.append(App.mode == AppMode.COMPLETION)
-        elif params.mode == "chat":
-            filters.append(App.mode == AppMode.CHAT)
-        elif params.mode == "advanced-chat":
-            filters.append(App.mode == AppMode.ADVANCED_CHAT)
-        elif params.mode == "agent-chat":
-            filters.append(App.mode == AppMode.AGENT_CHAT)
-        elif params.mode == "agent":
-            filters.append(App.mode == AppMode.AGENT)
-            publication_filter = params.agent_is_published if isinstance(params, AppListParams) else None
-            filters.append(ConsoleAppRepository._agent_app_exists_filter(tenant_id, is_published=publication_filter))
-        elif params.mode == "all":
+        if params.mode == "all":
             filters.append(App.mode != AppMode.AGENT)
+        else:
+            filters.append(App.mode == AppMode(params.mode))
+            if params.mode == "agent":
+                publication_filter = params.agent_is_published if isinstance(params, AppListParams) else None
+                filters.append(
+                    ConsoleAppRepository._agent_app_exists_filter(tenant_id, is_published=publication_filter)
+                )
 
         if isinstance(params, AppListParams):
             if params.resource_ids is not None:

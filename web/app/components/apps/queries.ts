@@ -56,10 +56,7 @@ export function buildAppListQueryInput({
   }
 }
 
-export function appsListInfiniteOptions(
-  appListQuery: AppListQuery,
-  options?: { refetchInterval?: number | false },
-) {
+export function appsListInfiniteOptions(appListQuery: AppListQuery) {
   return consoleQuery.apps.get.infiniteOptions({
     input: (pageParam) => ({
       query: {
@@ -70,7 +67,6 @@ export function appsListInfiniteOptions(
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
     initialPageParam: 1,
     placeholderData: keepPreviousData,
-    ...(options?.refetchInterval !== undefined ? { refetchInterval: options.refetchInterval } : {}),
   })
 }
 

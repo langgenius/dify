@@ -380,7 +380,8 @@ def test_publish_status_filters_versioned_apps_by_existing_snapshot(
     draft_only = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Draft only")
     missing_snapshot = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, workflow_id=str(uuid4()))
     chat = persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
-    for app in (published, draft_only, missing_snapshot, chat):
+    channel = persist_app(sqlite_session, mode=AppMode.CHANNEL, name="Channel")
+    for app in (published, draft_only, missing_snapshot, chat, channel):
         repository.star_app(app=app, account_id=ACTOR, session=sqlite_session)
     workflow = Workflow(
         id=str(uuid4()),
@@ -403,6 +404,13 @@ def test_publish_status_filters_versioned_apps_by_existing_snapshot(
     assert {app.id for app in draft_page.data} == {draft_only.id, missing_snapshot.id}
     assert published_page.total == 1
     assert draft_page.total == 2
+
+    channel_page = repository.list_apps(CONTEXT, params_type(mode="channel"))
+    assert [app.id for app in channel_page.data] == [channel.id]
+    for status in (True, False):
+        filtered_channel_page = repository.list_apps(CONTEXT, params_type(mode="channel", published=status))
+        assert filtered_channel_page.data == []
+        assert filtered_channel_page.total == 0
 
 
 def test_trace_settings_default(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
