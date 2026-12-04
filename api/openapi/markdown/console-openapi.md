@@ -26483,7 +26483,7 @@ Stable HTTP error codes returned by the Builder console routes.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| disabled_reason | string, <br>**Available values:** "permission", "unavailable", "workflow_disabled" |  | Yes |
+| disabled_reason | [KnowledgeChoiceDisabledReason](#knowledgechoicedisabledreason) |  | Yes |
 | id | string |  | Yes |
 | label | string |  | Yes |
 
@@ -33470,6 +33470,12 @@ The OAuth authorization request the agent opened the consent page with.
 | ---- | ---- | ----------- | -------- |
 | agent_access_enabled | boolean |  | Yes |
 | grants | [ [KnowledgeAgentGrantResponse](#knowledgeagentgrantresponse) ] |  | Yes |
+
+#### KnowledgeChoiceDisabledReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeChoiceDisabledReason | string |  |  |
 
 #### KnowledgeConfig
 

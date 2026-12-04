@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
+from core.dify_builder.contract import KnowledgeChoiceDisabledReason
 from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
 from services.dify_builder.errors import PreflightError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
@@ -23,7 +24,6 @@ RETRIEVAL_NODE_TYPE = "knowledge-retrieval-v2"
 SPACE_PREFIX = "knowledge-fs:"
 DATASET_PREFIX = "dataset:"
 CLASSIC_NODE_TYPE = "knowledge-retrieval"
-DisabledReason = Literal["permission", "workflow_disabled", "unavailable"]
 
 
 class KnowledgeSelectionError(PreflightError):
@@ -37,7 +37,7 @@ def selected_spaces(resource_ids: Sequence[str], prefix: str = SPACE_PREFIX) -> 
 
 def _visible_spaces(
     tenant_id: str, account_id: str | None, ids: list[str] | None = None
-) -> list[tuple[KnowledgeFSSpaceListItemResponse, DisabledReason | None]]:
+) -> list[tuple[KnowledgeFSSpaceListItemResponse, KnowledgeChoiceDisabledReason | None]]:
     """List readable spaces and explain which of them cannot be bound to a workflow."""
     if ids is not None and (not ids or len(ids) > 10 or not all(ids)):
         raise KnowledgeSelectionError("Select between one and ten Agent Knowledge Bases.")
@@ -80,12 +80,12 @@ def _visible_spaces(
             )
         )
 
-    def reason(space: KnowledgeFSSpaceListItemResponse) -> DisabledReason | None:
+    def reason(space: KnowledgeFSSpaceListItemResponse) -> KnowledgeChoiceDisabledReason | None:
         if KnowledgeFSProductPermission.QUERY not in space.permission_keys:
-            return "permission"
+            return KnowledgeChoiceDisabledReason.PERMISSION
         if space.state != "active" or space.technical_status != "available":
-            return "unavailable"
-        return None if space.control_space_id in enabled_ids else "workflow_disabled"
+            return KnowledgeChoiceDisabledReason.UNAVAILABLE
+        return None if space.control_space_id in enabled_ids else KnowledgeChoiceDisabledReason.WORKFLOW_DISABLED
 
     return [
         (space, reason(space)) for space in candidates if KnowledgeFSProductPermission.READ in space.permission_keys
@@ -108,13 +108,13 @@ def list_spaces(
 class KnowledgeChoice:
     id: str
     label: str
-    disabled_reason: DisabledReason | None
+    disabled_reason: KnowledgeChoiceDisabledReason | None
 
 
-def dataset_disabled_reason(ref: ResourceRef) -> DisabledReason | None:
+def dataset_disabled_reason(ref: ResourceRef) -> KnowledgeChoiceDisabledReason | None:
     if ref.availability.get("use") != "allowed":
-        return "permission"
-    return None if ref.availability.get("scope") == "retrieval" else "unavailable"
+        return KnowledgeChoiceDisabledReason.PERMISSION
+    return None if ref.availability.get("scope") == "retrieval" else KnowledgeChoiceDisabledReason.UNAVAILABLE
 
 
 def search_choices(

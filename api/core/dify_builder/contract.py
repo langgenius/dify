@@ -43,6 +43,12 @@ class LifecycleSettlement(BuilderStringEnum):
     UNKNOWN = "unknown"
 
 
+class KnowledgeChoiceDisabledReason(StrEnum):
+    PERMISSION = "permission"
+    WORKFLOW_DISABLED = "workflow_disabled"
+    UNAVAILABLE = "unavailable"
+
+
 class InteractionKind(BuilderStringEnum):
     CHOICE = "choice"
     FORM = "form"
