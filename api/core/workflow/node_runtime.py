@@ -351,11 +351,18 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         model_type_instance = cast(LargeLanguageModel, model_instance.model_type_instance)
         self._polling_runtime = cast(PollingLLMRuntimeProtocol, model_type_instance.model_runtime)
         self._polling_quota_reservation = None
+        self._polling_fallback_instance: ModelInstance | None = None
+
+    @property
+    def _active_polling_instance(self) -> ModelInstance:
+        """Instance whose credentials and moderation govern the active polling run."""
+        return self._polling_fallback_instance or self._model_instance
 
     @override
     def finalize_llm_polling(self) -> None:
         reservation = self._polling_quota_reservation
         self._polling_quota_reservation = None
+        self._polling_fallback_instance = None
         if reservation is not None:
             QuotaManagedModelInstance.release_quota_safely(reservation)
 
@@ -376,8 +383,8 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
                     raise ValueError("A successful LLM polling result must include a model result.")
                 if reservation is not None:
                     reservation.commit(polling_result.result.usage)
-                if self._model_instance.moderation is not None:
-                    self._model_instance.moderation.check_result(polling_result.result)
+                if self._active_polling_instance.moderation is not None:
+                    self._active_polling_instance.moderation.check_result(polling_result.result)
             elif reservation is not None:
                 reservation.release()
         except Exception:
@@ -386,6 +393,7 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
             raise
         finally:
             self._polling_quota_reservation = None
+            self._polling_fallback_instance = None
 
         return polling_result
 
@@ -399,11 +407,13 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         stop: Sequence[str] | None,
         json_schema: Mapping[str, Any] | None,
     ) -> LLMPollingResult:
-        """Check assembly-bound input policy before reserving quota or submitting a polling task.
+        """Check assembly-bound input policy before admitting the run or submitting a polling task.
 
         Previous task resources are finalized first. Rejected input submits no
         new task and creates no new reservation; terminal output is checked after
-        accounting and before delivery. Submission and moderation failures propagate.
+        accounting and before delivery. Admission may return a custom-credential
+        executor instead of a reservation, and that executor then serves every
+        poll of this run. Submission and moderation failures propagate.
         """
         self.finalize_llm_polling()
 
@@ -411,13 +421,17 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
             self._model_instance.moderation.check_inputs(prompt_messages)
 
         if isinstance(self._model_instance, QuotaManagedModelInstance):
-            self._polling_quota_reservation = self._model_instance._reserve_quota_for_request(self._request_metadata)
+            admission = self._model_instance._prepare_invocation(self._request_metadata)
+            if isinstance(admission, ModelInstance):
+                self._polling_fallback_instance = admission
+            else:
+                self._polling_quota_reservation = admission
 
         try:
             polling_result = self._polling_runtime.start_llm_polling(
                 provider=self.provider,
                 model=self.model_name,
-                credentials=self._model_instance.credentials,
+                credentials=self._active_polling_instance.credentials,
                 prompt_messages=prompt_messages,
                 model_parameters=dict(model_parameters),
                 tools=tools,
@@ -445,7 +459,7 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
             polling_result = self._polling_runtime.check_llm_polling(
                 provider=self.provider,
                 model=self.model_name,
-                credentials=self._model_instance.credentials,
+                credentials=self._active_polling_instance.credentials,
                 plugin_state=dict(plugin_state),
             )
             return self._finalize_polling_result(polling_result)
