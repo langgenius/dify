@@ -79,3 +79,13 @@ def test_recovers_only_a_retained_native_admission(status: int) -> None:
                 events.find_execution(key)
         else:
             assert events.find_execution(key) == (run_id if status == 200 else None)
+
+
+def test_recovery_rejects_malformed_native_run_identity() -> None:
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"run_id": "not-a-native-run-id", "status": "running"})
+
+    with httpx.Client(transport=httpx.MockTransport(handle), trust_env=False) as transport:
+        events = NativeAgentBackendEvents(Client(base_url="http://native.test", sync_http_client=transport))
+        with pytest.raises(NativeObservationUnavailableError):
+            events.find_execution("original-admission")

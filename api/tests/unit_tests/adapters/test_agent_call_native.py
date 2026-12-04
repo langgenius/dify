@@ -18,6 +18,7 @@ from dify_agent.protocol import (
     RunCancelledEvent,
     RunCancelledEventData,
     RunComposition,
+    RunEventsResponse,
     RunFailedEvent,
     RunFailedEventData,
     RunLayerSpec,
@@ -30,6 +31,7 @@ from sqlalchemy import func, literal, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunchGateway
+from adapters.agent_call_material_access import RuntimeCallMaterialAccess
 from adapters.agent_call_native import NativeAgentCallAdapter
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from clients.agent_backend.client import DifyAgentBackendRunClient
@@ -39,6 +41,7 @@ from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeRequestBuilder,
 )
 from core.app.file_access.scope import get_current_file_access_scope
+from extensions.application_services import native_agent_calls
 from libs.datetime_utils import naive_utc_now
 from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus, AgentWorkspaceBinding
 from models.agent_config_entities import AgentSoulConfig
@@ -67,6 +70,7 @@ from services.agent_calls.contracts import (
 )
 from services.agent_calls.native_execution import NativeChildUnavailableError, NativeObservationUnavailableError
 from services.agent_calls.ports import AgentCallPolicy
+from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
 from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -95,6 +99,9 @@ class _Policy(AgentCallPolicy, RuntimeTargetAccess):
 
     @override
     def can_use(self, scope: ParentScope, target: Target) -> bool:
+        return bool(scope.principal_id)
+
+    def can_run_parent(self, scope: ParentScope) -> bool:
         return bool(scope.principal_id)
 
     @override
@@ -652,3 +659,76 @@ def test_failed_and_cancelled_runs_preserve_typed_partial_history_before_call_se
         message = session.get_one(Message, attempt.permit.call_id)
         assert message.error == ("native_run_stopped" if cancelled else "native_run_failed")
         assert native.calls.get_call(native.scope, attempt.permit.call_id).status == CallStatus.RUNNING
+
+
+def test_composed_native_observer_settles_an_existing_execution_without_a_create(
+    native: _Native, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rebuild the worker from real composition and resume a durable Native run."""
+    initial = native.attempt()
+    execution_ref, _attempt = native.start(initial)
+    queued = native.calls.admit(native.scope, AdmissionRequest("later", native.target, "later task"))
+    repository = SqlAlchemyAgentCallRepository(native.sessions)
+    registrations = AgentCallRuntimeRegistration(native.sessions)
+    targets = RuntimeTargetResolver(
+        store=SQLAlchemyAgentCallTargetStore(session_factory=native.sessions), access=native.policy
+    )
+    policy = RuntimeAgentCallPolicy(
+        parents=repository,
+        access=native.policy,
+        targets=targets,
+        materials=RuntimeCallMaterialAccess(session_factory=native.sessions),
+    )
+    launches = AgentCallLaunchGateway(
+        calls=native.calls,
+        parents=AgentCallParentRuntime(native.calls),
+        configurations=repository,
+        registrations=registrations,
+        targets=targets,
+        secret="test-launch-key",
+        app_timeout=120,
+        workflow_timeout=120,
+    )
+    terminal = RunSucceededEvent(
+        id="1-0",
+        run_id=execution_ref,
+        data=RunSucceededEventData(output="original child result", session_snapshot=_history("original history")),
+    )
+    observed_paths: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == f"/runs/{execution_ref}/events"
+        assert request.url.params["after"] == "0-0"
+        observed_paths.append(request.url.path)
+        return httpx.Response(
+            200,
+            json=RunEventsResponse(run_id=execution_ref, events=[terminal], next_cursor="1-0").model_dump(mode="json"),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond), trust_env=False) as http:
+
+        def create_sdk(*, base_url: str, **_settings: object) -> Client:
+            return Client(base_url=base_url, sync_http_client=http)
+
+        monkeypatch.setattr(native_agent_calls, "create_agent_backend_client", create_sdk)
+        worker = native_agent_calls.build_native_agent_calls(
+            database_client=native.sessions,
+            calls=native.calls,
+            registrations=registrations,
+            launches=launches,
+            policy=policy,
+            backend_url="http://native-backend.test",
+        )
+        assert set(worker.due_recovery()) == {initial.permit.call_id, queued.call_id}
+        poll = worker.start(initial.permit.call_id)
+        assert poll is not None
+        assert worker.observe(poll) is None
+        assert worker.due_recovery() == (queued.call_id,)
+
+    result = native.calls.get_call(native.scope, initial.permit.call_id)
+    assert observed_paths == [f"/runs/{execution_ref}/events"]
+    assert result.status == CallStatus.SUCCEEDED
+    assert result.output_data == "original child result"
+    assert result.execution_ref == execution_ref
+    assert len(native.wire_runs) == 1
