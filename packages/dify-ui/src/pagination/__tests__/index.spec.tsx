@@ -19,6 +19,22 @@ import {
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
 
+function expectRectsNotOverlapping(rects: DOMRect[]) {
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i]!
+      const b = rects[j]!
+      const separated =
+        a.right <= b.left + 0.5 ||
+        b.right <= a.left + 0.5 ||
+        a.bottom <= b.top + 0.5 ||
+        b.bottom <= a.top + 0.5
+
+      expect(separated).toBe(true)
+    }
+  }
+}
+
 function getRenderedPageNumbers(container: HTMLElement) {
   return Array.from(container.querySelectorAll('ol button'), (button) => Number(button.textContent))
 }
@@ -300,6 +316,463 @@ describe('Pagination primitive', () => {
     })
     expect(onPageChange).not.toHaveBeenCalled()
   })
+
+  it.each([
+    {
+      name: 'ArrowUp with Enter',
+      stepKeys: ['{ArrowUp}'],
+      expectedValue: '3',
+      commitKey: 'Enter' as const,
+      expectedPage: 3,
+      focusedButton: '2/200: Edit page number',
+    },
+    {
+      name: 'ArrowDown with Tab',
+      stepKeys: ['{ArrowDown}'],
+      expectedValue: '1',
+      commitKey: 'Tab' as const,
+      expectedPage: 1,
+      focusedButton: 'Next page',
+    },
+    {
+      name: 'End with Enter',
+      stepKeys: ['{End}'],
+      expectedValue: '200',
+      commitKey: 'Enter' as const,
+      expectedPage: 200,
+      focusedButton: '2/200: Edit page number',
+    },
+    {
+      name: 'Home after End with Enter',
+      stepKeys: ['{End}', '{Home}'],
+      expectedValue: '1',
+      commitKey: 'Enter' as const,
+      expectedPage: 1,
+      focusedButton: '2/200: Edit page number',
+    },
+  ])(
+    'keeps editing while stepping $name and commits once',
+    async ({ stepKeys, expectedValue, commitKey, expectedPage, focusedButton }) => {
+      const { screen, onPageChange } = await renderPagination({ page: 2, totalPages: 200 })
+
+      await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+      const input = screen.getByRole('textbox', { name: 'Page number' })
+      await expect.element(input).toHaveFocus()
+
+      for (const key of stepKeys) {
+        await userEvent.keyboard(key)
+        await expect.element(input).toHaveFocus()
+      }
+
+      await expect.element(input).toHaveValue(expectedValue)
+      expect(onPageChange).not.toHaveBeenCalled()
+
+      await userEvent.keyboard(`{${commitKey}}`)
+
+      expect(onPageChange).toHaveBeenCalledExactlyOnceWith(expectedPage)
+      await expect.element(screen.getByRole('button', { name: focusedButton })).toHaveFocus()
+    },
+  )
+
+  it('commits a keyboard-stepped page on outside button click without interrupting the click', async () => {
+    const onPageChange = vi.fn()
+    const onOutsideClick = vi.fn()
+    const screen = await render(
+      <React.Fragment>
+        <Pagination page={2} totalPages={200} onPageChange={onPageChange}>
+          <PaginationPageJump />
+        </Pagination>
+        <button type="button" onClick={onOutsideClick}>
+          Outside action
+        </button>
+      </React.Fragment>,
+    )
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(input).toHaveValue('3')
+    await expect.element(input).toHaveFocus()
+    expect(onPageChange).not.toHaveBeenCalled()
+
+    const outsideButton = screen.getByRole('button', { name: 'Outside action' })
+    await outsideButton.click()
+
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(3)
+    expect(onOutsideClick).toHaveBeenCalledOnce()
+    await expect.element(outsideButton).toHaveFocus()
+  })
+
+  it('cancels a keyboard-stepped page with Escape without committing', async () => {
+    const { screen, onPageChange } = await renderPagination({ page: 2, totalPages: 200 })
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(input).toHaveValue('3')
+    await expect.element(input).toHaveFocus()
+
+    await userEvent.keyboard('{Escape}')
+
+    await expect
+      .element(screen.getByRole('button', { name: '2/200: Edit page number' }))
+      .toHaveFocus()
+    expect(onPageChange).not.toHaveBeenCalled()
+  })
+
+  it('commits typed input after keyboard stepping and ignores invalid partial input', async () => {
+    const onPageChange = vi.fn()
+    const { screen } = await renderPagination({ page: 2, totalPages: 200, onPageChange })
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(input).toHaveValue('3')
+    await input.fill('9')
+    await userEvent.keyboard('{Enter}')
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(9)
+
+    onPageChange.mockClear()
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const secondInput = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(secondInput).toHaveValue('3')
+    await secondInput.fill('.')
+    await expect.element(secondInput).toHaveValue('.')
+    await userEvent.keyboard('{Enter}')
+
+    expect(onPageChange).not.toHaveBeenCalled()
+    await expect
+      .element(screen.getByRole('button', { name: '2/200: Edit page number' }))
+      .toHaveFocus()
+  })
+
+  it('preserves a keyboard-stepped page when an unparseable paste is ignored', async () => {
+    const onPageChange = vi.fn()
+    const { screen } = await renderPagination({ page: 2, totalPages: 200, onPageChange })
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(input).toHaveValue('3')
+
+    const inputElement = asHTMLElement(input.element()) as HTMLInputElement
+    inputElement.select()
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'abc')
+    inputElement.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
+    )
+
+    await expect.element(input).toHaveValue('3')
+    await userEvent.keyboard('{Enter}')
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(3)
+  })
+
+  it('steps integers with Alt+ArrowUp and formats page numbers >= 1000 without grouping commas', async () => {
+    const { screen, onPageChange } = await renderPagination({ page: 1000, totalPages: 2000 })
+
+    await screen.getByRole('button', { name: '1000/2000: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await expect.element(input).toHaveValue('1000')
+
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await expect.element(input).toHaveValue('1001')
+    await expect.element(input).toHaveFocus()
+
+    await userEvent.keyboard('{Enter}')
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(1001)
+  })
+
+  it.each([
+    { name: 'isComposing', init: { isComposing: true } },
+    { name: 'keyCode 229', init: { keyCode: 229 } },
+  ])('keeps editing active during IME composition ($name)', async ({ init }) => {
+    const { screen, onPageChange } = await renderPagination({ page: 2, totalPages: 200 })
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await input.fill('7')
+    const inputElement = asHTMLElement(input.element())
+
+    inputElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
+    )
+    inputElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init }),
+    )
+
+    await expect.element(input).toBeInTheDocument()
+    expect(onPageChange).not.toHaveBeenCalled()
+  })
+
+  it('exits edit mode without committing when PaginationPageJump becomes disabled', async () => {
+    const onPageChange = vi.fn()
+    const renderJump = (disabled: boolean) => (
+      <Pagination page={2} totalPages={200} onPageChange={onPageChange}>
+        <PaginationPageJump disabled={disabled} focusableWhenDisabled={disabled} />
+      </Pagination>
+    )
+
+    const screen = await render(renderJump(false))
+
+    await screen.getByRole('button', { name: '2/200: Edit page number' }).click()
+    const input = screen.getByRole('textbox', { name: 'Page number' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect.element(input).toHaveValue('3')
+    await expect.element(input).toHaveFocus()
+
+    await screen.rerender(renderJump(true))
+
+    const summary = screen.getByRole('button', { name: '2/200: Edit page number' })
+    await expect.element(summary).toBeDisabled()
+    await expect
+      .element(screen.getByRole('textbox', { name: 'Page number' }))
+      .not.toBeInTheDocument()
+    expect(onPageChange).not.toHaveBeenCalled()
+
+    // Re-enabling should stay in summary mode instead of re-entering edit mode.
+    await screen.rerender(renderJump(false))
+    await expect.element(summary).toBeEnabled()
+    await expect
+      .element(screen.getByRole('textbox', { name: 'Page number' }))
+      .not.toBeInTheDocument()
+  })
+
+  it('applies disabled cursor and suppresses hover feedback on disabled PaginationPageJump and PaginationPage', async () => {
+    const onPageChange = vi.fn()
+    const screen = await render(
+      <Pagination page={2} totalPages={5} onPageChange={onPageChange}>
+        <PaginationContent>
+          <PaginationNavigation>
+            <PaginationPageJump disabled focusableWhenDisabled />
+          </PaginationNavigation>
+          <ol className="flex list-none gap-1">
+            <li>
+              <PaginationPage page={2} disabled focusableWhenDisabled />
+            </li>
+            <li>
+              <PaginationPage page={3} disabled focusableWhenDisabled />
+            </li>
+          </ol>
+        </PaginationContent>
+      </Pagination>,
+    )
+
+    const jump = screen.getByRole('button', { name: '2/5: Edit page number' })
+    const currentPage = screen.getByRole('button', { name: 'Page 2, current page' })
+    const otherPage = screen.getByRole('button', { name: 'Go to page 3' })
+
+    await expect.element(jump).toBeDisabled()
+    await expect.element(currentPage).toBeDisabled()
+    await expect.element(otherPage).toBeDisabled()
+
+    const jumpElement = asHTMLElement(jump.element())
+    const otherPageElement = asHTMLElement(otherPage.element())
+    const restJumpBg = getComputedStyle(jumpElement).backgroundColor
+    const restOtherPageBg = getComputedStyle(otherPageElement).backgroundColor
+
+    await userEvent.hover(jump)
+    expect(getComputedStyle(jumpElement).cursor).toBe('not-allowed')
+    expect(getComputedStyle(jumpElement).backgroundColor).toBe(restJumpBg)
+
+    await jump.click({ force: true })
+    await expect
+      .element(screen.getByRole('textbox', { name: 'Page number' }))
+      .not.toBeInTheDocument()
+
+    await userEvent.hover(otherPage)
+    expect(getComputedStyle(otherPageElement).cursor).toBe('not-allowed')
+    expect(getComputedStyle(otherPageElement).backgroundColor).toBe(restOtherPageBg)
+
+    await otherPage.click({ force: true })
+    expect(onPageChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps PaginationPageSize visual label aria-hidden and omits empty labels', async () => {
+    const screen = await render(
+      <React.Fragment>
+        <PaginationPageSize
+          value={25}
+          options={[10, 25, 50]}
+          onValueChange={vi.fn()}
+          label="Rows per page"
+          aria-label="Rows per page"
+        />
+        <div data-testid="null-label">
+          <PaginationPageSize
+            value={25}
+            options={[10, 25, 50]}
+            onValueChange={vi.fn()}
+            label={null}
+            aria-label="Null label"
+          />
+        </div>
+        <div data-testid="empty-label">
+          <PaginationPageSize
+            value={25}
+            options={[10, 25, 50]}
+            onValueChange={vi.fn()}
+            label=""
+            aria-label="Empty label"
+          />
+        </div>
+        <div data-testid="false-label">
+          <PaginationPageSize
+            value={25}
+            options={[10, 25, 50]}
+            onValueChange={vi.fn()}
+            label={false}
+            aria-label="False label"
+          />
+        </div>
+      </React.Fragment>,
+    )
+
+    await expect.element(screen.getByText('Rows per page')).toHaveAttribute('aria-hidden', 'true')
+    await expect
+      .element(screen.getByRole('radiogroup', { name: 'Rows per page' }))
+      .toBeInTheDocument()
+    // Standalone PaginationPageSize keeps its label inside its own bounds rather than overflowing start-side.
+    const standaloneRoot = screen.getByText('Rows per page').element().parentElement as HTMLElement
+    expect(
+      screen.getByText('Rows per page').element().getBoundingClientRect().left,
+    ).toBeGreaterThanOrEqual(standaloneRoot.getBoundingClientRect().left - 0.5)
+
+    for (const [testId, name] of [
+      ['null-label', 'Null label'],
+      ['empty-label', 'Empty label'],
+      ['false-label', 'False label'],
+    ] as const) {
+      const wrapper = screen.getByTestId(testId).element().firstElementChild as HTMLElement
+      expect(wrapper.children).toHaveLength(1)
+      expect(wrapper.firstElementChild).toBe(screen.getByRole('radiogroup', { name }).element())
+    }
+  })
+
+  it.each([600, 500, 360])(
+    'prevents PaginationContent and PaginationSkeleton parts from overlapping at %dpx container width',
+    async (containerWidth) => {
+      const screen = await render(
+        <div data-testid="wrapper" style={{ width: containerWidth }}>
+          <Pagination page={100} totalPages={200} onPageChange={vi.fn()}>
+            <PaginationContent>
+              <PaginationNavigation data-testid="nav">
+                <PaginationPrevious />
+                <PaginationPageJump />
+                <PaginationNext />
+              </PaginationNavigation>
+              <PaginationPageList data-testid="list" />
+              <PaginationPageSize value={25} options={[10, 25, 50]} onValueChange={vi.fn()} />
+            </PaginationContent>
+          </Pagination>
+          <PaginationSkeleton data-testid="skeleton" />
+        </div>,
+      )
+
+      const wrapperRect = screen.getByTestId('wrapper').element().getBoundingClientRect()
+      const navRect = screen.getByTestId('nav').element().getBoundingClientRect()
+      const listRect = screen.getByTestId('list').element().getBoundingClientRect()
+      const pageSizeRect = screen
+        .getByRole('radiogroup', { name: 'Items per page' })
+        .element()
+        .getBoundingClientRect()
+
+      expectRectsNotOverlapping([navRect, listRect, pageSizeRect])
+      for (const rect of [navRect, listRect, pageSizeRect]) {
+        expect(rect.left).toBeGreaterThanOrEqual(wrapperRect.left - 0.5)
+        expect(rect.right).toBeLessThanOrEqual(wrapperRect.right + 0.5)
+      }
+      // Visual reading order matches DOM/focus order: navigation -> page list -> page size.
+      expect(listRect.top >= navRect.bottom - 0.5 || listRect.left >= navRect.right - 0.5).toBe(
+        true,
+      )
+      expect(
+        pageSizeRect.top >= listRect.bottom - 0.5 || pageSizeRect.left >= listRect.right - 0.5,
+      ).toBe(true)
+
+      const skeletonContent = screen.getByTestId('skeleton').element()
+        .firstElementChild as HTMLElement
+      const skeletonParts = Array.from(skeletonContent.children, (child) =>
+        child.getBoundingClientRect(),
+      )
+      expect(skeletonParts).toHaveLength(3)
+      expectRectsNotOverlapping(skeletonParts)
+    },
+  )
+
+  it('keeps PaginationContent on a single centered row in wide containers', async () => {
+    const { screen } = await renderPagination({ page: 100, totalPages: 200 })
+
+    const navRect = screen.getByTestId('controls').element().getBoundingClientRect()
+    const listRect = screen.getByTestId('pages').element().getBoundingClientRect()
+    const pageSizeRect = screen
+      .getByRole('radiogroup', { name: 'Items per page' })
+      .element()
+      .getBoundingClientRect()
+
+    expectRectsNotOverlapping([navRect, listRect, pageSizeRect])
+    // All three groups stay vertically aligned on one row at desktop width.
+    expect(
+      Math.abs(navRect.top + navRect.height / 2 - (listRect.top + listRect.height / 2)),
+    ).toBeLessThan(2)
+    expect(
+      Math.abs(pageSizeRect.top + pageSizeRect.height / 2 - (listRect.top + listRect.height / 2)),
+    ).toBeLessThan(2)
+  })
+
+  it.each([
+    {
+      name: 'at 728px with default siblingCount',
+      width: 728,
+      siblingCount: 1,
+      label: 'Artikel pro Seite',
+    },
+    {
+      name: 'at 820px with wider siblingCount=3',
+      width: 820,
+      siblingCount: 3,
+      label: 'A long localized page size label',
+    },
+  ])(
+    'keeps a long localized PaginationPageSize hover label from overlapping PaginationPageList $name',
+    async ({ width, siblingCount, label }) => {
+      const screen = await render(
+        <div style={{ width }}>
+          <Pagination
+            page={100}
+            totalPages={200}
+            siblingCount={siblingCount}
+            onPageChange={vi.fn()}
+            labels={{ perPage: label }}
+          >
+            <PaginationContent>
+              <PaginationNavigation data-testid="nav">
+                <PaginationPrevious />
+                <PaginationPageJump />
+                <PaginationNext />
+              </PaginationNavigation>
+              <PaginationPageList data-testid="list" />
+              <PaginationPageSize value={25} options={[10, 25, 50]} onValueChange={vi.fn()} />
+            </PaginationContent>
+          </Pagination>
+        </div>,
+      )
+
+      const pageSizeGroup = screen.getByRole('radiogroup', { name: label })
+      await userEvent.hover(pageSizeGroup)
+
+      const labelElement = screen.getByText(label)
+      await expect.element(labelElement).toBeVisible()
+      expectRectsNotOverlapping([
+        screen.getByTestId('nav').element().getBoundingClientRect(),
+        screen.getByTestId('list').element().getBoundingClientRect(),
+        labelElement.element().getBoundingClientRect(),
+        pageSizeGroup.element().getBoundingClientRect(),
+      ])
+    },
+  )
 
   it('uses required single-choice semantics for page size', async () => {
     const { screen, onPageSizeChange } = await renderPagination()
