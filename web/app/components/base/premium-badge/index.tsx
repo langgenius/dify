@@ -94,7 +94,7 @@ export function PremiumBadgeButton({
       type={type}
       className={cn(
         PremiumBadgeVariants({ size, color, allowHover, className }),
-        'relative touch-manipulation text-nowrap focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        'relative touch-manipulation text-nowrap focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
       )}
       style={style}
       {...props}

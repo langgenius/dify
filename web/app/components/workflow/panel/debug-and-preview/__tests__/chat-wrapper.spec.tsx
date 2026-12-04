@@ -562,22 +562,20 @@ describe('ChatWrapper', () => {
     const onCancelFirst = vi.fn()
     const onCancelSecond = vi.fn()
     const firstRequest = onGetSuggestedQuestions('message-1', onCancelFirst)
-    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before cancelling; awaited below.
-    const firstCancelled = expect(firstRequest).rejects.toThrow()
+    void firstRequest.catch(() => {})
     const secondRequest = onGetSuggestedQuestions('message-2', onCancelSecond)
-    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before cancelling; awaited below.
-    const secondCancelled = expect(secondRequest).rejects.toThrow()
+    void secondRequest.catch(() => {})
 
     await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(2))
     const firstSignal = mockRequest.mock.calls[0]![2].signal as AbortSignal
     const secondSignal = mockRequest.mock.calls[1]![2].signal as AbortSignal
     onCancelFirst.mock.calls[0]![0]()
-    await firstCancelled
+    await expect(firstRequest).rejects.toThrow()
     expect(firstSignal.aborted).toBe(true)
     expect(secondSignal.aborted).toBe(false)
 
     onCancelSecond.mock.calls[0]![0]()
-    await secondCancelled
+    await expect(secondRequest).rejects.toThrow()
   })
 
   it('collapses the side panel while the chat is responding', async () => {
@@ -858,33 +856,38 @@ describe('ChatWrapper', () => {
     ).not.toBeInTheDocument()
   })
 
-  it.each(['invalid', 'request-error'])(
-    'keeps the first chat unsent and reports %s preflight in the inline setup',
-    async (failure) => {
-      const user = userEvent.setup()
-      const handleSend = vi.fn()
-      mockUseChat.mockReturnValue(createChatState({ handleSend }))
-      mockPreflight(() => {
-        if (failure === 'request-error') throw new Error('Preflight unavailable')
-        return readiness(false, 'invalid')
-      })
-      setupConnections()
-      await user.click(screen.getByRole('button', { name: 'send-chat' }))
-      const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
-      expect(handleSend).not.toHaveBeenCalled()
-      expect(
-        screen.queryByRole('dialog', { name: 'share.connections.configure.title' }),
-      ).not.toBeInTheDocument()
-      if (failure === 'invalid')
-        expect(
-          await within(within(setup).getByRole('listitem', { name: 'Test Provider' })).findByRole(
-            'status',
-          ),
-        ).toHaveTextContent('share.connections.accounts.reconnectRequired')
-      else
-        expect(await within(setup).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
-    },
-  )
+  async function sendFirstChatWithPreflightResult(
+    resolvePreflight: () => ReturnType<typeof readiness>,
+  ) {
+    const user = userEvent.setup()
+    const handleSend = vi.fn()
+    mockUseChat.mockReturnValue(createChatState({ handleSend }))
+    mockPreflight(resolvePreflight)
+    setupConnections()
+    await user.click(screen.getByRole('button', { name: 'send-chat' }))
+    const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
+    expect(handleSend).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('dialog', { name: 'share.connections.configure.title' }),
+    ).not.toBeInTheDocument()
+    return setup
+  }
+
+  it('keeps the first chat unsent and reports invalid preflight in the inline setup', async () => {
+    const setup = await sendFirstChatWithPreflightResult(() => readiness(false, 'invalid'))
+    expect(
+      await within(within(setup).getByRole('listitem', { name: 'Test Provider' })).findByRole(
+        'status',
+      ),
+    ).toHaveTextContent('share.connections.accounts.reconnectRequired')
+  })
+
+  it('keeps the first chat unsent and reports request-error preflight in the inline setup', async () => {
+    const setup = await sendFirstChatWithPreflightResult(() => {
+      throw new Error('Preflight unavailable')
+    })
+    expect(await within(setup).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+  })
 
   it('keeps configuration selection disabled during an active response', async () => {
     const user = userEvent.setup()

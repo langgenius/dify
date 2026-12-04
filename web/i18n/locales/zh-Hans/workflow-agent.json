@@ -20,6 +20,7 @@
   "nodes.agent.outputVars.defaultValueNumberInvalid": "请输入有效数字。",
   "nodes.agent.outputVars.defaultValueObjectInvalid": "请输入 JSON 对象。",
   "nodes.agent.outputVars.defaultValuePlaceholder": "默认值",
+  "nodes.agent.outputVars.defaultValueTypeMismatch": "请输入与声明类型匹配的默认值。",
   "nodes.agent.outputVars.delete": "删除 {{name}}",
   "nodes.agent.outputVars.descriptionLabel": "描述",
   "nodes.agent.outputVars.descriptionPlaceholder": "添加描述",

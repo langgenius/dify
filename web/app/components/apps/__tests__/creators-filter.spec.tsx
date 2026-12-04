@@ -121,13 +121,33 @@ describe('CreatorsFilter', () => {
     expect(mockOnChange).toHaveBeenCalledWith(['missing-member', 'member-3'])
   })
 
+  async function renderCreatorsTrigger(value: string[], visibleInitials: string[]) {
+    render(<CreatorsFilter value={value} onChange={mockOnChange} />)
+
+    const trigger = screen.getByRole('combobox', { name: 'app.studio.filters.creators' })
+    for (const initial of visibleInitials) {
+      expect(await within(trigger).findByText(initial, { exact: true })).toBeInTheDocument()
+    }
+    expect(
+      within(trigger).getByText(`common.dynamicSelect.selected:{"count":${value.length}}`),
+    ).toBeInTheDocument()
+    expect(within(trigger).queryByText('C', { exact: true })).not.toBeInTheDocument()
+    expect(within(trigger).queryByText('R', { exact: true })).not.toBeInTheDocument()
+    return trigger
+  }
+
   it.each([
-    { value: ['member-2'], visibleInitials: ['A'], remainingCount: 0 },
-    {
-      value: ['member-2', 'member-3', 'member-1'],
-      visibleInitials: ['A', 'B', 'Z'],
-      remainingCount: 0,
+    { value: ['member-2'], visibleInitials: ['A'] },
+    { value: ['member-2', 'member-3', 'member-1'], visibleInitials: ['A', 'B', 'Z'] },
+  ])(
+    'hides the overflow count when all $value.length selected creators fit',
+    async ({ value, visibleInitials }) => {
+      const trigger = await renderCreatorsTrigger(value, visibleInitials)
+      expect(within(trigger).queryByText(/^\+\d+$/)).not.toBeInTheDocument()
     },
+  )
+
+  it.each([
     {
       value: ['member-2', 'member-3', 'member-1', 'member-5'],
       visibleInitials: ['A', 'B', 'Z'],
@@ -141,22 +161,8 @@ describe('CreatorsFilter', () => {
   ])(
     'shows only the $remainingCount undisplayed creators in the overflow count',
     async ({ value, visibleInitials, remainingCount }) => {
-      render(<CreatorsFilter value={value} onChange={mockOnChange} />)
-
-      const trigger = screen.getByRole('combobox', { name: 'app.studio.filters.creators' })
-      for (const initial of visibleInitials) {
-        expect(await within(trigger).findByText(initial, { exact: true })).toBeInTheDocument()
-      }
-      expect(
-        within(trigger).getByText(`common.dynamicSelect.selected:{"count":${value.length}}`),
-      ).toBeInTheDocument()
-      expect(within(trigger).queryByText('C', { exact: true })).not.toBeInTheDocument()
-      expect(within(trigger).queryByText('R', { exact: true })).not.toBeInTheDocument()
-      if (remainingCount > 0) {
-        expect(within(trigger).getByText(`+${remainingCount}`)).toBeInTheDocument()
-      } else {
-        expect(within(trigger).queryByText(/^\+\d+$/)).not.toBeInTheDocument()
-      }
+      const trigger = await renderCreatorsTrigger(value, visibleInitials)
+      expect(within(trigger).getByText(`+${remainingCount}`)).toBeInTheDocument()
     },
   )
 

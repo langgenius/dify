@@ -109,7 +109,6 @@ function ExternalRosterSession() {
   }, [urlTagIds, tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching])
   useEffect(() => {
     if (tagIds.length === urlTagIds.length) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reconcile the shareable filter with the authoritative catalog.
     void setFilters({ external_tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const trimmedKeyword = filters.external_keyword.trim().slice(0, 255)

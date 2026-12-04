@@ -150,6 +150,14 @@
     "mention": "{commenter_name} 在 {app_name} 中提及了你。",
     "reply": "请在 [link]{application_title}[/link] 中查看并回复此评论。"
   },
+  "log_export_ready": {
+    "subject": "日志导出已完成",
+    "logo_alt": "Dify 标志",
+    "ready": "日志已导出为 CSV，可以下载了。",
+    "app_ready": "应用「{app_name}」的日志已导出为 CSV，可以下载了。",
+    "button": "下载 CSV",
+    "expiration": "有效期至 {expires_at}。"
+  },
   "document_clean_notify": {
     "subject": "Dify 知识库自动禁用通知",
     "logo_alt": "Dify 标志",

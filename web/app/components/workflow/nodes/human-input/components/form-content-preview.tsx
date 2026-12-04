@@ -4,6 +4,7 @@ import type { FormInputItem, UserAction } from '../types'
 import type { InputVar, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { zFormInputConfig, zUserActionConfig } from '@dify/contracts/api/console/apps/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -16,7 +17,7 @@ import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skel
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import useInspectVarsCrud from '@/app/components/workflow/hooks/use-inspect-vars-crud'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -29,7 +30,8 @@ import {
 import { HumanInputDraftSyncError, syncHumanInputDraft } from '../shared/sync-draft'
 import { normalizeHumanInputFormInput } from '../shared/types'
 import { getHumanInputPreviewInputs } from './form-content-preview-inputs'
-import { Note, rehypeNotes, rehypeVariable, Variable } from './variable-in-markdown'
+import { Note, Variable } from './variable-in-markdown'
+import { rehypeNotes, rehypeVariable } from './variable-in-markdown-rehype'
 
 const NODE_ID_RE = /#([^#.]+)([.#])/g
 const i18nPrefix = 'nodes.humanInput'
@@ -333,14 +335,14 @@ const ServerPreviewTrigger = ({
                   submitPreview()
                 }}
               >
-                <fieldset disabled={preview.isPending} className="mt-3 min-w-0 border-0 p-0">
+                <Fieldset disabled={preview.isPending} className="mt-3">
                   <Form
                     {...forms[0]!}
                     label={t(($) => $['nodes.humanInput.singleRun.label'], {
                       ns: 'workflowHumanInput',
                     })}
                   />
-                </fieldset>
+                </Fieldset>
                 {formError && (
                   <p role="alert" className="mt-2 text-text-destructive">
                     {formError}

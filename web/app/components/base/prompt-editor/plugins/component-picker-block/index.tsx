@@ -16,6 +16,7 @@ import type {
 } from '../../types'
 import type { PickerBlockMenuOption } from './menu'
 import type { Var } from '@/app/components/workflow/types'
+// oxlint-disable-next-line no-restricted-imports -- LexicalTypeaheadMenuPlugin owns menu lifecycle, caret anchor, and keyboard commands and only delegates coordinate styling to useFloating.
 import { flip, offset, shift, useFloating } from '@floating-ui/react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
@@ -32,10 +33,10 @@ import { normalizeSpecialVariableSelector } from '@/app/components/workflow/node
 import { useBasicTypeaheadTriggerMatch } from '../../hooks'
 import { $splitNodeContainingQuery } from '../../utils'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../agent-output-block/commands'
-import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block'
-import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block'
-import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block'
+import { INSERT_CURRENT_BLOCK_COMMAND } from '../current-block/commands'
+import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../error-message-block/commands'
+import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../last-run-block/commands'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../workflow-variable-block/commands'
 import { useOptions } from './hooks'
 
 type ComponentPickerProps = {
@@ -302,7 +303,7 @@ const ComponentPicker = ({
                   <div className="mt-1 border-t border-divider-subtle p-1">
                     <button
                       type="button"
-                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="flex h-6 w-full items-center gap-1 rounded-md py-1 ps-3 pe-1 text-start system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         editor.update(() => {

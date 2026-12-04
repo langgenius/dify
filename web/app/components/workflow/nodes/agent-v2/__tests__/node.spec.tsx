@@ -47,7 +47,7 @@ vi.mock('../hooks', async (importOriginal) => ({
 
 vi.mock('../../../hooks/use-tool-icon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../hooks/use-tool-icon')>()),
-  useToolIcon: () => undefined,
+  useToolIconSources: () => ({}),
 }))
 
 vi.mock('@/app/components/workflow/collaboration/hooks/use-collaboration', () => ({
@@ -185,7 +185,7 @@ describe('agent/node', () => {
     const sourceHandles = () =>
       Array.from(container.querySelectorAll('.react-flow__handle.source'), (handle) =>
         handle.getAttribute('data-handleid'),
-      ).sort()
+      ).sort((a, b) => (a ?? '').localeCompare(b ?? ''))
 
     expect(screen.getByText('Nadia')).toBeInTheDocument()
     expect(sourceHandles()).toEqual(['accepted', 'fail-branch', 'rejected'])

@@ -65,6 +65,8 @@ const InstallPluginMenu = ({
   const queryClient = useQueryClient()
   const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [retainedFile, setRetainedFile] = useState<File | null>(null)
+  if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
   const buttonLabel = triggerLabel ?? t(($) => $.installPlugin, { ns: 'plugin' })
   const enable_marketplace = useMarketplace() !== null
   const { data: plugin_installation_permission } = useSuspenseQuery({
@@ -180,9 +182,10 @@ const InstallPluginMenu = ({
         </div>
       </Menu>
       <GitHubInstallDialog handle={githubDialog} installContextCategory={installContextCategory} />
-      {selectedFile && (
+      {retainedFile && (
         <InstallFromLocalPackage
-          file={selectedFile}
+          open={Boolean(selectedFile)}
+          file={retainedFile}
           installContextCategory={installContextCategory}
           onClose={handleCloseLocalInstaller}
           onSuccess={noop}

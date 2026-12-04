@@ -175,32 +175,62 @@ describe('Operations', () => {
   })
 
   describe('switch toggle', () => {
-    it.each([
-      { enabled: true, archived: false, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: false, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: true, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: false, embeddingAvailable: false, canEdit: true },
-      { enabled: true, archived: false, embeddingAvailable: true, canEdit: false },
-    ])(
-      'allows toggling only editable, unarchived documents with embeddings: %j',
-      ({ enabled, archived, embeddingAvailable, canEdit }) => {
+    it.each([true, false])(
+      'allows toggling editable unarchived documents with embeddings (enabled=%s)',
+      (enabled) => {
         render(
           <Operations
             {...defaultProps}
-            detail={{ ...defaultDetail, enabled, archived }}
-            embeddingAvailable={embeddingAvailable}
-            canEdit={canEdit}
+            detail={{ ...defaultDetail, enabled, archived: false }}
+            embeddingAvailable
+            canEdit
           />,
         )
         const toggle = screen.getByRole('switch', {
           name: 'datasetDocuments.list.status.enabled: Test Document',
         })
         expect(toggle).toHaveAttribute('aria-checked', String(enabled))
-        if (archived || !embeddingAvailable || !canEdit)
-          expect(toggle).toHaveAttribute('aria-disabled', 'true')
-        else expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
+        expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
       },
     )
+
+    it.each([
+      {
+        reason: 'archived',
+        enabled: false,
+        archived: true,
+        embeddingAvailable: true,
+        canEdit: true,
+      },
+      {
+        reason: 'embeddings are unavailable',
+        enabled: false,
+        archived: false,
+        embeddingAvailable: false,
+        canEdit: true,
+      },
+      {
+        reason: 'edit permission is absent',
+        enabled: true,
+        archived: false,
+        embeddingAvailable: true,
+        canEdit: false,
+      },
+    ])('disables toggling when $reason', ({ enabled, archived, embeddingAvailable, canEdit }) => {
+      render(
+        <Operations
+          {...defaultProps}
+          detail={{ ...defaultDetail, enabled, archived }}
+          embeddingAvailable={embeddingAvailable}
+          canEdit={canEdit}
+        />,
+      )
+      const toggle = screen.getByRole('switch', {
+        name: 'datasetDocuments.list.status.enabled: Test Document',
+      })
+      expect(toggle).toHaveAttribute('aria-checked', String(enabled))
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    })
 
     it('should call enable when switch is toggled on', async () => {
       const user = userEvent.setup()

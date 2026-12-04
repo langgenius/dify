@@ -45,12 +45,10 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
         aria-haspopup="dialog"
         aria-expanded={currentProvider?.id === data.id}
         onClick={handleSelectProvider}
-        className="flex w-full flex-col rounded-xl text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="flex w-full flex-col rounded-xl text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <div className="flex shrink-0 items-center gap-3 rounded-t-xl p-4">
-          <div className="shrink-0 overflow-hidden rounded-lg border-[0.5px] border-effects-icon-border">
-            <Icon src={data.icon} />
-          </div>
+          <Icon src={data.icon} darkSrc={data.icon_dark} category="mcp" />
           <div className="min-w-0 grow">
             <div className="mb-1 truncate system-md-semibold text-text-secondary" title={data.name}>
               {data.name}

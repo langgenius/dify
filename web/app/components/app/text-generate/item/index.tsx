@@ -8,7 +8,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { RiPlayList2Line, RiSparklingFill } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -166,21 +166,21 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     }
   }
 
-  useEffect(() => {
+  const [prevControlClearMoreLikeThis, setPrevControlClearMoreLikeThis] =
+    useState(controlClearMoreLikeThis)
+  if (prevControlClearMoreLikeThis !== controlClearMoreLikeThis) {
+    setPrevControlClearMoreLikeThis(controlClearMoreLikeThis)
     if (controlClearMoreLikeThis) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Parent clear counter resets nested child generation ID.
       setChildMessageId(null)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Parent clear counter resets nested child completion output.
       setCompletionRes('')
     }
-  }, [controlClearMoreLikeThis])
+  }
 
-  // regeneration clear child
-  useEffect(() => {
-    if (isLoading)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Clear nested child generation ID when regeneration starts.
-      setChildMessageId(null)
-  }, [isLoading])
+  const [prevIsLoading, setPrevIsLoading] = useState(isLoading)
+  if (prevIsLoading !== isLoading) {
+    setPrevIsLoading(isLoading)
+    if (isLoading) setChildMessageId(null)
+  }
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
@@ -204,15 +204,17 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     })
   }
 
-  const [currentTab, setCurrentTab] = useState<string>('DETAIL')
+  const defaultTab = getDefaultGenerationTab(workflowProcessData)
+  const [prevWorkflowProcessData, setPrevWorkflowProcessData] = useState(workflowProcessData)
+  const [currentTab, setCurrentTab] = useState<string>(defaultTab)
+  if (prevWorkflowProcessData !== workflowProcessData) {
+    setPrevWorkflowProcessData(workflowProcessData)
+    setCurrentTab(defaultTab)
+  }
   const showResultTabs = shouldShowWorkflowResultTabs(workflowProcessData)
   const switchTab = async (tab: string) => {
     setCurrentTab(tab)
   }
-  useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Sync the active result tab to the workflow execution default when workflowProcessData changes.
-    setCurrentTab(getDefaultGenerationTab(workflowProcessData))
-  }, [workflowProcessData])
   const handleSubmitHumanInputForm = useCallback(
     async (formToken: string, formData: HumanInputFormSubmitData) => {
       if (!connectionsReady) return

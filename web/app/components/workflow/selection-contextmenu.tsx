@@ -22,7 +22,7 @@ import { useNodesReadOnly } from './hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from './hooks/use-workflow-history'
 import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
-import { useStore, useWorkflowStore } from './store'
+import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
 
 const AlignType = {

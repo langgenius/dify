@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { RiEqualizer2Line } from '@remixicon/react'
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContext } from 'use-context-selector'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -29,10 +29,11 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
   const { datasetConfigs, setDatasetConfigs, rerankSettingModalOpen, setRerankSettingModalOpen } =
     useContext(ConfigContext)
   const [tempDataSetConfigs, setTempDataSetConfigs] = useState(datasetConfigs)
-
-  useEffect(() => {
+  const [prevDatasetConfigs, setPrevDatasetConfigs] = useState(datasetConfigs)
+  if (prevDatasetConfigs !== datasetConfigs) {
+    setPrevDatasetConfigs(datasetConfigs)
     setTempDataSetConfigs(datasetConfigs)
-  }, [datasetConfigs])
+  }
 
   const {
     modelList: rerankModelList,

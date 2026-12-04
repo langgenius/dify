@@ -59,7 +59,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
     // When the step change
     if (step !== CrawlStep.init) foldHide()
     else foldShow()
-  }, [step])
+  }, [step, foldHide, foldShow])
 
   const isRunning = step === CrawlStep.running
 
@@ -75,7 +75,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
       <div className="flex items-center gap-x-1 px-4 py-2">
         <button
           type="button"
-          className="flex grow items-center gap-x-0.5 text-start select-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex grow items-center gap-x-0.5 text-start select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={foldToggle}
         >
           <span className="system-sm-semibold-uppercase text-text-secondary">

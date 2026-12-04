@@ -343,4 +343,19 @@ describe('SegmentCard', () => {
     expect(screen.queryByText('Test signed content')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /segment.chunkDetail/ })).not.toBeInTheDocument()
   })
+
+  it('keeps clicks on a disabled switch isolated from opening segment details', async () => {
+    const user = userEvent.setup()
+    const onClick = vi.fn()
+    renderCard({
+      archived: true,
+      embeddingAvailable: true,
+      onClick,
+    })
+
+    const toggle = screen.getByRole('switch')
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    await user.click(toggle)
+    expect(onClick).not.toHaveBeenCalled()
+  })
 })

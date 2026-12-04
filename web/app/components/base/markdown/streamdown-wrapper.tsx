@@ -6,17 +6,15 @@ import { memo, useMemo } from 'react'
 import RemarkBreaks from 'remark-breaks'
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from 'streamdown'
 import { visit } from 'unist-util-visit'
-import {
-  AudioBlock,
-  Img,
-  Link,
-  MarkdownButton,
-  Paragraph,
-  PluginImg,
-  PluginParagraph,
-  ThinkBlock,
-  VideoBlock,
-} from '@/app/components/base/markdown-blocks'
+import AudioBlock from '@/app/components/base/markdown-blocks/audio-block'
+import MarkdownButton from '@/app/components/base/markdown-blocks/button'
+import Img from '@/app/components/base/markdown-blocks/img'
+import Link from '@/app/components/base/markdown-blocks/link'
+import Paragraph from '@/app/components/base/markdown-blocks/paragraph'
+import { PluginImg } from '@/app/components/base/markdown-blocks/plugin-img'
+import { PluginParagraph } from '@/app/components/base/markdown-blocks/plugin-paragraph'
+import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
+import VideoBlock from '@/app/components/base/markdown-blocks/video-block'
 import { ALLOW_INLINE_STYLES, ENABLE_SINGLE_DOLLAR_LATEX } from '@/config'
 import { customUrlTransform } from './markdown-utils'
 import 'katex/dist/katex.min.css'

@@ -1,4 +1,3 @@
-/* oxlint-disable antfu/no-import-dist -- Audit the built native mapper against generated repository contracts. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -16,7 +15,6 @@ import { pathToFileURL } from 'node:url'
 import { loadConsoleDocument } from '../../contracts/scripts/compose-console-openapi.mjs'
 import { describeOperations } from '../dist/operation.js'
 import { createRouter } from '../dist/tooling/router.js'
-/* oxlint-enable antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
 const repo = resolve(root, '../..')
@@ -68,7 +66,7 @@ const contractFiles = consoleOnly
     ]
   : [...globSync(join(repo, 'packages/contracts/generated/api/**/orpc.gen.ts'))]
 for (const file of contractFiles.sort()) {
-  // oxlint-disable-next-line antfu/no-top-level-await -- This CLI must load contract metadata before generating the audit.
+  // oxlint-disable-next-line node/no-top-level-await -- This CLI must load contract metadata before generating the audit.
   const exports = await import(pathToFileURL(file))
   const surface = consoleOnly
     ? 'console'

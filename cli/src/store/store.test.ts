@@ -63,15 +63,15 @@ describe('loadYaml', () => {
   })
 
   it('rejects multiple YAML documents', async () => {
-    await expect(parsed('name: alice\n---\nname: bob\n')).rejects.toThrowError(/single document/)
+    await expect(parsed('name: alice\n---\nname: bob\n')).rejects.toThrow(/single document/)
   })
 
   it('rejects duplicate mapping keys', async () => {
-    await expect(parsed('name: alice\nname: bob\n')).rejects.toThrowError(/duplicated mapping key/)
+    await expect(parsed('name: alice\nname: bob\n')).rejects.toThrow(/duplicated mapping key/)
   })
 
   it('rejects complex mapping keys', async () => {
-    await expect(parsed('? [name, region]\n: deployment\n')).rejects.toThrowError(
+    await expect(parsed('? [name, region]\n: deployment\n')).rejects.toThrow(
       /does not support complex keys/,
     )
   })
@@ -189,12 +189,12 @@ describe('YamlStore Windows lock contention', () => {
     const lock = vi.spyOn(locks, 'lock').mockImplementation((_, _opts, callback) => {
       callback(error)
     })
-    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before advancing timers; awaited immediately below.
-    const rejected = expect(new YamlStore(path).read()).rejects.toBe(error)
+    const readPromise = new YamlStore(path).read()
+    void readPromise.catch(() => {})
     // Let mkdir complete before advancing the acquisition clock.
     await vi.waitFor(() => expect(lock).toHaveBeenCalled())
     await vi.advanceTimersByTimeAsync(5_000)
-    await rejected
+    await expect(readPromise).rejects.toBe(error)
     expect(lock.mock.calls.length).toBeGreaterThan(1)
     expect(lock.mock.calls.at(-1)?.[1].wait).toBe(0)
   })
@@ -211,13 +211,11 @@ describe('YamlStore Windows lock contention', () => {
         )
       })
       .mockImplementationOnce((_, _opts, callback) => callback(denied()))
-    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before advancing timers; awaited immediately below.
-    const rejected = expect(new YamlStore(path).read()).rejects.toBeInstanceOf(
-      ConcurrentAccessError,
-    )
+    const readPromise = new YamlStore(path).read()
+    void readPromise.catch(() => {})
     await vi.waitFor(() => expect(lock).toHaveBeenCalled())
     await vi.advanceTimersByTimeAsync(5_000)
-    await rejected
+    await expect(readPromise).rejects.toBeInstanceOf(ConcurrentAccessError)
     expect(lock).toHaveBeenCalledTimes(2)
     expect(lock.mock.calls[1]?.[1].wait).toBeLessThan(5_000)
   })

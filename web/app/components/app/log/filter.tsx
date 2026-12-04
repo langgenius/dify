@@ -1,101 +1,80 @@
 'use client'
 import type { FC } from 'react'
-import type { QueryParam } from './list-query'
-import { RiCalendarLine } from '@remixicon/react'
-import { skipToken, useQuery } from '@tanstack/react-query'
+import type { LogFilterOptions, QueryParam } from './log-filters'
+import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
+import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
+import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
-import {
-  CLOUD_SANDBOX_CLEARED_TIME_PERIOD,
-  CLOUD_SANDBOX_TIME_PERIOD_KEYS,
-  isLogTimePeriodRestricted,
-  resolveLogTimePeriodOption,
-  useCloudSandboxPlanStatus,
-} from './cloud-sandbox-retention'
-import { TIME_PERIOD_MAPPING } from './time-period'
+
+const identityOptionsApi = consoleQuery.apps.byAppId.chatConversations.identityOptions.get
 
 type IFilterProps = {
   isChatMode?: boolean
   appId: string
+  filterOptions: LogFilterOptions
   queryParams: QueryParam
   setQueryParams: (v: QueryParam) => void
+  identityOptions?: LogIdentity[]
+  timezone: string
 }
 
 const Filter: FC<IFilterProps> = ({
   isChatMode,
   appId,
+  filterOptions: { periods, annotations, hasAnnotationCount, clearedPeriod, allowCustom },
   queryParams,
   setQueryParams,
+  identityOptions,
+  timezone,
 }: IFilterProps) => {
-  const { data } = useQuery(
-    consoleQuery.apps.byAppId.annotations.count.get.queryOptions({
-      input: appId ? { params: { app_id: appId } } : skipToken,
-    }),
-  )
   const { t } = useTranslation(['appLog', 'common'])
-  const planState = useCloudSandboxPlanStatus()
-  const isTimePeriodRestricted = isLogTimePeriodRestricted(planState)
-  const timePeriodEntries = Object.entries(TIME_PERIOD_MAPPING)
-    .filter(([key]) => !isTimePeriodRestricted || CLOUD_SANDBOX_TIME_PERIOD_KEYS.has(key))
-    .map(([key, option]) => [key, resolveLogTimePeriodOption(key, option, planState)] as const)
 
   return (
-    <div className="mb-2 flex flex-row flex-wrap items-center gap-2">
-      <Chip
-        className="min-w-37.5"
-        panelClassName="w-[270px]"
-        leftIcon={<RiCalendarLine className="size-4 text-text-secondary" />}
-        value={queryParams.period}
-        onSelect={(item) => {
-          setQueryParams({ ...queryParams, period: item.value })
-        }}
-        onClear={() =>
-          setQueryParams({
-            ...queryParams,
-            period: isTimePeriodRestricted ? CLOUD_SANDBOX_CLEARED_TIME_PERIOD : '9',
-          })
-        }
-        items={timePeriodEntries.map(([k, v]) => ({
-          value: k,
-          name: t(($) => $[`filter.period.${v.name}`], { ns: 'appLog' }),
-        }))}
+    <>
+      <LogTimeRangePicker
+        variant="toolbar"
+        value={queryParams}
+        options={periods}
+        onChange={(timeRange) => setQueryParams({ ...queryParams, ...timeRange })}
+        timezone={timezone}
+        allowCustom={allowCustom}
+        clearedPeriod={clearedPeriod}
       />
       <Chip
         className="min-w-37.5"
         panelClassName="w-[270px]"
-        disabled={!data}
+        label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+        disabled={!hasAnnotationCount}
         showLeftIcon={false}
         value={queryParams.annotation_status || 'all'}
         onSelect={(item) => {
           setQueryParams({
             ...queryParams,
-            annotation_status: item.value as QueryParam['annotation_status'],
+            annotation_status: item.value,
           })
         }}
         onClear={() => setQueryParams({ ...queryParams, annotation_status: 'all' })}
-        items={[
-          { value: 'all', name: t(($) => $['filter.annotation.all'], { ns: 'appLog' }) },
-          {
-            value: 'annotated',
-            name: t(($) => $['filter.annotation.annotated'], {
-              ns: 'appLog',
-              count: data?.count ?? 0,
-            }),
-          },
-          {
-            value: 'not_annotated',
-            name: t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' }),
-          },
-        ]}
+        items={annotations.map(({ value, label }) => ({ value, name: label }))}
       />
+      {identityOptions && (
+        <LogIdentityField
+          variant="toolbar"
+          identityOptionsApi={identityOptionsApi}
+          params={{ app_id: appId }}
+          options={identityOptions}
+          value={queryParams.identities ?? []}
+          onChange={(identities) => setQueryParams({ ...queryParams, identities })}
+        />
+      )}
       <SearchInput
-        className="w-50"
+        className="max-w-50 min-w-24 flex-1"
         value={queryParams.keyword ?? ''}
-        placeholder={t(($) => $['operation.search'], { ns: 'common' })!}
+        placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(value) => {
           setQueryParams({ ...queryParams, keyword: value })
         }}
@@ -121,7 +100,7 @@ const Filter: FC<IFilterProps> = ({
           />
         </>
       )}
-    </div>
+    </>
   )
 }
 

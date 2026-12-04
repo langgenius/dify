@@ -14,10 +14,6 @@ import type {
   WorkflowPausedResponse,
 } from '@/types/workflow'
 
-export type { Inputs } from '@/models/debug'
-
-export { TransferMethod } from '@/types/app'
-
 export type EnableType = {
   enabled: boolean
 }

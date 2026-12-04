@@ -884,76 +884,50 @@ describe('app star optimistic policies', () => {
     await expect(filteredStarredRead).resolves.toEqual(filteredStarredPage)
   })
 
-  it.each(['unstar-first', 'star-first'] as const)(
-    'restores committed starred state when overlapping unstar and star both fail (%s)',
-    async (failureOrder) => {
-      const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
-      const first = { id: 'app-1', name: 'App One', is_starred: true }
-      const second = { id: 'app-2', name: 'App Two', is_starred: true }
-      const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
-      const infiniteKey = consoleQuery.apps.get.infiniteKey({
-        input: () => ({}),
-        initialPageParam: 1,
-      })
-      const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+  async function setupOverlappingUnstarThenStar() {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
+    const first = { id: 'app-1', name: 'App One', is_starred: true }
+    const second = { id: 'app-2', name: 'App Two', is_starred: true }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const infiniteKey = consoleQuery.apps.get.infiniteKey({
+      input: () => ({}),
+      initialPageParam: 1,
+    })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
 
-      client.setQueryData(appsKey, createPage([first, second]) as never)
-      client.setQueryData(infiniteKey, {
-        pages: [createPage([first, second])],
-        pageParams: [1],
-      } as never)
-      client.setQueryData(starredKey, createPage([first, second]) as never)
+    client.setQueryData(appsKey, createPage([first, second]) as never)
+    client.setQueryData(infiniteKey, {
+      pages: [createPage([first, second])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(starredKey, createPage([first, second]) as never)
 
-      const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
-      const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
-      const variables = { params: { app_id: 'app-1' } }
+    const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
 
-      const unstarSnapshot = await mutate(unstarOptions, variables)
-      expect(client.getQueryData(starredKey)).toMatchObject({
-        data: [{ id: 'app-2', is_starred: true }],
-        total: 1,
-      })
+    const unstarSnapshot = await mutate(unstarOptions, variables)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-2', is_starred: true }],
+      total: 1,
+    })
 
-      const starSnapshot = await mutate(starOptions, variables)
-      expect(client.getQueryData(appsKey)).toMatchObject({
-        data: [
-          { id: 'app-1', is_starred: true },
-          { id: 'app-2', is_starred: true },
-        ],
-      })
-      expect(client.getQueryData(starredKey)).toMatchObject({
-        data: [
-          { id: 'app-1', is_starred: true },
-          { id: 'app-2', is_starred: true },
-        ],
-        total: 2,
-      })
+    const starSnapshot = await mutate(starOptions, variables)
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+      total: 2,
+    })
 
-      if (failureOrder === 'unstar-first') {
-        await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [
-            { id: 'app-1', is_starred: true },
-            { id: 'app-2', is_starred: true },
-          ],
-          total: 2,
-        })
-        await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
-      } else {
-        await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
-        expect(client.getQueryData(appsKey)).toMatchObject({
-          data: [
-            { id: 'app-1', is_starred: false },
-            { id: 'app-2', is_starred: true },
-          ],
-        })
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [{ id: 'app-2', is_starred: true }],
-          total: 1,
-        })
-        await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
-      }
-
+    function expectRestoredStarredState() {
       expect(invalidatedKeys()).toEqual([])
       expect(client.getQueryData(appsKey)).toMatchObject({
         data: [
@@ -978,8 +952,77 @@ describe('app star optimistic policies', () => {
         ],
         total: 2,
       })
-    },
-  )
+    }
+
+    return {
+      client,
+      fail,
+      appsKey,
+      starredKey,
+      unstarOptions,
+      starOptions,
+      variables,
+      unstarSnapshot,
+      starSnapshot,
+      expectRestoredStarredState,
+    }
+  }
+
+  it('restores committed starred state when overlapping unstar and star both fail (unstar-first)', async () => {
+    const {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      starOptions,
+      variables,
+      unstarSnapshot,
+      starSnapshot,
+      expectRestoredStarredState,
+    } = await setupOverlappingUnstarThenStar()
+
+    await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+      total: 2,
+    })
+    await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
+
+    expectRestoredStarredState()
+  })
+
+  it('restores committed starred state when overlapping unstar and star both fail (star-first)', async () => {
+    const {
+      client,
+      fail,
+      appsKey,
+      starredKey,
+      unstarOptions,
+      starOptions,
+      variables,
+      unstarSnapshot,
+      starSnapshot,
+      expectRestoredStarredState,
+    } = await setupOverlappingUnstarThenStar()
+
+    await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: false },
+        { id: 'app-2', is_starred: true },
+      ],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-2', is_starred: true }],
+      total: 1,
+    })
+    await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
+
+    expectRestoredStarredState()
+  })
 
   it('defers shared list invalidation while another app star is still pending and flushes when it settles', async () => {
     const { client, consoleQuery, fail, invalidatedKeys, mutate, success } = await setup()
@@ -1057,60 +1100,37 @@ describe('app star optimistic policies', () => {
     ])
   })
 
-  it.each(['first-fails-first', 'second-fails-first'] as const)(
-    'restores original starred order [A, B, C] when unstarring A then B both fail (%s)',
-    async (failureOrder) => {
-      const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
-      const appA = { id: 'app-a', name: 'App A', is_starred: true }
-      const appB = { id: 'app-b', name: 'App B', is_starred: true }
-      const appC = { id: 'app-c', name: 'App C', is_starred: true }
-      const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
-      const infiniteKey = consoleQuery.apps.get.infiniteKey({
-        input: () => ({}),
-        initialPageParam: 1,
-      })
-      const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+  async function setupUnstarringAThenB() {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
+    const appA = { id: 'app-a', name: 'App A', is_starred: true }
+    const appB = { id: 'app-b', name: 'App B', is_starred: true }
+    const appC = { id: 'app-c', name: 'App C', is_starred: true }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const infiniteKey = consoleQuery.apps.get.infiniteKey({
+      input: () => ({}),
+      initialPageParam: 1,
+    })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
 
-      client.setQueryData(appsKey, createPage([appA, appB, appC]) as never)
-      client.setQueryData(infiniteKey, {
-        pages: [createPage([appA, appB, appC])],
-        pageParams: [1],
-      } as never)
-      client.setQueryData(starredKey, createPage([appA, appB, appC]) as never)
+    client.setQueryData(appsKey, createPage([appA, appB, appC]) as never)
+    client.setQueryData(infiniteKey, {
+      pages: [createPage([appA, appB, appC])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(starredKey, createPage([appA, appB, appC]) as never)
 
-      const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
-      const varsA = { params: { app_id: 'app-a' } }
-      const varsB = { params: { app_id: 'app-b' } }
+    const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const varsA = { params: { app_id: 'app-a' } }
+    const varsB = { params: { app_id: 'app-b' } }
 
-      const snapA = await mutate(unstarOptions, varsA)
-      const snapB = await mutate(unstarOptions, varsB)
-      expect(client.getQueryData(starredKey)).toMatchObject({
-        data: [{ id: 'app-c', is_starred: true }],
-        total: 1,
-      })
+    const snapA = await mutate(unstarOptions, varsA)
+    const snapB = await mutate(unstarOptions, varsB)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-c', is_starred: true }],
+      total: 1,
+    })
 
-      if (failureOrder === 'first-fails-first') {
-        await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [
-            { id: 'app-a', is_starred: true },
-            { id: 'app-c', is_starred: true },
-          ],
-          total: 2,
-        })
-        await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
-      } else {
-        await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [
-            { id: 'app-b', is_starred: true },
-            { id: 'app-c', is_starred: true },
-          ],
-          total: 2,
-        })
-        await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
-      }
-
+    function expectOriginalOrderRestored() {
       expect(invalidatedKeys()).toEqual([])
       expect(client.getQueryData(starredKey)).toMatchObject({
         data: [
@@ -1138,8 +1158,72 @@ describe('app star optimistic policies', () => {
           },
         ],
       })
-    },
-  )
+    }
+
+    return {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      varsA,
+      varsB,
+      snapA,
+      snapB,
+      expectOriginalOrderRestored,
+    }
+  }
+
+  it('restores original starred order [A, B, C] when unstarring A then B both fail (first-fails-first)', async () => {
+    const {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      varsA,
+      varsB,
+      snapA,
+      snapB,
+      expectOriginalOrderRestored,
+    } = await setupUnstarringAThenB()
+
+    await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-a', is_starred: true },
+        { id: 'app-c', is_starred: true },
+      ],
+      total: 2,
+    })
+    await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
+
+    expectOriginalOrderRestored()
+  })
+
+  it('restores original starred order [A, B, C] when unstarring A then B both fail (second-fails-first)', async () => {
+    const {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      varsA,
+      varsB,
+      snapA,
+      snapB,
+      expectOriginalOrderRestored,
+    } = await setupUnstarringAThenB()
+
+    await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-b', is_starred: true },
+        { id: 'app-c', is_starred: true },
+      ],
+      total: 2,
+    })
+    await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
+
+    expectOriginalOrderRestored()
+  })
 
   it('restores original starred order [A, B, C] when unstarring non-adjacent A then C both fail', async () => {
     const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()

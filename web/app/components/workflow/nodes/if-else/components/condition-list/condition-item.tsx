@@ -33,7 +33,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { getVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import BoolValue from '@/app/components/workflow/panel/chat-variable-panel/components/bool-value'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { VarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import useMatchSchemaType from '../../../_base/components/variable/use-match-schema-type'
@@ -304,6 +304,7 @@ const ConditionItem = ({
       customTools,
       mcpTools,
       workflowTools,
+      workflowStore,
     ],
   )
 
@@ -494,7 +495,7 @@ const ConditionItem = ({
       <button
         type="button"
         aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-        className="ms-1 mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="ms-1 mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}

@@ -86,7 +86,7 @@ const PluginsPanel = ({
 }: PluginsPanelProps) => {
   const { t } = useTranslation(['plugin'])
   const locale = useGetLanguage()
-  const filters = usePluginPageContext((v) => v.filters) as FilterState
+  const filters = usePluginPageContext((v) => v.filters)
   const setFilters = usePluginPageContext((v) => v.setFilters)
   const isToolIntegrationPage = fixedCategory === PluginCategoryEnum.tool
   const isTriggerIntegrationPage = fixedCategory === PluginCategoryEnum.trigger
@@ -257,7 +257,7 @@ const PluginsPanel = ({
       ref={toolbarRef}
       tabIndex={-1}
       className={cn(
-        'outline-hidden focus-visible:outline-2 focus-visible:outline-state-accent-solid',
+        'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         layout
           ? 'flex w-full items-center bg-components-panel-bg'
           : [

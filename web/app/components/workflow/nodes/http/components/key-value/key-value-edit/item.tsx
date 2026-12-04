@@ -104,13 +104,13 @@ const KeyValueItem: FC<Props> = ({
             value={payload.key}
             onChange={handleChange('key')}
             hasRemove={false}
-            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             insertVarTipToLeft={insertVarTipToLeft}
           />
         ) : (
           <input
-            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active! focus:ring-0"
+            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active!"
             value={payload.key}
             onChange={(e) => handleChange('key')(e.target.value)}
           />
@@ -167,7 +167,7 @@ const KeyValueItem: FC<Props> = ({
             onChange={handleChange('value')}
             hasRemove={!readonly && canRemove}
             onRemove={onRemove}
-            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             isSupportFile={isSupportFile}
             insertVarTipToLeft={insertVarTipToLeft}

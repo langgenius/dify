@@ -7,7 +7,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo } from 'react'
 import { useNodes } from 'reactflow'
 import Chat from '@/app/components/base/chat/chat'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
@@ -16,7 +16,7 @@ import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resour
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../../types'
 import { TestConnectionSetup } from '../test-connections'
 import ConversationVariableModal from './conversation-variable-modal'
@@ -234,13 +234,15 @@ const ChatWrapper = ({
     }
   }, [handleRestartChat])
 
+  const syncInitialInputs = useEffectEvent(() => {
+    setInputs({
+      ...initialInputs,
+      ...inputs,
+    })
+  })
+
   useEffect(() => {
-    if (Object.keys(initialInputs).length > 0) {
-      setInputs({
-        ...initialInputs,
-        ...inputs,
-      })
-    }
+    if (Object.keys(initialInputs).length > 0) syncInitialInputs()
   }, [initialInputs])
 
   useEffect(() => {
@@ -299,12 +301,11 @@ const ChatWrapper = ({
           hideAvatar
         />
       </div>
-      {showConversationVariableModal && (
-        <ConversationVariableModal
-          conversationID={conversationId}
-          onHide={onConversationModalHide}
-        />
-      )}
+      <ConversationVariableModal
+        open={showConversationVariableModal}
+        conversationID={conversationId}
+        onHide={onConversationModalHide}
+      />
     </div>
   )
 }

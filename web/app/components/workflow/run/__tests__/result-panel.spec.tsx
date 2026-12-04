@@ -89,7 +89,7 @@ describe('ResultPanel', () => {
     expect(screen.getByText('WORKFLOW.COMMON.INPUT')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.PROCESSDATA')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.OUTPUT')).toBeInTheDocument()
-    const editors = (await screen.findAllByRole('textbox')) as HTMLTextAreaElement[]
+    const editors = await screen.findAllByRole<HTMLTextAreaElement>('textbox')
     const values = editors.map((editor) => {
       const value = JSON.parse(editor.value)
       // Accept either serialized JSON inputs or already-decoded data.
@@ -109,7 +109,9 @@ describe('ResultPanel', () => {
       screen.getAllByText('agentRoster.external.overview.testRun.tokens:{"value":"40619"}'),
     ).toHaveLength(2)
     expect(
-      screen.getByRole('link', { name: 'workflowDebug.debug.variableInspect.export' }),
+      screen.getByRole('link', {
+        name: 'workflowDebug.debug.variableInspect.export common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/output.json')
   })
 

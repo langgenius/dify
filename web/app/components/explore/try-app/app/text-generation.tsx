@@ -271,10 +271,16 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
       {/* Result */}
       <div className={cn('h-full w-0 grow')}>
         {isBelowMd && (
-          <div
+          <button
+            type="button"
+            aria-expanded={isShowResultPanel}
+            aria-label={t(($) => $[isShowResultPanel ? 'chat.collapse' : 'chat.expand'], {
+              ns: 'share',
+            })}
             className={cn(
+              'border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               isShowResultPanel
-                ? 'flex items-center justify-center p-2 pt-6'
+                ? 'flex w-full items-center justify-center p-2 pt-6'
                 : 'absolute inset-s-0 top-0 z-10 flex w-full items-center justify-center px-2 pt-0.75 pb-14.25',
             )}
             onClick={() => {
@@ -282,8 +288,8 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
               else showResultPanel()
             }}
           >
-            <div className="h-1 w-8 cursor-grab rounded-sm bg-divider-solid" />
-          </div>
+            <span aria-hidden className="h-1 w-8 cursor-grab rounded-sm bg-divider-solid" />
+          </button>
         )}
         {renderResWrap}
       </div>

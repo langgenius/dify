@@ -19,9 +19,9 @@ import {
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
 import * as React from 'react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -56,7 +56,7 @@ const RunOnce: FC<IRunOnceProps> = ({
 }) => {
   const { t } = useTranslation(['common', 'share', 'workflow'])
   const baseId = useId()
-  const [isInitialized, setIsInitialized] = useState(false)
+  const initializedRef = useRef(false)
   const fileUploadersRef = useRef(new Map<string, FileUploaderInAttachmentRef>())
 
   const handleInputsChange = useCallback(
@@ -96,8 +96,13 @@ const RunOnce: FC<IRunOnceProps> = ({
     [isRunning, runControl],
   )
 
+  const handleInputsInit = useEffectEvent((newInputs: Record<string, InputValueTypes>) => {
+    onInputsChange(newInputs)
+  })
+
   useEffect(() => {
-    if (isInitialized) return
+    if (initializedRef.current) return
+    initializedRef.current = true
     const newInputs: Record<string, any> = {}
     promptConfig.prompt_variables.forEach((item) => {
       if (item.type === 'select') newInputs[item.key] = item.default
@@ -114,19 +119,15 @@ const RunOnce: FC<IRunOnceProps> = ({
         newInputs[item.key] = Array.isArray(item.default) ? item.default : []
       else newInputs[item.key] = undefined
     })
-    onInputsChange(newInputs)
-    setIsInitialized(true)
-  }, [promptConfig.prompt_variables, onInputsChange])
+    handleInputsInit(newInputs)
+  }, [promptConfig.prompt_variables])
 
   return (
     <div className="">
       <section>
         {/* input form */}
         <form onSubmit={onSubmit}>
-          {inputs === null ||
-          inputs === undefined ||
-          Object.keys(inputs).length === 0 ||
-          !isInitialized
+          {inputs === null || inputs === undefined || Object.keys(inputs).length === 0
             ? null
             : promptConfig.prompt_variables
                 .filter((item) => item.hide !== true)

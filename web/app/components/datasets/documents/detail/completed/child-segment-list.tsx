@@ -153,7 +153,8 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
         </FormattedText>
       )
     }
-    if (inputValue !== '') {
+    // An empty result kept from the previous search says nothing about the next one.
+    if (inputValue !== '' && !isPlaceholderData) {
       return (
         <div className="size-full">
           <Empty onClearFilter={onClearFilter!} />
@@ -182,17 +183,29 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
         <div
           className={cn(
             'flex h-7 items-center rounded-lg ps-1 pe-3',
-            isParagraphMode && 'cursor-pointer',
             isParagraphMode && collapsed && 'bg-dataset-child-chunk-expand-btn-bg',
             isFullDocMode && 'ps-0',
           )}
-          onClick={(event) => {
-            event.stopPropagation()
-            toggleCollapse()
-          }}
         >
-          {renderCollapseIcon()}
-          <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+          {isParagraphMode ? (
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              className="flex items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={(event) => {
+                event.stopPropagation()
+                toggleCollapse()
+              }}
+            >
+              {renderCollapseIcon()}
+              <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+            </button>
+          ) : (
+            <div className="flex items-center">
+              {renderCollapseIcon()}
+              <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+            </div>
+          )}
           <span
             className={cn('ps-1.5 text-xs font-medium text-text-quaternary', hoverVisibleClass)}
           >

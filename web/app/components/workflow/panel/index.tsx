@@ -5,7 +5,7 @@ import { memo, useCallback, useEffect } from 'react'
 import { useStore as useReactflow } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
 import NodePanel from '../nodes/panel'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import EnvPanel from './env-panel'
 import { getPreviewPanelMaxWidth } from './panel-width'
 
