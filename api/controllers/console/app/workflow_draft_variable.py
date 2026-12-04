@@ -8,6 +8,7 @@ from flask import Response
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import Conflict
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import SimpleResultResponse
@@ -17,6 +18,7 @@ from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.app.error import (
     DraftWorkflowNotExist,
+    SecretVariableResetUnsupportedHTTPError,
 )
 from controllers.console.app.wraps import get_app_model
 from controllers.console.wraps import (
@@ -45,13 +47,20 @@ from fields.workflow_draft_variable_fields import (
     draft_variable_list_response_source,
     draft_variable_response_source,
 )
+from graphon.variables import Segment
 from graphon.variables.types import SegmentType
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account, App, AppMode
-from models.workflow import WorkflowDraftVariable
-from services.workflow_draft_variable_service import WorkflowDraftVariableList, WorkflowDraftVariableService
+from models.workflow import Workflow, WorkflowDraftVariable
+from services.workflow_draft_variable_service import (
+    DraftVariableTypeChangedError,
+    SecretVariableResetError,
+    VariableResetError,
+    WorkflowDraftVariableList,
+    WorkflowDraftVariableService,
+)
 from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -427,8 +436,8 @@ class VariableApi(Resource):
                 case _:
                     pass
             new_value = build_segment_with_type(variable.value_type, raw_value)
-        draft_var_srv.update_variable(variable, name=new_name, value=new_value)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session))
+        updated = update_draft_variable(draft_var_srv, variable, name=new_name, value=new_value)
+        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(updated, session=session))
 
     @console_ns.doc("delete_variable")
     @console_ns.doc(description="Delete a workflow variable")
@@ -453,6 +462,7 @@ class VariableApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/variables/<uuid:variable_id>/reset")
 class VariableResetApi(Resource):
+    @error_responses(SecretVariableResetUnsupportedHTTPError)
     @console_ns.doc("reset_variable")
     @console_ns.doc(description="Reset a workflow variable to its default value")
     @console_ns.doc(params={"app_id": "Application ID", "variable_id": "Variable ID"})
@@ -484,10 +494,39 @@ class VariableResetApi(Resource):
             current_user_id=current_user.id,
         )
 
-        resetted = draft_var_srv.reset_variable(draft_workflow, variable)
-        if resetted is None:
-            return Response("", 204)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(resetted, session=session))
+        return reset_draft_variable(session, draft_var_srv, draft_workflow, variable)
+
+
+def update_draft_variable(
+    service: WorkflowDraftVariableService,
+    variable: WorkflowDraftVariable,
+    *,
+    name: str | None,
+    value: Segment | None,
+) -> WorkflowDraftVariable:
+    """Apply an authorized edit, reporting a conflict if a rerun changed the variable type."""
+    try:
+        return service.update_variable(variable, name=name, value=value)
+    except DraftVariableTypeChangedError as exc:
+        raise Conflict("The variable type changed while you were editing. Refresh and try again.") from exc
+
+
+def reset_draft_variable(
+    session: Session, service: WorkflowDraftVariableService, workflow: Workflow, variable: WorkflowDraftVariable
+) -> Response | dict[str, Any]:
+    """Reset an authorized draft variable and serialize its current value, or return 204 if removed.
+
+    A rejected reset raises a client error so the request session rolls back.
+    """
+    try:
+        result = service.reset_variable(workflow, variable)
+    except SecretVariableResetError as exc:
+        raise SecretVariableResetUnsupportedHTTPError() from exc
+    except VariableResetError as exc:
+        raise InvalidArgumentError(str(exc)) from exc
+    if result is None:
+        return Response("", 204)
+    return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(result, session=session))
 
 
 def _get_variable_list(

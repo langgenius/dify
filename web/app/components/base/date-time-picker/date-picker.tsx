@@ -23,6 +23,8 @@ export function DatePicker(props: DatePickerProps) {
 export {
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
   DatePickerValue,
@@ -33,6 +35,8 @@ export type {
   DatePickerChangeEventReason,
   DatePickerClearProps,
   DatePickerContentProps,
+  DatePickerGroupProps,
+  DatePickerIconProps,
   DatePickerLabelProps,
   DatePickerProps,
   DatePickerTriggerProps,

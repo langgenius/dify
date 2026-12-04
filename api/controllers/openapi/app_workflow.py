@@ -72,6 +72,7 @@ from libs.external_api import error_responses
 from libs.helper import to_timestamp
 from models import App, AppMode
 from models.workflow import Workflow, WorkflowDataError, WorkflowRun
+from services.entities.upload_file import FileUploadActor
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.evaluation import (
     EvaluationDisabledError,
@@ -116,6 +117,7 @@ def _require_run(ctx: Context, run_id: str) -> WorkflowRun:
 class AppRunListApi(Resource):
     @endpoint(
         op="get.run",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="List runs of a workflow or advanced-chat app, newest first",
         examples=(
@@ -158,6 +160,7 @@ class AppRunListApi(Resource):
 class AppRunDescribeApi(Resource):
     @endpoint(
         op="describe.run",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="One run: inputs, outputs, error, tokens and timing",
         examples=(Example(title="Read one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
@@ -173,6 +176,7 @@ class AppRunDescribeApi(Resource):
 class AppRunNodeListApi(Resource):
     @endpoint(
         op="get.run.node",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Each node step of a run, to find the one that failed",
         examples=(Example(title="Node steps of one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
@@ -434,11 +438,14 @@ def run_draft_node(
         raise BadRequest(str(exc)) from exc
     if Workflow.get_node_type_from_node_config(node) in CONTAINER_NODE_TYPES:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
+    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
+    tenant_id = ctx.workspace.id
     if files:
         end_read_transaction(ctx.session)
-    user_inputs = merge_files(inputs, files, ctx.caller)
+    user_inputs = merge_files(inputs, files, actor=actor, tenant_id=tenant_id)
     try:
         execution = workflow_service.run_draft_workflow_node(
+            knowledge_retrieval=application_services().knowledge.retrieval,
             app_model=ctx.app,
             draft_workflow=draft,
             node_id=node_id,
@@ -457,6 +464,7 @@ def run_draft_node(
 class WorkflowDraftNodeRunApi(Resource):
     @endpoint(
         op="test.node.workflow",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of a workflow draft, reusing what the last draft run saved",
         examples=(
@@ -478,6 +486,7 @@ class WorkflowDraftNodeRunApi(Resource):
 class AdvancedChatDraftNodeRunApi(Resource):
     @endpoint(
         op="test.node.advanced_chat",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of an advanced-chat draft, reusing what the last draft run saved",
         examples=(Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>", "query": "Hi"}),),

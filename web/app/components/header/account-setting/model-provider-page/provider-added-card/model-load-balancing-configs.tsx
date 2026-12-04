@@ -22,7 +22,7 @@ import Badge from '@/app/components/base/badge/index'
 import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import s from '@/app/components/custom/style.module.css'
-import { AddCredentialInLoadBalancing } from '@/app/components/header/account-setting/model-provider-page/model-auth'
+import AddCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/add-credential-in-load-balancing'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum } from '../declarations'
@@ -179,7 +179,7 @@ const ModelLoadBalancingConfigs = ({
         {!withSwitch && !draftConfig.enabled && modelLoadBalancingEnabled && (
           <button
             type="button"
-            className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+            className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
             aria-labelledby={loadBalancingLabelId}
             onClick={() => toggleModalBalancing(true)}
             data-testid="load-balancing-select-mode"

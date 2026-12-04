@@ -15,7 +15,7 @@ import useConfig from './use-config'
 const i18nPrefix = 'nodes.loop'
 
 const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
-  const { t } = useTranslation(['workflowLogic'])
+  const { t } = useTranslation(['workflowLogic', 'common'])
 
   const {
     readOnly,
@@ -46,12 +46,14 @@ const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
             </div>
           }
           operations={
-            <div
-              className="me-4 flex size-5 cursor-pointer items-center justify-center"
+            <button
+              type="button"
+              aria-label={t(($) => $['operation.add'], { ns: 'common' })}
+              className="me-4 flex size-5 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={handleAddLoopVariable}
             >
-              <RiAddLine className="size-4 text-text-tertiary" />
-            </div>
+              <RiAddLine className="size-4 text-text-tertiary" aria-hidden />
+            </button>
           }
         >
           <div className="px-4">
@@ -88,7 +90,7 @@ const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
             availableNodes={loopChildrenNodes}
             availableVars={childrenNodeVars}
             conditions={inputs.break_conditions || []}
-            logicalOperator={inputs.logical_operator!}
+            logicalOperator={inputs.logical_operator}
           />
         </Field>
         <Split className="mt-2" />

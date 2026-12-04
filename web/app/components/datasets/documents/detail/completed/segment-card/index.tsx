@@ -157,6 +157,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated chunk-detail and view-more buttons expose keyboard activation while non-interactive card surface clicks also open details.
     <div
       data-testid="segment-card"
       className={cn(
@@ -165,7 +166,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
         focused.segmentContent ? 'bg-dataset-chunk-detail-card-hover-bg' : '',
         className,
       )}
-      onClick={handleClickCard}
+      onClick={isFullDocMode ? undefined : handleClickCard}
     >
       <div className="relative flex h-5 items-center justify-between">
         <>
@@ -176,7 +177,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
               <button
                 type="button"
                 aria-label={`${labelPrefix}-${String(position).padStart(2, '0')} ${t(($) => $['segment.chunkDetail'], { ns: 'datasetDocuments' })}`}
-                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
                   handleClickCard()
@@ -258,10 +259,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                     </>
                   )}
                   <div
-                    onClick={(e: React.MouseEvent<HTMLDivElement, MouseEvent>) =>
-                      e.stopPropagation()
-                    }
+                    role="presentation"
                     className="flex items-center"
+                    onClick={(e) => e.stopPropagation()}
                   >
                     <Switch
                       size="md"
@@ -311,7 +311,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
           parentChunkId={id}
           childChunks={child_chunks}
           enabled={enabled}
-          onDelete={onDeleteChildChunk!}
+          onDelete={onDeleteChildChunk}
           handleAddNewChildChunk={handleAddNewChildChunk}
           onClickSlice={onClickSlice}
           focused={focused.segmentContent}

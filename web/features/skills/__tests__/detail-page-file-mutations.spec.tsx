@@ -2,10 +2,12 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
+  createFileTabSkillDetail,
   createSkillDetail,
   getFileTreeButton,
   getFileTreeItem,
   getMocks,
+  getSourceEditor,
   openFileTreeActions,
   openRootCreateMenu,
   renderSkillDetailPage,
@@ -195,11 +197,14 @@ describe('SkillDetailPage file mutations', () => {
     })
 
     const expectedOrder = ['SKILL.md', 'scripts', 'README.md', 'notes.md'].map(getFileTreeItem)
-    for (const [index, item] of expectedOrder.entries()) {
-      const nextItem = expectedOrder[index + 1]
-      if (nextItem)
-        expect(item.compareDocumentPosition(nextItem)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    }
+    const positions = expectedOrder
+      .slice(0, -1)
+      .map((item, index) => item.compareDocumentPosition(expectedOrder[index + 1]!))
+    expect(positions).toEqual([
+      Node.DOCUMENT_POSITION_FOLLOWING,
+      Node.DOCUMENT_POSITION_FOLLOWING,
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    ])
   })
 
   it('creates a file inline inside a folder', async () => {
@@ -369,6 +374,65 @@ describe('SkillDetailPage file mutations', () => {
         expect.anything(),
       )
     })
+  })
+
+  it('saves edits made just before renaming the open file and shows it under the new name', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetail = createFileTabSkillDetail()
+    // The API reports `updated_at` in seconds, so a save and the rename right after it share one.
+    mocks.saveDraftFileMutationFn.mockImplementation(
+      async ({
+        body,
+      }: {
+        body: { content?: string; operation: string; path: string; target_path?: string }
+      }) => {
+        const current = mocks.skillDetail!
+        mocks.skillDetail = {
+          ...current,
+          files: current.files!.map((file) => {
+            if (file.path !== body.path) return file
+            if (body.operation === 'rename') return { ...file, path: body.target_path! }
+            return { ...file, content: body.content ?? file.content }
+          }),
+          updated_at: current.updated_at + 1,
+        }
+        if (body.operation === 'rename') mocks.skillDetail.updated_at -= 1
+        return mocks.skillDetail
+      },
+    )
+    renderSkillDetailPage()
+
+    await user.click(await waitFor(() => getFileTreeButton('prompt.md')))
+    await user.click(
+      await screen.findByRole('radio', {
+        name: 'skill.skillManagement.detail.markdownSourceMode',
+      }),
+    )
+    await user.type(getSourceEditor(), '\nEdited before rename')
+    // Rename before the autosave delay passes.
+    await openFileTreeActions(user, 'prompt.md')
+    await user.click(await screen.findByText('common.operation.rename...'))
+    const renameInput = await screen.findByDisplayValue('prompt.md')
+    await user.clear(renameInput)
+    await user.type(renameInput, 'renamed.md{Enter}')
+
+    await waitFor(() => {
+      expect(mocks.saveDraftFileMutationFn.mock.calls.map(([input]) => input.body)).toEqual([
+        expect.objectContaining({
+          operation: 'upsert_text',
+          path: 'prompt.md',
+          content: expect.stringContaining('Edited before rename'),
+        }),
+        expect.objectContaining({
+          operation: 'rename',
+          path: 'prompt.md',
+          target_path: 'renamed.md',
+        }),
+      ])
+    })
+    await waitFor(() => expect(getFileTreeButton('renamed.md')).toBeInTheDocument())
+    expect(document.querySelector('[title="prompt.md"]')).toBeNull()
+    await waitFor(() => expect(getSourceEditor().value).toContain('Edited before rename'))
   })
 
   it('cancels inline rename without saving when the name is unchanged', async () => {

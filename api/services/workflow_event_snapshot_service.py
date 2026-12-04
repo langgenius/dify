@@ -40,6 +40,7 @@ from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
     PauseReason,
+    serialize_workflow_pause_reason,
 )
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
@@ -53,7 +54,7 @@ from models.model import AppMode, Message
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.api_workflow_node_execution_repository import WorkflowNodeExecutionSnapshot
 from repositories.entities.workflow_pause import WorkflowPauseEntity
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_task_service import AppTaskService
 from services.workflow_pause_service import WorkflowPauseSnapshot, load_workflow_pause_snapshot
 
@@ -104,8 +105,8 @@ def build_workflow_event_stream(
     building the snapshot never changes form recipients or their tokens.
     """
     topic = MessageGenerator.get_response_topic(app_mode, workflow_run.id)
-    workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
-    node_execution_repo = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
+    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
 
     pause_entity: WorkflowPauseEntity | None = None
     if workflow_run.status == WorkflowExecutionStatus.PAUSED:
@@ -740,7 +741,7 @@ def _build_pause_event(
     paused_nodes = list(
         dict.fromkeys(reason.node_id for reason in resolved_pause_reasons if isinstance(reason, HumanInputRequired))
     )
-    reasons = [reason.model_dump(mode="json") for reason in resolved_pause_reasons]
+    reasons = [serialize_workflow_pause_reason(reason) for reason in resolved_pause_reasons]
     human_input_form_ids = [
         reason.form_id
         for reason in resolved_pause_reasons

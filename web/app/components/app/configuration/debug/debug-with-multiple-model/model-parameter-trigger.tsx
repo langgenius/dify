@@ -15,7 +15,7 @@ import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/comp
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import ModelName from '@/app/components/header/account-setting/model-provider-page/model-name'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import { useCredentialPanelState } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { consoleQuery } from '@/service/console'
 import { useDebugWithMultipleModelContext } from './context'
@@ -41,7 +41,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
     enabled: !!modelAndParameter.provider,
     select: ({ data }) => data.find((provider) => provider.provider === modelAndParameter.provider),
   })
-  const credentialPanel = useCredentialPanelState(providerMeta)
+  const credentialPanel = useCredentialPanel(providerMeta)
   const status = deriveModelStatus(
     modelAndParameter.model,
     modelAndParameter.provider,
@@ -70,14 +70,15 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
             {...triggerProps}
             type="button"
             className={cn(
-              'flex h-8 max-w-50 cursor-pointer items-center rounded-lg px-2 data-popup-open:bg-state-base-hover',
+              'flex h-8 max-w-50 items-center rounded-lg px-2 data-popup-open:bg-state-base-hover',
               !isEmpty && !isActive && 'bg-[#FFFAEB]!',
               className,
             )}
           >
             {iconProvider && !isEmpty && (
               <ModelIcon
-                className="me-1 size-4!"
+                size={16}
+                className="me-1"
                 provider={iconProvider}
                 modelName={currentModel?.model || modelAndParameter.model}
               />

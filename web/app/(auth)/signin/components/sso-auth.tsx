@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { getUserOAuth2SSOUrl, getUserOIDCSSOUrl, getUserSAMLSSOUrl } from '@/service/sso'
+import { consoleClient } from '@/service/console'
 
 type SSOAuthProps = {
   protocol: SsoProtocol
@@ -40,9 +40,11 @@ const SSOAuth: FC<SSOAuthProps> = ({ protocol }) => {
   }
 
   const handleSSOLogin = () => {
+    const ssoInput = invite_token ? { query: { invite_token } } : undefined
     setIsLoading(true)
     if (protocol === zSsoProtocol.enum.saml) {
-      getUserSAMLSSOUrl(invite_token)
+      consoleClient.enterprise.consoleSso
+        .samlLogin(ssoInput)
         .then((res) => {
           router.push(res.url)
         })
@@ -51,7 +53,8 @@ const SSOAuth: FC<SSOAuthProps> = ({ protocol }) => {
           setIsLoading(false)
         })
     } else if (protocol === zSsoProtocol.enum.oidc) {
-      getUserOIDCSSOUrl(invite_token)
+      consoleClient.enterprise.consoleSso
+        .oidcLogin(ssoInput)
         .then((res) => {
           document.cookie = `user-oidc-state=${res.state};Path=/`
           router.push(res.url)
@@ -61,7 +64,8 @@ const SSOAuth: FC<SSOAuthProps> = ({ protocol }) => {
           setIsLoading(false)
         })
     } else if (protocol === zSsoProtocol.enum.oauth2) {
-      getUserOAuth2SSOUrl(invite_token)
+      consoleClient.enterprise.consoleSso
+        .oAuth2Login(ssoInput)
         .then((res) => {
           document.cookie = `user-oauth2-state=${res.state};Path=/`
           router.push(res.url)

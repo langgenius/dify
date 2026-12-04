@@ -328,7 +328,7 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
             "in": "header",
             "name": "X-Inner-Api-Key",
             "description": "INNER_API_KEY for enterprise callers; INNER_API_KEY_FOR_PLUGIN for plugin/agent callers.",
-        }
+        },
     }
     assert "Bearer" not in inner_payload["components"]["securitySchemes"]
     assert "/enterprise/apps/{app_id}/dsl" in inner_payload["paths"]
@@ -552,6 +552,93 @@ def test_console_file_and_audio_responses_declare_binary_success_and_json_errors
     avatar = payload["paths"][avatar_path]
     assert "head" not in avatar
     assert "content" not in avatar["get"]["responses"]["304"]
+
+
+def test_finalize_openapi_payload_documents_typed_sse_and_json_preflight_errors() -> None:
+    module = _load_generate_swagger_specs_module()
+    payload = {
+        "paths": {
+            "/events": {
+                "post": {
+                    "operationId": "post_events",
+                    "responses": {
+                        "200": {
+                            "content": {
+                                "text/event-stream": {"schema": {"$ref": "#/components/schemas/IncorrectRestxModel"}}
+                            }
+                        },
+                        "400": {
+                            "content": {"text/event-stream": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+                        },
+                    },
+                    "x-dify-typed-event-stream-response": "EventResponse",
+                }
+            }
+        }
+    }
+
+    result = module.finalize_openapi_payload(payload)
+    result = module.finalize_openapi_payload(result)
+    operation = _mapping(_mapping(_mapping(result["paths"])["/events"])["post"])
+    responses = _mapping(operation["responses"])
+
+    assert _mapping(responses["200"])["content"] == {
+        "text/event-stream": {"schema": {"$ref": "#/components/schemas/EventResponse"}}
+    }
+    assert _mapping(responses["400"])["content"] == {
+        "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+    }
+    assert operation["x-dify-typed-event-stream-response"] == "EventResponse"
+
+
+def test_generate_specs_document_dify_builder_json_reads_and_typed_sse_operations(generated_specs: list[Path]) -> None:
+    console_path = next(path for path in generated_specs if path.name == "console-openapi.json")
+    payload = _mapping(json.loads(console_path.read_text(encoding="utf-8")))
+    paths = _mapping(payload["paths"])
+    operation = _mapping(_mapping(paths["/dify-builder/sessions/{session_id}/stream"])["get"])
+    responses = _mapping(operation["responses"])
+    assert _mapping(responses["200"])["content"] == {
+        "text/event-stream": {"schema": {"$ref": "#/components/schemas/DifyBuilderStreamEventResponse"}}
+    }
+    assert operation["x-dify-typed-event-stream-response"] == "DifyBuilderStreamEventResponse"
+
+    json_operations = {
+        ("post", "/dify-builder/sessions"): "DifyBuilderCreatedSessionResponse",
+        ("post", "/dify-builder/sessions/{session_id}/actions"): "DifyBuilderCommandSubmissionResponse",
+        ("post", "/dify-builder/sessions/{session_id}/messages"): "DifyBuilderCommandSubmissionResponse",
+        ("get", "/dify-builder/sessions/{session_id}"): "DifyBuilderSessionViewResponse",
+        ("get", "/dify-builder/sessions/{session_id}/conversation"): "DifyBuilderConversationPageResponse",
+    }
+    for (method, path), response_schema in json_operations.items():
+        operation = _mapping(_mapping(paths[path])[method])
+        assert _response_schema(operation) == {"$ref": f"#/components/schemas/{response_schema}"}
+        assert "x-dify-typed-event-stream-response" not in operation
+
+    schemas = _mapping(_mapping(payload["components"])["schemas"])
+    session_properties = _mapping(_mapping(schemas["DifyBuilderSessionViewResponse"])["properties"])
+    assert "conversation" not in session_properties
+    assert {"active_interaction", "conversation_last_seq"} <= session_properties.keys()
+    stream_schema = _mapping(schemas["DifyBuilderStreamEventResponse"])
+    stream_events = _mapping(_mapping(stream_schema["discriminator"])["mapping"])
+    assert {"session_ready", "session_state", "command_started"} <= stream_events.keys()
+    assert stream_events["progress_snapshot"] == "#/components/schemas/DifyBuilderProgressSnapshotEventResponse"
+    assert "snapshot" not in stream_events
+    progress_snapshot_schema = _mapping(schemas["DifyBuilderProgressSnapshotEventData"])
+    required = progress_snapshot_schema["required"]
+    assert isinstance(required, list)
+    assert {"session_id", "operation_id", "at_version", "revision", "reply_language", "execution"} <= set(required)
+    assert _mapping(progress_snapshot_schema["properties"])["execution"] == {
+        "$ref": "#/components/schemas/DifyBuilderExecutionProgressResponse"
+    }
+
+    serialized_request_schemas = json.dumps(
+        {
+            name: schema
+            for name, schema in schemas.items()
+            if name.startswith(("DifyBuilderCreate", "DifyBuilderSubmit"))
+        }
+    )
+    assert "response_mode" not in serialized_request_schemas
 
 
 def test_system_features_specs_exclude_backend_only_fields(generated_specs: list[Path]) -> None:
@@ -898,3 +985,47 @@ def test_checked_in_agent_v2_knowledge_openapi_and_generated_contracts_are_in_sy
         assert "zAgentKnowledgeQueryMode = z.enum([" in content
         assert "generated_query" in content
         assert "user_query" in content
+
+
+def test_service_api_knowledge_availability_responses(generated_specs: list[Path]) -> None:
+    payload = json.loads((generated_specs[0].parent / "service-openapi.json").read_text(encoding="utf-8"))
+    unavailable_operations = {
+        (method, path)
+        for path, path_item in payload["paths"].items()
+        for method, operation in path_item.items()
+        if isinstance(operation, dict)
+        and "503" in operation.get("responses", {})
+        and not path.startswith("/knowledge-fs/")
+    }
+    vector_space_operations = {
+        ("post", "/datasets/{dataset_id}/document/create-by-file"),
+        ("post", "/datasets/{dataset_id}/document/create-by-text"),
+        ("post", "/datasets/{dataset_id}/document/create_by_file"),
+        ("post", "/datasets/{dataset_id}/document/create_by_text"),
+        ("patch", "/datasets/{dataset_id}/documents/{document_id}"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/segments"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/segments/{segment_id}"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/segments/{segment_id}/child_chunks"),
+        (
+            "patch",
+            "/datasets/{dataset_id}/documents/{document_id}/segments/{segment_id}/child_chunks/{child_chunk_id}",
+        ),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update-by-file"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update-by-text"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update_by_file"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update_by_text"),
+    }
+    retrieval_unavailable_operations = {
+        ("post", "/datasets/{dataset_id}/hit-testing"),
+        ("post", "/datasets/{dataset_id}/retrieve"),
+    }
+    assert unavailable_operations == vector_space_operations | retrieval_unavailable_operations
+    for method, path in retrieval_unavailable_operations:
+        assert "knowledge index" in payload["paths"][path][method]["responses"]["503"]["description"]
+
+    vector_space_description = (
+        "`service_unavailable` : Vector space usage could not be verified. Returned on the Dify Cloud Sandbox "
+        "plan only; retry the request later."
+    )
+    for method, path in vector_space_operations:
+        assert payload["paths"][path][method]["responses"]["503"]["description"] == vector_space_description

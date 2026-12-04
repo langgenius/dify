@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from unittest.mock import MagicMock
+from typing import NoReturn
 from uuid import uuid4
 
 import pytest
@@ -9,12 +9,14 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql import ClauseElement
 from typing_extensions import TypedDict
 
+from clients.agent_backend import factory as agent_backend_factory
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentSessionScope,
     WorkflowAgentWorkspaceStore,
     resolve_workflow_agent_workspace_owner_scope,
 )
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from models.agent import (
     Agent,
@@ -34,9 +36,7 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
-from models.enums import CreatorUserRole
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
-from services.agent.workspace_service import AgentWorkspaceService
 
 
 class _ResolverIds(TypedDict, closed=True):
@@ -187,8 +187,12 @@ def test_chatflow_keeps_participant_config_and_home_after_agent_update(
     )
     sqlite_session.add(execution)
     sqlite_session.commit()
-    create_binding = MagicMock(side_effect=AssertionError("must reuse the existing participant"))
-    monkeypatch.setattr(AgentWorkspaceService, "create_binding", create_binding)
+
+    def reject_backend_allocation() -> NoReturn:
+        """Fail if reuse reaches the backend client factory."""
+        raise AssertionError("must reuse the existing participant")
+
+    monkeypatch.setattr(agent_backend_factory, "create_workspace_client", reject_backend_allocation)
     scope = WorkflowAgentSessionScope(
         **ids,
         workflow_run_id=execution.workflow_run_id,
@@ -204,7 +208,6 @@ def test_chatflow_keeps_participant_config_and_home_after_agent_update(
     assert stored.binding_id == participant.id
     assert stored.backend_binding_ref == participant.backend_binding_ref
     assert stored.session_snapshot == SessionSnapshot(layers={})
-    create_binding.assert_not_called()
 
     agent.status = AgentStatus.ARCHIVED
     sqlite_session.commit()

@@ -11,7 +11,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { sendWebAppResetPasswordCode, verifyWebAppResetPasswordCode } from '@/service/common'
+import { webAppClient } from '@/service/webapp'
 
 export default function CheckCode() {
   const { t } = useTranslation(['login'])
@@ -36,7 +36,9 @@ export default function CheckCode() {
         return
       }
       setIsLoading(true)
-      const ret = await verifyWebAppResetPasswordCode({ email, code, token })
+      const ret = await webAppClient.forgotPassword.validity.post({
+        body: { email, code, token },
+      })
       if (ret.is_valid) {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.token))
@@ -51,7 +53,9 @@ export default function CheckCode() {
 
   const resendCode = async () => {
     try {
-      const res = await sendWebAppResetPasswordCode(email, locale)
+      const res = await webAppClient.forgotPassword.post({
+        body: { email, language: locale },
+      })
       if (res.result === 'success') {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(res.data))
@@ -108,7 +112,7 @@ export default function CheckCode() {
       <button
         type="button"
         onClick={() => router.back()}
-        className="flex h-9 cursor-pointer appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="inline-block rounded-full p-1">
           <RiArrowLeftLine aria-hidden size={12} />

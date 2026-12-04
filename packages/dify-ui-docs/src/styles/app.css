@@ -1,0 +1,172 @@
+@import 'tailwindcss' source(none);
+@import '@langgenius/dify-ui/styles.css';
+@import './docs-tokens.css';
+
+@plugin './icons.ts';
+
+@source '../../../dify-ui/src/**/*.{ts,tsx}';
+@source not '../../../dify-ui/src/**/__tests__';
+@source '../**/*.{ts,tsx}';
+@source not '../**/__tests__';
+@source not '../routeTree.gen.ts';
+@source '../../content/**/*.{tsx,mdx}';
+
+@utility docs-prose {
+  & > :where(h2, h3, h4) {
+    color: var(--color-text-primary);
+  }
+
+  & > :where(h2) {
+    @apply docs-h2 mt-12 mb-3;
+  }
+
+  & > :where(h3) {
+    @apply docs-h3 mt-8 mb-2;
+  }
+
+  & > :where(h4) {
+    @apply docs-h4 mt-6 mb-2;
+  }
+
+  & > :where(p, ul, ol) {
+    @apply my-4;
+  }
+
+  & > :where(ul),
+  & > :where(ul, ol) :where(ul) {
+    @apply list-disc ps-6;
+  }
+
+  & > :where(ol),
+  & > :where(ul, ol) :where(ol) {
+    @apply list-decimal ps-6;
+  }
+
+  & > :where(ul, ol) :where(li) {
+    @apply my-1.5 ps-1;
+  }
+
+  & > :where(ul, ol) :where(ul, ol) {
+    @apply my-1.5;
+  }
+
+  & :where(strong) {
+    @apply font-semibold text-text-primary;
+  }
+
+  & :where(hr) {
+    @apply my-10 border-divider-subtle;
+  }
+
+  & > :where([data-block], figure, [data-demo], [data-table], [role='note']) {
+    @apply my-6;
+  }
+
+  & > header + :where([data-block], figure, [data-demo], [data-table], [role='note'], p) {
+    @apply mt-0;
+  }
+}
+
+@property --docs-scroll-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --docs-scroll-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes docs-scroll-fade-reveal-start {
+  to {
+    --docs-scroll-fade-start: var(--docs-scroll-fade-size);
+  }
+}
+
+@keyframes docs-scroll-fade-hide-end {
+  from {
+    --docs-scroll-fade-end: var(--docs-scroll-fade-size);
+  }
+}
+
+@utility docs-scroll-fade {
+  --docs-scroll-fade-size: 1.5rem;
+  scroll-padding-block: var(--docs-scroll-fade-size);
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to bottom, black, transparent) 0 0 / 100% var(--docs-scroll-fade-start)
+      no-repeat no-clip,
+    linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--docs-scroll-fade-end)
+      no-repeat no-clip;
+  animation-name: docs-scroll-fade-reveal-start, docs-scroll-fade-hide-end;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self block);
+  animation-range:
+    0 var(--docs-scroll-fade-size),
+    calc(100% - var(--docs-scroll-fade-size)) 100%;
+
+  @supports not (animation-timeline: scroll()) {
+    animation-name: none;
+    --docs-scroll-fade-start: min(
+      var(--docs-scroll-fade-size),
+      var(--scroll-area-overflow-y-start, 0px)
+    );
+    --docs-scroll-fade-end: min(
+      var(--docs-scroll-fade-size),
+      var(--scroll-area-overflow-y-end, 0px)
+    );
+  }
+}
+
+@keyframes docs-scroll-divider-reveal {
+  from {
+    border-color: transparent;
+  }
+}
+
+@utility docs-scroll-divider {
+  animation-name: docs-scroll-divider-reveal;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(root block);
+  animation-range: 0 1rem;
+
+  @supports not (animation-timeline: scroll()) {
+    animation-name: none;
+  }
+}
+
+@layer base {
+  html {
+    @apply bg-background-default;
+    scroll-padding-top: calc(var(--docs-header-height) + 1rem);
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    @apply docs-body relative min-h-dvh bg-background-default font-sans text-text-secondary;
+  }
+
+  #app {
+    @apply isolate;
+  }
+
+  [data-theme-switching] * {
+    transition: none !important;
+  }
+
+  ::highlight(fd-search) {
+    background-color: transparent;
+    color: var(--color-text-accent);
+  }
+
+  @media print {
+    [data-site-header],
+    nav {
+      display: none;
+    }
+  }
+}

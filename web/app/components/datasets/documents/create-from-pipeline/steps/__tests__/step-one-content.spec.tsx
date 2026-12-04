@@ -8,8 +8,7 @@ import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
-import { createDataSourceStore } from '../../data-source/store'
-import { DataSourceContext } from '../../data-source/store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
 import StepOneContent from '../step-one-content'
 
 vi.mock('@/next/navigation', async (importOriginal) => ({

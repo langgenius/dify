@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   Condition,
   HandleAddSubVariableCondition,
@@ -8,6 +9,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiLoopLeftLine } from '@remixicon/react'
@@ -32,6 +34,7 @@ type ConditionListProps = {
   onUpdateSubVariableCondition?: HandleUpdateSubVariableCondition
   onToggleSubVariableConditionLogicalOperator?: HandleToggleSubVariableConditionLogicalOperator
   availableVars: NodeOutPutVar[]
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionList = ({
   isSubVariable,
@@ -50,6 +53,7 @@ const ConditionList = ({
   availableNodes,
   numberVariables,
   availableVars,
+  renderConditionWrap,
 }: ConditionListProps) => {
   const doToggleConditionLogicalOperator = useCallback(
     (conditionId?: string) => {
@@ -82,13 +86,14 @@ const ConditionList = ({
         >
           <div className="absolute inset-s-11.5 top-4 bottom-4 w-2.5 rounded-s-lg border border-e-0 border-divider-deep"></div>
           <div className="absolute inset-e-0 top-1/2 h-7.25 w-4 -translate-y-1/2 bg-components-panel-bg"></div>
-          <div
-            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 cursor-pointer items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none"
+          <button
+            type="button"
+            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => doToggleConditionLogicalOperator(conditionId)}
           >
             {!!logicalOperator && logicalOperator.toUpperCase()}
-            <RiLoopLeftLine className="ms-0.5 size-3" />
-          </div>
+            <RiLoopLeftLine className="ms-0.5 size-3" aria-hidden />
+          </button>
         </div>
       )}
       {conditions.map((condition) => (
@@ -110,6 +115,7 @@ const ConditionList = ({
           numberVariables={numberVariables}
           isSubVariableKey={isSubVariable}
           availableVars={availableVars}
+          renderConditionWrap={renderConditionWrap}
         />
       ))}
     </div>

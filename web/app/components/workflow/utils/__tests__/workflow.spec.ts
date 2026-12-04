@@ -265,6 +265,24 @@ describe('getValidTreeNodes', () => {
     expect(result.maxDepth).toBe(3)
   })
 
+  it('counts the longest branch through a shared suffix regardless of discovery order', () => {
+    const nodes = [
+      createNode({ id: 'start', data: { type: BlockEnum.Start, title: '', desc: '' } }),
+      ...['join', 'a', 'b', 'end', 'unreachable'].map((id) =>
+        createNode({ id, data: { type: BlockEnum.Code, title: '', desc: '' } }),
+      ),
+    ]
+    const edges = [
+      ['start', 'join'],
+      ['start', 'a'],
+      ['a', 'b'],
+      ['b', 'join'],
+      ['join', 'end'],
+      ['unreachable', 'join'],
+    ].map(([source, target]) => createEdge({ source, target }))
+    expect(getValidTreeNodes(nodes, edges).maxDepth).toBe(5)
+  })
+
   it('should traverse from trigger nodes', () => {
     const nodes = [
       createNode({ id: 'trigger', data: { type: BlockEnum.TriggerWebhook, title: '', desc: '' } }),

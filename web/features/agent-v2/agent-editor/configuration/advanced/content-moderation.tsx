@@ -1,6 +1,5 @@
 'use client'
 
-import type { AgentSoulAppFeaturesConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { Features } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
@@ -10,7 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { ModerationDialogContent } from '@/app/components/base/features/new-feature-panel/moderation/dialog-content'
 import {
@@ -56,8 +55,7 @@ function AgentContentModerationSettingsContent() {
       })
       setAppFeatures((appFeatures) => ({
         ...appFeatures,
-        sensitive_word_avoidance:
-          nextModeration as AgentSoulAppFeaturesConfig['sensitive_word_avoidance'],
+        sensitive_word_avoidance: nextModeration,
       }))
     },
     [featuresStore, setAppFeatures],

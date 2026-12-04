@@ -41,10 +41,11 @@ from core.workflow.variable_prefixes import (
     SYSTEM_VARIABLE_NODE_ID,
 )
 from enums import WorkflowKind
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
 from factories.variable_factory import TypeMismatchError, build_segment_with_type
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
-from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause
+from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -74,7 +75,7 @@ from libs import helper
 
 from .account import Account
 from .base import DefaultFieldsDCMixin, TypeBase
-from .enums import CreatorUserRole, DraftVariableType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
+from .enums import DraftVariableType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 
 # UploadFile and workflow execution models use TypeBase; importing the class object keeps
 # their relationship joins explicit.
@@ -2288,6 +2289,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
         pause_reason: GraphonPauseReason | DifyPauseReason,
     ) -> "WorkflowPauseReason":
         match pause_reason:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             case HitlRequired():
                 node_version, form_id = default_session_binding.resolve_form_id_from_session_id(
                     session_id=pause_reason.session_id
@@ -2323,6 +2325,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
                 node_title="",
             )
         elif self.type_ == PauseReasonType.HITL_REQUIRED:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             return HitlRequired(
                 session_id=default_session_binding.issue_session_id_for_form(node_version="1", form_id=self.form_id),
                 node_id=self.node_id,

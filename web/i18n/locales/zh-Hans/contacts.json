@@ -240,7 +240,6 @@
   "platformPicker.addConflict": "所选联系人存在数据冲突，无法添加。请刷新列表后重试，当前选择已保留。",
   "platformPicker.addFailed": "无法添加所选联系人，当前选择已保留。",
   "platformPicker.addForbidden": "仅企业版工作空间管理员可添加平台联系人。",
-  "platformPicker.allMembers": "所有成员",
   "platformPicker.description": "选择尚未加入当前工作区联系人目录的企业平台联系人。",
   "platformPicker.empty": "没有符合搜索条件且可添加的 Platform contact。",
   "platformPicker.error": "无法加载 Platform contact。",

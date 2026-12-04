@@ -297,19 +297,28 @@ describe('searching real model options', () => {
     ['gpt54', ['GPT 5.4 Mini']],
     ['gemni', ['gemini-pro']],
     ['azure_openai', ['azure-model']],
-    ['unknown-provider', []],
   ])('filters by %s without exposing unrelated providers or models', async (query, expected) => {
     const { user } = await setup()
     await user.type(searchInput(), query)
-    for (const label of catalogLabels) {
-      const option = screen.queryByRole('button', { name: label })
-      if (expected.includes(label)) expect(option).toBeInTheDocument()
-      else expect(option).not.toBeInTheDocument()
-    }
-    if (!expected.length)
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'modelProvider.modelProvider.selector.noModelFoundForSearch',
-      )
+    const visibleLabels = catalogLabels.filter((label) =>
+      screen.queryByRole('button', { name: label }),
+    )
+    expect(visibleLabels).toEqual(expected)
+    expect(
+      screen.queryByText('modelProvider.modelProvider.selector.noModelFoundForSearch'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows an empty status when search matches no models', async () => {
+    const { user } = await setup()
+    await user.type(searchInput(), 'unknown-provider')
+    const visibleLabels = catalogLabels.filter((label) =>
+      screen.queryByRole('button', { name: label }),
+    )
+    expect(visibleLabels).toEqual([])
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'modelProvider.modelProvider.selector.noModelFoundForSearch',
+    )
   })
 
   it('restores options after clearing search and selects the actual provider/model pair', async () => {

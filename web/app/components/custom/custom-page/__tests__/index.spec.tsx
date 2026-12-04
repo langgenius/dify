@@ -87,7 +87,9 @@ describe('CustomPage', () => {
 
         render(<CustomPage />)
 
-        const contactLink = screen.getByRole('link', { name: 'custom.customize.contactUs' })
+        const contactLink = screen.getByRole('link', {
+          name: 'custom.customize.contactUs common.operation.opensInNewTab',
+        })
         expect(screen.queryByText('custom.upgradeTip.title')).not.toBeInTheDocument()
         expect(contactLink).toHaveAttribute('href', contactSalesUrl)
         expect(contactLink).toHaveAttribute('target', '_blank')
