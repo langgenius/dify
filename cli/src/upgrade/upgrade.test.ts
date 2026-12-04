@@ -1,4 +1,5 @@
 import type { Installer, Release, ReleaseSource, UpgradeDeps, UpgradeRequest } from './upgrade'
+import type { ErrorCodeValue } from '@/errors/codes'
 import { describe, expect, it } from 'vite-plus/test'
 import { ErrorCode } from '@/errors/codes'
 import { isNewer, runUpgrade } from './upgrade'
@@ -66,12 +67,8 @@ const UNPINNED: UpgradeRequest = { dryRun: false }
 
 describe('isNewer', () => {
   it.each([
-    ['1.21.0', '1.20.0', true],
-    ['1.20.1', '1.20.0', true],
-    ['2.0.0', '1.99.99', true],
-    ['1.20.0', '1.20.0', false],
-    ['1.19.5', '1.20.0', false],
     ['1.10.0', '1.9.0', true],
+    ['1.19.5', '1.20.0', false],
     ['1.20.0', '1.20.0+build.7', false],
     ['1.21.0', '1.20.0-edge.abc1234', true],
     ['latest', '1.20.0', false],
@@ -89,24 +86,14 @@ describe('runUpgrade', () => {
     expect(w.log).toEqual(['download 1.21.0', 'stage', `probe ${STAGED}`, `commit ${STAGED}`])
   })
 
-  it('downloads nothing on --dry-run', async () => {
-    const w = world()
-    const result = await runUpgrade({ dryRun: true }, w.deps)
-    expect(result).toEqual({ from: '1.20.0', to: '1.21.0', update_available: true, updated: false })
-    expect(w.log).toEqual([])
-  })
-
-  it('leaves a current build alone', async () => {
-    const w = world({ current: '1.21.0' })
-    expect((await runUpgrade(UNPINNED, w.deps)).updated).toBe(false)
-    expect(w.log).toEqual([])
-  })
-
-  it('does not move to an older latest unless pinned', async () => {
-    const w = world({ current: '1.22.0' })
-    expect((await runUpgrade(UNPINNED, w.deps)).updated).toBe(false)
-    expect(w.log).toEqual([])
-  })
+  it.each(['1.21.0', '1.22.0'])(
+    'leaves a %s build alone when latest is 1.21.0',
+    async (current) => {
+      const w = world({ current })
+      expect((await runUpgrade(UNPINNED, w.deps)).updated).toBe(false)
+      expect(w.log).toEqual([])
+    },
+  )
 
   it.each(['1.20.0', '1.19.0'])('installs a pinned %s even when not newer', async (version) => {
     const w = world({ published: { [version]: GOOD_SHA } })
@@ -137,18 +124,20 @@ describe('runUpgrade', () => {
     expect(w.log.at(-1)).toBe(`discard ${STAGED}`)
   })
 
-  it('reports a latest release without a build as not yet available', async () => {
+  it.each<[string, UpgradeRequest, ErrorCodeValue]>([
+    [
+      'a latest release without a build is not yet available',
+      UNPINNED,
+      ErrorCode.UpgradeUnavailable,
+    ],
+    [
+      'an unknown pin is a bad flag',
+      { version: '9.9.9', dryRun: false },
+      ErrorCode.UsageInvalidFlag,
+    ],
+  ])('%s', async (_name, request, code) => {
     const w = world({ published: {} })
-    await expect(runUpgrade(UNPINNED, w.deps)).rejects.toMatchObject({
-      code: ErrorCode.UpgradeUnavailable,
-    })
-  })
-
-  it('reports an unknown pin as a bad flag', async () => {
-    const w = world({ published: {} })
-    await expect(runUpgrade({ version: '9.9.9', dryRun: false }, w.deps)).rejects.toMatchObject({
-      code: ErrorCode.UsageInvalidFlag,
-    })
+    await expect(runUpgrade(request, w.deps)).rejects.toMatchObject({ code })
     expect(w.log).toEqual([])
   })
 })

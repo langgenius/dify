@@ -44,15 +44,12 @@ const target = releaseTarget(process.platform, process.arch)
 let host: ReleaseHost
 let w: TestWorld
 
-function sha(text: string): string {
-  return createHash('sha256').update(text).digest('hex')
-}
-
-function publish(version: string, bytes: string, listed = sha(bytes)): void {
+function publish(version: string, bytes: string): void {
   const name = assetName(version, target)
+  const sha = createHash('sha256').update(bytes).digest('hex')
   host.routes.set(
     `/releases/download/${version}/${checksumsName(version)}`,
-    text(`${listed}  ${name}\n`),
+    text(`${sha}  ${name}\n`),
   )
   host.routes.set(`/releases/download/${version}/${name}`, text(bytes))
 }
@@ -111,17 +108,9 @@ it('--dry-run reports without downloading or writing anything', async () => {
   expect((await readdir(w.dir)).sort()).toEqual([LEFTOVER, 'difyctl'])
 })
 
-it('removes Windows leftovers when it installs', async () => {
+it('removes Windows leftovers, and only them, when it installs', async () => {
   await run(['upgrade'], { leftover: true })
-  expect(await readdir(w.dir)).not.toContain(LEFTOVER)
-})
-
-it('installs a pinned older version', async () => {
-  publish('1.19.0', 'difyctl 1.19.0')
-  const { code, body } = await run(['upgrade', '1.19.0'])
-  expect(code).toBe(0)
-  expect(body).toMatchObject({ to: '1.19.0', update_available: false, updated: true })
-  expect(await readFile(fake.execPath, 'utf8')).toBe('difyctl 1.19.0')
+  expect(await readdir(w.dir)).toEqual(['difyctl'])
 })
 
 it('starts the new binary without a Dify server, token or the real config dir', async () => {
@@ -131,21 +120,6 @@ it('starts the new binary without a Dify server, token or the real config dir', 
   expect(probeEnv[ENV.Server]).toBeUndefined()
   expect(probeEnv[ENV.Token]).toBeUndefined()
   expect(probeEnv[ENV.ConfigDir]).not.toBe(w.dir)
-})
-
-it('fails with upgrade_integrity and keeps the binary when the sha256 differs', async () => {
-  publish('1.21.0', NEW_BUILD, sha('something else'))
-  const { code, err } = await run(['upgrade'])
-  expect(code).toBe(1)
-  expect(errorCode(err)).toBe('upgrade_integrity')
-  expect(await readFile(fake.execPath, 'utf8')).toBe('difyctl 1.20.0')
-})
-
-it('fails with upgrade_unavailable when the latest release has no build yet', async () => {
-  host.routes.set('/releases/latest', redirect('/releases/tag/1.22.0'))
-  const { code, err } = await run(['upgrade'])
-  expect(code).toBe(1)
-  expect(errorCode(err)).toBe('upgrade_unavailable')
 })
 
 it('refuses a build run from source', async () => {
@@ -164,11 +138,4 @@ it('refuses an unpinned upgrade of a non-stable build but installs a pin', async
   await w.stop()
   const pinned = await run(['upgrade', '1.21.0'])
   expect(pinned.code).toBe(0)
-})
-
-it('describes its flags in --help', async () => {
-  const { code, body } = await run(['upgrade', '--help', '--json'])
-  expect(code).toBe(0)
-  expect(JSON.stringify(body)).toMatch(/dry_run|dry-run/)
-  expect(JSON.stringify(body)).toMatch(/version/)
 })

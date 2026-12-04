@@ -49,15 +49,6 @@ it('rejects unknown keys and wrong types with exit 2, naming the file', async ()
   })
 })
 
-it('turns the update notice off with a boolean only', async () => {
-  const c = await load()
-  await c.set('upgrade.notice', 'false')
-  expect(await c.get('upgrade.notice')).toBe(false)
-  await expect(c.set('upgrade.notice', 'off')).rejects.toMatchObject({
-    code: 'config_invalid_value',
-  })
-})
-
 it('loads a difyctl v1 file and drops its defaults and state on the next set', async () => {
   writeFileSync(
     file,

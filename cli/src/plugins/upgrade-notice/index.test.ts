@@ -51,7 +51,6 @@ function ago(ms: number): Date {
 describe('decide', () => {
   it.each<[string, UpgradeState | null, string | undefined, boolean]>([
     ['newer latest prints', { latest: '1.21.0', checked_at: ago(HOUR) }, NOTICE, false],
-    ['equal latest is silent', { latest: '1.20.0', checked_at: ago(HOUR) }, undefined, false],
     ['older latest is silent', { latest: '1.19.0', checked_at: ago(HOUR) }, undefined, false],
     ['no state asks for a check', null, undefined, true],
     [
@@ -130,22 +129,16 @@ describe('announce', () => {
     expect(fake.spawned).toEqual([])
   })
 
-  it('is silent when opted out', async () => {
-    noticeOn = false
+  it.each<[string, () => void, boolean]>([
+    ['upgrade.notice false turns it off', () => (noticeOn = false), false],
+    ['a non-empty opt-out variable turns it off', () => vi.stubEnv(NO_NOTICE_ENV, '1'), false],
+    ['an empty opt-out variable leaves it on', () => vi.stubEnv(NO_NOTICE_ENV, ''), true],
+  ])('%s', async (_name, arrange, on) => {
+    arrange()
     await seed(`latest: 1.21.0\n`)
     await announce()
-    expect(streams.errBuf()).toBe('')
-    expect(fake.spawned).toEqual([])
-  })
-
-  it.each([
-    ['1', false],
-    ['', true],
-  ])('%j in the opt-out variable keeps the notice on: %s', async (value, on) => {
-    vi.stubEnv(NO_NOTICE_ENV, value)
-    await seed(`latest: 1.21.0\nchecked_at: ${iso(HOUR)}\n`)
-    await announce()
     expect(streams.errBuf()).toBe(on ? `${NOTICE}\n` : '')
+    expect(fake.spawned.length > 0).toBe(on)
   })
 
   it('is silent during upgrade itself', async () => {

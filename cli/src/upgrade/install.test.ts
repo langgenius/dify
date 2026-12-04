@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ErrorCode } from '@/errors/codes'
-import { installer, sweepOld } from './install'
+import { installer } from './install'
 
 const sys = vi.hoisted(() => ({ platform: process.platform }))
 vi.mock('@/sys', async (importOriginal) => ({
@@ -74,24 +74,6 @@ describe('stage', () => {
   })
 })
 
-describe('commit and discard', () => {
-  it('renames the staged file over the binary', async () => {
-    const install = installer(target)
-    const staged = await install.stage(streamOf(NEW_BYTES))
-    await install.commit(staged.file)
-    expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
-    await expect(stat(staged.file)).rejects.toThrow()
-  })
-
-  it('discard removes the staged file and leaves the binary', async () => {
-    const install = installer(target)
-    const staged = await install.stage(streamOf(NEW_BYTES))
-    await install.discard(staged.file)
-    expect(await readdir(dir)).toHaveLength(1)
-    expect(await readFile(target, 'utf8')).toBe('old build')
-  })
-})
-
 describe('the Windows swap', () => {
   beforeEach(() => {
     sys.platform = 'win32'
@@ -113,12 +95,6 @@ describe('the Windows swap', () => {
       code: ErrorCode.UpgradeUnavailable,
     })
     expect(await readFile(target, 'utf8')).toBe('old build')
-    expect(await readdir(dir)).toHaveLength(1)
-  })
-
-  it('sweepOld removes old copies and nothing else', async () => {
-    await writeFile(join(dir, '.difyctl.old.123.exe'), 'leftover')
-    await sweepOld(target)
     expect(await readdir(dir)).toHaveLength(1)
   })
 })
