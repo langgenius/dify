@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunchGateway
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.workflow.nodes.agent_v2.runtime_request_builder import VariablePoolReader, WorkflowAgentRuntimeBuildContext
 from graphon.enums import WorkflowExecutionStatus
@@ -414,3 +415,66 @@ def test_launch_projects_only_safe_current_card_metadata_and_resolves_mentions_b
     skill = parse_prompt_mentions("[§skill:delivery:Delivery§]")[0]
     assert resolve(skill) == "original non-Agent resolution"
     assert fallback_calls == ["delivery"]
+
+
+def test_gateway_closes_only_the_admitted_app_task_and_workflow_owner(
+    launch: _LaunchFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    app_context = AgentAppRuntimeBuildContext(
+        dify_context=launch.context.dify_context,
+        agent_id=launch.context.agent.id,
+        agent_config_snapshot_id=launch.context.snapshot.id,
+        agent_soul=launch.soul,
+        conversation_id=_id(),
+        user_query="delegate",
+        idempotency_key=_id(),
+        binding_id=_id(),
+        backend_binding_ref="app-binding",
+        app_task_id=_id(),
+    )
+    first = launch.gateway.agent_app(app_context, granted_upload_ids=frozenset())
+    second = launch.gateway.agent_app(
+        replace(app_context, idempotency_key=_id(), app_task_id=_id()), granted_upload_ids=frozenset()
+    )
+    workflow = launch.gateway.workflow(launch.context, soul=launch.soul, granted_upload_ids=frozenset())
+    assert first is not None
+    assert second is not None
+    assert workflow is not None
+    assert app_context.app_task_id is not None
+    assert launch.context.workflow_run_id is not None
+    scope = first.scope
+    workflow_stop = {
+        "tenant_id": scope.tenant_id,
+        "app_id": scope.app_id,
+        "workflow_run_id": launch.context.workflow_run_id,
+    }
+
+    # The server-side fence must reject malformed platform identities without
+    # taking down the surrounding stop hook or closing authenticated work.
+    invalid = "invalid-uuid"
+    launch.gateway.close_app_task(
+        tenant_id=scope.tenant_id,
+        app_id=scope.app_id,
+        task_id=invalid,
+        principal_kind=scope.principal_kind,
+        principal_id=scope.principal_id,
+    )
+    launch.gateway.close_workflow_run(tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=invalid)
+    assert "Could not close Agent Calls for App task invalid-uuid" in caplog.text
+    assert "Could not close Agent Calls for Workflow invalid-uuid" in caplog.text
+    with launch.sessions() as session:
+        assert session.get_one(AgentCallParentRun, first.scope.parent_run_id).closed_at is None
+        assert session.get_one(AgentCallParentRun, workflow.scope.parent_run_id).closed_at is None
+
+    launch.gateway.close_app_task(
+        tenant_id=scope.tenant_id,
+        app_id=scope.app_id,
+        task_id=app_context.app_task_id,
+        principal_kind=scope.principal_kind,
+        principal_id=scope.principal_id,
+    )
+    launch.gateway.close_workflow_run(**workflow_stop)
+    with launch.sessions() as session:
+        assert session.get_one(AgentCallParentRun, first.scope.parent_run_id).closed_at is not None
+        assert session.get_one(AgentCallParentRun, second.scope.parent_run_id).closed_at is None
+        assert session.get_one(AgentCallParentRun, workflow.scope.parent_run_id).closed_at is not None

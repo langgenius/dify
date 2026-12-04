@@ -231,3 +231,40 @@ def test_expired_unknown_releases_workspace_capacity_without_new_permit(scheduli
     assert scheduling.api.dispatch(second, b.call_id) is not None
     assert scheduling.api.dispatch(first, a.call_id) is None
     assert scheduling.api.get_call(first, a.call_id).status == CallStatus.OUTCOME_UNKNOWN
+
+
+def test_finished_sponsor_cannot_extend_a_full_workspace(scheduling: _Scheduling) -> None:
+    root, independent = scheduling.parent(), scheduling.parent()
+    ancestor = scheduling.admit(root, "ancestor")
+    ancestor_permit = scheduling.api.dispatch(root, ancestor.call_id)
+    assert ancestor_permit is not None
+    waiting_older = scheduling.admit(independent, "already waiting")
+    child_parent = scheduling.parent(sponsor=(root, ancestor_permit))
+    waiting_child = scheduling.admit(child_parent, "child")
+    scheduling.finish(root, ancestor_permit)
+    assert scheduling.api.dispatch(independent, waiting_older.call_id) is not None
+
+    assert scheduling.api.dispatch(child_parent, waiting_child.call_id) is None
+    call = scheduling.api.get_call(child_parent, waiting_child.call_id)
+    assert call.status == CallStatus.QUEUED
+    assert call.execution_ref is None
+    assert scheduling.api.get_call(root, ancestor.call_id).output_data == "saved"
+
+
+def test_old_uncertain_execution_rejects_stale_observation_wakeups(scheduling: _Scheduling) -> None:
+    root = scheduling.parent()
+    receipt = scheduling.admit(root, "call")
+    permit = scheduling.api.dispatch(root, receipt.call_id)
+    assert permit is not None
+    execution_ref = _id()
+    scheduling.api.record_started(root, receipt.call_id, permit.dispatch_token, execution_ref)
+    scheduling.api.record_uncertain(root, receipt.call_id, permit.dispatch_token, "native_outcome_unavailable")
+    assert scheduling.scheduler.due(scheduling.clock.now) == (receipt.call_id,)
+
+    scheduling.clock.now += _CALL + timedelta(minutes=6)
+    assert scheduling.scheduler.due(scheduling.clock.now) == ()
+    assert scheduling.scheduler.claim_observation(receipt.call_id, scheduling.clock.now) is None
+    call = scheduling.api.get_call(root, receipt.call_id)
+    assert call.status == CallStatus.OUTCOME_UNKNOWN
+    assert call.execution_ref == execution_ref
+    assert call.terminal_at is None

@@ -1,5 +1,6 @@
 """Exercise Native worker handoff with the durable Call repository."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -24,8 +25,10 @@ from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegist
 from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
 from services.agent_calls.contracts import (
     AdmissionRequest,
+    CallNotFoundError,
     CallStatus,
     DispatchInput,
+    DispatchPermit,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -70,6 +73,7 @@ class _Backend:
     terminals: list[NativeTerminal] = field(default_factory=list)
     stops: list[str] = field(default_factory=list)
     pages: dict[str, RunEventsResponse] = field(default_factory=dict)
+    reads: list[str] = field(default_factory=list)
     error: Exception | None = None
     read_error: NativeObservationUnavailableError | None = None
     checkpoint_unavailable: bool = False
@@ -88,6 +92,7 @@ class _Backend:
 
     def read(self, execution_ref: str, *, after: str) -> RunEventsResponse:
         assert execution_ref == self.run_id
+        self.reads.append(after)
         if self.read_error is not None:
             raise self.read_error
         return self.pages.get(after, RunEventsResponse(run_id=self.run_id, events=[]))
@@ -399,6 +404,8 @@ def test_parent_close_between_claim_and_preparation_rejects_without_starting(
     assert view.status == CallStatus.NOT_EXECUTED
     assert view.terminal_reason == "parent_not_active"
     assert view.execution_ref is None
+    assert harness.worker.bind_started(harness.call_id, harness.backend.run_id) is None
+    assert harness.calls.get_call(harness.scope, harness.call_id).execution_ref is None
     assert harness.backend.starts == []
 
 
@@ -578,3 +585,166 @@ def test_deadline_persists_stop_before_read_only_lookup_of_lost_submission(
         assert stopped.wait_ended_reason == original.wait_ended_reason
     assert set(lookup_keys) == {f"agent-call-native:{harness.call_id}"}
     assert len(harness.backend.starts) == 1
+
+
+def _recovering_worker(
+    harness: _Harness,
+    sessions: sessionmaker[Session],
+    *,
+    clock: Callable[[], datetime],
+    lookup: Callable[[str], str | None] | None = None,
+) -> tuple[NativeAgentCallWorker, SqlAlchemyNativeCallScheduling]:
+    scheduler = SqlAlchemyNativeCallScheduling(
+        sessions, submission_lease=timedelta(seconds=2), retry_interval=timedelta(seconds=5)
+    )
+    worker = NativeAgentCallWorker(
+        calls=harness.calls,
+        work=AgentCallRuntimeRegistration(sessions),
+        runtime=harness.backend,
+        events=harness.backend,
+        clock=clock,
+        scheduling=scheduler,
+        find_execution=lookup,
+    )
+    return worker, scheduler
+
+
+def test_lookup_outage_after_a_worker_crash_keeps_original_permit(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    permit = harness.calls.dispatch(harness.scope, harness.call_id)
+    assert permit is not None
+    deadline = naive_utc_now() + timedelta(seconds=3)
+    looked_up: list[str] = []
+
+    def unavailable(key: str) -> str:
+        looked_up.append(key)
+        raise NativeObservationUnavailableError()
+
+    worker, _ = _recovering_worker(harness, sqlite_session_factory, clock=lambda: deadline, lookup=unavailable)
+    assert worker.due_recovery() == (harness.call_id,)
+    assert worker.start(harness.call_id) is None
+    assert worker.start(harness.call_id) is None
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.OUTCOME_UNKNOWN
+    assert view.terminal_reason == "native_submission_unknown"
+    assert view.execution_ref is None
+    assert looked_up == [f"agent-call-native:{harness.call_id}"]
+    assert harness.backend.starts == []
+
+
+def test_post_outage_follows_receipt_already_bound_by_other_worker(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = harness.backend.start
+
+    def accepted_elsewhere(attempt: DispatchInput) -> str:
+        native_id = start(attempt)
+        harness.calls.record_started(attempt.scope, attempt.permit.call_id, attempt.permit.dispatch_token, native_id)
+        raise TimeoutError("first worker lost its response after another worker recovered it")
+
+    def unexpected_lookup(key: str) -> None:
+        pytest.fail(f"A recovered receipt must not trigger a further lookup for {key}")
+
+    worker, _ = _recovering_worker(harness, sqlite_session_factory, clock=naive_utc_now, lookup=unexpected_lookup)
+    monkeypatch.setattr(harness.backend, "start", accepted_elsewhere)
+
+    assert worker.start(harness.call_id) == NativePoll(harness.call_id)
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.RUNNING
+    assert view.execution_ref == harness.backend.run_id
+    assert view.wait_ended_at is None
+    assert len(harness.backend.starts) == 1
+
+
+def test_observer_lease_and_lost_cancel_ack_ignore_stale_broker_state(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = naive_utc_now()
+    worker, scheduler = _recovering_worker(harness, sqlite_session_factory, clock=lambda: now)
+    assert worker.start(harness.call_id) is not None
+    harness.calls.request_stop(harness.scope, harness.call_id)
+    old_worker = scheduler.claim_observation(harness.call_id, now)
+    assert old_worker is not None
+
+    def cancel_with_first_receipt_missing(execution_ref: str) -> bool:
+        harness.backend.stops.append(execution_ref)
+        return len(harness.backend.stops) > 1
+
+    monkeypatch.setattr(harness.backend, "request_stop", cancel_with_first_receipt_missing)
+    stale_poll = NativePoll(harness.call_id, cursor="9-0", stop_sent=True)
+    assert worker.observe(stale_poll) is None
+    assert harness.backend.reads == []
+
+    now += timedelta(seconds=31)
+    assert worker.observe(stale_poll) == NativePoll(harness.call_id)
+    rejected = harness.calls.get_call(harness.scope, harness.call_id)
+    assert rejected.cancel_dispatched_at is None
+    assert rejected.stop_confirmed_at is None
+    now += timedelta(seconds=1)
+
+    assert worker.observe(stale_poll) == NativePoll(harness.call_id, stop_sent=True)
+    accepted = harness.calls.get_call(harness.scope, harness.call_id)
+    assert accepted.cancel_dispatched_at is not None
+    assert accepted.stop_confirmed_at is None
+    assert accepted.status == CallStatus.RUNNING
+    assert harness.backend.stops == [harness.backend.run_id, harness.backend.run_id]
+
+    now += timedelta(seconds=1)
+    assert worker.observe(NativePoll(harness.call_id)) == NativePoll(harness.call_id, stop_sent=True)
+    assert harness.backend.stops == [harness.backend.run_id, harness.backend.run_id]
+    assert harness.backend.reads == ["0-0", "0-0", "0-0"]
+
+
+def test_expired_running_call_records_stop_intent_before_sending_cancel(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    first = harness.worker.start(harness.call_id)
+    assert first is not None
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.deadline_at is not None
+    assert view.stop_requested_at is None
+    expired = _timed_worker(harness, sqlite_session_factory, view.deadline_at)
+
+    assert expired.observe(first) == NativePoll(harness.call_id, stop_sent=True)
+    stopped = harness.calls.get_call(harness.scope, harness.call_id)
+    assert stopped.stop_requested_reason == "deadline_exceeded"
+    assert stopped.wait_ended_reason == "deadline_exceeded"
+    assert stopped.cancel_dispatched_at is not None
+    assert stopped.stop_confirmed_at is None
+    assert harness.backend.stops == [harness.backend.run_id]
+
+
+def test_queued_delivery_loses_race_to_parent_close_before_dispatch(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dispatch = harness.calls.dispatch
+
+    def parent_closed(scope: ParentScope, call_id: str) -> DispatchPermit | None:
+        harness.calls.close_parent(scope)
+        return dispatch(scope, call_id)
+
+    monkeypatch.setattr(harness.calls, "dispatch", parent_closed)
+    assert harness.worker.start(harness.call_id) is None
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.NOT_EXECUTED
+    assert view.execution_ref is None
+    assert harness.backend.starts == []
+
+
+def test_observer_does_not_read_backend_after_its_scoped_attempt_disappears(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    poll = harness.worker.start(harness.call_id)
+    assert poll is not None
+
+    def missing(scope: ParentScope, call_id: str, dispatch_token: str) -> DispatchInput:
+        assert scope == harness.scope
+        assert call_id == harness.call_id
+        assert dispatch_token
+        raise CallNotFoundError("retention removed the owning attempt")
+
+    monkeypatch.setattr(harness.calls, "get_dispatch", missing)
+    assert harness.worker.observe(poll) is None
+    assert harness.backend.reads == []
+    assert harness.backend.stops == []
