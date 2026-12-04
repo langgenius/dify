@@ -151,20 +151,27 @@ describe('SearchDialog', () => {
     await userEvent.clear(input())
     await userEvent.keyboard('dialog')
     await expect.element(dialogOption).toHaveAttribute('data-highlighted')
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
+    expect(open).toHaveBeenCalledWith('/components/dialog', '_blank', 'noopener')
+    expect(router.state.location.pathname).toBe('/components/button')
     await userEvent.keyboard('{Enter}')
     await expect.element(input()).not.toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/components/dialog')
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
   })
 
-  it('offers a way out when nothing matches and closes with Escape', async () => {
-    const { screen } = await renderShell()
+  it('does not navigate on Enter when nothing matches and closes with Escape', async () => {
+    const { screen, router } = await renderShell()
     const trigger = screen.getByRole('button', { name: 'Search docs' })
     await userEvent.click(trigger)
     await userEvent.keyboard('zzqxv')
 
     await expect.element(page.getByText('No results for “zzqxv”').first()).toBeVisible()
-    await expect.element(page.getByRole('option', { name: 'Overview' })).toBeVisible()
+    await expect.element(page.getByRole('option')).not.toBeInTheDocument()
+    await userEvent.keyboard('{Enter}{ArrowDown}{Enter}')
+    await expect.element(input()).toHaveFocus()
+    expect(router.state.location.pathname).toBe('/components/button')
     const results = await axe.run(page.getByRole('dialog').element())
     expect(results.violations.map((violation) => violation.id)).toEqual([])
 

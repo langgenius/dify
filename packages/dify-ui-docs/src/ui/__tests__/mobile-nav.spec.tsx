@@ -214,13 +214,32 @@ describe('MobileNav bottom sheet', () => {
 
     await userEvent.keyboard('zzqxv')
     await expect.element(page.getByText('No results for “zzqxv”').first()).toBeVisible()
+    await expect.element(page.getByRole('option')).not.toBeInTheDocument()
+    await userEvent.keyboard('{Enter}{ArrowDown}{Enter}')
+    await expect.element(searchInput()).toHaveFocus()
+    expect(router.state.location.pathname).toBe('/components/drawer')
     const emptyAxe = await axe.run(dialog.element())
     expect(emptyAxe.violations.map((violation) => violation.id)).toEqual([])
     await userEvent.click(page.getByRole('button', { name: 'Clear search' }).last())
     await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
 
+    await userEvent.keyboard('scrolling')
+    const heading = page.getByRole('option', { name: /Scrolling body/ })
+    await expect.element(heading).toBeVisible()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect.element(heading).toHaveAttribute('data-highlighted')
+    await expect
+      .element(searchInput())
+      .toHaveAttribute('aria-activedescendant', heading.element().id)
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
+    expect(open).toHaveBeenCalledWith('/components/dialog#scrolling-body', '_blank', 'noopener')
+    expect(router.state.location.pathname).toBe('/components/drawer')
+
+    await userEvent.clear(searchInput())
     await userEvent.keyboard('dialog')
-    await userEvent.click(page.getByRole('option', { name: /^Dialog/ }))
+    await expect.element(dialogOption).toHaveAttribute('data-highlighted')
+    await userEvent.keyboard('{Enter}')
     await expect.element(dialog).not.toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/components/dialog')
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
@@ -235,6 +254,7 @@ describe('MobileNav bottom sheet', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Dify UI navigation' })
     await expect.element(dialog).toBeVisible()
+    await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
 
     const activeLink = document.querySelector<HTMLAnchorElement>(
       '[data-mobile-nav] a[aria-current="page"]',
@@ -251,6 +271,7 @@ describe('MobileNav bottom sheet', () => {
     await expect.element(trigger).toHaveFocus()
 
     await userEvent.click(trigger)
+    await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
     const dialogLink = document.querySelector<HTMLAnchorElement>(
       '[data-mobile-nav] a[href="/components/dialog"]',
     )!

@@ -1,12 +1,13 @@
 import type { SearchResultItem } from 'fumadocs-core/search/client'
 import { createSearchAPI } from 'fumadocs-core/search/server'
 import { describe, expect, it } from 'vite-plus/test'
-import { groupSearchResults } from '../client'
+import { groupSearchResults, searchQueryOptions } from '../client'
 
 describe('groupSearchResults', () => {
-  it('groups official search results by page, folds page descriptions, and promotes exact page matches', async () => {
+  it('groups official search results by page, folds page descriptions, and preserves the engine ranking', async () => {
     const api = createSearchAPI('advanced', {
       language: 'english',
+      search: searchQueryOptions,
       indexes: [
         {
           id: '/guides/forms',
@@ -50,9 +51,12 @@ describe('groupSearchResults', () => {
     }))
     const groups = groupSearchResults(items, 'button')
 
-    expect(groups[0]?.label).toBe('Button')
-    expect(groups[0]?.meta).toBe('Components')
-    expect(groups[0]?.items[0]?.excerpt).toBe('A button triggers an action.')
+    expect(groups.map((group) => group.id)).toEqual(
+      raw.filter((record) => record.type === 'page').map((record) => record.url),
+    )
+    const button = groups.find((group) => group.label === 'Button')
+    expect(button?.meta).toBe('Components')
+    expect(button?.items[0]?.excerpt).toBe('A button triggers an action.')
     expect(groups.some((group) => group.label === 'Forms')).toBe(true)
   })
 })

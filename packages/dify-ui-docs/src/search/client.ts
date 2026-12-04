@@ -5,10 +5,24 @@ import { staticClient, useStaticSearch } from 'fumadocs-core/search/client/orama
 import * as React from 'react'
 
 const searchEndpoint = '/search-index.json'
-const maxGroups = 8
+const maxGroups = 10
 const maxItemsPerGroup = 4
+const snippetMaxLength = 120
+const snippetLeadChars = 28
 
-const defaultClient = staticClient({ from: searchEndpoint })
+/**
+ * Official Fumadocs / ZBSearch BM25 parameters tuned for short documentation
+ * records (titles, headings, descriptions, and section prose).
+ */
+const searchQueryOptions = {
+  relevance: {
+    k: 0.5,
+    b: 0.5,
+    d: 0.5,
+  },
+} as const
+
+const defaultClient = staticClient({ from: searchEndpoint, search: searchQueryOptions })
 
 function prefetchSearchIndex() {
   void Promise.resolve(defaultClient.search('')).catch(() => {})
@@ -33,13 +47,35 @@ function plainText(record: SearchResultRecord) {
   return text.replace(/\s+/g, ' ').trim()
 }
 
-function toResultItem(record: SearchResultRecord): SearchResult {
+function snippetAroundQuery(text: string, query: string) {
+  const normalizedQuery = query.trim().toLowerCase()
+  if (normalizedQuery === '' || text.length <= snippetMaxLength) return text
+  const lower = text.toLowerCase()
+  let matchIndex = lower.indexOf(normalizedQuery)
+  if (matchIndex === -1) {
+    const terms = normalizedQuery.split(/\s+/).filter((term) => term.length >= 2)
+    for (const term of terms) {
+      const index = lower.indexOf(term)
+      if (index !== -1 && (matchIndex === -1 || index < matchIndex)) matchIndex = index
+    }
+  }
+  if (matchIndex <= 48) return text
+  let start = Math.max(0, matchIndex - snippetLeadChars)
+  if (start > 0) {
+    const boundary = text.indexOf(' ', start)
+    if (boundary !== -1 && boundary < matchIndex) start = boundary + 1
+  }
+  return `…${text.slice(start)}`
+}
+
+function toResultItem(record: SearchResultRecord, query: string): SearchResult {
   const kind = record.type === 'page' || record.type === 'heading' ? record.type : 'text'
+  const text = plainText(record)
   return {
     id: record.id,
     url: record.url,
     kind,
-    title: plainText(record),
+    title: kind === 'text' ? snippetAroundQuery(text, query) : text,
     parents: [],
     excerpt: '',
     inherited: false,
@@ -60,7 +96,7 @@ function groupSearchResults(items: SearchResultItem[], query: string): SearchRes
         id: record.url,
         label: plainText(record),
         meta: record.breadcrumbs?.at(-1) ?? '',
-        items: [toResultItem(record)],
+        items: [toResultItem(record, query)],
       }
       groups.push(current)
       return
@@ -77,7 +113,7 @@ function groupSearchResults(items: SearchResultItem[], query: string): SearchRes
       return
     }
     if (current.items.length >= maxItemsPerGroup) return
-    current.items.push(toResultItem(record))
+    current.items.push(toResultItem(record, query))
   }
 
   for (const item of items) {
@@ -88,16 +124,7 @@ function groupSearchResults(items: SearchResultItem[], query: string): SearchRes
     }
   }
 
-  const normalized = query.trim().toLowerCase()
-  if (normalized === '') return groups
-
-  const exact: SearchResultGroup[] = []
-  const rest: SearchResultGroup[] = []
-  for (const group of groups) {
-    if (group.label.toLowerCase() === normalized) exact.push(group)
-    else rest.push(group)
-  }
-  return [...exact, ...rest]
+  return groups
 }
 
 function useStaticDocsSearch(query: string) {
@@ -108,6 +135,7 @@ function useStaticDocsSearch(query: string) {
   const { search, onSearchChange, isLoading, data, error } = useStaticSearch({
     from,
     delayMs: 0,
+    search: searchQueryOptions,
   })
 
   React.useEffect(() => {
@@ -159,4 +187,4 @@ function useStaticDocsSearch(query: string) {
   }
 }
 
-export { groupSearchResults, prefetchSearchIndex, useStaticDocsSearch }
+export { groupSearchResults, prefetchSearchIndex, searchQueryOptions, useStaticDocsSearch }

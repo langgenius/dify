@@ -1,13 +1,10 @@
 import type { DrawerSnapPoint } from '@langgenius/dify-ui/drawer'
-import type { SearchResult, SearchResultGroup } from '../search/types'
-import { Autocomplete } from '@base-ui/react/autocomplete'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   createDrawerHandle,
   Drawer,
   DrawerBackdrop,
   DrawerClose,
-  DrawerContent,
   DrawerPopup,
   DrawerPortal,
   DrawerTitle,
@@ -16,27 +13,23 @@ import {
   DrawerVirtualKeyboardProvider,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import {
-  ScrollArea,
-  ScrollAreaContent,
-  ScrollAreaScrollbar,
-  ScrollAreaThumb,
-  ScrollAreaViewport,
-} from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useRouter, useRouterState } from '@tanstack/react-router'
+import { useRouter } from '@tanstack/react-router'
 import * as React from 'react'
-import { githubTree } from '../site/links'
-import { focusRingClassName, insetFocusRingClassName } from './focus'
-import { textLinkClassName } from './link'
-import { focusHashTarget, isComposing, prefetchSearchIndex, useDocsSearch } from './search'
-import { SearchResultItem } from './search/result'
-import { StateMessage } from './search/state-message'
-import { revealCurrent } from './side-nav'
-import { toggleTheme } from './theme-toggle'
+import { focusRingClassName } from './focus'
+import { focusHashTarget } from './search'
 
 const mobileNavHandle = createDrawerHandle()
+
+const loadMobileNavPanel = () => import('./search/mobile-panel')
+const LazyMobileNavPanel = React.lazy(() =>
+  loadMobileNavPanel().then((module) => ({ default: module.MobileNavPanel })),
+)
+
+function preloadMobileNavPanel() {
+  void loadMobileNavPanel().catch(() => {})
+}
 
 // Open at a one-handed 30rem (~480px) peek detent (~57% on 390×844, ~47% on 768×1024),
 // expanding to near full sheet (`1`) when dragged upward or when focusing the search input.
@@ -47,285 +40,6 @@ const mobileNavSnapPoints: DrawerSnapPoint[] = [initialSnapPoint, 1]
 
 function isModifiedClick(event: React.MouseEvent<HTMLAnchorElement>) {
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0
-}
-
-type MobileNavPanelProps = {
-  renderNavigation: (
-    onNavigate: (event: React.MouseEvent<HTMLAnchorElement>) => void,
-  ) => React.ReactNode
-  onNavLinkClick: (event: React.MouseEvent<HTMLAnchorElement>) => void
-  onSearchNavigate: (url: string) => void
-  onExpand: () => void
-  onClose: () => void
-}
-
-function MobileNavPanel({
-  renderNavigation,
-  onNavLinkClick,
-  onSearchNavigate,
-  onExpand,
-  onClose,
-}: MobileNavPanelProps) {
-  const [query, setQuery] = React.useState('')
-  const highlightedRef = React.useRef<SearchResult | undefined>(undefined)
-  const scrollViewportRef = React.useRef<HTMLDivElement>(null)
-  const inputRef = React.useRef<HTMLInputElement>(null)
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
-
-  const { trimmed, hasQuery, results, noResults, isLoadingSlow, isError, status, retry } =
-    useDocsSearch(query)
-  const groups = hasQuery && results ? results : []
-
-  React.useEffect(() => {
-    const selector = `a[href="${CSS.escape(pathname)}"]`
-    // Wait one frame for the snap-point offset padding to settle before measuring
-    // viewport.clientHeight; on mount the sheet starts off-screen so there is no flash.
-    const frame = requestAnimationFrame(() => {
-      revealCurrent(scrollViewportRef.current, selector)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [pathname])
-
-  const handleQueryChange = (nextValue: string) => {
-    setQuery(nextValue)
-    if (nextValue.trim() === '') highlightedRef.current = undefined
-    else onExpand()
-    scrollViewportRef.current?.scrollTo({ top: 0, left: 0 })
-  }
-
-  return (
-    <Autocomplete.Root
-      items={groups}
-      inline
-      open={hasQuery}
-      autoHighlight={hasQuery ? 'always' : false}
-      keepHighlight={hasQuery}
-      filter={null}
-      value={query}
-      onValueChange={handleQueryChange}
-      itemToStringValue={(item: SearchResult) => item.title}
-      onItemHighlighted={(item: SearchResult | undefined) => {
-        highlightedRef.current = item
-      }}
-      onOpenChange={(open, details) => {
-        if (!open && details.reason === 'escape-key') onClose()
-      }}
-    >
-      <div
-        data-mobile-nav-header=""
-        className="shrink-0 cursor-grab touch-none border-b border-divider-subtle px-4 pt-2.5 pb-3 select-none active:cursor-grabbing [@media(max-height:27rem)]:pt-2 [@media(max-height:27rem)]:pb-2"
-      >
-        <div
-          aria-hidden="true"
-          className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle [@media(max-height:27rem)]:mb-1.5"
-        />
-        <div
-          className={cn(
-            'flex h-11 min-w-0 items-center gap-2.5 rounded-xl bg-components-input-bg-normal ps-3.5 pe-1.5 transition-[background-color] duration-150 ease-out [@media(max-height:27rem)]:h-10',
-            'has-[input:focus]:bg-components-input-bg-active has-[input:focus]:outline-2 has-[input:focus]:outline-offset-0 has-[input:focus]:outline-state-accent-solid',
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className="i-ri-search-line size-4.5 shrink-0 text-text-tertiary"
-          />
-          <Autocomplete.Input
-            ref={inputRef}
-            aria-label="Search documentation"
-            aria-expanded={hasQuery}
-            placeholder="Search docs"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="search"
-            onFocus={onExpand}
-            className="h-full min-w-0 flex-1 bg-transparent text-base text-components-input-text-filled caret-primary-600 outline-hidden select-text placeholder:text-components-input-text-placeholder"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && isComposing(event)) {
-                event.stopPropagation()
-                return
-              }
-              const item = highlightedRef.current
-              if (event.key !== 'Enter' || isComposing(event) || !hasQuery || !item) return
-              event.preventDefault()
-              event.preventBaseUIHandler()
-              if (event.metaKey || event.ctrlKey) window.open(item.url, '_blank', 'noopener')
-              else onSearchNavigate(item.url)
-            }}
-          />
-          {query !== '' && (
-            <Autocomplete.Clear
-              aria-label="Clear search"
-              className={cn(
-                'relative flex size-8 shrink-0 touch-manipulation items-center justify-center rounded-lg text-text-quaternary transition-[transform,background-color,color] duration-100 ease-out [-webkit-tap-highlight-color:transparent] after:absolute after:-inset-1.5 active:scale-95 active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100',
-                '[@media(hover:hover)_and_(pointer:fine)]:hover:bg-state-base-hover [@media(hover:hover)_and_(pointer:fine)]:hover:text-text-tertiary',
-                insetFocusRingClassName,
-              )}
-            >
-              <span aria-hidden="true" className="i-ri-close-circle-fill size-4.5" />
-            </Autocomplete.Clear>
-          )}
-        </div>
-      </div>
-
-      <DrawerContent data-mobile-nav="" className="touch-auto overflow-hidden">
-        <ScrollArea className="h-full min-h-0 flex-1">
-          <ScrollAreaViewport
-            ref={scrollViewportRef}
-            className="docs-scroll-fade relative touch-pan-y scroll-pt-2 scroll-pb-[calc(var(--drawer-keyboard-inset,0px)+env(safe-area-inset-bottom,0px)+1.5rem)] overflow-x-hidden overflow-y-auto overscroll-y-contain"
-          >
-            <ScrollAreaContent
-              style={{ minWidth: 0 }}
-              className="pb-[calc(var(--drawer-keyboard-inset,0px)+env(safe-area-inset-bottom,0px)+1rem)]"
-            >
-              <Autocomplete.Status className="sr-only">{status}</Autocomplete.Status>
-              {hasQuery ? (
-                <div className="pt-1">
-                  {isLoadingSlow && (
-                    <StateMessage
-                      compact
-                      icon="i-ri-loader-4-line motion-safe:animate-spin"
-                      title="Loading search…"
-                    />
-                  )}
-                  {isError && (
-                    <StateMessage
-                      compact
-                      icon="i-ri-error-warning-line"
-                      title="Search is unavailable"
-                    >
-                      <p className="system-xs-regular text-text-tertiary">
-                        The search index didn&rsquo;t load.{' '}
-                        <button
-                          type="button"
-                          onClick={retry}
-                          className={cn(
-                            textLinkClassName,
-                            'inline-flex min-h-11 touch-manipulation items-center',
-                          )}
-                        >
-                          Try again
-                        </button>
-                      </p>
-                    </StateMessage>
-                  )}
-                  {noResults && (
-                    <StateMessage
-                      compact
-                      icon="i-ri-search-eye-line"
-                      title={`No results for “${trimmed}”`}
-                    >
-                      <p className="system-xs-regular text-text-tertiary">
-                        Try a component name, a guide topic or a prop such as nativeButton.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleQueryChange('')
-                          inputRef.current?.focus({ preventScroll: true })
-                        }}
-                        className={cn(
-                          textLinkClassName,
-                          'mt-1 inline-flex min-h-11 touch-manipulation items-center system-xs-medium',
-                        )}
-                      >
-                        Clear search
-                      </button>
-                    </StateMessage>
-                  )}
-                  <Autocomplete.List className="px-2 pb-2 outline-hidden empty:hidden">
-                    {(group: SearchResultGroup) => (
-                      <Autocomplete.Group
-                        key={group.id}
-                        items={group.items}
-                        className="pt-2 first:pt-1"
-                      >
-                        <Autocomplete.GroupLabel className="flex min-w-0 items-baseline gap-1.5 px-3 pt-1 pb-1.5 system-xs-medium text-text-tertiary">
-                          <span className="truncate">{group.label}</span>
-                          {group.meta !== '' && (
-                            <span className="shrink-0 text-text-quaternary">{group.meta}</span>
-                          )}
-                        </Autocomplete.GroupLabel>
-                        <Autocomplete.Collection>
-                          {(item: SearchResult) => (
-                            <SearchResultItem
-                              key={item.id}
-                              item={item}
-                              query={trimmed}
-                              variant="mobile"
-                              onNavigate={onSearchNavigate}
-                            />
-                          )}
-                        </Autocomplete.Collection>
-                      </Autocomplete.Group>
-                    )}
-                  </Autocomplete.List>
-                </div>
-              ) : (
-                <nav
-                  aria-label="Documentation"
-                  className="px-3 pt-4 pb-2 [&_li>a]:min-h-10 [&_li>a]:touch-manipulation [&_li>a]:py-2 [&_li>a]:[-webkit-tap-highlight-color:transparent] pointer-coarse:[&_li>a]:min-h-11"
-                >
-                  {renderNavigation(onNavLinkClick)}
-                </nav>
-              )}
-            </ScrollAreaContent>
-          </ScrollAreaViewport>
-          <ScrollAreaScrollbar
-            orientation="vertical"
-            className="me-1 pt-2 pb-[calc(var(--drawer-keyboard-inset,0px)+env(safe-area-inset-bottom,0px)+0.5rem)]"
-          >
-            <ScrollAreaThumb />
-          </ScrollAreaScrollbar>
-        </ScrollArea>
-      </DrawerContent>
-
-      {!hasQuery && (
-        <div
-          data-mobile-nav-footer=""
-          className="flex shrink-0 items-center justify-between gap-2 border-t border-divider-subtle bg-components-panel-bg px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] [@media(max-height:27rem)]:py-1.5"
-        >
-          <a
-            href={githubTree}
-            className={cn(
-              'docs-small inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-lg px-2.5 text-text-secondary transition-[transform,background-color,color] duration-150 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-state-base-hover hover:text-text-primary active:scale-[0.98] active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100 pointer-coarse:min-h-11',
-              focusRingClassName,
-            )}
-          >
-            <span aria-hidden="true" className="i-ri-github-fill size-4.5 shrink-0" />
-            <span>
-              GitHub<span className="sr-only"> repository</span>
-            </span>
-            <span
-              aria-hidden="true"
-              className="i-ri-arrow-right-up-line size-3.5 shrink-0 text-text-tertiary rtl:-scale-x-100"
-            />
-          </a>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className={cn(
-              'docs-small inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-2 rounded-lg px-2.5 text-text-secondary transition-[transform,background-color,color] duration-150 ease-out select-none [-webkit-tap-highlight-color:transparent] hover:bg-state-base-hover hover:text-text-primary active:scale-[0.98] active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100 pointer-coarse:min-h-11',
-              focusRingClassName,
-            )}
-          >
-            <span aria-hidden="true" className="i-ri-moon-line size-4.5 shrink-0 dark:hidden" />
-            <span
-              aria-hidden="true"
-              className="i-ri-sun-line hidden size-4.5 shrink-0 dark:block"
-            />
-            <span className="dark:hidden">
-              <span className="sr-only">Switch to </span>Dark theme
-            </span>
-            <span className="hidden dark:inline">
-              <span className="sr-only">Switch to </span>Light theme
-            </span>
-          </button>
-        </div>
-      )}
-    </Autocomplete.Root>
-  )
 }
 
 type MobileNavProps = {
@@ -339,6 +53,7 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
   const popupRef = React.useRef<HTMLDivElement>(null)
   const isOpenRef = React.useRef(false)
   const skipFinalFocusRef = React.useRef(false)
+  const [mounted, setMounted] = React.useState(false)
   const [snapPoint, setSnapPoint] = React.useState<DrawerSnapPoint>(initialSnapPoint)
   const wide = useMediaQuery('(min-width: 64rem)', {})
 
@@ -387,7 +102,8 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
         if (open) {
           skipFinalFocusRef.current = false
           setSnapPoint(initialSnapPoint)
-          prefetchSearchIndex()
+          setMounted(true)
+          preloadMobileNavPanel()
         }
       }}
     >
@@ -396,9 +112,9 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
           render={
             <DrawerTrigger
               handle={mobileNavHandle}
-              onPointerDown={prefetchSearchIndex}
-              onPointerEnter={prefetchSearchIndex}
-              onFocus={prefetchSearchIndex}
+              onPointerDown={preloadMobileNavPanel}
+              onPointerEnter={preloadMobileNavPanel}
+              onFocus={preloadMobileNavPanel}
               render={
                 <IconButton
                   size="lg"
@@ -469,13 +185,33 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
                 >
                   Close navigation
                 </DrawerClose>
-                <MobileNavPanel
-                  renderNavigation={renderNavigation}
-                  onNavLinkClick={handleNavLinkClick}
-                  onSearchNavigate={handleSearchNavigate}
-                  onExpand={handleExpand}
-                  onClose={() => mobileNavHandle.close()}
-                />
+                {mounted && (
+                  <React.Suspense
+                    fallback={
+                      <div className="flex shrink-0 flex-col border-b border-divider-subtle px-4 pt-2.5 pb-3">
+                        <div
+                          aria-hidden="true"
+                          className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
+                        />
+                        <div className="flex h-11 items-center gap-2.5 rounded-xl bg-components-input-bg-normal px-3.5 system-sm-regular text-text-tertiary">
+                          <span
+                            aria-hidden="true"
+                            className="i-ri-loader-4-line size-4.5 shrink-0 motion-safe:animate-spin"
+                          />
+                          Loading navigation…
+                        </div>
+                      </div>
+                    }
+                  >
+                    <LazyMobileNavPanel
+                      renderNavigation={renderNavigation}
+                      onNavLinkClick={handleNavLinkClick}
+                      onSearchNavigate={handleSearchNavigate}
+                      onExpand={handleExpand}
+                      onClose={() => mobileNavHandle.close()}
+                    />
+                  </React.Suspense>
+                )}
               </div>
             </DrawerPopup>
           </DrawerViewport>

@@ -8,7 +8,6 @@ import type {
 } from 'mdast-util-mdx'
 import type { VFile } from 'vfile'
 import type { ApiFunctionView, ApiPartView } from '../data/api-reference'
-import type { RichText, RichTextInline } from '../data/rich-text'
 import type { JsonValue } from './estree'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -159,79 +158,38 @@ function expressionAttribute(
   }
 }
 
-function inlinePlainText(nodes: RichTextInline[]): string {
-  return nodes
-    .map((node) => ('value' in node ? node.value : inlinePlainText(node.children)))
-    .join('')
-}
-
-function richPlainText(text: RichText) {
-  return text.map(inlinePlainText).join(' ').trim()
-}
-
 function apiStructuredData(
   parts: ApiPartView[],
   functions: ApiFunctionView[],
 ): StructuredDataContent[] {
-  const contents: StructuredDataContent[] = []
+  const partNames: string[] = []
+  const propNames = new Set<string>()
+  const attributeNames = new Set<string>()
+
   for (const part of parts) {
-    const partId = part.name.toLowerCase()
-    const partDescription = richPlainText(part.description)
-    contents.push({
-      heading: partId,
-      content: partDescription ? `${part.name}: ${partDescription}` : part.name,
-    })
-    for (const prop of part.props) {
-      const description = richPlainText(prop.description)
-      contents.push({
-        heading: `${part.name}-${prop.name}`.toLowerCase(),
-        content: description
-          ? `${part.name} ${prop.name}: ${description}`
-          : `${part.name} ${prop.name}`,
-      })
-    }
-    if (part.inherited && part.inherited.props.length > 0) {
-      contents.push({
-        heading: partId,
-        content: `${part.name} inherited props: ${part.inherited.props.map((prop) => prop.name).join(', ')}`,
-      })
-    }
-    const attributes = [...part.dataAttributes, ...part.cssVariables]
-    if (attributes.length > 0) {
-      contents.push({
-        heading: partId,
-        content: `${part.name} attributes: ${attributes.map((attribute) => attribute.name).join(', ')}`,
-      })
-    }
+    partNames.push(part.name)
+    for (const prop of part.props) propNames.add(prop.name)
+    for (const attribute of part.dataAttributes) attributeNames.add(attribute.name)
+    for (const variable of part.cssVariables) attributeNames.add(variable.name)
   }
+
   for (const fn of functions) {
-    const fnId = fn.name.toLowerCase()
-    const fnDescription = richPlainText(fn.description)
-    contents.push({
-      heading: fnId,
-      content: fnDescription ? `${fn.name}: ${fnDescription}` : fn.name,
-    })
+    partNames.push(fn.name)
     for (const parameter of fn.parameters) {
       const cleanName = parameter.name.replace(/^\.\.\./, '')
-      const description = richPlainText(parameter.description)
-      contents.push({
-        heading: `${fn.name}-${cleanName}`.toLowerCase(),
-        content: description
-          ? `${fn.name} ${parameter.name}: ${description}`
-          : `${fn.name} ${parameter.name}: ${parameter.type}`,
-      })
+      if (cleanName) propNames.add(cleanName)
     }
-    for (const member of fn.returns?.members ?? []) {
-      const description = richPlainText(member.description)
-      contents.push({
-        heading: `${fn.name}-${member.name}`.toLowerCase(),
-        content: description
-          ? `${fn.name}.${member.name}: ${description}`
-          : `${fn.name}.${member.name}`,
-      })
-    }
+    for (const member of fn.returns?.members ?? []) propNames.add(member.name)
   }
-  return contents
+
+  const sections = [
+    partNames.join(', '),
+    Array.from(propNames).join(', '),
+    Array.from(attributeNames).join(', '),
+  ].filter(Boolean)
+
+  if (sections.length === 0) return []
+  return [{ heading: 'api-reference', content: sections.join(' · ') }]
 }
 
 function renderApiReference(
@@ -369,6 +327,10 @@ function readKeyCombos(cell: PhrasingContent[]) {
 }
 
 function renderKeyboardTable(table: Table) {
+  table.data = {
+    ...table.data,
+    structuredData: { contents: [] },
+  }
   for (const row of table.children.slice(1)) {
     const [cell] = row.children
     const combos = cell ? readKeyCombos(cell.children) : null
