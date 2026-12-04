@@ -183,7 +183,7 @@ def validate_changed_resources(
             kind == "model"
             and expected_node_resources is None
             and selected is not None
-            and any(rid.startswith("knowledge-fs:") for rid in selected)
+            and any(rid.startswith(("knowledge-fs:", "dataset:")) for rid in selected)
             and not any(rid.startswith("model:") for rid in selected)
         )
         if selected is not None and f"{kind}:{ref.id}" not in selected and not implicit_model:

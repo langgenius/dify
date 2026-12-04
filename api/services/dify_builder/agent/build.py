@@ -447,7 +447,9 @@ _DIFY_NODE_VOCABULARY = """\
 
 
 def _node_vocabulary(mode: str) -> str:
-    vocabulary = _DIFY_NODE_VOCABULARY
+    vocabulary = (
+        _DIFY_NODE_VOCABULARY + '\n- "knowledge-retrieval" — retrieve evidence from confirmed classic knowledge bases.'
+    )
     if knowledge_spaces.get_knowledge_fs_features().enabled:
         vocabulary += '\n- "knowledge-retrieval-v2" — retrieve evidence from confirmed Agent Knowledge Bases.'
     if mode == "advanced-chat":
@@ -676,9 +678,7 @@ def propose_plan_v1(
         "deferred decisions or an intentionally failing waiting-for-approval placeholder."
     )
     system = _topology_directive(mode) + "\n\n" + system
-    system += (
-        _KNOWLEDGE_FS_RULES if knowledge_spaces.get_knowledge_fs_features().enabled else _KNOWLEDGE_DISCOVERY_RULES
-    )
+    system += _KNOWLEDGE_RULES
     system += "\n\n" + native_constant_output_system_rules()
     system += llm.json_language_instruction(
         "the plan title, input and output summaries, and plan steps", reply_language=reply_language
@@ -827,8 +827,8 @@ def _resolved_plan_resources(data: object, plan: WorkflowPlan, selected_resource
         if status == "unresolved" or binding.get("step_kind") == "fallback":
             raise _ResourcePlanUnresolvedError("Resource resolution remains unavailable or unresolved.")
         if status == "unused":
-            if rid.startswith(knowledge_spaces.SPACE_PREFIX):
-                raise _ResourcePlanIdMissingError("Use each confirmed Agent Knowledge Base in the retrieval step.")
+            if rid.startswith((knowledge_spaces.SPACE_PREFIX, knowledge_spaces.DATASET_PREFIX)):
+                raise _ResourcePlanIdMissingError("Use each confirmed knowledge base in its retrieval step.")
             reason = binding.get("reason")
             if not isinstance(reason, str) or not reason.strip() or binding.get("step_index") is not None:
                 raise ValueError("An unused selection needs a reason and no generated action step.")
@@ -852,7 +852,11 @@ def _resolved_plan_resources(data: object, plan: WorkflowPlan, selected_resource
     return used
 
 
-_KNOWLEDGE_FS_RULES = (
+_KNOWLEDGE_RULES = (
+    " A confirmed dataset:<id> is a classic knowledge base for a native knowledge-retrieval step."
+    " Match available knowledge bases to the user goal by name, purpose and description."
+    " Recommend the relevant sources by default. If mutually exclusive sources fit equally well and"
+    " the request does not distinguish them, leave that choice to the user."
     " A confirmed knowledge-fs:<id> is an Agent Knowledge Base for a native Knowledge Retrieval v2 step. "
     "Retrieve using an upstream text input and feed the result to the downstream LLM as context for grounded answers. "
     "A space waiting for setup can be wired into a draft. Explain that its models must be configured before testing. "
@@ -880,22 +884,12 @@ def _space_refs(tenant_id: str, account_id: str | None, ids: list[str] | None = 
     return refs
 
 
-_KNOWLEDGE_DISCOVERY_RULES = (
-    " Knowledge bases in this first phase support actor-authorized workspace discovery and requirements "
-    "clarification ONLY. A selected knowledge identity is a discovery-only preference, not an executable "
-    "resource binding. Do not generate, bind or configure knowledge-retrieval nodes, old RAG parameters, "
-    "or claim that knowledge retrieval/citations will run. A required knowledge retrieval outcome remains "
-    "unsupported in this phase; explain it and wait for the user instead of substituting an LLM-only answer "
-    "or claiming the original task is complete. Do not read documents or invoke retrieval to recommend it."
-    " During resource recommendation only: Preserve an explicitly required, listed knowledge identity "
-    "when its actor-scoped metadata says use=allowed, as a discovery-only preference. "
-    "Readiness waiting_setup, empty or indexing documents, and unsupported runtime do not exclude this preference. "
-    "Copy the complete knowledge:<id> verbatim, never a bare dataset UUID, into resource_ids; "
-    "explain the source's relevance in selection_reasons. "
-    "Respect optional and negative source instructions; do not invent a missing identity or select a source "
-    "without actor use permission. Preference selection never authorizes retrieval, binding, "
-    "or waiving a source requirement."
-)
+def _classic_refs(datasets: Sequence[ResourceRef]) -> list[ResourceRef]:
+    return [
+        replace(ref, id=knowledge_spaces.DATASET_PREFIX + ref.id)
+        for ref in datasets
+        if knowledge_spaces.dataset_disabled_reason(ref) is None
+    ]
 
 
 def discover_resources(
@@ -932,18 +926,20 @@ def discover_resources(
     catalog.update({r.id: ("agent", r) for r in inv.agents})
     native_knowledge = knowledge_spaces.get_knowledge_fs_features().enabled
     knowledge_unavailable = bool(inv.dataset_source_error)
+    knowledge = _classic_refs(inv.datasets)
     if native_knowledge:
         try:
-            spaces = _rank_tools(_space_refs(tenant_id, account_id), _request_text(goal_text, requirements, plan_items))
-            catalog.update({ref.id: ("knowledge", ref) for ref in spaces[:_MAX_DISCOVERY_TOOLS]})
-            knowledge_unavailable = False
+            knowledge.extend(_space_refs(tenant_id, account_id))
         except Exception as exc:
             trace_diagnostics.report(
                 "inventory_unavailable", error=exc, validation_code="knowledge_catalogue_unavailable"
             )
             knowledge_unavailable = True
-    else:
-        catalog.update({"knowledge:" + r.id: ("knowledge", r) for r in inv.datasets})
+    ranked = _rank_tools(knowledge, _request_text(goal_text, requirements, plan_items))
+    goal = goal_text.casefold()
+    # An explicitly named library must reach the recommender even in a large workspace.
+    ranked.sort(key=lambda ref: not (ref.label and ref.label.casefold() in goal))
+    catalog.update({ref.id: ("knowledge", ref) for ref in ranked[:_MAX_DISCOVERY_TOOLS]})
     if model is None or (not catalog and account_id is None):
         return ResourceDiscovery([], knowledge_source_unavailable=knowledge_unavailable)
     system = (
@@ -988,7 +984,7 @@ def discover_resources(
     )
     system += "\n\n# Native workflow build vocabulary\n\n" + _node_vocabulary(mode)
     system += "\n\n" + native_build_capability_system_rules()
-    system += _KNOWLEDGE_FS_RULES if native_knowledge else _KNOWLEDGE_DISCOVERY_RULES
+    system += _KNOWLEDGE_RULES
     system += llm.json_language_instruction("selection_reasons business explanations", reply_language=reply_language)
     listing = "\n".join(_discovery_line(rid, kind, ref) for rid, (kind, ref) in catalog.items())
     user = f"{_cognition_source(goal_text, requirements)}\n\nPLAN:\n{chr(10).join(plan_items)}\n\nAVAILABLE:\n{listing}"
@@ -1053,23 +1049,7 @@ def discover_resources(
             else "Selection rationale unavailable; review the declared capability against your goal before confirming."
         )
         meta = reason or fallback
-        if kind == "knowledge" and not rid.startswith(knowledge_spaces.SPACE_PREFIX):
-            phase = (
-                "一期仅用于知识库发现与需求澄清；选择只记录偏好，不接入或执行检索，也不生成检索节点。"
-                if chinese
-                else "Discovery-only knowledge preference: this phase cannot bind, generate or execute retrieval."
-            )
-            access = (
-                (
-                    "当前仅有查看权限，不能作为使用偏好确认。"
-                    if chinese
-                    else "Preview only; use permission is unavailable."
-                )
-                if ref.availability.get("use") != "allowed"
-                else ""
-            )
-            meta = " ".join(part for part in (meta, ref.meta, phase, access) if part)
-        elif kind == "knowledge" and ref.readiness == "waiting_setup":
+        if kind == "knowledge" and rid.startswith(knowledge_spaces.SPACE_PREFIX) and ref.readiness == "waiting_setup":
             setup = (
                 "请先在知识库设置中配置模型，再测试检索。"
                 if chinese
@@ -1394,12 +1374,18 @@ def reconcile_resource_plan(
         inv = _inventory_for_selection(tenant_id, account_id=account_id, resource_ids=resource_ids)
         _selected_agent_resources(inv, resource_ids)
         selected = set(resource_ids)
-        by_id = {ref.id: ref for ref in (*inv.tools, *inv.models, *inv.agents, *spaces)}
+        classics = _classic_refs(inv.datasets)
+        classic_ids = {rid for rid in resource_ids if rid.startswith(knowledge_spaces.DATASET_PREFIX)}
+        if not classic_ids.issubset(ref.id for ref in classics):
+            raise knowledge_spaces.KnowledgeSelectionError(
+                "A selected classic knowledge base is unavailable or no longer usable."
+            )
+        by_id = {ref.id: ref for ref in (*inv.tools, *inv.models, *inv.agents, *spaces, *classics)}
         if not selected.issubset(by_id):
             raise ValueError("A selected resource is no longer available")
     except CognitionPolicyDeniedError:
         raise
-    except AgentSnapshotChanged:
+    except (AgentSnapshotChanged, knowledge_spaces.KnowledgeSelectionError):
         # A stale card cannot be repaired by repeatedly confirming its old id.
         # The handler offers explicit rediscovery, never a silent replacement.
         raise
@@ -1422,7 +1408,7 @@ def reconcile_resource_plan(
                 ("plugin", inv.tools),
                 ("model", inv.models),
                 ("agent", inv.agents),
-                ("knowledge", spaces),
+                ("knowledge", [*spaces, *classics]),
             )
             for ref in refs
             if ref.id in selected
@@ -1705,6 +1691,7 @@ def _prepare_build_candidate(
     trusted_text: str,
     *,
     mode: WorkflowGraphMode,
+    confirmed_ids: Sequence[str] = (),
 ) -> preflight.VettedIntents:
     """Translate, ground, and vet the complete candidate as the write guard does.
 
@@ -1721,7 +1708,9 @@ def _prepare_build_candidate(
         logger.info(
             "Dify Builder: http-request %s had a placeholder credential; now read from a start variable", node_id
         )
-    candidate = preflight.vet_intents({"nodes": [], "edges": []}, intents, _ALLOWED_NODE_TYPES)
+    candidate = preflight.vet_intents(
+        {"nodes": [], "edges": []}, intents, _ALLOWED_NODE_TYPES, confirmed_ids=confirmed_ids
+    )
     # Generic preflight permits authored partial drafts. A full generated build
     # must have execution paths through its nodes to the mode's terminal type.
     completeness = generated_build_completeness_problems(candidate.applicable, mode=mode, current_graph=None)
@@ -1825,13 +1814,20 @@ def build_nodes(
                 "inputs or operational failures. This phase context grants no external-call authorization."
             )
         space_ids = knowledge_spaces.selected_spaces(resource_ids)
-        if space_ids:
+        dataset_ids = knowledge_spaces.selected_spaces(resource_ids, knowledge_spaces.DATASET_PREFIX)
+        if space_ids or dataset_ids:
             base_instruction += (
                 "\nGenerate exactly one knowledge-retrieval node for the confirmed spaces. The Builder will bind "
                 "the spaces after generation. Use an upstream text variable as query_variable_selector. "
                 "Wire its result array into the answering LLM's enabled context.variable_selector and use "
                 "{{#context#}} in that prompt. For a request to return evidence directly, return its result array. "
                 "Do not emulate retrieval with a tool, code, or an ungrounded LLM."
+            )
+        if space_ids and dataset_ids:
+            base_instruction += (
+                "\nFor this mixed selection generate TWO connected retrieval steps, one titled '[Classic] …' and "
+                "one '[Agent] …'. Both use the original query. Combine their result arrays before answering or "
+                "return both as requested. Each node binds all confirmed libraries of its own type."
             )
         if agent_refs:
             from services.dify_builder.agent_binding import AgentBindingSelection
@@ -1908,8 +1904,10 @@ def build_nodes(
                         binding = data.get("agent_binding") or {}
                         if (binding.get("agent_id"), binding.get("current_snapshot_id")) not in selected_bindings:
                             raise ValueError("Generated Agent node must use a confirmed published Agent selection")
-                retrieval_errors = knowledge_spaces.bind_generated_retrieval(graph, space_ids)
-                candidate = _prepare_build_candidate(graph, grounding_mc, trusted_text, mode=graph_mode)
+                retrieval_errors = knowledge_spaces.bind_generated_retrieval(graph, space_ids, dataset_ids)
+                candidate = _prepare_build_candidate(
+                    graph, grounding_mc, trusted_text, mode=graph_mode, confirmed_ids=resource_ids
+                )
                 rejections = [
                     *retrieval_errors,
                     *_uninstalled_tool_refusals(graph, ready_tool_keys),

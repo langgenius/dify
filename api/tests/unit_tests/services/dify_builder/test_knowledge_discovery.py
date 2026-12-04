@@ -69,33 +69,13 @@ def inventory(*, use: str = "allowed", include_model: bool = False) -> resources
     )
 
 
-def test_only_dataset_is_recommended_as_nonexecuting_preference(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
+def test_unconfigured_classic_dataset_is_not_preselected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(resources, "list_tenant_resources", lambda *_a, **_k: inventory())
-
-    def invoke(_model: object, **values: object) -> dict[str, object]:
-        calls.append(values)
-        return {
-            "resource_ids": [KNOWLEDGE],
-            "selection_reasons": {KNOWLEDGE: "Matches the explicitly requested knowledge source; discovery only."},
-        }
-
-    monkeypatch.setattr(build.llm, "invoke_json", invoke)
+    monkeypatch.setattr(build.llm, "invoke_json", lambda *_a, **_k: {"resource_ids": ["dataset:" + DATASET]})
     options = build.discover_resources(
-        object(),
-        "tenant",
-        PLAN.items,
-        goal_text="先选择有权限的知识库，不执行",
-        account_id="actor",
-        reply_language="zh-Hans",
+        object(), "tenant", PLAN.items, goal_text="Use this knowledge base", account_id="actor"
     )
-    assert [(o.id, o.kind) for o in options] == [(KNOWLEDGE, "knowledge")]
-    assert options[0].readiness == "waiting_setup"
-    assert "一期" in options[0].meta
-    assert "检索" in options[0].meta
-    assert len(calls) == 1
-    assert KNOWLEDGE in str(calls[0]["user"])
-    assert "discovery" in str(calls[0]["system"]).lower()
+    assert not options
 
 
 @pytest.mark.parametrize("listed", [False, True])
@@ -824,7 +804,7 @@ def test_decision_is_rejected_after_goal_task_or_actor_changes(option: int) -> N
 @pytest.mark.parametrize(
     ("goal", "source_error", "model_need", "expected"),
     [
-        ("必须使用知识库回答", None, False, PcState.BUILD_GOAL_ANALYSIS),
+        ("必须使用知识库回答", None, False, PcState.BUILD_RESOURCE_RECOMMENDATION),
         ("Uppercase the input with native code", None, True, PcState.BUILD_PLAN_APPROVAL),
         ("Answer a question", "inventory_unavailable", False, PcState.BUILD_PLAN_APPROVAL),
         ("Uppercase the input with native code", None, False, PcState.BUILD_PLAN_APPROVAL),
@@ -1134,15 +1114,17 @@ def knowledge_preflight_dialog(
         tenant_id: str, *, account_id: str | None = None, **_kwargs: object
     ) -> resources.TenantResources:
         catalogue_calls.append((tenant_id, account_id))
-        return inventory()
+        inv = inventory()
+        inv.datasets[0].availability["scope"] = "retrieval"
+        return inv
 
     monkeypatch.setattr(resources, "list_tenant_resources", load_inventory)
     monkeypatch.setattr(
         build.llm,
         "invoke_json",
         lambda *_a, **_kw: {
-            "resource_ids": [] if entry == "excluded" else [KNOWLEDGE],
-            "selection_reasons": {KNOWLEDGE: "Required discovery preference only."},
+            "resource_ids": [] if entry == "excluded" else ["dataset:" + DATASET],
+            "selection_reasons": {"dataset:" + DATASET: "Requested workspace source."},
         },
     )
     repo = InMemoryRepository()
@@ -1182,7 +1164,7 @@ def test_required_knowledge_reaches_actor_scoped_discovery_before_executable_pla
     assert plans == []
     assert catalogue == [("tenant", "actor")]
     assert "Must retrieve from that knowledge base" in context.goal_text
-    assert context.resource_selection["offered_knowledge_ids"] == [KNOWLEDGE]
+    assert context.resource_selection["offered_knowledge_ids"] == ["dataset:" + DATASET]
     assert context.plan_items == []
     assert not context.checkpoint_id
     assert context.built_node_ids == []
@@ -1221,55 +1203,22 @@ def test_excluded_knowledge_goal_keeps_normal_executable_planning(monkeypatch: p
     assert repo.get_session(sid)[1].plan_items == ["start accepts question", "end returns it"]
 
 
-def test_preflight_knowledge_selection_waits_until_waiver_then_preserves_business_clarification(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runner, repo, sid, plans, catalogue = knowledge_preflight_dialog(monkeypatch, "captured_retain")
+def test_classic_knowledge_confirmation_preserves_the_requested_goal(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner, repo, sid, _, _ = knowledge_preflight_dialog(monkeypatch, "captured_retain")
     current, context = repo.get_session(sid)
-    assert current.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
+    classic = "dataset:" + DATASET
+    plan = WorkflowPlan("Refunds", "Question", "Answer", [f"Retrieve {classic}"], used_resource_ids=[classic])
+    monkeypatch.setattr(build, "propose_plan_v1", lambda *_a, **_k: plan)
     original = context.goal_text
     result = runner.advance(
         sid,
         Turn(
             actor=Actor(account_id="actor", tenant_id="tenant"),
-            action=Action(
-                kind="confirm_resources", payload={"resource_ids": [KNOWLEDGE]}, base_version=current.version
-            ),
+            action=Action(kind="confirm_resources", payload={"resource_ids": [classic]}, base_version=current.version),
         ),
     )
-    assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
-    assert repo.get_session(sid)[1].resource_selection["knowledge_preferences"] == [KNOWLEDGE]
-    answer_decision(runner, repo, sid, option=0)
-    answer_decision(runner, repo, sid, option=0)
-    assert plans == []
-    assert catalogue == [("tenant", "actor"), ("tenant", "actor")]
-    answer_decision(runner, repo, sid, option=1)
-    current, context = repo.get_session(sid)
-    assert current.current_state == PcState.BUILD_GOAL_ANALYSIS
-    assert context.form_fields[0]["key"] == "empty_text"
-    assert context.requirements["selected_knowledge_base"] == "QA1386-product-docs-empty-1030"
-    assert context.resource_selection["knowledge_scope_decision"]["original_goal"] == original
-    assert len(plans) == 1
-    confirmed = plans[0]["requirements"]
-    assert isinstance(confirmed, dict)
-    change = confirmed["_builder_knowledge_scope_change"]
-    assert isinstance(change, dict)
-    assert change["choice"] == "waive"
-    assert not context.checkpoint_id
-    result = runner.advance(
-        sid,
-        Turn(
-            actor=Actor(account_id="actor", tenant_id="tenant"),
-            action=Action(kind="submit_requirements", payload={"empty_text": "Skip"}, base_version=current.version),
-        ),
-    )
-    assert result.current_state == PcState.BUILD_RESOURCE_RECOMMENDATION
-    assert len(plans) == 2
-    replanned = plans[1]["requirements"]
-    assert isinstance(replanned, dict)
-    assert replanned["empty_text"] == "Skip"
-    assert repo.get_session(sid)[1].confirmed_requirement_keys == [
-        "selected_knowledge_base",
-        "fallback_when_retrieval_unavailable",
-        "empty_text",
-    ]
+    assert result.current_state == PcState.BUILD_PLAN_APPROVAL
+    _, after = repo.get_session(sid)
+    assert after.goal_text == original
+    assert after.resource_selection["resource_ids"] == [classic]
+    assert after.checkpoint_id

@@ -10,18 +10,18 @@ import {
   DialogContent,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import {
-  PaginationNavigation,
-  PaginationNext,
-  PaginationPageJump,
-  PaginationPrevious,
-  PaginationRoot,
-} from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { keepPreviousData, useIsMutating, useQuery } from '@tanstack/react-query'
 import { parseAsInteger, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import DeleteToken from './delete-token'
@@ -239,13 +239,17 @@ export default function PersonalAccessTokens() {
         </div>
         <div className="mt-3 min-h-8">
           {query.data && (page > 1 || query.data.has_more) && (
-            <PaginationRoot
+            <Pagination
               className="justify-end gap-3 px-0 py-0"
               aria-label={t(($) => $['personalAccessToken.title'])}
               page={page}
               totalPages={totalPages}
               onPageChange={(nextPage) => {
                 if (!query.isPlaceholderData) setRequestedPage(nextPage)
+              }}
+              labels={{
+                previous: t(($) => $['resourceAccessToken.previous']),
+                next: t(($) => $['resourceAccessToken.next']),
               }}
             >
               {query.isPlaceholderData && (
@@ -255,27 +259,19 @@ export default function PersonalAccessTokens() {
               )}
               <PaginationNavigation>
                 <PaginationPrevious
-                  aria-label={t(($) => $['resourceAccessToken.previous'])}
                   disabled={query.isPlaceholderData}
                   focusableWhenDisabled={query.isPlaceholderData}
                 />
                 <PaginationPageJump
-                  aria-label={t(($) => $['pagination.editPageNumber'], {
-                    ns: 'common',
-                    page,
-                    totalPages,
-                  })}
-                  inputLabel={t(($) => $['pagination.pageNumber'], { ns: 'common' })}
                   disabled={query.isPlaceholderData}
                   focusableWhenDisabled={query.isPlaceholderData}
                 />
                 <PaginationNext
-                  aria-label={t(($) => $['resourceAccessToken.next'])}
                   disabled={query.isPlaceholderData}
                   focusableWhenDisabled={query.isPlaceholderData}
                 />
               </PaginationNavigation>
-            </PaginationRoot>
+            </Pagination>
           )}
         </div>
       </section>

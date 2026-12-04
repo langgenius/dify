@@ -14,6 +14,12 @@ export type ErrorResponse = {
   status: number
 }
 
+export type BuilderKnowledgePage = {
+  data: Array<BuilderKnowledgeChoice>
+  has_more: boolean
+  page: number
+}
+
 export type DifyBuilderCreateSessionPayload =
   | DifyBuilderCreateBuildSessionPayload
   | DifyBuilderCreateEditSessionPayload
@@ -196,6 +202,12 @@ export type DifyBuilderStreamEventResponse =
   | ({
       event: 'error'
     } & DifyBuilderErrorEventResponse)
+
+export type BuilderKnowledgeChoice = {
+  disabled_reason: 'permission' | 'unavailable' | 'workflow_disabled' | null
+  id: string
+  label: string
+}
 
 export type DifyBuilderCreateBuildSessionPayload = {
   app_id: string
@@ -1937,6 +1949,31 @@ export type PostDifyBuilderAgentPingResponses = {
 
 export type PostDifyBuilderAgentPingResponse =
   PostDifyBuilderAgentPingResponses[keyof PostDifyBuilderAgentPingResponses]
+
+export type GetDifyBuilderKnowledgeBasesData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    page?: number
+    query?: string
+  }
+  url: '/dify-builder/knowledge-bases'
+}
+
+export type GetDifyBuilderKnowledgeBasesErrors = {
+  default: ErrorResponse
+}
+
+export type GetDifyBuilderKnowledgeBasesError =
+  GetDifyBuilderKnowledgeBasesErrors[keyof GetDifyBuilderKnowledgeBasesErrors]
+
+export type GetDifyBuilderKnowledgeBasesResponses = {
+  200: BuilderKnowledgePage
+}
+
+export type GetDifyBuilderKnowledgeBasesResponse =
+  GetDifyBuilderKnowledgeBasesResponses[keyof GetDifyBuilderKnowledgeBasesResponses]
 
 export type PostDifyBuilderSessionsData = {
   body: DifyBuilderCreateSessionPayload

@@ -1,9 +1,10 @@
-"""Bridge confirmed Builder resource choices to native Knowledge Retrieval v2 nodes."""
+"""Discover member-visible knowledge and bind confirmed choices to native retrieval nodes."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -15,24 +16,28 @@ from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 
 if TYPE_CHECKING:
+    from services.dify_builder.agent.resources import ResourceRef
     from services.knowledge_fs.product_dto import KnowledgeFSSpaceListItemResponse
 
 RETRIEVAL_NODE_TYPE = "knowledge-retrieval-v2"
 SPACE_PREFIX = "knowledge-fs:"
+DATASET_PREFIX = "dataset:"
+CLASSIC_NODE_TYPE = "knowledge-retrieval"
+DisabledReason = Literal["permission", "workflow_disabled", "unavailable"]
 
 
 class KnowledgeSelectionError(PreflightError):
     """The current member must select an available space again."""
 
 
-def selected_spaces(resource_ids: Sequence[str]) -> list[str]:
+def selected_spaces(resource_ids: Sequence[str], prefix: str = SPACE_PREFIX) -> list[str]:
     """Extract distinct KnowledgeFS control-space IDs, retaining the user's order."""
-    return list(dict.fromkeys(rid.removeprefix(SPACE_PREFIX) for rid in resource_ids if rid.startswith(SPACE_PREFIX)))
+    return list(dict.fromkeys(rid.removeprefix(prefix) for rid in resource_ids if rid.startswith(prefix)))
 
 
-def list_spaces(
+def _visible_spaces(
     tenant_id: str, account_id: str | None, ids: list[str] | None = None
-) -> list[KnowledgeFSSpaceListItemResponse]:
+) -> list[tuple[KnowledgeFSSpaceListItemResponse, DisabledReason | None]]:
     """List selectable spaces for recommendations or verify every manually selected ID."""
     if ids is not None and (not ids or len(ids) > 10 or not all(ids)):
         raise KnowledgeSelectionError("Select between one and ten Agent Knowledge Bases.")
@@ -60,56 +65,132 @@ def list_spaces(
             candidates.extend(page.data)
     except (RuntimeError, PermissionError) as exc:
         raise KnowledgeSelectionError("The Agent Knowledge Base catalogue could not be loaded.") from exc
-    spaces = [
-        space
-        for space in candidates
-        if space.state == "active"
-        and space.technical_status == "available"
-        and KnowledgeFSProductPermission.READ in space.permission_keys
-        and KnowledgeFSProductPermission.QUERY in space.permission_keys
-    ]
-    if ids is not None and {s.control_space_id for s in spaces} != set(ids):
-        raise KnowledgeSelectionError("A selected Agent Knowledge Base is unavailable or no longer queryable.")
-    if spaces:
-        with sessions() as session:
-            enabled_ids = set(
-                session.scalars(
-                    select(KnowledgeFSExternalAccessPolicy.control_space_id).where(
-                        KnowledgeFSExternalAccessPolicy.tenant_id == tenant_id,
-                        KnowledgeFSExternalAccessPolicy.control_space_id.in_([s.control_space_id for s in spaces]),
-                        KnowledgeFSExternalAccessPolicy.workflow_enabled.is_(True),
-                    )
+    if not candidates:
+        return []
+    with sessions() as session:
+        enabled_ids = set(
+            session.scalars(
+                select(KnowledgeFSExternalAccessPolicy.control_space_id).where(
+                    KnowledgeFSExternalAccessPolicy.tenant_id == tenant_id,
+                    KnowledgeFSExternalAccessPolicy.control_space_id.in_(
+                        [space.control_space_id for space in candidates]
+                    ),
+                    KnowledgeFSExternalAccessPolicy.workflow_enabled.is_(True),
                 )
             )
-        if ids is not None and set(ids) - enabled_ids:
-            raise KnowledgeSelectionError("Workflow access is disabled for the selected knowledge base.")
-        spaces = [space for space in spaces if space.control_space_id in enabled_ids]
-    return spaces
+        )
+
+    def reason(space: KnowledgeFSSpaceListItemResponse) -> DisabledReason | None:
+        if KnowledgeFSProductPermission.QUERY not in space.permission_keys:
+            return "permission"
+        if space.state != "active" or space.technical_status != "available":
+            return "unavailable"
+        return None if space.control_space_id in enabled_ids else "workflow_disabled"
+
+    return [
+        (space, reason(space)) for space in candidates if KnowledgeFSProductPermission.READ in space.permission_keys
+    ]
 
 
-def bind_generated_retrieval(graph: dict[str, Any], ids: list[str]) -> list[str]:
-    """Bind a single generated retrieval step to the approved spaces before native graph validation."""
+def list_spaces(
+    tenant_id: str, account_id: str | None, ids: list[str] | None = None
+) -> list[KnowledgeFSSpaceListItemResponse]:
+    """Return only bindable spaces; reject the entire selection if any ID is no longer accessible."""
+    available = [space for space, reason in _visible_spaces(tenant_id, account_id, ids) if reason is None]
+    if ids is not None and set(ids) != {space.control_space_id for space in available}:
+        raise KnowledgeSelectionError(
+            "A selected Agent Knowledge Base is unavailable or no longer allows Workflow access."
+        )
+    return available
+
+
+@dataclass(frozen=True)
+class KnowledgeChoice:
+    id: str
+    label: str
+    disabled_reason: DisabledReason | None
+
+
+def dataset_disabled_reason(ref: ResourceRef) -> DisabledReason | None:
+    if ref.availability.get("use") != "allowed":
+        return "permission"
+    return None if ref.availability.get("scope") == "retrieval" else "unavailable"
+
+
+def search_choices(
+    tenant_id: str, account_id: str, query: str, page: int, limit: int
+) -> tuple[list[KnowledgeChoice], bool]:
+    """Search both member-visible catalogues before pagination; readability alone never authorizes binding."""
+    from services.dify_builder.agent.resources import list_dataset_resources
+
+    choices = [
+        KnowledgeChoice(DATASET_PREFIX + ref.id, ref.label, dataset_disabled_reason(ref))
+        for ref in list_dataset_resources(tenant_id, account_id, query=query.strip())
+    ]
+    choices.extend(
+        KnowledgeChoice(
+            SPACE_PREFIX + space.control_space_id,
+            space.technical_summary.name if space.technical_summary else space.control_space_id,
+            reason,
+        )
+        for space, reason in _visible_spaces(tenant_id, account_id)
+    )
+    term = query.strip().casefold()
+    matches = sorted(
+        (choice for choice in choices if term in choice.label.casefold()), key=lambda c: (c.label.casefold(), c.id)
+    )
+    offset = (page - 1) * limit
+    return matches[offset : offset + limit], offset + limit < len(matches)
+
+
+def bind_generated_retrieval(graph: dict[str, Any], ids: list[str], dataset_ids: Sequence[str] = ()) -> list[str]:
+    """Bind one step per selected native retrieval type, replacing all model-supplied resource IDs."""
     nodes = [node for node in graph.get("nodes", []) if isinstance(node, dict)]
     retrieval = [
-        node for node in nodes if (node.get("data") or {}).get("type") in {"knowledge-retrieval", RETRIEVAL_NODE_TYPE}
+        node for node in nodes if (node.get("data") or {}).get("type") in {CLASSIC_NODE_TYPE, RETRIEVAL_NODE_TYPE}
     ]
-    if not ids:
-        return (
-            ["Agent Knowledge Retrieval requires a confirmed space."]
-            if any(node["data"]["type"] == RETRIEVAL_NODE_TYPE for node in retrieval)
-            else []
+    types = [kind for kind, selected in ((CLASSIC_NODE_TYPE, dataset_ids), (RETRIEVAL_NODE_TYPE, ids)) if selected]
+    if len(types) != len(retrieval):
+        return ["Generate exactly one connected retrieval step per confirmed knowledge base type."]
+
+    errors = []
+    for node in retrieval:
+        data = node["data"]
+        title = str(data.get("title") or "Knowledge Retrieval")
+        kind = (
+            types[0]
+            if len(types) == 1
+            else (
+                RETRIEVAL_NODE_TYPE
+                if data.get("type") == RETRIEVAL_NODE_TYPE or title.startswith("[Agent]")
+                else CLASSIC_NODE_TYPE
+            )
         )
-    if len(retrieval) != 1:
-        return ["Generate one connected knowledge-retrieval step querying all confirmed spaces."]
-    node = retrieval[0]
+        errors.extend(_bind_step(graph, nodes, node, kind, ids if kind == RETRIEVAL_NODE_TYPE else dataset_ids))
+    if {node["data"]["type"] for node in retrieval} != set(types):
+        errors.append("Use a separate [Agent] and [Classic] retrieval step for mixed sources.")
+    return errors
+
+
+def _bind_step(graph: dict, nodes: list[dict], node: dict, kind: str, ids: Sequence[str]) -> list[str]:
     data = node["data"]
     node["data"] = {
-        "type": RETRIEVAL_NODE_TYPE,
-        "title": data.get("title") or "Knowledge Retrieval",
+        "type": kind,
+        "title": str(data.get("title") or "Knowledge Retrieval")
+        .removeprefix("[Agent]")
+        .removeprefix("[Classic]")
+        .strip(),
         "desc": data.get("desc") or "",
-        "control_space_ids": ids,
         "query_variable_selector": data.get("query_variable_selector"),
     }
+    if kind == RETRIEVAL_NODE_TYPE:
+        node["data"]["control_space_ids"] = list(ids)
+    else:
+        node["data"].update(
+            dataset_ids=list(ids),
+            retrieval_mode="multiple",
+            multiple_retrieval_config={"top_k": 4, "reranking_enable": False},
+        )
     targets = {edge.get("target") for edge in graph.get("edges", []) if edge.get("source") == node.get("id")}
     for target in nodes:
         output = target.get("data") or {}
@@ -127,7 +208,7 @@ def bind_generated_retrieval(graph: dict[str, Any], ids: list[str]) -> list[str]
     for edge in graph.get("edges", []):
         for side in ("source", "target"):
             if edge.get(side) == node.get("id") and isinstance(edge.get("data"), dict):
-                edge["data"][side + "Type"] = RETRIEVAL_NODE_TYPE
+                edge["data"][side + "Type"] = kind
     return []
 
 
@@ -137,15 +218,32 @@ def validate_space_changes(
     """Verify newly introduced space bindings at the write boundary, including manual picker choices."""
 
     def bindings(graph: dict) -> dict[str, set[str]]:
-        return {
-            node["id"]: set(node["data"].get("control_space_ids", []))
-            for node in graph.get("nodes", [])
-            if node.get("data", {}).get("type") == RETRIEVAL_NODE_TYPE
-        }
+        result = {}
+        for node in graph.get("nodes", []):
+            data = node.get("data", {})
+            if data.get("type") == RETRIEVAL_NODE_TYPE:
+                result[node["id"]] = {SPACE_PREFIX + sid for sid in data.get("control_space_ids", [])}
+            elif data.get("type") == CLASSIC_NODE_TYPE:
+                result[node["id"]] = {DATASET_PREFIX + sid for sid in data.get("dataset_ids", [])}
+        return result
 
     previous = bindings(before)
-    added = {sid for node_id, spaces in bindings(after).items() for sid in spaces - previous.get(node_id, set())}
-    if added:
-        if not added.issubset(selected_spaces(confirmed_ids or ())):
-            raise KnowledgeSelectionError("A new knowledge binding requires a confirmed space.")
-        list_spaces(tenant_id, account_id, sorted(added))
+    added = {rid for node_id, refs in bindings(after).items() for rid in refs - previous.get(node_id, set())}
+    if not added:
+        return
+    if not added.issubset(confirmed_ids or ()):
+        raise KnowledgeSelectionError("A new knowledge binding requires a confirmed knowledge base.")
+    spaces = selected_spaces(sorted(added))
+    if spaces:
+        list_spaces(tenant_id, account_id, spaces)
+    datasets = selected_spaces(sorted(added), DATASET_PREFIX)
+    if datasets:
+        from services.dify_builder.agent.resources import list_dataset_resources
+
+        allowed = {
+            ref.id
+            for ref in list_dataset_resources(tenant_id, account_id, ids=set(datasets))
+            if dataset_disabled_reason(ref) is None
+        }
+        if not set(datasets).issubset(allowed):
+            raise KnowledgeSelectionError("A selected classic knowledge base is unavailable or no longer usable.")

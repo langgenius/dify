@@ -8670,6 +8670,22 @@ Delete an API key for a dataset
 | 200 | Success |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /dify-builder/knowledge-bases
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query |  | No | integer, <br>**Default:** 30 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| query | query |  | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Member-visible knowledge bases | **application/json**: [BuilderKnowledgePage](#builderknowledgepage)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /dify-builder/sessions
 #### Request Body
 
@@ -26462,6 +26478,22 @@ Stable HTTP error codes returned by the Builder console routes.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | BuilderErrorCode | string | Stable HTTP error codes returned by the Builder console routes. |  |
+
+#### BuilderKnowledgeChoice
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| disabled_reason | string, <br>**Available values:** "permission", "unavailable", "workflow_disabled" |  | Yes |
+| id | string |  | Yes |
+| label | string |  | Yes |
+
+#### BuilderKnowledgePage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [BuilderKnowledgeChoice](#builderknowledgechoice) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| page | integer |  | Yes |
 
 #### BuilderPolicyConflictError
 

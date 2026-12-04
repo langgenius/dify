@@ -575,7 +575,9 @@ class WorkflowServiceDifyPort:
             raise HashMismatchError(f"workflow execution configuration changed: {app_id}")
         # A direct write must enforce the same boundary as candidate preflight.
         # Check after the owner/revision read and before any mutation or events.
-        policy_rejections = proposal_policy_rejections(before_graph, intents)
+        policy_rejections = proposal_policy_rejections(
+            before_graph, intents, confirmed_ids=confirmed_resource_ids or ()
+        )
         if policy_rejections:
             raise PreflightError("Builder node policy: " + "; ".join(policy_rejections))
         graph: Graph = before_graph

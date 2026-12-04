@@ -155,3 +155,85 @@ def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypat
     assert result.next == PcState.BUILD_INITIAL_PLAN
     assert context.resource_selection == {}
     assert context.goal_text == "Use the refund policy"
+
+
+def test_classic_and_agent_candidates_share_recommendation_catalogue(monkeypatch, refund_space):
+    from dataclasses import replace
+
+    classic = resources.ResourceRef(
+        id=SPACE, label="退款政策知识库", availability={"scope": "retrieval", "use": "allowed"}
+    )
+    denied = replace(classic, id="hidden-for-use", availability={"scope": "retrieval", "use": "not_allowed"})
+    monkeypatch.setattr(
+        resources, "list_tenant_resources", lambda *_a, **_k: resources.TenantResources([], [denied, classic], [])
+    )
+    apply_config_overrides(monkeypatch, KNOWLEDGE_FS_ENABLED=True, KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED=True)
+    monkeypatch.setattr(knowledge_spaces, "list_spaces", lambda *_args: [refund_space])
+    dataset = "dataset:" + SPACE
+
+    def recommend(_model, *, user, **_kwargs):
+        assert dataset in user
+        assert SELECTED in user
+        assert denied.id not in user
+        return {"resource_ids": [dataset], "selection_reasons": {dataset: "匹配退款政策"}}
+
+    monkeypatch.setattr(build.llm, "invoke_json", recommend)
+    options = build.discover_resources(object(), "tenant", [], goal_text="根据退款政策知识库回答", account_id="member")
+    assert [option.id for option in options] == [dataset]
+
+
+def test_catalogue_search_before_pagination_and_read_only_rows(monkeypatch, refund_space):
+    classic = resources.ResourceRef(id=SPACE, label="A classic", availability={"scope": "retrieval", "use": "allowed"})
+    monkeypatch.setattr(resources, "list_dataset_resources", lambda *_args, **_kwargs: [classic])
+    monkeypatch.setattr(knowledge_spaces, "_visible_spaces", lambda *_args: [(refund_space, "workflow_disabled")])
+    first, more = knowledge_spaces.search_choices("tenant", "member", "", 1, 1)
+    assert more
+    assert [item.id for item in first] == ["dataset:" + SPACE]
+    found, more = knowledge_spaces.search_choices("tenant", "member", "REFUND", 1, 1)
+    assert not more
+    assert found == [knowledge_spaces.KnowledgeChoice(SELECTED, "Refund policy", "workflow_disabled")]
+
+
+def test_mixed_native_bindings_replace_generated_ids_and_recheck_classic_access(monkeypatch):
+    graph = {
+        "nodes": [
+            {
+                "id": "k1",
+                "data": {
+                    "type": "knowledge-retrieval",
+                    "title": "[Classic] Policy",
+                    "dataset_ids": ["invented"],
+                    "query_variable_selector": ["s", "q"],
+                },
+            },
+            {
+                "id": "k2",
+                "data": {
+                    "type": "knowledge-retrieval",
+                    "title": "[Agent] Rules",
+                    "query_variable_selector": ["s", "q"],
+                },
+            },
+        ],
+        "edges": [],
+    }
+    assert knowledge_spaces.bind_generated_retrieval(graph, ["agent-space"], [SPACE]) == []
+    classic_node, agent_node = graph["nodes"]
+    assert classic_node["data"]["dataset_ids"] == [SPACE]
+    assert validate_runtime_node(classic_node).type == "knowledge-retrieval"
+    assert agent_node["data"]["control_space_ids"] == ["agent-space"]
+    assert validate_runtime_node(agent_node).type == "knowledge-retrieval-v2"
+    with pytest.raises(KnowledgeSelectionError, match="confirmed"):
+        knowledge_spaces.validate_space_changes(
+            {}, graph, tenant_id="tenant", account_id="member", confirmed_ids=[SELECTED]
+        )
+    monkeypatch.setattr(knowledge_spaces, "list_spaces", lambda *_args: [])
+    monkeypatch.setattr(resources, "list_dataset_resources", lambda *_args, **_kwargs: [])
+    with pytest.raises(KnowledgeSelectionError, match="unavailable"):
+        knowledge_spaces.validate_space_changes(
+            {},
+            graph,
+            tenant_id="tenant",
+            account_id="member",
+            confirmed_ids=["dataset:" + SPACE, "knowledge-fs:agent-space"],
+        )

@@ -84,7 +84,11 @@ const resourceResponse = (
   const manualLabels = payload.resource_labels
   if (manualLabels && typeof manualLabels === 'object') {
     for (const [id, label] of Object.entries(manualLabels)) {
-      if (id.startsWith('knowledge-fs:') && typeof label === 'string') labels.set(id, label)
+      if (
+        (id.startsWith('dataset:') || id.startsWith('knowledge-fs:')) &&
+        typeof label === 'string'
+      )
+        labels.set(id, label)
     }
   }
   const selectedLabels = selectedIds.map((id) => labels.get(id) || id)

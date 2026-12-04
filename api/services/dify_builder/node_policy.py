@@ -7,7 +7,7 @@ This policy neither changes the native runtime nor authorizes Agent bindings.
 """
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from core.dify_builder.models import Graph, MutationIntent
@@ -29,7 +29,9 @@ def _node_data(graph: Graph, node_id: str) -> Mapping[str, Any]:
     return {}
 
 
-def proposal_policy_rejections(graph: Graph, intents: list[MutationIntent]) -> list[str]:
+def proposal_policy_rejections(
+    graph: Graph, intents: list[MutationIntent], *, confirmed_ids: Collection[str] = ()
+) -> list[str]:
     """Reasons the entire proposal must be refused, without echoing config values.
 
     Use the same native helpers and original-graph replay predicate as the dry
@@ -55,9 +57,20 @@ def proposal_policy_rejections(graph: Graph, intents: list[MutationIntent]) -> l
             intent.op == "insert_between" and intent.args.get("reuse_existing") is True
         ):
             node_type = intent.args["node_type"]
-            if node_type in _UNAVAILABLE_ADDITIONS and not (
-                node_type == BuiltinNodeTypes.AGENT
-                and has_native_roster_binding({"type": node_type, **(intent.args.get("config") or {})})
+            datasets = (intent.args.get("config") or {}).get("dataset_ids")
+            has_classic_selection = (
+                node_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL
+                and isinstance(datasets, list)
+                and datasets
+                and all(isinstance(dataset, str) and f"dataset:{dataset}" in confirmed_ids for dataset in datasets)
+            )
+            if (
+                node_type in _UNAVAILABLE_ADDITIONS
+                and not has_classic_selection
+                and not (
+                    node_type == BuiltinNodeTypes.AGENT
+                    and has_native_roster_binding({"type": node_type, **(intent.args.get("config") or {})})
+                )
             ):
                 reasons.append(f"{intent.op}: adding {node_type!r} nodes is unavailable in Builder's first phase")
         elif intent.op == "set_node_config":

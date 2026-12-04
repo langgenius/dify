@@ -3,6 +3,8 @@
 import { eventIterator, oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zGetDifyBuilderKnowledgeBasesQuery,
+  zGetDifyBuilderKnowledgeBasesResponse,
   zGetDifyBuilderSessionsBySessionIdConversationPath,
   zGetDifyBuilderSessionsBySessionIdConversationQuery,
   zGetDifyBuilderSessionsBySessionIdConversationResponse,
@@ -55,6 +57,21 @@ export const ping = {
 
 export const agent = {
   ping,
+}
+
+export const get = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDifyBuilderKnowledgeBases',
+    path: '/dify-builder/knowledge-bases',
+    tags: ['console'],
+  })
+  .input(z.object({ query: zGetDifyBuilderKnowledgeBasesQuery.optional() }).optional())
+  .output(zGetDifyBuilderKnowledgeBasesResponse)
+
+export const knowledgeBases = {
+  get,
 }
 
 export const post2 = oc
@@ -117,7 +134,7 @@ export const clear = {
   post: post4,
 }
 
-export const get = oc
+export const get2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -134,10 +151,10 @@ export const get = oc
   .output(zGetDifyBuilderSessionsBySessionIdConversationResponse)
 
 export const conversation = {
-  get,
+  get: get2,
 }
 
-export const get2 = oc
+export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -170,7 +187,7 @@ export const post5 = oc
   .output(zPostDifyBuilderSessionsBySessionIdFixIntentsResponse)
 
 export const fixIntents = {
-  get: get2,
+  get: get3,
   post: post5,
 }
 
@@ -234,7 +251,7 @@ export const stop = {
   post: post8,
 }
 
-export const get3 = oc
+export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -246,10 +263,10 @@ export const get3 = oc
   .output(eventIterator(zGetDifyBuilderSessionsBySessionIdStreamResponse))
 
 export const stream = {
-  get: get3,
+  get: get4,
 }
 
-export const get4 = oc
+export const get5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -261,7 +278,7 @@ export const get4 = oc
   .output(zGetDifyBuilderSessionsBySessionIdResponse)
 
 export const bySessionId = {
-  get: get4,
+  get: get5,
   abandon,
   actions,
   clear,
@@ -291,6 +308,7 @@ export const sessions = {
 
 export const difyBuilder = {
   agent,
+  knowledgeBases,
   sessions,
 }
 

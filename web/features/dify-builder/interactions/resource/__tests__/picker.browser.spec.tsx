@@ -1,41 +1,50 @@
-import type { consoleClient } from '@/service/console'
+import type { KnowledgeOption } from '../knowledge-picker'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { setupFakeApi } from '@/test/fake-api'
 import { ResourcePicker } from '../picker'
 
-type Space = Awaited<ReturnType<typeof consoleClient.knowledgeFs.spaces.get>>['data'][number]
-const space = (id: string): Space => ({
-  control_space_id: id,
-  knowledge_space_id: id,
-  owner_account_id: 'owner',
-  state: 'active',
-  technical_status: 'available',
-  visibility: 'only_me',
-  linked_apps: 0,
-  created_at: '2026-12-02T00:00:00Z',
-  updated_at: '2026-12-02T00:00:00Z',
-  resource_version: 1,
-  permission_keys: ['knowledge_space_read', 'knowledge_space_query'],
-  technical_summary: { name: id, slug: id, knowledge_space_id: id, revision: 1, document_count: 1 },
-})
+const classic: KnowledgeOption = {
+  id: 'dataset:refund',
+  label: 'Refund policy',
+  disabled_reason: null,
+}
+const manual: KnowledgeOption = {
+  id: 'knowledge-fs:manual',
+  label: 'Customer support',
+  disabled_reason: null,
+}
+const disabled: KnowledgeOption = {
+  id: 'knowledge-fs:private',
+  label: 'Manual only',
+  disabled_reason: 'workflow_disabled',
+}
 setupFakeApi(() => ({
   console: {
-    knowledgeFs: {
-      spaces: {
-        get: () => ({
-          page: 1,
-          limit: 50,
-          has_more: false,
-          data: [space('Recommended'), space('Manual')],
-        }),
+    difyBuilder: {
+      knowledgeBases: {
+        get: (input) => {
+          const query = input?.query
+          const q = query?.query ?? ''
+          const page = query?.page ?? 1
+          const data = q
+            ? [manual, disabled, classic].filter((it) =>
+                it.label.toLowerCase().includes(q.toLowerCase()),
+              )
+            : page === 1
+              ? [classic, disabled]
+              : [manual]
+          return { page, has_more: !q && page === 1, data }
+        },
       },
     },
   },
 }))
-it('lets the user replace the recommended knowledge base while preserving the selected model', async () => {
-  const { queryClient } = createConsoleQueryWrapper({ features: { enable_knowledge_fs: true } })
+
+it('preselects the recommendation and retains manual choices across search, pagination and reopening', async () => {
+  const { queryClient } = createConsoleQueryWrapper()
   const change = vi.fn()
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
@@ -50,8 +59,8 @@ it('lets the user replace the recommended knowledge base while preserving the se
             recommended: [
               { id: 'model', label: 'Model', kind: 'model', meta: '', readiness: 'ready' },
               {
-                id: 'knowledge-fs:Recommended',
-                label: 'Recommended',
+                id: classic.id,
+                label: classic.label,
                 kind: 'knowledge',
                 meta: '',
                 readiness: 'ready',
@@ -62,14 +71,27 @@ it('lets the user replace the recommended knowledge base while preserving the se
       />
     </QueryClientTestProvider>,
   )
-  await screen.getByRole('button', { name: /knowledgeSpaces/ }).click()
-  const dialog = screen.getByRole('dialog')
-  await dialog.getByRole('checkbox', { name: /Recommended/ }).click()
-  await dialog.getByRole('checkbox', { name: /Manual/ }).click()
-  await dialog.getByRole('button', { name: 'common.operation.add', exact: true }).click()
-  expect(change).toHaveBeenLastCalledWith('confirm_resources', {
-    resource_ids: ['model', 'knowledge-fs:Manual'],
-    resource_labels: { 'knowledge-fs:Manual': 'Manual' },
+  const trigger = screen.getByRole('combobox', {
+    name: 'workflow.nodes.knowledgeRetrieval.knowledge',
   })
-  await expect.element(screen.getByRole('checkbox', { name: 'Manual' })).toBeChecked()
+  await expect.element(trigger.getByText(classic.label, { exact: false })).toBeVisible()
+  await trigger.click()
+  await expect
+    .element(page.getByRole('option', { name: /Manual only/ }))
+    .toHaveAttribute('aria-disabled', 'true')
+  await page.getByRole('button', { name: 'workflow.common.loadMore' }).click()
+  await expect.element(page.getByRole('option', { name: /Customer support/ })).toBeVisible()
+  const input = page.getByPlaceholder('common.placeholder.search')
+  await input.fill('support')
+  await expect.element(page.getByRole('option', { name: /Refund policy/ })).not.toBeInTheDocument()
+  await page.getByRole('option', { name: /Customer support/ }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger.getByText(manual.label, { exact: false })).toBeVisible()
+  await expect.element(trigger.getByText(classic.label, { exact: false })).toBeVisible()
+  await trigger.click()
+  await page.getByRole('option', { name: /Refund policy/ }).click()
+  expect(change).toHaveBeenLastCalledWith('confirm_resources', {
+    resource_ids: ['model', manual.id],
+    resource_labels: { [manual.id]: manual.label },
+  })
 })

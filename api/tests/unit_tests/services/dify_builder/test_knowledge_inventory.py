@@ -177,7 +177,7 @@ def test_empty_knowledge_is_discoverable_but_not_runtime_readiness(config_overri
     assert ref.availability["documents"] == "empty"
     assert ref.availability["runtime"] == "not_supported"
     assert ref.readiness == "waiting_setup"
-    assert "Discovery only" in ref.meta
+    assert ref.availability["scope"] == "discovery_only"
 
 
 def test_document_status_metadata_ignores_disabled_and_archived_content(

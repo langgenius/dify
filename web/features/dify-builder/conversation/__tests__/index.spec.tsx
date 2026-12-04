@@ -469,7 +469,9 @@ describe('DifyBuilderConversation test data form', () => {
       expect(checkbox).toBeChecked()
       expect(checkbox).toHaveAccessibleDescription(`12 documents · ${readinessLabel}`)
       expect(checkbox).toBeEnabled()
-      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('combobox', { name: 'workflow.nodes.knowledgeRetrieval.knowledge' }),
+      ).toBeEnabled()
 
       await user.click(screen.getByText('Support knowledge base'))
 

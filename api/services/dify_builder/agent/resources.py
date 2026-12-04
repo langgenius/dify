@@ -104,7 +104,14 @@ def _list_models(tenant_id: str) -> list[ProviderWithModelsResponse]:
     return ModelProviderService().get_models_by_model_type(tenant_id=tenant_id, model_type="llm")
 
 
-def _list_datasets(tenant_id: str, account_id: str | None = None) -> list[ResourceRef]:
+def list_dataset_resources(
+    tenant_id: str,
+    account_id: str | None,
+    *,
+    query: str = "",
+    ids: set[str] | None = None,
+    include_details: bool = False,
+) -> list[ResourceRef]:
     """Actor-scoped discovery metadata, never retrieval or node-binding authority.
 
     Read the native membership/access policies and precise RBAC permission keys.
@@ -130,13 +137,24 @@ def _list_datasets(tenant_id: str, account_id: str | None = None) -> list[Resour
         )
         if role is None:
             return []
-        rows = session.execute(
+        statement = (
             select(
-                Dataset.id, Dataset.name, Dataset.description, Dataset.permission, Dataset.maintainer, Dataset.provider
+                Dataset.id,
+                Dataset.name,
+                Dataset.description,
+                Dataset.permission,
+                Dataset.maintainer,
+                Dataset.provider,
+                Dataset.indexing_technique,
             )
             .where(Dataset.tenant_id == tenant_id)
             .order_by(Dataset.id)
-        ).all()
+        )
+        if query:
+            statement = statement.where(Dataset.name.icontains(query, autoescape=True))
+        if ids is not None:
+            statement = statement.where(Dataset.id.in_(ids))
+        rows = session.execute(statement).all()
         granted = (
             set(
                 session.scalars(
@@ -182,33 +200,34 @@ def _list_datasets(tenant_id: str, account_id: str | None = None) -> list[Resour
         ]
     if not rows:
         return []
-    ids = [row.id for row in rows]
-    with Session(db.engine) as session:
-        counts: dict[str, dict[str, int]] = {}
-        for dataset_id, status, count in session.execute(
-            select(Document.dataset_id, Document.indexing_status, func.count())
-            .where(
-                Document.tenant_id == tenant_id,
-                Document.dataset_id.in_(ids),
-                Document.enabled.is_(True),
-                Document.archived.is_(False),
-            )
-            .group_by(Document.dataset_id, Document.indexing_status)
-        ):
-            counts.setdefault(dataset_id, {})[str(status)] = count
-        tags: dict[str, list[str]] = {}
-        for dataset_id, name in session.execute(
-            select(TagBinding.target_id, Tag.name)
-            .join(Tag, Tag.id == TagBinding.tag_id)
-            .where(
-                TagBinding.tenant_id == tenant_id,
-                Tag.tenant_id == tenant_id,
-                Tag.type == "knowledge",
-                TagBinding.target_id.in_(ids),
-            )
-            .order_by(TagBinding.target_id, Tag.name)
-        ):
-            tags.setdefault(dataset_id, []).append(name)
+    counts: dict[str, dict[str, int]] = {}
+    tags: dict[str, list[str]] = {}
+    if include_details:
+        visible_ids = [row.id for row in rows]
+        with Session(db.engine) as session:
+            for dataset_id, status, count in session.execute(
+                select(Document.dataset_id, Document.indexing_status, func.count())
+                .where(
+                    Document.tenant_id == tenant_id,
+                    Document.dataset_id.in_(visible_ids),
+                    Document.enabled.is_(True),
+                    Document.archived.is_(False),
+                )
+                .group_by(Document.dataset_id, Document.indexing_status)
+            ):
+                counts.setdefault(dataset_id, {})[str(status)] = count
+            for dataset_id, name in session.execute(
+                select(TagBinding.target_id, Tag.name)
+                .join(Tag, Tag.id == TagBinding.tag_id)
+                .where(
+                    TagBinding.tenant_id == tenant_id,
+                    Tag.tenant_id == tenant_id,
+                    Tag.type == "knowledge",
+                    TagBinding.target_id.in_(visible_ids),
+                )
+                .order_by(TagBinding.target_id, Tag.name)
+            ):
+                tags.setdefault(dataset_id, []).append(name)
     result = []
     for row in rows:
         statuses = counts.get(row.id, {})
@@ -229,9 +248,9 @@ def _list_datasets(tenant_id: str, account_id: str | None = None) -> list[Resour
             or row.maintainer == account_id
             or bool({"dataset.acl.use", "dataset.use", "dataset.full_access"}.intersection(permissions.get(row.id, [])))
         )
+        configured = bool(row.indexing_technique or row.provider == "external")
         tag_text = ", ".join(tags.get(row.id, [])[:20])[:360]
         meta = (
-            "Discovery only; retrieval nodes are not generated or bound in this phase. "
             f"Available documents: {total}; status: {state}; use permission: {'allowed' if can_use else 'not allowed'}."
         )
         if tag_text:
@@ -245,14 +264,18 @@ def _list_datasets(tenant_id: str, account_id: str | None = None) -> list[Resour
                 readiness="ready" if can_use and state == "indexed" else "waiting_setup",
                 availability={
                     "catalogue": "visible",
-                    "scope": "discovery_only",
+                    "scope": "retrieval" if configured else "discovery_only",
                     "use": "allowed" if can_use else "not_allowed",
                     "documents": state,
-                    "runtime": "not_supported",
+                    "runtime": "unverified" if configured else "not_supported",
                 },
             )
         )
     return result
+
+
+def _list_datasets(tenant_id: str, account_id: str | None = None) -> list[ResourceRef]:
+    return list_dataset_resources(tenant_id, account_id, include_details=True)
 
 
 class _PartialToolInventoryError(Exception):

@@ -61,7 +61,7 @@ from extensions.ext_database import db
 from libs.helper import dump_response
 from libs.login import login_required
 from runtime_contracts.builder.execution import BuilderExecutionPolicyError
-from services.dify_builder import progress_bus, progress_snapshot
+from services.dify_builder import knowledge_spaces, progress_bus, progress_snapshot
 from services.dify_builder.service import CommandSubmission, resolve_submitted_action
 from services.dify_builder.wiring import (
     build_service,
@@ -73,6 +73,8 @@ from services.feature_service import FeatureService
 
 from . import console_ns
 from .dify_builder_fields import (
+    BuilderKnowledgePage,
+    BuilderKnowledgeQuery,
     DifyBuilderClearConversationPayload,
     DifyBuilderCommandSubmissionResponse,
     DifyBuilderConversationLifecyclePayload,
@@ -122,6 +124,7 @@ register_schema_models(
 )
 register_response_schema_models(
     console_ns,
+    BuilderKnowledgePage,
     DifyBuilderCommandSubmissionResponse,
     DifyBuilderCreatedSessionResponse,
     DifyBuilderConversationPageResponse,
@@ -513,6 +516,31 @@ def _ping(body, actor: Actor) -> tuple[dict, int]:
     except Exception as exc:  # a health check returns ok:false rather than 500
         logger.warning("dify_builder agent ping failed: %s", exc)
         return {"ok": False, "error": str(exc)}, 200
+
+
+@console_ns.route("/dify-builder/knowledge-bases")
+class DifyBuilderKnowledgeBasesApi(Resource):
+    @console_ns.doc(params=query_params_from_model(BuilderKnowledgeQuery))
+    @console_ns.response(200, "Member-visible knowledge bases", console_ns.models[BuilderKnowledgePage.__name__])
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @edit_permission_required
+    @with_current_user
+    @with_current_tenant_id
+    @dify_builder_required
+    def get(self, current_tenant_id, current_user):
+        try:
+            query = BuilderKnowledgeQuery.model_validate(request.args.to_dict(flat=True))
+        except ValidationError as exc:
+            raise BadRequest("Invalid knowledge catalogue query.") from exc
+        choices, has_more = knowledge_spaces.search_choices(
+            current_tenant_id, current_user.id, query.query, query.page, query.limit
+        )
+        return dump_response(
+            BuilderKnowledgePage,
+            {"data": [dataclasses.asdict(choice) for choice in choices], "has_more": has_more, "page": query.page},
+        )
 
 
 @console_ns.route("/dify-builder/sessions")

@@ -260,6 +260,24 @@ class DifyBuilderSubmitMessagePayload(DifyBuilderMaterialPayload):
         return self
 
 
+class BuilderKnowledgeQuery(BaseModel):
+    query: str = Field(default="", max_length=255)
+    page: int = Field(default=1, ge=1)
+    limit: int = Field(default=30, ge=1, le=100)
+
+
+class BuilderKnowledgeChoice(ResponseModel):
+    id: str
+    label: str
+    disabled_reason: Literal["permission", "workflow_disabled", "unavailable"] | None
+
+
+class BuilderKnowledgePage(ResponseModel):
+    data: list[BuilderKnowledgeChoice]
+    has_more: bool
+    page: int
+
+
 class DifyBuilderConversationListQuery(DifyBuilderPayload):
     before_seq: int | None = Field(default=None, ge=0, description="Load groups before this sequence")
     after_seq: int | None = Field(default=None, ge=-1, description="Load groups after this sequence")

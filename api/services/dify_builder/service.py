@@ -760,8 +760,17 @@ def _interaction_response_for(
         labels = {
             resource.get("id"): resource.get("label") for resource in resource_options if isinstance(resource, dict)
         }
+        # Manual labels are user-authored transcript text only. Binding uses the submitted IDs and current access.
+        manual_labels = action.payload.get("resource_labels")
+        if isinstance(manual_labels, dict):
+            for rid in selected_ids:
+                label = manual_labels.get(rid)
+                if rid.startswith(("knowledge-fs:", "dataset:")) and isinstance(label, str):
+                    labels.setdefault(rid, label.strip()[:255])
         selected_labels = [
-            str(labels.get(rid) or rid) for rid in selected_ids if rid in labels or rid.startswith("knowledge-fs:")
+            str(labels.get(rid) or rid)
+            for rid in selected_ids
+            if rid in labels or rid.startswith(("knowledge-fs:", "dataset:"))
         ]
         return InteractionResponseItem(
             reply_language=reply_language,

@@ -884,6 +884,7 @@ def vet_intents(
     allowed_node_types: set[str] | None = None,
     *,
     evidence: dict[str, Any] | None = None,
+    confirmed_ids: Collection[str] = (),
     atomic_added_node_wiring: bool = False,
 ) -> VettedIntents:
     """Put a proposed batch through the whole engine check, structure AND node
@@ -956,7 +957,7 @@ def vet_intents(
 
     policy_reasons = (
         repair_evidence_rejections(graph, dry_run.graph, dry_run.changed_nodes, evidence)
-        + proposal_policy_rejections(graph, dry_run.applicable)
+        + proposal_policy_rejections(graph, dry_run.applicable, confirmed_ids=confirmed_ids)
         + _unfed_aggregator_reasons(graph, dry_run.graph)
         + _dropped_identity_reasons(graph, dry_run.graph, dry_run.applicable)
     )
