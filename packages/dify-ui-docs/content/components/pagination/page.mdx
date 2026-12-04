@@ -20,7 +20,7 @@ import { PaginationPageRangeDemo } from './demos/page-range'
 - Derive `totalPages` from the item count and page size. When the page size changes, reset `page` to the first page in the same handler.
 - The bar renders nothing when `totalPages` is zero, negative or non-finite. Show `PaginationSkeleton` while the first page count is still loading.
 - Pass localized text: `aria-label` names the navigation landmark (default `Pagination`), and `labels` supplies the default names and labels for all built-in controls. Give each landmark a distinct name when a page has more than one.
-- `Pagination` provides shared page state and labels. Compose its parts to choose the layout; use `PaginationContent` for the three-column bar or omit it for a compact layout. In a narrow container, hide `PaginationPageList` and let the remaining parts wrap.
+- `Pagination` provides shared page state and labels. Compose its parts to choose the layout; use `PaginationContent` for the three-column bar (which wraps cleanly in narrow containers) or omit it for a compact layout.
 
 ## Anatomy
 
@@ -92,9 +92,11 @@ Compose `Pagination` with only the navigation group for a narrow panel. The page
 | Key                       | Action                                                                                                 |
 | ------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `Enter`, `Space`          | Activates the focused previous, next or page button. On the page summary, opens the page number input. |
-| `Enter`                   | In the page number input, goes to the typed page and returns focus to the summary.                     |
-| `Tab`                     | In the page number input, goes to the typed page and moves focus to the next control.                  |
-| `Escape`                  | In the page number input, discards the typed page and returns focus to the summary.                    |
+| `ArrowUp`, `ArrowDown`    | In the page number input, adjusts the draft page without leaving edit mode.                            |
+| `Home`, `End`             | In the page number input, sets the draft page to the first or last page without leaving edit mode.     |
+| `Enter`                   | In the page number input, goes to the edited page and returns focus to the summary.                    |
+| `Tab`                     | In the page number input, goes to the edited page and moves focus to the next control.                 |
+| `Escape`                  | In the page number input, discards the edited page and returns focus to the summary.                   |
 | `ArrowLeft`, `ArrowRight` | On the page-size selector, selects the previous or next size, wrapping at the ends.                    |
 
 ## API reference

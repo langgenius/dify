@@ -159,9 +159,7 @@ describe('MobileNav bottom sheet', () => {
     expect(activeLink.getAttribute('href')).toBe('/components/drawer')
     await expect
       .poll(() => {
-        const vp = document.querySelector<HTMLElement>(
-          '[data-mobile-nav] [data-dify-scroll-area-viewport]',
-        )!
+        const vp = activeLink.closest<HTMLElement>('.docs-scroll-fade')!
         const vpRect = vp.getBoundingClientRect()
         const linkRect = activeLink.getBoundingClientRect()
         return linkRect.top >= vpRect.top && linkRect.bottom <= vpRect.bottom

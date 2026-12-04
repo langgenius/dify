@@ -127,7 +127,7 @@ describe('DocsShell layout and scrollbar gutters', () => {
       sideActive.getBoundingClientRect().right + 12,
     )
 
-    const tocViewport = tocNav.querySelector<HTMLElement>('[data-dify-scroll-area-viewport]')!
+    const tocViewport = tocScrollbar!.previousElementSibling as HTMLElement
     expect(tocViewport.scrollHeight).toBeGreaterThan(tocViewport.clientHeight)
     expect(tocViewport.scrollWidth).toBeLessThanOrEqual(tocViewport.clientWidth + 1)
 

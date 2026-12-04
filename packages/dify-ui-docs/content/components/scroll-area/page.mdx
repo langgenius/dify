@@ -20,7 +20,7 @@ import { ScrollAreaTruncationDemo } from './demos/truncation'
 - Wrap the content in `ScrollAreaContent`. It keeps the scrollbars in sync when the content changes size.
 - Base UI sets the viewport's `overflow` and the content's `min-width` inline. Override them with `style`, such as `style={{ minWidth: 0 }}` on `ScrollAreaContent` so a vertical list truncates long text; `min-w-0` and `overflow-*` utilities do not apply.
 - Render one `ScrollAreaScrollbar` per scrolling axis. Add `ScrollAreaCorner` when both axes scroll.
-- `ScrollAreaScrollbar` stays hidden at rest and reveals while hovering the scroll area or scrolling. Override `className` with `pointer-events-auto opacity-100` if a surface requires a persistent scrollbar.
+- `ScrollAreaScrollbar` stays hidden at rest and reveals while hovering the scroll area, scrolling, or keyboard-focusing the viewport. Override `className` with `pointer-events-auto opacity-100` if a surface requires a persistent scrollbar.
 
 ## Anatomy
 
@@ -77,14 +77,14 @@ The viewport exposes `--scroll-area-overflow-y-start` and `--scroll-area-overflo
 
 ## Keyboard
 
-| Key                        | Action                                                                                 |
-| -------------------------- | -------------------------------------------------------------------------------------- |
-| `Tab`                      | Moves focus to the viewport when its content overflows. The root draws the focus ring. |
-| `ArrowDown`, `ArrowUp`     | Scrolls the focused viewport down or up.                                               |
-| `ArrowRight`, `ArrowLeft`  | Scrolls the focused viewport right or left.                                            |
-| `PageDown`, `PageUp`       | Scrolls down or up by about one viewport height.                                       |
-| `Space`, `Shift` + `Space` | Scrolls down or up by about one viewport height.                                       |
-| `Home`, `End`              | Scrolls to the top or bottom.                                                          |
+| Key                        | Action                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `Tab`                      | Moves focus to the viewport when its content overflows. The root draws the focus ring and reveals the scrollbar. |
+| `ArrowDown`, `ArrowUp`     | Scrolls the focused viewport down or up.                                                                         |
+| `ArrowRight`, `ArrowLeft`  | Scrolls the focused viewport right or left.                                                                      |
+| `PageDown`, `PageUp`       | Scrolls down or up by about one viewport height.                                                                 |
+| `Space`, `Shift` + `Space` | Scrolls down or up by about one viewport height.                                                                 |
+| `Home`, `End`              | Scrolls to the top or bottom.                                                                                    |
 
 ## API reference
 

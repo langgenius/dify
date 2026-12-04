@@ -45,7 +45,7 @@ describe('CodeBlock', () => {
     await expect.element(viewport).toHaveFocus()
     const viewportElement = viewport.element()
     expect(getComputedStyle(viewportElement).outlineStyle).toBe('none')
-    const scrollArea = viewportElement.closest('[data-dify-scroll-area]')
+    const scrollArea = viewportElement.parentElement
     expect(scrollArea).not.toBeNull()
     expect(getComputedStyle(scrollArea!, '::after').borderTopWidth).toBe('2px')
 
