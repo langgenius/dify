@@ -3,7 +3,7 @@ import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/a
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatItem, ChatItemInTree } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { Inputs } from '@/models/debug'
+import type { Inputs, ModerationConfig } from '@/models/debug'
 import type { StreamCallbacks } from '@/service/event-stream'
 import type { ReasoningChunkResponse } from '@/types/workflow'
 import { useQueryClient } from '@tanstack/react-query'
@@ -276,6 +276,10 @@ export const useChat = (
     [chatTree, produceChatTreeNode],
   )
 
+  const moderation: ModerationConfig | undefined = config?.sensitive_word_avoidance
+  const outputModerationEnabled =
+    moderation?.enabled === true && moderation.config?.outputs_config?.enabled !== false
+
   const handleSend = useCallback(
     (
       params: {
@@ -532,6 +536,15 @@ export const useChat = (
             const values = Object.values(run.outputs)
             if (values.length === 1 && typeof values[0] === 'string')
               responseItem.content = values[0]
+            // A workflow snapshot contains the raw answer before chat output moderation.
+            else if (
+              !outputModerationEnabled &&
+              (run.status === 'succeeded' || run.status === 'partial-succeeded') &&
+              'answer' in run.outputs &&
+              typeof run.outputs.answer === 'string'
+            ) {
+              responseItem.content = run.outputs.answer
+            }
           }
           handleResponding(run.status === 'paused' || run.status === 'running')
           updateCurrentQAOnTree({
@@ -754,6 +767,7 @@ export const useChat = (
       fetchInspectVars,
       invalidAllLastRun,
       config?.suggested_questions_after_answer?.enabled,
+      outputModerationEnabled,
     ],
   )
 

@@ -552,7 +552,7 @@ describe('useChat – handleSend SSE callbacks', () => {
   })
 
   describe('onWorkflowFinished', () => {
-    it('updates the chat process and answer from an authoritative asynchronous external snapshot', () => {
+    it('shows the answer from an external run snapshot that also contains files', () => {
       const { result } = setupAndSend()
       startWorkflow()
       act(() => {
@@ -575,7 +575,7 @@ describe('useChat – handleSend SSE callbacks', () => {
             id: 'wfr-1',
             status: 'succeeded',
             inputs: {},
-            outputs: { answer: 'Actual remote answer' },
+            outputs: { answer: 'Actual remote answer', files: [] },
             graph: {},
           },
           [
@@ -595,6 +595,29 @@ describe('useChat – handleSend SSE callbacks', () => {
       expect(answer?.workflowProcess?.tracing[0]?.status).toBe('succeeded')
       expect(answer?.content).toBe('Actual remote answer')
       expect(result.current.isResponding).toBe(false)
+    })
+
+    it('preserves the moderated message when the run snapshot includes raw answer text', () => {
+      const { result } = setupAndSend({
+        sensitive_word_avoidance: { enabled: true, config: { outputs_config: { enabled: true } } },
+      })
+      startWorkflow()
+      act(() => {
+        capturedCallbacks.onMessageReplace({ answer: 'Moderated reply' })
+        capturedCallbacks.onExternalWorkflowSnapshot(
+          {
+            id: 'wfr-1',
+            status: 'succeeded',
+            inputs: {},
+            outputs: { answer: 'Raw remote answer', files: [] },
+            graph: {},
+          },
+          [],
+        )
+      })
+
+      const answer = result.current.chatList.find((item) => item.isAnswer)
+      expect(answer?.content).toBe('Moderated reply')
     })
 
     it('should update workflow process status', () => {
