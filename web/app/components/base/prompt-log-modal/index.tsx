@@ -54,7 +54,7 @@ const PromptLogModal: FC<PromptLogModalProps> = ({ currentLogItem, width, onCanc
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={onCancel}
-            className="flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-components-button-secondary-accent-border"
+            className="flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-button-secondary-accent-border focus-visible:outline-solid"
           >
             <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
           </button>

@@ -200,6 +200,7 @@ it.each(['light', 'dark'] as const)(
     const focused = document.activeElement as HTMLElement | null
     expect(focused?.tagName).toBe('BUTTON')
     expect(focused?.matches(':focus-visible')).toBe(true)
-    expect(getComputedStyle(focused!).boxShadow).not.toBe('none')
+    expect(getComputedStyle(focused!).outlineStyle).toBe('solid')
+    expect(getComputedStyle(focused!).outlineWidth).toBe('2px')
   },
 )

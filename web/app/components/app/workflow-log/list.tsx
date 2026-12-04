@@ -159,7 +159,7 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, isPlaceholderData, onR
               >
                 <button
                   type="button"
-                  className="flex items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleSort}
                 >
                   {t(($) => $['table.header.startTime'], { ns: 'appLog' })}

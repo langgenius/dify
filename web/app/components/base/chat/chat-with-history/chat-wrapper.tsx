@@ -599,7 +599,7 @@ const ChatWrapper = () => {
           showConnectionRepair ? (
             <DialogTrigger
               handle={connectionDialogHandle}
-              className="size-full rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+              className="size-full rounded-xl focus-visible:-outline-offset-2"
             >
               <span className="sr-only">
                 {t(($) => $['connections.configure.title'], { ns: 'share' })}

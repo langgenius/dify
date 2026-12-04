@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vite-plus/test'
-import { storyStylingContractRules, stylingContractRules } from '../../lint.config'
+import { stylingContractRules } from '../../lint.config'
 
 function lintFixture(source: string, rules = stylingContractRules) {
   const require = createRequire(import.meta.url)
@@ -295,7 +295,7 @@ it('keeps focus styling owned by scroll areas, buttons and visible input surface
     const examples = <>
       <ScrollArea className="rounded-lg ring-2" />
       <Viewport className="focus-visible:ring-2 dark:focus-visible:ring-red-500! outline-hidden focus-visible:inset-ring-2" />
-      <Button className="focus-visible:ring-0 focus-visible:inset-ring-0" />
+      <Button className="focus-visible:ring-0 focus-visible:inset-ring-0 focus-visible:ring-inset focus-visible:outline-offset-2 focus-visible:-outline-offset-3 outline-offset-(--custom-offset)" />
       <MenuTrigger render={<IconButton aria-label="Open" />} className="focus-visible:outline-2" />
       <Input className="focus:ring-0" />
       <InputGroup className="has-[>input:focus]:ring-2" />
@@ -303,7 +303,7 @@ it('keeps focus styling owned by scroll areas, buttons and visible input surface
       <Textarea className="focus:outline-none" />
     </>
   `)
-  expect(diagnostics).toHaveLength(12)
+  expect(diagnostics).toHaveLength(16)
   for (const component of [
     'ScrollArea',
     'ScrollAreaViewport',
@@ -328,12 +328,12 @@ it('allows focus placement, state visibility and decoration without adding an in
     const examples = <>
       <ScrollArea className="min-h-0 flex-1 rounded-lg overflow-hidden" />
       <ScrollAreaViewport className="overscroll-contain" />
-      <Button className="w-full focus-visible:ring-inset inset-ring-1 inset-ring-transparent focus-visible:shadow-sm" />
+      <Button className="w-full focus-visible:-outline-offset-2 inset-ring-1 inset-ring-transparent focus-visible:shadow-sm" />
       <IconButton aria-label="Open" className="opacity-0 focus-visible:opacity-100 focus-visible:z-1 data-popup-open:bg-state-base-hover" />
-      <Input className="ring-inset" />
+      <Input className="-outline-offset-2" />
       <InputGroup className="max-w-80" ><InputGroupInput className="px-0" /></InputGroup>
-      <TooltipTrigger className="focus-visible:ring-2" />
-      <button className="focus-visible:ring-2" />
+      <TooltipTrigger className="focus-visible:outline-2" />
+      <button className="focus-visible:outline-2" />
     </>
   `)
   expect(diagnostics).toEqual([])
@@ -351,36 +351,23 @@ it('rejects nested focus variants while keeping relative feature imports outside
   expect(diagnostics).toHaveLength(3)
 })
 
-it('enforces the same contracts for relative imports in design system stories', () => {
-  const diagnostics = lintFixture(
-    `
-    import { Button as Action } from '.'
-    import { Input } from '../input'
-    import { ScrollAreaViewport } from '../scroll-area'
-    const examples = <>
-      <Action className="focus-visible:ring-0" />
-      <Input className="focus:outline-hidden" />
-      <ScrollAreaViewport className="focus-visible:ring-2" />
-    </>
-  `,
-    storyStylingContractRules,
-  )
-  expect(diagnostics).toHaveLength(3)
-})
-
 it('allows segmented control layout and reserves the selection surface for the primitive', () => {
   const diagnostics = lintFixture(`
     import { SegmentedControl, SegmentedControlItem, SegmentedControlDivider } from '@langgenius/dify-ui/segmented-control'
     import { RadioItem } from '@langgenius/dify-ui/radio-group'
     const example = <>
       <SegmentedControl className="mt-2 w-full bg-transparent">
-        <SegmentedControlItem className="grow w-7 focus-visible:ring-inset data-checked:shadow-none focus-visible:ring-0" />
+        <SegmentedControlItem className="grow w-7 focus-visible:-outline-offset-2 data-checked:shadow-none focus-visible:outline-none" />
         <SegmentedControlDivider className="bg-transparent" />
       </SegmentedControl>
       <RadioItem className="data-checked:shadow-none" />
     </>
   `)
   expect(diagnostics).toHaveLength(4)
-  for (const className of ['bg-transparent', 'data-checked:shadow-none', 'focus-visible:ring-0'])
+  for (const className of [
+    'bg-transparent',
+    'data-checked:shadow-none',
+    'focus-visible:outline-none',
+  ])
     expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
 })

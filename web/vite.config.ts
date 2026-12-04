@@ -38,9 +38,6 @@ const forceRerunTriggers = [
 
 export default defineConfig(({ command, mode, isPreview }) => {
   const isTest = mode === 'test'
-  const isStorybook =
-    process.env.STORYBOOK === 'true' ||
-    process.argv.some((arg) => arg.toLowerCase().includes('storybook'))
 
   return {
     build: {
@@ -51,8 +48,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
       const { default: react } = await import('@vitejs/plugin-react')
 
       if (isTest) return [openapi(), nextStaticImageTestPlugin({ projectRoot }), react()]
-
-      if (isStorybook) return [openapi(), react()]
 
       const [{ default: tailwindcss }, { default: vinext }, { default: Inspect }] =
         await Promise.all([
@@ -103,11 +98,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
     }),
     resolve: {
       tsconfigPaths: true,
-      // Storybook's Next.js preset merges aliases as an object.
       alias: { '~@': projectRoot },
     },
     // vinext related config
-    ...(!isTest && !isStorybook
+    ...(!isTest
       ? {
           optimizeDeps: {
             // Keep skipToken shared by the unbundled React Query and oRPC clients.
@@ -145,7 +139,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
         exclude: [
           // Test infrastructure and examples do not belong in the source denominator.
           '**/{__tests__,__mocks__}/**',
-          '**/*.{spec,test,stories}.*',
+          '**/*.{spec,test}.*',
           'test/**',
           'vitest*.setup.ts',
           // Declarations, generated sources, tool configuration, and build output.
@@ -155,7 +149,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
           '*.config.*',
           '.*/**',
           '**/dist/**',
-          '{coverage,build,out,storybook-static}/**',
+          '{coverage,build,out}/**',
           // Keep public/embed.js, but omit its minified copy and vendored workers/editor.
           'public/**/*.min.{js,mjs}',
           'public/vs/**',

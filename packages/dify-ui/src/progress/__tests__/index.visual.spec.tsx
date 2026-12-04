@@ -1,5 +1,12 @@
 import * as React from 'react'
-import { ProgressCircle } from '..'
+import {
+  Progress,
+  ProgressCircle,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from '..'
 import { describeVisual } from '../../internal/visual-test'
 
 const COLORS = ['gray', 'white', 'blue', 'warning', 'error'] as const
@@ -51,6 +58,24 @@ describeVisual('progress', {
             </React.Fragment>
           )
         })}
+      </div>
+    ),
+  },
+  bar: {
+    width: 400,
+    render: () => (
+      <div className="flex flex-col gap-4">
+        {[0, 35, 100, null].map((value) => (
+          <Progress key={String(value)} value={value} className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <ProgressLabel>{value === null ? 'Indeterminate' : `${value}%`}</ProgressLabel>
+              <ProgressValue />
+            </div>
+            <ProgressTrack>
+              <ProgressIndicator />
+            </ProgressTrack>
+          </Progress>
+        ))}
       </div>
     ),
   },

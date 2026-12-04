@@ -353,7 +353,7 @@ it('executes the host action after confirmation', async () => {
 it('applies imported collaboration graphs and announces remote history actions', () => {
   renderSubject()
   act(() => {
-    for (const handler of [...events.graph])
+    for (const handler of Array.from(events.graph))
       handler({
         nodes: [
           createNode({

@@ -171,6 +171,6 @@
   "results.title": "Dettagli del test",
   "title": "Valutazione",
   "unavailableUntilPublished": "Pubblica prima di configurare la valutazione.",
-  "upgradePreview.description": "Esegui l'upgrade a un piano Professional o Team per configurare le metriche ed eseguire test batch sui tuoi dati.",
-  "upgradePreview.title": "Stai visualizzando un'anteprima della valutazione con dati di esempio"
+  "upgradePreview.description": "Esegui test batch con più metriche per valutare e migliorare le prestazioni.",
+  "upgradePreview.title": "Esegui l’upgrade per valutare le tue applicazioni, basi di conoscenza e agenti"
 }

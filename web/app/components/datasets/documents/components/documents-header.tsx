@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
+import { TextLink } from '@/app/components/base/text-link'
 import AutoDisabledDocument from '@/app/components/datasets/common/document-status-with-action/auto-disabled-document'
 import IndexFailed from '@/app/components/datasets/common/document-status-with-action/index-failed'
 import StatusWithAction from '@/app/components/datasets/common/document-status-with-action/status-with-action'
@@ -139,15 +140,12 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
         </h1>
         <div className="flex items-center space-x-0.5 text-sm font-normal text-text-tertiary">
           <span>{t(($) => $['list.desc'], { ns: 'datasetDocuments' })}</span>
-          <a
-            className="flex items-center text-text-accent"
+          <TextLink
             target="_blank"
-            rel="noopener noreferrer"
             href={docLink('/use-dify/knowledge/integrate-knowledge-within-application')}
           >
-            <span>{t(($) => $['list.learnMore'], { ns: 'datasetDocuments' })}</span>
-            <span className="i-ri-external-link-line size-3" />
-          </a>
+            {t(($) => $['list.learnMore'], { ns: 'datasetDocuments' })}
+          </TextLink>
         </div>
       </div>
 

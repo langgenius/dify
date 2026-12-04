@@ -98,46 +98,46 @@ it.each([
   },
 )
 
+function renderConfigurableItem({
+  edition,
+  plan,
+  balancing,
+}: {
+  edition: 'COMMUNITY' | 'CLOUD'
+  plan: 'sandbox' | 'professional'
+  balancing: boolean
+}) {
+  const user = userEvent.setup()
+  const onModifyLoadBalancing = vi.fn()
+  renderWithConsoleQuery(
+    <ModelListItem
+      model={model}
+      provider={provider}
+      isConfigurable
+      onModifyLoadBalancing={onModifyLoadBalancing}
+    />,
+    {
+      systemFeatures: { deployment_edition: edition },
+      features: { billing: { subscription: { plan } }, model_load_balancing_enabled: balancing },
+    },
+  )
+  return { user, onModifyLoadBalancing }
+}
+
 it.each([
-  {
-    edition: 'COMMUNITY' as const,
-    plan: 'professional' as const,
-    balancing: false,
-    configurable: true,
-  },
-  { edition: 'CLOUD' as const, plan: 'sandbox' as const, balancing: false, configurable: true },
-  {
-    edition: 'CLOUD' as const,
-    plan: 'professional' as const,
-    balancing: false,
-    configurable: false,
-  },
-  { edition: 'CLOUD' as const, plan: 'professional' as const, balancing: true, configurable: true },
-])(
-  'gates configuration for $edition/$plan with load balancing $balancing',
-  async ({ edition, plan, balancing, configurable }) => {
-    const user = userEvent.setup()
-    const onModifyLoadBalancing = vi.fn()
-    renderWithConsoleQuery(
-      <ModelListItem
-        model={model}
-        provider={provider}
-        isConfigurable
-        onModifyLoadBalancing={onModifyLoadBalancing}
-      />,
-      {
-        systemFeatures: { deployment_edition: edition },
-        features: { billing: { subscription: { plan } }, model_load_balancing_enabled: balancing },
-      },
-    )
-    if (configurable) {
-      await user.click(screen.getByRole('button', { name: configName }))
-      expect(onModifyLoadBalancing).toHaveBeenCalledExactlyOnceWith(model)
-    } else {
-      expect(screen.queryByRole('button', { name: configName })).not.toBeInTheDocument()
-    }
-  },
-)
+  { edition: 'COMMUNITY' as const, plan: 'professional' as const, balancing: false },
+  { edition: 'CLOUD' as const, plan: 'sandbox' as const, balancing: false },
+  { edition: 'CLOUD' as const, plan: 'professional' as const, balancing: true },
+])('allows configuration for $edition/$plan with load balancing $balancing', async (options) => {
+  const { user, onModifyLoadBalancing } = renderConfigurableItem(options)
+  await user.click(screen.getByRole('button', { name: configName }))
+  expect(onModifyLoadBalancing).toHaveBeenCalledExactlyOnceWith(model)
+})
+
+it('hides configuration for CLOUD/professional when load balancing is disabled', () => {
+  renderConfigurableItem({ edition: 'CLOUD', plan: 'professional', balancing: false })
+  expect(screen.queryByRole('button', { name: configName })).not.toBeInTheDocument()
+})
 
 it('hides model controls without model configuration permission', () => {
   renderWithConsoleQuery(<ModelListItem model={model} provider={provider} isConfigurable />, {

@@ -129,7 +129,7 @@ const WorkflowToolAction = ({
               ) : (
                 <Link
                   href={buildIntegrationPath('workflow-tool')}
-                  className="flex h-6 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-tertiary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="flex h-6 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-tertiary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {manageInToolsLabel}
                   <span aria-hidden className="i-ri-arrow-right-up-line size-3.5" />
