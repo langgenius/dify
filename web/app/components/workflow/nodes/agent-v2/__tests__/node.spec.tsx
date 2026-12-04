@@ -185,7 +185,7 @@ describe('agent/node', () => {
     const sourceHandles = () =>
       Array.from(container.querySelectorAll('.react-flow__handle.source'), (handle) =>
         handle.getAttribute('data-handleid'),
-      ).sort()
+      ).sort((a, b) => (a ?? '').localeCompare(b ?? ''))
 
     expect(screen.getByText('Nadia')).toBeInTheDocument()
     expect(sourceHandles()).toEqual(['accepted', 'fail-branch', 'rejected'])

@@ -86,7 +86,7 @@ const VarPicker: FC<Props> = ({
               <button
                 type="button"
                 key={value}
-                className="flex w-full rounded-lg px-3 py-1 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="flex w-full rounded-lg px-3 py-1 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => {
                   onChange(value)
                   setOpen(false)

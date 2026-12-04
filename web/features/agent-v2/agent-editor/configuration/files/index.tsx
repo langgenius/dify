@@ -269,7 +269,7 @@ function AgentFileItem({
               aria-current={selected ? 'true' : undefined}
               disabled={file.isMissing}
               className={cn(
-                'group/file-tree-row relative flex h-full min-w-0 flex-1 items-center rounded-md ps-2 text-start select-none focus-visible:ring-inset',
+                'group/file-tree-row relative flex h-full min-w-0 flex-1 items-center rounded-md ps-2 text-start select-none focus-visible:-outline-offset-2',
                 file.isMissing && 'cursor-default pe-6',
               )}
             />

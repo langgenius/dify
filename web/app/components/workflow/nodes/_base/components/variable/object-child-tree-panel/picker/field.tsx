@@ -38,7 +38,7 @@ const Field: FC<Props> = ({ valueSelector, name, payload, depth = 1, readonly, o
               type="button"
               disabled={readonly && depth !== MAX_DEPTH + 1}
               className={cn(
-                'flex w-full items-center justify-between rounded-md border-0 bg-transparent p-0 pe-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'flex w-full items-center justify-between rounded-md border-0 bg-transparent p-0 pe-2 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 !readonly && 'hover:bg-state-base-hover',
                 (readonly || depth === MAX_DEPTH + 1) && 'cursor-default',
               )}

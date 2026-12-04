@@ -10,7 +10,6 @@ import {
   PaginationPageList,
   PaginationPageSize,
   PaginationPrevious,
-  PaginationRoot,
   PaginationSkeleton,
 } from '@langgenius/dify-ui/pagination'
 import { expectTypeOf } from 'vite-plus/test'
@@ -27,17 +26,14 @@ export function paginationGenericAndControlledTypeContract(
 ) {
   expectTypeOf<PaginationPageSizeProps<PageSize>['value']>().toEqualTypeOf<PageSize>()
   expectTypeOf<PaginationPageSizeProps<PageSize>['options']>().toEqualTypeOf<readonly PageSize[]>()
-  expectTypeOf<NonNullable<PaginationProps<PageSize>['pageSize']>['onValueChange']>().toEqualTypeOf<
-    (value: PageSize) => void
-  >()
+  expectTypeOf<PaginationProps['onPageChange']>().toEqualTypeOf<(page: number) => void>()
 
-  const facadeExplicit = (
-    <Pagination<PageSize>
+  const compound = (
+    <Pagination
       page={page}
       totalPages={totalPages}
-      onPageChange={(nextPage) => {
-        expectTypeOf(nextPage).toEqualTypeOf<number>()
-      }}
+      siblingCount={1}
+      boundaryCount={1}
       labels={{
         previous: 'Prev',
         next: 'Next',
@@ -46,40 +42,17 @@ export function paginationGenericAndControlledTypeContract(
           expectTypeOf(count).toEqualTypeOf<number>()
           return `${currentPage}/${count}`
         },
-      }}
-      pageSize={{
-        value: 20,
-        options: [10, 20, 50],
-        ariaLabel: 'Rows per page',
-        onValueChange: (nextSize) => {
-          expectTypeOf(nextSize).toEqualTypeOf<PageSize>()
+        pageNumberInput: 'Page number',
+        perPage: 'Rows per page',
+        goToPage: (targetPage) => {
+          expectTypeOf(targetPage).toEqualTypeOf<number>()
+          return `Go to ${targetPage}`
+        },
+        currentPage: (targetPage) => {
+          expectTypeOf(targetPage).toEqualTypeOf<number>()
+          return `Current ${targetPage}`
         },
       }}
-    />
-  )
-
-  const facadeInferred = (
-    <Pagination
-      page={page}
-      totalPages={totalPages}
-      onPageChange={onPageChange}
-      pageSize={{
-        value: 10,
-        options: pageSizeOptions,
-        onValueChange: (nextSize) => {
-          expectTypeOf(nextSize).toEqualTypeOf<PageSize>()
-          onPageSizeChange(nextSize)
-        },
-      }}
-    />
-  )
-
-  const compound = (
-    <PaginationRoot
-      page={page}
-      totalPages={totalPages}
-      siblingCount={1}
-      boundaryCount={1}
       onPageChange={(nextPage) => {
         expectTypeOf(nextPage).toEqualTypeOf<number>()
         onPageChange(nextPage)
@@ -104,7 +77,7 @@ export function paginationGenericAndControlledTypeContract(
           }}
         />
       </PaginationContent>
-    </PaginationRoot>
+    </Pagination>
   )
 
   const standalonePageSize = (
@@ -130,8 +103,6 @@ export function paginationGenericAndControlledTypeContract(
   const skeleton = <PaginationSkeleton />
 
   return {
-    facadeExplicit,
-    facadeInferred,
     compound,
     standalonePageSize,
     inlineOptionsInferredPageSize,
@@ -140,16 +111,8 @@ export function paginationGenericAndControlledTypeContract(
 }
 
 export function paginationInvalidTypeContract(page: number, totalPages: number) {
-  // @ts-expect-error Pagination page size generic is constrained to number.
-  type InvalidFacadeGeneric = PaginationProps<string>
-
   // @ts-expect-error PaginationPageSize generic is constrained to number.
   type InvalidPageSizeGeneric = PaginationPageSizeProps<string>
-
-  const invalidFacadeComponentGeneric = (
-    // @ts-expect-error Pagination page size generic is constrained to number.
-    <Pagination<string> page={page} totalPages={totalPages} onPageChange={() => {}} />
-  )
 
   const invalidPageSizeComponentGeneric = (
     // @ts-expect-error PaginationPageSize generic is constrained to number.
@@ -159,70 +122,32 @@ export function paginationInvalidTypeContract(page: number, totalPages: number) 
   // @ts-expect-error Pagination requires onPageChange.
   const missingOnPageChange = <Pagination page={page} totalPages={totalPages} />
 
-  // @ts-expect-error PaginationRoot requires onPageChange.
-  const missingRootOnPageChange = <PaginationRoot page={page} totalPages={totalPages} />
-
   // @ts-expect-error Pagination requires page.
   const missingPage = <Pagination totalPages={totalPages} onPageChange={() => {}} />
 
   // @ts-expect-error Pagination requires totalPages.
   const missingTotalPages = <Pagination page={page} onPageChange={() => {}} />
 
-  const facadeWithChildren = (
-    // @ts-expect-error Pagination facade owns its layout and omits children.
-    <Pagination page={page} totalPages={totalPages} onPageChange={() => {}}>
-      custom
-    </Pagination>
-  )
-
-  const rootWithNativeOnChange = (
-    <PaginationRoot
+  const paginationWithNativeOnChange = (
+    <Pagination
       page={page}
       totalPages={totalPages}
       onPageChange={() => {}}
-      // @ts-expect-error PaginationRoot omits native nav onChange in favor of onPageChange.
+      // @ts-expect-error Pagination omits native nav onChange in favor of onPageChange.
       onChange={() => {}}
     />
   )
 
-  const invalidFacadePageSizeValue = (
-    <Pagination<PageSize>
+  const paginationWithLegacyPageSizeProp = (
+    <Pagination
       page={page}
       totalPages={totalPages}
       onPageChange={() => {}}
-      pageSize={{
-        // @ts-expect-error PageSize value 25 is outside 10 | 20 | 50.
-        value: 25,
-        options: [10, 20, 50],
-        onValueChange: () => {},
-      }}
-    />
-  )
-
-  const invalidFacadePageSizeOptions = (
-    <Pagination<PageSize>
-      page={page}
-      totalPages={totalPages}
-      onPageChange={() => {}}
-      pageSize={{
-        value: 10,
-        // @ts-expect-error Option 25 is outside 10 | 20 | 50.
-        options: [10, 25, 50],
-        onValueChange: () => {},
-      }}
-    />
-  )
-
-  const invalidFacadePageSizeCallback = (
-    <Pagination<PageSize>
-      page={page}
-      totalPages={totalPages}
-      onPageChange={() => {}}
+      // @ts-expect-error Pagination is pure compound and does not accept a pageSize config prop.
       pageSize={{
         value: 10,
         options: [10, 20, 50],
-        // @ts-expect-error onValueChange cannot narrow 10 | 20 | 50 to a single literal.
-        onValueChange: (nextSize: 10) => void nextSize,
+        onValueChange: () => {},
       }}
     />
   )
@@ -268,19 +193,13 @@ export function paginationInvalidTypeContract(page: number, totalPages: number) 
   const missingPagePropOnButton = <PaginationPage />
 
   return {
-    invalidFacadeGeneric: null as InvalidFacadeGeneric | null,
     invalidPageSizeGeneric: null as InvalidPageSizeGeneric | null,
-    invalidFacadeComponentGeneric,
     invalidPageSizeComponentGeneric,
     missingOnPageChange,
-    missingRootOnPageChange,
     missingPage,
     missingTotalPages,
-    facadeWithChildren,
-    rootWithNativeOnChange,
-    invalidFacadePageSizeValue,
-    invalidFacadePageSizeOptions,
-    invalidFacadePageSizeCallback,
+    paginationWithNativeOnChange,
+    paginationWithLegacyPageSizeProp,
     invalidPageSizeValue,
     invalidPageSizeOption,
     narrowedPageSizeCallback,

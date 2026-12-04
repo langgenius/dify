@@ -6,7 +6,7 @@ Vite+ provides the primary static check through `vp check`, which combines Oxfmt
 custom rules, and dead-code tooling. Edit the implementations here:
 
 - `repository.config.ts`: repository Vite+ lint, format, staged checks, and cached check task.
-- `lint.config.ts`, `eslint.ts`, and `tsslint.config.ts`: rule configurations.
+- `ignores.ts`, `lint.config.ts`, `lint/`, `eslint.ts`, and `tsslint.config.ts`: shared ignore patterns (`ignores.ts`), domain-split Oxlint modules (`lint/{a11y,base,governance,react,restrictions,styling-contracts,typescript}.ts` assembled in `lint.config.ts`), ESLint config, and TSSLint config.
 - `plugins/`: custom rules, their fixtures, and tests.
 - `knip.config.ts`, `a11y.config.ts`, `oxlint.unused.config.json`, and `scripts/`: targeted checks.
 - `package.json`: plugin dependencies and the tooling package's test and type-check scripts.
@@ -84,8 +84,7 @@ re-exports, and dynamic imports, and then lint the resulting JSX and TSX files:
 vp run dify-web#lint:a11y --deps 'app/(commonLayout)/app/(appDetailLayout)/layout.tsx'
 ```
 
-This is a local page-scoped diagnostic. The repository-wide accessibility rule baseline remains
-owned by `packages/tooling/lint.config.ts` and is also enforced by the normal `vp check` path.
+This is a local page-scoped diagnostic. The repository-wide accessibility rule baseline remains owned by `packages/tooling/lint/a11y.ts` (re-exported via `packages/tooling/lint.config.ts`) and enforced by `vp check`.
 
 Run the ESLint fallback separately when targeting JSON, JSONC, JSON5, YAML, or Markdown:
 
@@ -94,9 +93,9 @@ vp run -w lint:eslint package.json pnpm-workspace.yaml web/docs
 vp run -w lint:eslint:fix package.json pnpm-workspace.yaml web/docs
 ```
 
-Oxlint's scope is defined by `packages/tooling/lint.config.ts` `ignorePatterns`, and ESLint's scope is defined by `packages/tooling/eslint.ts` global ignores. Each package's `tsconfig.json` defines its type-check scope.
+Oxlint's scope uses `codeLintIgnores` from `packages/tooling/ignores.ts`, and ESLint's scope uses global ignores in `packages/tooling/eslint.ts`. Each package's `tsconfig.json` defines its type-check scope.
 
-The primary rule baseline lives in `packages/tooling/lint.config.ts` and is connected through the root `vite.config.ts` `lint` block. Oxlint-native rules are preferred, and compatible ESLint rules can run through Oxlint's `jsPlugins` support. The rules are explicit snapshots of the ESLint configurations that were active at migration time. Do not import an upstream preset wholesale: enable a new rule intentionally and review its existing violations first.
+The primary rule baseline is assembled in `packages/tooling/lint.config.ts` from modular domains under `packages/tooling/lint/` and wired into root `vite.config.ts`. Top-level `categories.correctness` enables Oxlint's native correctness rules (including native `node/no-top-level-await` and native `react/*` React/Compiler rules), while `jsPlugins` (`@shadcn/lint`, `@tanstack/eslint-plugin-query`, `eslint-plugin-better-tailwindcss`, `dify`, `eslint-react` for rules without native equivalents, `eslint-plugin-no-barrel-files`, `node-js`, `eslint-plugin-perfectionist`, and `eslint-plugin-regexp`) cover remaining rules. Enable new rules intentionally after reviewing existing violations rather than importing upstream presets wholesale.
 
 The Tailwind plugin always loads. `better-tailwindcss/enforce-logical-properties` enforces
 logical inline-direction classes in Web and Dify UI; block-axis, sizing, explicit direction,
@@ -188,9 +187,9 @@ Explain the concrete reason after `--`: which external contract, lifecycle, or r
 
 `reportUnusedDisableDirectives` runs at `error` repository-wide. Remove an exception when the finding no longer exists. Keep both checks active: a described disable may still be unused, and a used disable may still lack a reason.
 
-Additional suppression guardrails enforced in `packages/tooling/lint.config.ts` and CI:
+Additional suppression guardrails enforced in `packages/tooling/lint/governance.ts` (wired via `packages/tooling/lint.config.ts`) and CI:
 
-- **Inline disable allowlist (`dify/no-restricted-disable`)**: Only the explicitly allowlisted rules in `packages/tooling/lint.config.ts` (25 base rules plus 2 test-only rules in test overrides) may be suppressed inline, with rule-specific remediation hints for commonly mis-disabled rules. The meta-governance rules (`dify/no-restricted-disable`, `dify/no-file-wide-disable`, `dify/require-disable-directive-description`, and `unicorn/no-abusive-eslint-disable`) are hardcoded as permanently un-disableable regardless of allowlist configuration.
+- **Inline disable allowlist (`dify/no-restricted-disable`)**: Only the explicitly allowlisted rules in `packages/tooling/lint/governance.ts` (25 base rules plus 2 test-only rules in test overrides) may be suppressed inline, with rule-specific remediation hints for commonly mis-disabled rules. The meta-governance rules (`dify/no-restricted-disable`, `dify/no-file-wide-disable`, `dify/require-disable-directive-description`, and `unicorn/no-abusive-eslint-disable`) are hardcoded as permanently un-disableable regardless of allowlist configuration.
 - **Production `@ts-expect-error` ban (`typescript/ban-ts-comment`)**: `@ts-expect-error`, `@ts-ignore`, and `@ts-nocheck` are forbidden in production code. `@ts-expect-error` is permitted only with a description of at least 10 characters in test and type-contract files (`**/*.{spec,test,test-d}.*`, `**/__tests__/**`, `web/test/**`, `packages/**/test/**`, `cli/test/**`, and `sdks/nodejs-client/tests/**`).
 - **PR-diff inline suppression audit**: `packages/tooling/scripts/audit-inline-suppressions.ts` runs in the `TS Common` workflow job on pull requests to surface any newly added `oxlint-disable*`, `eslint-disable*`, `@ts-expect-error`, `@ts-ignore`, or `@ts-nocheck` directives as GitHub Actions notices and a step summary table.
 
@@ -199,7 +198,7 @@ Additional suppression guardrails enforced in `packages/tooling/lint.config.ts` 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:
 
 - `typescript/no-deprecated` rejects references to deprecated APIs across Web (including
-  tests, mocks, stories, and scripts); generated `consoleClient`, `consoleQuery`,
+  tests, mocks, and scripts); generated `consoleClient`, `consoleQuery`,
   `webAppClient`, `webAppQuery`, and marketplace clients remain allowed.
 - `no-restricted-globals` and `no-restricted-properties` reject direct global
   `fetch` / `XMLHttpRequest` references, including `window`, `globalThis`, `global`,
@@ -257,7 +256,7 @@ the translation calls.
   `mutationOptions({ onSuccess })` so `createPolicyQueryUtils` runs both the shared cache
   policy and caller side effects.
 - `dify/prefer-invalidate-query-keys` applies across `web/` (excluding tests, mocks,
-  stories, `web/service/query-invalidation.ts`, and
+  `web/service/query-invalidation.ts`, and
   `web/service/console/mutation-invalidation.ts`). It forbids direct
   `.invalidateQueries(...)` calls and directs callers to `invalidateQueryKeys`, which
   cancels in-flight first loads and unmounted/unobserved queries before invalidating

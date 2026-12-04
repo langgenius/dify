@@ -51,7 +51,6 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   }, [urlTagIds, tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching])
   useEffect(() => {
     if (tagIds.length === urlTagIds.length) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Keep the external URL in sync with the loaded tag catalog.
     void setFilters({ tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const scrollViewportRef = useRef<HTMLDivElement>(null)

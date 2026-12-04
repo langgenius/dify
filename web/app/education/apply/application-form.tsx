@@ -190,7 +190,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                   stripeLink: (
                     <button
                       type="button"
-                      className="rounded-sm text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:text-text-disabled"
+                      className="rounded-sm text-text-accent outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled"
                       onClick={handleOpenBillingPortal}
                       disabled={isOpeningBillingPortal}
                     />
@@ -247,7 +247,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                 />
               }
             >
-              <FieldsetLegend className="flex h-6 items-center py-0 system-md-semibold text-text-secondary">
+              <FieldsetLegend className="mb-1 flex h-6 items-center system-md-semibold text-text-secondary">
                 {t(($) => $['form.terms.title'], { ns: 'education' })}
               </FieldsetLegend>
               <FieldDescription className="mb-1 py-0 system-md-regular text-text-tertiary">
@@ -257,7 +257,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                   href="https://dify.ai/terms"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-text-secondary hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="text-text-secondary hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {t(($) => $['form.terms.desc.termsOfService'], { ns: 'education' })}
                 </a>
@@ -268,7 +268,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                   href="https://dify.ai/privacy"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-text-secondary hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="text-text-secondary hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {t(($) => $['form.terms.desc.privacyPolicy'], { ns: 'education' })}
                 </a>

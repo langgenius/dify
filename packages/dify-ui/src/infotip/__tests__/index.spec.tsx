@@ -1,7 +1,11 @@
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { Infotip, InfotipContent, InfotipTrigger } from '..'
+import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '..'
+import { Button } from '../../button'
+import { expectA11yThemes } from '../../internal/a11y-test'
 
 describe('Infotip composition', () => {
   it('preserves caller handlers and prevents an enclosing action from firing', async () => {
@@ -93,5 +97,117 @@ describe('Infotip composition', () => {
     const rect = trigger.getBoundingClientRect()
     expect(document.elementFromPoint(rect.right + 3, rect.top + rect.height / 2)).toBe(trigger)
     expect(document.elementFromPoint(rect.left + rect.width / 2, rect.top - 3)).toBe(trigger)
+  })
+})
+
+describe('Infotip interactions', () => {
+  it('opens on hover, stays visible while hovering the popup, and closes on Escape', async () => {
+    function ProcessingHint() {
+      const labelId = React.useId()
+      return (
+        <div className="flex items-center gap-1 p-16 text-text-secondary">
+          <span id={labelId}>Document processing</span>
+          <Infotip>
+            <InfotipTrigger aria-labelledby={labelId} delay={0} />
+            <InfotipContent aria-labelledby={labelId}>
+              Documents are processed in the order they are received.
+            </InfotipContent>
+          </Infotip>
+        </div>
+      )
+    }
+
+    const screen = await render(<ProcessingHint />)
+    const trigger = screen.getByRole('button', { name: 'Document processing' })
+
+    await trigger.hover()
+    const popup = screen.getByRole('dialog', { name: 'Document processing' })
+    await expect.element(popup).toBeVisible()
+
+    await popup.hover()
+    await expect.element(popup).toBeVisible()
+
+    await userEvent.keyboard('{Escape}')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('opens with Enter, focuses an interactive link inside content, and restores focus on Escape', async () => {
+    const screen = await render(
+      <div className="p-16">
+        <Infotip>
+          <InfotipTrigger aria-label="Agent instructions" iconVariant="information" />
+          <InfotipContent aria-label="Agent instructions" className="w-60">
+            Describe the agent’s task.{' '}
+            <a href="https://docs.dify.ai" className="text-text-accent underline">
+              Read the documentation
+            </a>
+          </InfotipContent>
+        </Infotip>
+      </div>,
+    )
+
+    const trigger = screen.getByRole('button', { name: 'Agent instructions' })
+    trigger.element().focus()
+    await userEvent.keyboard('{Enter}')
+
+    const popup = screen.getByRole('dialog', { name: 'Agent instructions' })
+    await expect.element(popup).toBeVisible()
+    await expect.element(popup.getByRole('link', { name: 'Read the documentation' })).toHaveFocus()
+
+    await userEvent.keyboard('{Escape}')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+    await expect.element(trigger).toHaveFocus()
+  })
+
+  it('supports controlled open state driven by an external trigger and closed with Escape', async () => {
+    function ControlledExample() {
+      const [open, setOpen] = React.useState(false)
+      return (
+        <div className="flex items-center gap-3 p-16">
+          <Button onClick={() => setOpen(true)}>Show explanation</Button>
+          <Infotip open={open} onOpenChange={setOpen}>
+            <InfotipTrigger aria-label="Processing error" iconVariant="warning" />
+            <InfotipContent aria-label="Processing error">
+              The file could not be processed. Review its contents before trying again.
+            </InfotipContent>
+          </Infotip>
+        </div>
+      )
+    }
+
+    const screen = await render(<ControlledExample />)
+    await screen.getByRole('button', { name: 'Show explanation' }).click()
+    await expect.element(screen.getByRole('dialog', { name: 'Processing error' })).toBeVisible()
+
+    await userEvent.keyboard('{Escape}')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('accessibility', () => {
+  it('should have no violations in light and dark themes when open', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <div className="flex items-center gap-4 p-16">
+          <Infotip defaultOpen>
+            <InfotipTrigger aria-label="Processing priority" />
+            <InfotipContent>
+              <InfotipTitle>Processing priority</InfotipTitle>
+              <p>
+                Priority determines which documents are processed first.{' '}
+                <a href="https://docs.dify.ai" className="text-text-accent underline">
+                  Read the documentation
+                </a>
+              </p>
+            </InfotipContent>
+          </Infotip>
+        </div>
+      ),
+      play: async ({ screen }) => {
+        await expect
+          .element(screen.getByRole('dialog', { name: 'Processing priority' }))
+          .toBeVisible()
+      },
+    })
   })
 })

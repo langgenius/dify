@@ -140,6 +140,7 @@ from services.workflow.tool_credentials import (
     WorkflowTriggerEndUserAuthError,
     first_end_user_tool_node,
 )
+from services.workflow.tree_depth import validate_workflow_tree_depth
 from services.workflow.workflow_converter import WorkflowConverter
 from services.workflow_node_variables import get_human_input_form_variable_mapping
 from services.workflow_ref_service import WorkflowRef
@@ -887,19 +888,35 @@ class WorkflowService:
         Preconditions: the caller has admitted the App and account. Postconditions:
         the refreshed draft is locked until the caller commits or rolls back, so
         the copied graph and Agent node jobs represent the same session-policy
-        generation. Validation or entitlement failure publishes no version.
+        generation. On Cloud each branch must fit the tenant's current depth limit;
+        validation or entitlement failure publishes no version.
         """
-        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-        if not draft_workflow:
-            raise ValueError("No valid workflow found.")
-
         workflow_kind = self._resolve_publish_workflow_kind(
             session=session,
             app_model=app_model,
             requested_kind=workflow_kind,
         )
+        if workflow_kind == WorkflowKind.EVALUATION and not dify_config.ENABLE_EVALUATION:
+            raise EvaluationDisabledError()
+
+        # Resolve Cloud subscription policy once before locking the draft; validate the graph we actually copy.
+        try:
+            publish_entitlement = FeatureService.get_workflow_publish_entitlement(app_model.tenant_id)
+        except BillingError as exc:
+            if workflow_kind == WorkflowKind.EVALUATION:
+                raise EvaluationEntitlementUnavailableError() from exc
+            raise
         if workflow_kind == WorkflowKind.EVALUATION:
-            self._require_evaluation_workflow_access(app_model.tenant_id)
+            self._require_evaluation_workflow_access(
+                app_model.tenant_id,
+                plan=publish_entitlement.plan if publish_entitlement is not None else None,
+            )
+
+        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+        if not draft_workflow:
+            raise ValueError("No valid workflow found.")
+        if publish_entitlement is not None:
+            validate_workflow_tree_depth(draft_workflow.graph_dict, publish_entitlement.workflow_max_tree_depth)
 
         validate_llm_environment_model_references(
             graph=draft_workflow.graph_dict,
@@ -934,19 +951,22 @@ class WorkflowService:
         )
 
         # Evaluators already passed the Cloud paid-plan check above; only standard
-        # workflows need the Sandbox trigger limit lookup.
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and workflow_kind != WorkflowKind.EVALUATION:
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                # Check trigger node count limit for SANDBOX plan
-                trigger_node_count = sum(
-                    1
-                    for _, node_data in draft_workflow.walk_nodes()
-                    if (node_type_str := node_data.get("type"))
-                    and isinstance(node_type_str, str)
-                    and is_trigger_node_type(node_type_str)
-                )
-                if trigger_node_count > 2:
-                    raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
+        # workflows enforce the Sandbox trigger limit.
+        if (
+            publish_entitlement is not None
+            and workflow_kind != WorkflowKind.EVALUATION
+            and publish_entitlement.plan == CloudPlan.SANDBOX
+        ):
+            # Check trigger node count limit for SANDBOX plan
+            trigger_node_count = sum(
+                1
+                for _, node_data in draft_workflow.walk_nodes()
+                if (node_type_str := node_data.get("type"))
+                and isinstance(node_type_str, str)
+                and is_trigger_node_type(node_type_str)
+            )
+            if trigger_node_count > 2:
+                raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
 
         if node_id := first_end_user_tool_node(draft_workflow.graph_dict):
             # Finish external validation before serializing publication with Tool conversion.
@@ -1070,21 +1090,23 @@ class WorkflowService:
         )
 
     @staticmethod
-    def _require_evaluation_workflow_access(tenant_id: str) -> None:
+    def _require_evaluation_workflow_access(tenant_id: str, *, plan: CloudPlan | None = None) -> None:
         """Check deployment availability and Cloud billing for a trusted tenant.
 
         A disabled deployment raises an error before billing. When enabled,
         Cloud Sandbox raises a plan error and billing failures raise an unavailable
-        error. The check performs no workflow writes.
+        error. A caller that already loaded the subscription passes ``plan`` to
+        skip a second lookup. The check performs no workflow writes.
         """
         if not dify_config.ENABLE_EVALUATION:
             raise EvaluationDisabledError()
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return
-        try:
-            plan = FeatureService.get_workspace_plan(tenant_id)
-        except BillingError as exc:
-            raise EvaluationEntitlementUnavailableError() from exc
+        if plan is None:
+            try:
+                plan = FeatureService.get_workspace_plan(tenant_id)
+            except BillingError as exc:
+                raise EvaluationEntitlementUnavailableError() from exc
         if plan is None or not plan.is_paid:
             raise EvaluationPlanRequiredError()
 

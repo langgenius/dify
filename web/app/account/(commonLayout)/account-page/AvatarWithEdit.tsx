@@ -119,7 +119,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
         <button
           type="button"
           aria-label={t(($) => $['avatar.editAction'], { ns: 'common' })}
-          className="group relative inline-flex overflow-hidden rounded-full border-none bg-transparent p-0 outline-hidden hover:opacity-90 focus-visible:ring-2 focus-visible:ring-components-input-border-hover active:opacity-80"
+          className="group relative inline-flex overflow-hidden rounded-full border-none bg-transparent p-0 outline-hidden hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid active:opacity-80"
           onClick={() => {
             setInputImageInfo(null)
             setIsShowAvatarPicker(true)

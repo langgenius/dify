@@ -340,7 +340,7 @@ function TestAgentSession({
             <p>{testRun.failure}</p>
           </div>
         )}
-        <TestAgentCompletionAnnouncement status={run?.status} />
+        <TestAgentCompletionAnnouncement run={run} />
         {run && (
           <div className="mt-5 shrink-0">
             <TestAgentResults run={run} tab={tab} onTabChange={setTab} />

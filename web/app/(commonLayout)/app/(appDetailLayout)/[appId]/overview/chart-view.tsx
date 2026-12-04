@@ -9,7 +9,6 @@ import quarterOfYear from 'dayjs/plugin/quarterOfYear'
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TIME_PERIOD_MAPPING as LONG_TIME_PERIOD_MAPPING } from '@/app/components/app/log/time-period'
 import { AppCharts } from '@/app/components/app/overview/app-chart'
 import {
   getInitialOverviewPeriodQuery,
@@ -17,6 +16,7 @@ import {
 } from '@/app/components/app/overview/app-chart-utils'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
+import { TIME_PERIOD_MAPPING as LONG_TIME_PERIOD_MAPPING } from '@/features/logs/filters/log-time-range'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import LongTimeRangePicker from './long-time-range-picker'
 import TimeRangePicker from './time-range-picker'

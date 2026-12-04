@@ -363,6 +363,7 @@ describe('AppDetailSection', () => {
         const expectedLogsKey = getInitialChatLogListQueryOptions({
           appId: TEST_APP_ID,
           planState: 'unrestricted',
+          timezone: 'Asia/Shanghai',
         }).queryKey
         const expectedAnnotationsCountKey =
           consoleQuery.apps.byAppId.annotations.count.get.queryKey({

@@ -3,11 +3,12 @@ import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/a
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatItem, ChatItemInTree } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { Inputs } from '@/models/debug'
+import type { Inputs, ModerationConfig } from '@/models/debug'
 import type { StreamCallbacks } from '@/service/event-stream'
 import type { ReasoningChunkResponse } from '@/types/workflow'
 import { useQueryClient } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit/compat'
+import { delay } from 'es-toolkit/promise'
 import { produce, setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -36,8 +37,10 @@ import {
 } from '@/app/components/workflow/run/utils/update-tracing'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
+import { consoleClient } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { submitHumanInputForm } from '@/service/workflow'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { lastRunQueryKey } from '@/service/workflow-queries'
@@ -49,6 +52,35 @@ import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import { recordAgentTraceLog } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
 import { useWorkflowStore } from '../../store/workflow'
 import { WorkflowRunningStatus } from '../../types'
+
+const previewAnswerRetries = 20
+
+async function readCompletedPreviewAnswer(
+  appId: string,
+  messageId: string,
+  runId: string,
+  expectsAnswer: boolean,
+  signal: AbortSignal,
+) {
+  let wasPaused = false
+  for (let attempt = 0; attempt <= previewAnswerRetries; attempt++) {
+    signal.throwIfAborted()
+    const message = await consoleClient.apps.byAppId.messages.byMessageId.get(
+      { params: { app_id: appId, message_id: messageId } },
+      { signal },
+    )
+    if (message.workflow_run_id !== runId) break
+
+    // A terminal workflow can still have a paused message or its initial empty message.
+    if (message.status === 'paused') wasPaused = true
+    else if (message.status !== 'normal') break
+    else if (wasPaused || !expectsAnswer || message.answer || attempt === previewAnswerRetries)
+      return message.answer
+
+    if (attempt < previewAnswerRetries) await delay(1500, { signal })
+  }
+  throw new Error('The completed preview reply is unavailable')
+}
 
 type SendCallback = {
   onGetSuggestedQuestions?: (
@@ -66,7 +98,8 @@ export const useChat = (
   stopChat?: (taskId: string) => void,
   retireDebugWorkspaces?: () => void,
 ) => {
-  const { t } = useTranslation(['appDebug'])
+  const { t } = useTranslation(['appDebug', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { handleRun } = useWorkflowRun()
   const hasStopRespondedRef = useRef(false)
   const workflowStore = useWorkflowStore()
@@ -75,6 +108,7 @@ export const useChat = (
   const [isResponding, setIsResponding] = useState(false)
   const isRespondingRef = useRef(false)
   const workflowEventsAbortControllerRef = useRef<AbortController | null>(null)
+  const externalAnswerAbortControllerRef = useRef<AbortController | null>(null)
   const resource = useAtomValue(editorResourceAtom)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const queryClient = useQueryClient()
@@ -174,6 +208,7 @@ export const useChat = (
   // debug set on this app rather than only the id this mount knows about.
   useEffect(() => {
     return () => {
+      externalAnswerAbortControllerRef.current?.abort()
       retireDebugWorkspacesRef.current?.()
     }
   }, [])
@@ -226,6 +261,7 @@ export const useChat = (
     setLoopTimes(DEFAULT_LOOP_TIMES)
     cancelSuggestedQuestionsRef.current?.()
     if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
+    externalAnswerAbortControllerRef.current?.abort()
   }, [handleResponding, setIterTimes, setLoopTimes, stopChat])
 
   const handleRestart = useCallback(() => {
@@ -278,6 +314,10 @@ export const useChat = (
     [chatTree, produceChatTreeNode],
   )
 
+  const moderation: ModerationConfig | undefined = config?.sensitive_word_avoidance
+  const outputModerationEnabled =
+    moderation?.enabled === true && moderation.config?.outputs_config?.enabled !== false
+
   const handleSend = useCallback(
     (
       params: {
@@ -297,6 +337,9 @@ export const useChat = (
 
       // Abort previous handleResume SSE connection if any
       if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
+      externalAnswerAbortControllerRef.current?.abort()
+      const externalAnswerController = new AbortController()
+      externalAnswerAbortControllerRef.current = externalAnswerController
 
       const parentMessage = threadMessages.find((item) => item.id === params.parent_message_id)
 
@@ -360,6 +403,7 @@ export const useChat = (
       }
 
       let hasSetResponseId = false
+      let completedExternalRun: { id: string; expectsAnswer: boolean } | undefined
 
       const onNodeStarted: NonNullable<StreamCallbacks['onNodeStarted']> = ({ data }) => {
         startNodeTrace(responseItem.workflowProcess!.tracing, data)
@@ -428,6 +472,31 @@ export const useChat = (
           })
         },
         async onCompleted(hasError?: boolean, errorMessage?: string) {
+          if (!hasError && completedExternalRun && resource.kind === 'app') {
+            const { signal } = externalAnswerController
+            if (signal.aborted) return
+            try {
+              const answer = await readCompletedPreviewAnswer(
+                resource.appId,
+                responseItem.id,
+                completedExternalRun.id,
+                completedExternalRun.expectsAnswer,
+                signal,
+              )
+              if (signal.aborted) return
+              responseItem.content = answer
+              updateChatTreeNode(responseItem.id, { content: answer })
+            } catch (error) {
+              if (signal.aborted) return
+              if (!responseItem.content) {
+                hasError = true
+                errorMessage = describeRequestError(
+                  error,
+                  t(($) => $['api.actionFailed'], { ns: 'common' }),
+                )
+              }
+            }
+          }
           const { workflowRunningData } = workflowStore.getState()
           handleResponding(false)
           if (workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
@@ -541,6 +610,7 @@ export const useChat = (
           })
         },
         onExternalWorkflowSnapshot: (run, executions) => {
+          if (externalAnswerController.signal.aborted) return
           responseItem.workflowProcess = {
             ...responseItem.workflowProcess!,
             status: run.status as WorkflowRunningStatus,
@@ -551,12 +621,23 @@ export const useChat = (
                 : undefined,
             tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
           }
+          const succeeded = run.status === 'succeeded' || run.status === 'partial-succeeded'
+          let snapshotAnswer: string | undefined
           if (run.outputs && typeof run.outputs === 'object' && !Array.isArray(run.outputs)) {
             const values = Object.values(run.outputs)
-            if (values.length === 1 && typeof values[0] === 'string')
-              responseItem.content = values[0]
+            if (values.length === 1 && typeof values[0] === 'string') snapshotAnswer = values[0]
+            else if (succeeded && 'answer' in run.outputs && typeof run.outputs.answer === 'string')
+              snapshotAnswer = run.outputs.answer
           }
-          handleResponding(run.status === 'paused' || run.status === 'running')
+          if (outputModerationEnabled) {
+            if (succeeded && hasSetResponseId && resource.kind === 'app')
+              completedExternalRun = { id: run.id, expectsAnswer: Boolean(snapshotAnswer) }
+          } else if (snapshotAnswer !== undefined) {
+            responseItem.content = snapshotAnswer
+          }
+          handleResponding(
+            Boolean(completedExternalRun) || run.status === 'paused' || run.status === 'running',
+          )
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -639,6 +720,7 @@ export const useChat = (
       threadMessages,
       chatTree.length,
       updateCurrentQAOnTree,
+      updateChatTreeNode,
       handleResponding,
       formSettings?.inputsForm,
       handleRun,
@@ -647,6 +729,9 @@ export const useChat = (
       fetchInspectVars,
       invalidAllLastRun,
       config?.suggested_questions_after_answer?.enabled,
+      outputModerationEnabled,
+      resource,
+      describeRequestError,
     ],
   )
 

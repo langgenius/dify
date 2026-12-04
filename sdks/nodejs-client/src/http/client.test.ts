@@ -40,16 +40,14 @@ const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
     ...init,
     headers: {
       'content-type': 'application/json',
-      ...init.headers,
+      ...toHeaderRecord(init.headers),
     },
   })
 
 const textResponse = (body: string, init: ResponseInit = {}): Response =>
   new Response(body, {
     ...init,
-    headers: {
-      ...init.headers,
-    },
+    headers: toHeaderRecord(init.headers),
   })
 
 describe('HttpClient', () => {

@@ -141,5 +141,6 @@ it('shows underline on hover and a focus ring on keyboard focus', async () => {
 
   await userEvent.tab()
   await expect.element(link).toHaveFocus()
-  expect(getComputedStyle(anchor).boxShadow).not.toBe('none')
+  expect(getComputedStyle(anchor).outlineStyle).toBe('solid')
+  expect(getComputedStyle(anchor).outlineWidth).toBe('2px')
 })

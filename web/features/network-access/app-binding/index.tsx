@@ -496,7 +496,7 @@ function AccessControlSession({
         >
           <TooltipTrigger
             render={
-              <PopoverTrigger className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border-[0.5px] border-divider-deep px-2.5 shadow-xs outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid" />
+              <PopoverTrigger className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border-[0.5px] border-divider-deep px-2.5 shadow-xs hover:bg-state-base-hover" />
             }
           >
             <span aria-hidden className="i-ri-shield-keyhole-line size-4 text-text-secondary" />

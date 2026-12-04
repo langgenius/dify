@@ -114,11 +114,7 @@ function setFormFieldValue<TValues, TSubmitMeta, TField extends DeepKeys<TValues
   const shouldValidate =
     !options?.dontValidate && !(options?.dontUpdateMeta && !form.api.getFieldMeta(name)?.isTouched)
 
-  form.api.setFieldValue(
-    name,
-    value,
-    shouldValidate ? options : { ...(options ?? {}), dontValidate: true },
-  )
+  form.api.setFieldValue(name, value, shouldValidate ? options : { ...options, dontValidate: true })
 
   if (!shouldValidate) return
 

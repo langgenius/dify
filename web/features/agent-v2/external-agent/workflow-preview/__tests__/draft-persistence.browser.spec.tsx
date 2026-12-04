@@ -126,6 +126,11 @@ it.each([
   graph.edges.push(createEdge({ source: 'policy', target: 'matching' }))
 
   const { panel } = await setup({ graph })
+  const agentField = panel.getByRole('group', { name: 'Agent', exact: true })
+  const connectionStatus = agentField.getByRole('status')
+  await expect.element(connectionStatus).toHaveTextContent('Agent not connected')
+  await expect.element(agentField.getByText(original.display_name, { exact: true })).toBeVisible()
+  expect(draftApi.save).not.toHaveBeenCalled()
   const change = panel.getByRole('button', { name: 'Change', exact: true })
   const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
   const scope = picker.getByRole('checkbox', {
@@ -152,6 +157,7 @@ it.each([
   await expect.element(scope).toHaveAttribute('aria-checked', String(includeMatching))
   await picker.getByRole('button', { name: /Document Review Agent/ }).click()
   await expect.element(panel.getByRole('button', { name: /Document Review Agent/ })).toBeVisible()
+  await expect.element(connectionStatus).not.toBeInTheDocument()
   expect(draftApi.rebind).toHaveBeenCalledWith({
     params: { app_id: workflowPreviewAppId, node_id: 'external-agent' },
     body: {
