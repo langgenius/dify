@@ -10,8 +10,16 @@ type TimePanelProps = {
   onValueChange: (update: (value: string) => string) => void
   labels: TimePanelLabels
   locale?: Intl.LocalesArgument
+  /**
+   * Whether hours are shown on a 12-hour clock with AM and PM, or a 24-hour clock.
+   * @default 12
+   */
   hourCycle?: 12 | 24
   scrollRequest?: number
+  /**
+   * The interval between selectable minutes.
+   * @default 1
+   */
   minuteStep?: 1 | 5 | 10 | 15 | 20 | 30
   readOnly?: boolean
 }

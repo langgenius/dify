@@ -45,7 +45,7 @@ const Citation = ({ disabled, onChange }: Props) => {
       }
       title={t(($) => $['feature.citation.title'], { ns: 'appDebug' })}
       value={!!features.citation?.enabled}
-      description={t(($) => $['feature.citation.description'], { ns: 'appDebug' })!}
+      description={t(($) => $['feature.citation.description'], { ns: 'appDebug' })}
       onChange={(state) => handleChange(FeatureEnum.citation, state)}
       disabled={disabled}
     />

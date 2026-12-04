@@ -130,12 +130,14 @@ function websiteDatasourceConfiguration(
 }
 
 function findConnectionById(connections: Connection[], connectionId: string) {
-  return [...connections.filter((connection) => connection.id === connectionId)].sort(
-    (left, right) =>
-      right.version - left.version ||
-      right.updatedAt.localeCompare(left.updatedAt) ||
-      sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
-  )[0]
+  return connections
+    .filter((connection) => connection.id === connectionId)
+    .sort(
+      (left, right) =>
+        right.version - left.version ||
+        right.updatedAt.localeCompare(left.updatedAt) ||
+        sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
+    )[0]
 }
 
 function normalizeSourceType(value: string | null): SourceType {
@@ -364,7 +366,7 @@ function ConnectionForm({
     <Form className="rounded-xl bg-background-section p-4" onFormSubmit={() => void handleSubmit()}>
       {supportedAuthKinds.length > 1 && (
         <Fieldset className="mb-4">
-          <FieldsetLegend className="mb-1.5 py-0 system-xs-medium">
+          <FieldsetLegend className="mb-1.5 system-xs-medium">
             {t(($) => $.authenticationMethod, { ns: 'knowledgeSources' })}
           </FieldsetLegend>
           <RadioGroup<ConnectionAuthKind>
@@ -599,6 +601,7 @@ function UnconfiguredProvider({
     <div className="flex min-h-44 flex-col items-start gap-2.5 rounded-xl bg-background-section p-4">
       <span className="flex size-9 items-center justify-center rounded-lg border border-divider-subtle bg-background-default">
         <SourceProviderIcon
+          framed={false}
           fallbackIcon={providerOption.fallbackIcon}
           icon={
             providerOption.datasource.identity.icon ||

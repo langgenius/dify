@@ -7,11 +7,12 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/app/components/plugins/install-plugin/install-bundle', () => ({
-  default: ({ fromDSLPayload }: { fromDSLPayload: Dependency[] }) => (
-    <div role="dialog" aria-label="Install missing plugins">
-      {`bundle-size:${fromDSLPayload.length}`}
-    </div>
-  ),
+  default: ({ open = true, fromDSLPayload }: { open?: boolean; fromDSLPayload: Dependency[] }) =>
+    !open ? null : (
+      <div role="dialog" aria-label="Install missing plugins">
+        {`bundle-size:${fromDSLPayload.length}`}
+      </div>
+    ),
 }))
 
 vi.mock('../feature-guard', () => ({

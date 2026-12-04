@@ -31,7 +31,7 @@ type SnippetSidebarContentProps = SnippetSidebarProps & {
 
 const toWorkflowInputVar = (field: PipelineInputVar): InputVar => ({
   ...field,
-  type: field.type as InputVar['type'],
+  type: field.type,
 })
 
 const toSnippetInputField = (field: InputVar): PipelineInputVar => ({
@@ -167,7 +167,7 @@ export const SnippetSidebarContent = ({
                   type="button"
                   aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $.inputVariables, { ns: 'snippet' })}`}
                   className={cn(
-                    'rounded-md border-none bg-transparent p-1 select-none focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden',
+                    'rounded-md border-none bg-transparent p-1 select-none focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid',
                     'hover:bg-state-base-hover',
                   )}
                   onClick={showAddVarModal}

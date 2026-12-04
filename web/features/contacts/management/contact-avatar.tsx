@@ -39,7 +39,7 @@ export function ContactAvatar({
           <span {...props} aria-hidden>
             {(!avatar || imageLoadingStatus === 'error') &&
               (name ? (
-                [...name][0]?.toLocaleUpperCase()
+                Array.from(name)[0]?.toLocaleUpperCase()
               ) : (
                 <img
                   alt=""

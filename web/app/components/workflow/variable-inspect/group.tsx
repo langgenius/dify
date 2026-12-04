@@ -14,9 +14,9 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import { VarInInspectType } from '@/types/workflow'
-import { useToolIcon } from '../hooks/use-tool-icon'
+import { useToolIconSources } from '../hooks/use-tool-icon'
 
 type Props = Readonly<{
   nodeData?: NodeWithVar
@@ -40,7 +40,7 @@ const Group = ({
   const { t } = useTranslation(['workflowDebug'])
   const [isCollapsed, setIsCollapsed] = useState(false)
 
-  const toolIcon = useToolIcon(nodeData?.nodePayload)
+  const toolIcons = useToolIconSources(nodeData?.nodePayload)
 
   const isEnv = varType === VarInInspectType.environment
   const isChatVar = varType === VarInInspectType.conversation
@@ -108,7 +108,7 @@ const Group = ({
         <button
           type="button"
           aria-expanded={visibleVarList.length > 0 ? !isCollapsed : undefined}
-          className="flex min-w-0 grow items-center gap-0.5 rounded-sm border-none bg-transparent p-0 text-start outline-hidden focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+          className="flex min-w-0 grow items-center gap-0.5 rounded-sm border-none bg-transparent p-0 text-start outline-hidden focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
           onClick={() => setIsCollapsed(!isCollapsed)}
         >
           <div className="size-3 shrink-0">
@@ -124,12 +124,7 @@ const Group = ({
           </div>
           {nodeData && (
             <>
-              <BlockIcon
-                className="shrink-0"
-                type={nodeData.nodeType}
-                toolIcon={toolIcon || ''}
-                size="xs"
-              />
+              <BlockIcon className="shrink-0" type={nodeData.nodeType} {...toolIcons} size="xs" />
               <div className="truncate system-xs-medium-uppercase text-text-tertiary">
                 {nodeData.title}
               </div>
@@ -187,7 +182,7 @@ const Group = ({
                 type="button"
                 key={varItem.id}
                 className={cn(
-                  'relative flex w-full items-center gap-1 rounded-md border-none px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-hover',
+                  'relative flex w-full items-center gap-1 rounded-md border-none px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid',
                   varItem.id === currentVar?.var?.id
                     ? 'bg-state-base-hover-alt hover:bg-state-base-hover-alt'
                     : 'bg-transparent',

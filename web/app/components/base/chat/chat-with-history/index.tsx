@@ -18,6 +18,53 @@ import HeaderInMobile from './header-in-mobile'
 import { useChatWithHistory } from './hooks'
 import Sidebar from './sidebar'
 
+type CollapsedSidePanelProps = Record<never, never>
+const CollapsedSidePanel: FC<CollapsedSidePanelProps> = () => {
+  const [showSidePanel, setShowSidePanel] = useState(false)
+  const sidePanelHasFocusRef = useRef(false)
+  const sidePanelHoveredRef = useRef(false)
+  const sidePanelBlurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    return () => clearTimeout(sidePanelBlurTimeoutRef.current)
+  }, [])
+
+  return (
+    <div
+      className={cn(
+        'absolute top-0 z-20 flex h-full w-[256px] flex-col p-2 transition-all duration-500 ease-in-out',
+        showSidePanel ? 'inset-s-0' : '-inset-s-62',
+      )}
+      onMouseEnter={() => {
+        sidePanelHoveredRef.current = true
+        setShowSidePanel(true)
+      }}
+      onFocusCapture={() => {
+        // React focus events include the sidebar's portalled menus and dialogs.
+        clearTimeout(sidePanelBlurTimeoutRef.current)
+        sidePanelHasFocusRef.current = true
+      }}
+      onBlurCapture={() => {
+        sidePanelHasFocusRef.current = false
+        // Native Tab can flush microtasks between blur and focus. Wait until
+        // the focus transition finishes, including moves through portals.
+        clearTimeout(sidePanelBlurTimeoutRef.current)
+        sidePanelBlurTimeoutRef.current = setTimeout(() => {
+          if (!sidePanelHasFocusRef.current && !sidePanelHoveredRef.current) setShowSidePanel(false)
+        }, 0)
+      }}
+      onMouseLeave={() => {
+        sidePanelHoveredRef.current = false
+        if (!sidePanelHasFocusRef.current) setShowSidePanel(false)
+      }}
+    >
+      <div inert={!showSidePanel} className="flex min-h-0 grow">
+        <Sidebar isPanel panelVisible={showSidePanel} />
+      </div>
+    </div>
+  )
+}
+
 type ChatWithHistoryProps = {
   className?: string
 }
@@ -33,11 +80,7 @@ const ChatWithHistory: FC<ChatWithHistoryProps> = ({ className }) => {
   const isSidebarCollapsed = sidebarCollapseState
   const site = appData?.site
 
-  const [showSidePanel, setShowSidePanel] = useState(false)
   const sidebarToggleRef = useRef<HTMLButtonElement>(null)
-  const sidePanelHasFocusRef = useRef(false)
-  const sidePanelHoveredRef = useRef(false)
-  const sidePanelBlurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const previousSidebarCollapsedRef = useRef(isSidebarCollapsed)
 
   useLayoutEffect(() => {
@@ -46,15 +89,6 @@ const ChatWithHistory: FC<ChatWithHistoryProps> = ({ className }) => {
       previousSidebarCollapsedRef.current = isSidebarCollapsed
     }
   }, [isSidebarCollapsed])
-
-  useEffect(() => {
-    if (!isSidebarCollapsed || isBelowSm) {
-      setShowSidePanel(false)
-      sidePanelHasFocusRef.current = false
-      sidePanelHoveredRef.current = false
-    }
-    return () => clearTimeout(sidePanelBlurTimeoutRef.current)
-  }, [isSidebarCollapsed, isBelowSm])
 
   useDocumentTitle(site?.title || 'Chat')
 
@@ -75,41 +109,7 @@ const ChatWithHistory: FC<ChatWithHistoryProps> = ({ className }) => {
       )}
       {isBelowSm && <HeaderInMobile />}
       <div className={cn('relative grow p-2', isBelowSm && 'h-[calc(100%-56px)] p-0')}>
-        {!isBelowSm && isSidebarCollapsed && (
-          <div
-            className={cn(
-              'absolute top-0 z-20 flex h-full w-[256px] flex-col p-2 transition-all duration-500 ease-in-out',
-              showSidePanel ? 'inset-s-0' : '-inset-s-62',
-            )}
-            onMouseEnter={() => {
-              sidePanelHoveredRef.current = true
-              setShowSidePanel(true)
-            }}
-            onFocusCapture={() => {
-              // React focus events include the sidebar's portalled menus and dialogs.
-              clearTimeout(sidePanelBlurTimeoutRef.current)
-              sidePanelHasFocusRef.current = true
-            }}
-            onBlurCapture={() => {
-              sidePanelHasFocusRef.current = false
-              // Native Tab can flush microtasks between blur and focus. Wait until
-              // the focus transition finishes, including moves through portals.
-              clearTimeout(sidePanelBlurTimeoutRef.current)
-              sidePanelBlurTimeoutRef.current = setTimeout(() => {
-                if (!sidePanelHasFocusRef.current && !sidePanelHoveredRef.current)
-                  setShowSidePanel(false)
-              }, 0)
-            }}
-            onMouseLeave={() => {
-              sidePanelHoveredRef.current = false
-              if (!sidePanelHasFocusRef.current) setShowSidePanel(false)
-            }}
-          >
-            <div inert={!showSidePanel} className="flex min-h-0 grow">
-              <Sidebar isPanel panelVisible={showSidePanel} />
-            </div>
-          </div>
-        )}
+        {!isBelowSm && isSidebarCollapsed && <CollapsedSidePanel />}
         <div
           className={cn(
             'flex h-full flex-col overflow-hidden border-[0,5px] border-components-panel-border-subtle bg-chatbot-bg',
@@ -182,7 +182,7 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
     setCurrentConversationInputs,
     allInputsHidden,
     initUserVariables,
-  } = useChatWithHistory(installedAppInfo)
+  } = useChatWithHistory(installedAppInfo, { isNewAgent })
   const theme = createTheme(
     appData?.site?.chat_color_theme ?? null,
     appData?.site?.chat_color_theme_inverted ?? false,

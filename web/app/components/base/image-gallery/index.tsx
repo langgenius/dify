@@ -79,9 +79,12 @@ const ImageGallery: FC<Props> = ({ srcs, onPreviewOpenChange }) => {
           </button>
         ),
       )}
-      {imagePreviewUrl && (
-        <ImagePreview url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} title="" />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl)}
+        url={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+        title=""
+      />
     </div>
   )
 }

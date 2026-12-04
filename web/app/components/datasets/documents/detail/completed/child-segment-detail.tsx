@@ -15,7 +15,7 @@ import { ActionButtons } from './common/action-buttons'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 
 type IChildSegmentDetailProps = {
   chunkId: string
@@ -60,7 +60,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
   const wordCountText = useMemo(() => {
     const count = content.length
     return `${formatNumber(count)} ${t(($) => $['segment.characters'], { ns: 'datasetDocuments', count })}`
-  }, [content.length])
+  }, [content.length, t])
 
   const EditTimeText = useMemo(() => {
     const timeText = formatTime({
@@ -68,7 +68,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
       dateFormat: `${t(($) => $['segment.dateTimeFormat'], { ns: 'datasetDocuments' })}`,
     })
     return `${t(($) => $['segment.editedAt'], { ns: 'datasetDocuments' })} ${timeText}`
-  }, [childChunkInfo?.updated_at])
+  }, [childChunkInfo?.updated_at, t])
 
   return (
     <div ref={editorRef} className="flex h-full flex-col">

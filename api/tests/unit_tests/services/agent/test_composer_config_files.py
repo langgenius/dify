@@ -25,6 +25,7 @@ from models.model import AppMode, UploadFile
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.file.file_grant_repository import FileGrantRepository
+from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
 from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.composer_service import AgentComposerService
 from services.agent.config_service import (
@@ -32,6 +33,7 @@ from services.agent.config_service import (
     ConfigPushFileItem,
     ConfigPushPayload,
 )
+from services.agent.workflow_composer_store import WorkflowComposerTarget, WorkflowComposerTargetKind
 from services.entities.agent_entities import ComposerSavePayload
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
@@ -150,23 +152,20 @@ def composer_target(request: pytest.FixtureRequest, sqlite_session: Session) -> 
     return ComposerTarget(tenant_id, account_id, agent_id, draft_id, app_id, binding_id, upload_ids)
 
 
-def save_composer(
-    session: Session, factory: sessionmaker[Session], target: ComposerTarget, soul: dict[str, object]
-) -> AgentSoulConfig:
+def save_composer(factory: sessionmaker[Session], target: ComposerTarget, soul: dict[str, object]) -> AgentSoulConfig:
     """Save through the workflow transaction or the standalone Agent repository, then read the saved Soul."""
     if target.binding_id:
         payload = ComposerSavePayload.model_validate(
             {"variant": "workflow", "save_strategy": "node_job_only", "agent_soul": soul}
         )
-        state = AgentComposerService.save_workflow_composer(
-            session=session,
+        state = WorkflowComposerRepository(session_factory=factory).save_node_job(
             tenant_id=target.tenant_id,
-            app_id=target.app_id,
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, target.app_id),
             node_id="node-1",
             account_id=target.account_id,
             payload=payload,
         )
-        return AgentSoulConfig.model_validate(state["agent_soul"])
+        return AgentSoulConfig.model_validate(state.agent_soul)
     state = AgentAppRepository(
         session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
     ).save_composer(
@@ -206,9 +205,7 @@ def test_omitted_files_preserve_bindings_created_after_the_composer_was_read(
             assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
         else:
             assets.push_files_for_console(**asset_target(target), upload_file_ids=list(target.upload_ids))
-        state = save_composer(
-            stale_session, sqlite_session_factory, target, {"prompt": {"system_prompt": "An older prompt edit"}}
-        )
+        state = save_composer(sqlite_session_factory, target, {"prompt": {"system_prompt": "An older prompt edit"}})
 
     assert [item.file_id for item in state.config_files] == list(target.upload_ids[:file_count])
     assert state.prompt.system_prompt == "An older prompt edit"
@@ -230,20 +227,19 @@ def test_omitted_files_do_not_restore_an_asset_deleted_after_the_composer_was_re
         assets.push_for_console(
             **asset_target(target), payload=ConfigPushPayload(files=[ConfigPushFileItem(name="first.md")])
         )
-        state = save_composer(
-            stale_session, sqlite_session_factory, target, {"prompt": {"system_prompt": "Keep this edit"}}
-        )
+        state = save_composer(sqlite_session_factory, target, {"prompt": {"system_prompt": "Keep this edit"}})
     assert state.config_files == []
 
 
 @pytest.mark.parametrize("delete_existing", [False, True], ids=["keep-batch", "keep-deletion"])
 @pytest.mark.parametrize("composer_target", [True], indirect=True, ids=["inline-workflow"])
-def test_omitted_files_do_not_autoflush_a_dirty_cached_snapshot_before_locking(
+def test_inline_save_does_not_flush_another_sessions_dirty_draft(
     assets: AgentConfigService,
     sqlite_session_factory: sessionmaker[Session],
     composer_target: ComposerTarget,
     delete_existing: bool,
 ) -> None:
+    """Commit the new edit and current assets without writing a separate session's local edit."""
     target = composer_target
     if delete_existing:
         assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
@@ -260,10 +256,11 @@ def test_omitted_files_do_not_autoflush_a_dirty_cached_snapshot_before_locking(
             )
         else:
             assets.push_files_for_console(**asset_target(target), upload_file_ids=list(target.upload_ids))
-        result = save_composer(
-            stale_session, sqlite_session_factory, target, {"prompt": {"system_prompt": "Ordinary edit"}}
-        )
+        result = save_composer(sqlite_session_factory, target, {"prompt": {"system_prompt": "Ordinary edit"}})
     assert [file.file_id for file in result.config_files] == ([] if delete_existing else list(target.upload_ids))
+    with sqlite_session_factory() as session:
+        draft = session.get_one(AgentConfigDraft, target.draft_id)
+        assert draft.config_snapshot.config_note == ""
 
 
 @pytest.mark.parametrize("replace_with_file", [False, True], ids=["explicit-clear", "explicit-replace"])
@@ -280,21 +277,20 @@ def test_explicit_files_keep_complete_replacement_semantics(
         if replace_with_file
         else []
     )
-    with sqlite_session_factory() as session:
-        state = save_composer(
-            session,
-            sqlite_session_factory,
-            target,
-            {"prompt": {"system_prompt": "Applied configuration"}, "config_files": files},
-        )
+    state = save_composer(
+        sqlite_session_factory,
+        target,
+        {"prompt": {"system_prompt": "Applied configuration"}, "config_files": files},
+    )
     assert [item.file_id for item in state.config_files] == ([target.upload_ids[1]] if replace_with_file else [])
 
 
 @pytest.mark.parametrize("composer_target", [True], indirect=True, ids=["inline-workflow"])
-def test_omitted_files_refresh_a_cached_inline_snapshot_and_binding(
+def test_omitted_files_preserve_assets_from_an_intervening_inline_save(
     sqlite_session_factory: sessionmaker[Session],
     composer_target: ComposerTarget,
 ) -> None:
+    """Apply a later prompt-only edit to the new snapshot created by an intervening save."""
     target = composer_target
     assert target.binding_id is not None
     with sqlite_session_factory() as stale_session:
@@ -304,22 +300,20 @@ def test_omitted_files_refresh_a_cached_inline_snapshot_and_binding(
         assert stale_agent is not None
         assert stale_binding is not None
         assert stale_draft is not None
-        with sqlite_session_factory() as other_session:
-            save_composer(
-                other_session,
-                sqlite_session_factory,
-                target,
-                {
-                    "config_files": [
-                        {
-                            "name": "second.md",
-                            "file_kind": "upload_file",
-                            "file_id": target.upload_ids[1],
-                        }
-                    ]
-                },
-            )
-        state = save_composer(stale_session, sqlite_session_factory, target, {"prompt": {"system_prompt": "Next edit"}})
+        save_composer(
+            sqlite_session_factory,
+            target,
+            {
+                "config_files": [
+                    {
+                        "name": "second.md",
+                        "file_kind": "upload_file",
+                        "file_id": target.upload_ids[1],
+                    }
+                ]
+            },
+        )
+        state = save_composer(sqlite_session_factory, target, {"prompt": {"system_prompt": "Next edit"}})
     assert [item.file_id for item in state.config_files] == [target.upload_ids[1]]
 
 
@@ -360,14 +354,14 @@ def test_inline_composer_shows_file_edits_before_the_next_node_save(
 
     def loaded_file_ids(snapshot_id: str | None = None) -> list[str | None]:
         with sqlite_session_factory() as session:
-            state = AgentComposerService.load_workflow_composer(
+            state = read_workflow_composer_state(
                 session=session,
                 tenant_id=target.tenant_id,
                 app_id=target.app_id,
                 node_id="node-1",
                 snapshot_id=snapshot_id,
             )
-        return [item.file_id for item in AgentSoulConfig.model_validate(state["agent_soul"]).config_files]
+        return [item.file_id for item in AgentSoulConfig.model_validate(state.agent_soul).config_files]
 
     assets.push_files_for_console(**asset_target(target), upload_file_ids=list(target.upload_ids))
     assert loaded_file_ids() == list(target.upload_ids)

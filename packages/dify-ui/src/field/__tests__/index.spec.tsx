@@ -1,9 +1,11 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { Checkbox } from '../../checkbox'
 import { CheckboxGroup } from '../../checkbox-group'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
 import { Form } from '../../form'
 import { Input } from '../../input'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import { Field, FieldDescription, FieldError, FieldItem, FieldLabel } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
@@ -96,5 +98,29 @@ describe('Field primitives', () => {
     )
 
     await expect.element(screen.getByRole('textbox', { name: 'Token' })).toHaveAttribute('readonly')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across default, invalid, and read-only fields in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="grid w-80 gap-4">
+          <Field name="endpoint">
+            <FieldLabel>Endpoint</FieldLabel>
+            <Input type="url" defaultValue="https://api.example.com" />
+            <FieldDescription>Used as the base URL for extension requests.</FieldDescription>
+          </Field>
+          <Field name="apiKey" invalid>
+            <FieldLabel>API key</FieldLabel>
+            <Input defaultValue="expired-key" />
+            <FieldError match>API key has expired.</FieldError>
+          </Field>
+          <Field name="readonlyEndpoint">
+            <FieldLabel>Read-only endpoint</FieldLabel>
+            <Input readOnly defaultValue="https://api.example.com" />
+            <FieldDescription>This value is managed by the workspace owner.</FieldDescription>
+          </Field>
+        </div>
+      ))
+    })
   })
 })

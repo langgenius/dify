@@ -225,35 +225,58 @@ describe('BuiltInAccessPoints', () => {
       ).toBeGreaterThan(0)
   })
 
-  it.each([
-    ['loading', 'loading'],
-    ['failed', 'unavailable'],
-    ['published', 'available'],
-  ] as const)('shows Chatflow access points as %s', async (state, availability) => {
+  it('shows Chatflow access points as loading while the published workflow is pending', async () => {
     appInfo = createAppInfo('advanced-chat', { enable_site: true, enable_api: true })
-    if (state === 'loading') fetchPublishedWorkflow.mockImplementation(pending)
-    if (state === 'failed') fetchPublishedWorkflow.mockRejectedValue(forbidden())
-    if (state === 'published') publishedWorkflow = startWorkflow
+    fetchPublishedWorkflow.mockImplementation(pending)
     renderAccessPoints()
 
     const cards = getCards()
     expect(cards.trigger).not.toBeInTheDocument()
     await waitFor(() => {
-      for (const card of [cards.web, cards.api]) {
-        if (availability === 'loading') expect(card).toHaveAttribute('aria-busy', 'true')
-        else expect(card).not.toHaveAttribute('aria-busy')
-      }
+      for (const card of [cards.web, cards.api]) expect(card).toHaveAttribute('aria-busy', 'true')
     })
-    for (const card of [cards.web, cards.api]) {
-      if (availability === 'unavailable')
-        expect(
-          within(card).getAllByText('deployments.health.ENVIRONMENT_STATUS_FAILED').length,
-        ).toBeGreaterThan(0)
-      else
-        expect(
-          within(card).queryByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
-        ).not.toBeInTheDocument()
-    }
+    for (const card of [cards.web, cards.api])
+      expect(
+        within(card).queryByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
+      ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows Chatflow access points as unavailable when loading the published workflow fails', async () => {
+    appInfo = createAppInfo('advanced-chat', { enable_site: true, enable_api: true })
+    fetchPublishedWorkflow.mockRejectedValue(forbidden())
+    renderAccessPoints()
+
+    const cards = getCards()
+    expect(cards.trigger).not.toBeInTheDocument()
+    await waitFor(() => {
+      for (const card of [cards.web, cards.api]) expect(card).not.toHaveAttribute('aria-busy')
+    })
+    for (const card of [cards.web, cards.api])
+      expect(
+        within(card).getAllByText('deployments.health.ENVIRONMENT_STATUS_FAILED').length,
+      ).toBeGreaterThan(0)
+    expect(
+      screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows Chatflow access points as available when the workflow is published', async () => {
+    appInfo = createAppInfo('advanced-chat', { enable_site: true, enable_api: true })
+    publishedWorkflow = startWorkflow
+    renderAccessPoints()
+
+    const cards = getCards()
+    expect(cards.trigger).not.toBeInTheDocument()
+    await waitFor(() => {
+      for (const card of [cards.web, cards.api]) expect(card).not.toHaveAttribute('aria-busy')
+    })
+    for (const card of [cards.web, cards.api])
+      expect(
+        within(card).queryByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
+      ).not.toBeInTheDocument()
     expect(
       screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
     ).not.toBeInTheDocument()

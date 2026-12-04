@@ -61,7 +61,7 @@ describe('IP denial page boundary', () => {
     })
     const request = vi.fn(async () => {
       const scope = captureAppAccessScope()
-      const error = new Response('', { status: 403 })
+      const error = new Error('IP access denied')
       handleAppAccessError(
         403,
         { code: 'ip_access_denied', client_ip: '203.0.113.42' },
@@ -200,7 +200,7 @@ describe('IP denial page boundary', () => {
     })
     const request = vi.fn(async () => {
       const scope = captureAppAccessScope()
-      const error = new Response('', { status: 403 })
+      const error = new Error('IP access denied')
       handleAppAccessError(
         403,
         { code: 'ip_access_denied', client_ip: '203.0.113.42' },

@@ -8,6 +8,9 @@ import { mergeProps } from '../merge-props'
 import { useRender } from '../use-render'
 
 type AlertProps = React.ComponentProps<'div'> & {
+  /**
+   * The tone of the message, which sets its icon, color, and default `role`.
+   */
   type: 'info' | 'success' | 'warning' | 'error'
 }
 type AlertTitleProps = useRender.ComponentProps<'div'>
@@ -17,9 +20,19 @@ type AlertCloseProps = Omit<
   IconButtonProps,
   'children' | 'size' | 'variant' | 'tone' | 'aria-label' | 'aria-labelledby'
 > & {
+  /**
+   * Names the close button for assistive technology.
+   */
   'aria-label': string
 }
 
+/**
+ * An in-page status message with a semantic icon and background halo.
+ * Renders a `<div>` element.
+ *
+ * Sets `role="alert"` when `type="error"` and `role="status"` otherwise; pass `role` explicitly
+ * when an error is already present on load.
+ */
 function Alert({ type, className, children, role, ...props }: AlertProps) {
   return (
     <div
@@ -93,6 +106,10 @@ function AlertActions({ className, ...props }: AlertActionsProps) {
   )
 }
 
+/**
+ * A stateless close button for dismissing an alert; callers own visibility state.
+ * Renders a `<button>` element.
+ */
 function AlertClose({ className, 'aria-label': ariaLabel, ...props }: AlertCloseProps) {
   return (
     <IconButton
