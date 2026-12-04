@@ -1,5 +1,6 @@
 """Prove the execution principal cannot acquire the Parent creator's permissions."""
 
+from dataclasses import replace
 from typing import NamedTuple
 from unittest.mock import Mock, create_autospec
 
@@ -22,6 +23,7 @@ from services.agent_calls.contracts import (
     TargetKind,
 )
 from services.enterprise.rbac_service import RBACService
+from services.entities.app_entities import AppAgentBinding
 from services.rbac.resource_queries import ResourceQueryService
 from services.webapp_access_query_service import WebAppAccessAppNotFoundError, WebAppAccessQueryService
 
@@ -126,6 +128,19 @@ def test_descendant_end_user_is_revalidated_in_root_app_without_console_grants(
     assert not harness.access.can_use(descendant_scope, Target(TargetKind.DIFY, "another-agent"))
     harness.rbac.assert_not_called()
     harness.workspaces.get_active_account_role.assert_not_called()
+
+
+def test_direct_agent_app_actor_cannot_use_another_agents_configuration(
+    harness: _AccessHarness, descendant_scope: ParentScope
+) -> None:
+    scope = replace(descendant_scope, parent_call_id=None)
+    harness.resources.get_app_agent_binding.return_value = AppAgentBinding("different-agent", False)
+    assert not harness.access.can_run_parent(scope)
+    harness.parents.get_root_principal_entry.assert_not_called()
+
+    harness.resources.get_app_agent_binding.return_value = AppAgentBinding(scope.parent_agent_id, False)
+    harness.parents.get_root_principal_entry.return_value = (scope.app_id, ParentEntryPoint.SERVICE_API)
+    assert harness.access.can_run_parent(scope)
 
 
 def test_private_browser_runtime_rechecks_live_account_grant(

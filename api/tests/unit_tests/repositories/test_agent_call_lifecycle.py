@@ -8,6 +8,7 @@ multi-connection concurrency evidence.
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from typing import override
 from uuid import uuid4
 
 import pytest
@@ -332,6 +333,7 @@ def test_external_dispatch_pins_the_first_live_connection_without_replacing_a_le
     lifecycle: _Lifecycle, admission_pin: str | None
 ) -> None:
     class ExternalPolicy(_Policy):
+        @override
         def check_admission(
             self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
         ) -> PolicyDecision:
@@ -340,6 +342,7 @@ def test_external_dispatch_pins_the_first_live_connection_without_replacing_a_le
             assert pinned_snapshot_id is None
             return PolicyDecision(True, admission_pin)
 
+        @override
         def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
             assert scope == lifecycle.scope
             assert queued.pinned_snapshot_id == admission_pin
