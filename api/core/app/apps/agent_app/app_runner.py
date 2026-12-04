@@ -344,7 +344,10 @@ class _AgentProcessRecorder:
         status: AgentToolActivityStatus,
         part: Mapping[str, JsonValue] | None = None,
     ) -> AgentToolActivity | None:
-        """Build allowlisted metadata from a native call, never from model claims."""
+        """Build allowlisted metadata from a native call, never from model claims.
+
+        A tool retry records the failed attempt against the original call identity.
+        """
         if self._run_id is None or tool_call_id is None:
             return None
         thought_id = self._tool_by_call_id.get(self._call_key(tool_call_id))
@@ -365,7 +368,7 @@ class _AgentProcessRecorder:
                 )
             elif (
                 part.get("part_kind") == "retry-prompt"
-                or part.get("outcome") == "failure"
+                or part.get("outcome") in ("failure", "retried")
                 or runtime_tool_failed(metadata, has_quota=limit is not None)
             ):
                 status = "failed"
