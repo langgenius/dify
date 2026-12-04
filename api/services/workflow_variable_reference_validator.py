@@ -5,11 +5,13 @@ import logging
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, Final
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.nodes.human_input.constants import TIMEOUT_HANDLE
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
+from graphon.nodes.variable_assigner.v2.enums import InputType, Operation
 from graphon.variables.template_resolution import VARIABLE_PATTERN
 
 _RESERVED_SELECTOR_HEADS: frozenset[str] = frozenset({"sys", "env", "conversation", "start"})
@@ -154,7 +156,8 @@ def validate_variable_references(graph: Mapping[str, Any]) -> list[VariableRefer
             continue
         if node_type[node_id] in _REFERENCE_EXEMPT_NODE_TYPES:
             continue
-        for referenced_id in _referenced_node_ids(node_data[node_id]):
+        data = node_data[node_id]
+        for referenced_id in chain(_referenced_node_ids(data), _assigner_v2_source_node_ids(data)):
             if referenced_id == node_id or referenced_id not in node_ids:
                 continue
             if node_parent[referenced_id] is not None:
@@ -276,6 +279,30 @@ def _nodes_runnable_without(
             if nxt not in forbidden and nxt not in runnable:
                 work.append(nxt)
     return runnable
+
+
+def _assigner_v2_source_node_ids(data: Mapping[str, Any]) -> Iterator[str]:
+    """Yield source node IDs from stored Assigner v2 operations that read a variable.
+
+    Other node versions, operations without a variable source, and malformed
+    selectors yield nothing. The input is unchanged.
+    """
+    if data.get("type") != BuiltinNodeTypes.VARIABLE_ASSIGNER or data.get("version") not in ("2", "latest"):
+        return
+    items = data.get("items")
+    if not isinstance(items, list):
+        return
+    for item in items:
+        if isinstance(item, Mapping):
+            selector = item.get("value")
+            if (
+                item.get("input_type") == InputType.VARIABLE
+                and item.get("operation") in (Operation.OVER_WRITE, Operation.APPEND, Operation.EXTEND)
+                and isinstance(selector, list)
+                and len(selector) >= 2
+                and all(isinstance(part, str) and part for part in selector)
+            ):
+                yield from _reference_head(selector[0])
 
 
 def _referenced_node_ids(value: Any) -> Iterator[str]:
