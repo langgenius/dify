@@ -326,7 +326,7 @@ it('disables export when preview has zero matches and submits the selected filte
   await expect
     .poll(() => vi.mocked(downloadUrl).mock.lastCall?.[0])
     .toEqual({
-      url: `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
+      url: `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}?auto_download=1`,
     })
 })
 

@@ -343,7 +343,7 @@ it('previews the message count and submits a Completion export with the list ide
   await expect
     .poll(() => vi.mocked(downloadUrl).mock.lastCall?.[0])
     .toEqual({
-      url: `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`,
+      url: `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}?auto_download=1`,
     })
   expect(conversationLogExports.post.mock.calls.map(([{ body }]) => body)).toEqual([
     expect.objectContaining({

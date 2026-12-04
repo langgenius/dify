@@ -28,6 +28,7 @@ import {
   useLogExportProgressDisplay,
   useLogExportProgressRefetchInterval,
 } from './use-log-export'
+import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from './utils'
 
 export function LogExportProgress<TParams extends { task_id: string }, TError>({
   byTaskId,
@@ -69,7 +70,7 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   useEffect(() => {
     if (!shouldDownload || !fileUrl || downloadedTaskIdRef.current === taskId) return
     downloadedTaskIdRef.current = taskId
-    downloadUrl({ url: fileUrl })
+    downloadUrl({ url: `${fileUrl}?${LOG_EXPORT_AUTO_DOWNLOAD_PARAM}=1` })
   }, [shouldDownload, taskId, fileUrl])
 
   const emailMutation = useMutation(byTaskId.put.mutationOptions({ meta: { errorToast: false } }))

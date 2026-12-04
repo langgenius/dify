@@ -27,6 +27,7 @@ const ids = {
 const params = { ...ids, kind: 'workflow' }
 const origin = 'https://dify.example'
 const downloadPath = `/dify/log-exports/${ids.workspaceId}/${params.kind}/${ids.appId}/${ids.taskId}`
+const automaticDownloadPath = `${downloadPath}?auto_download=1`
 const cookie = 'access_token=access; refresh_token=refresh'
 
 const createRequest = (path = downloadPath, session = cookie) =>
@@ -63,7 +64,7 @@ describe('log export download route', () => {
     expect(response.body).toBeNull()
   })
 
-  it('streams a CSV attachment through the download response', async () => {
+  it('streams a CSV attachment through the automatic download response', async () => {
     const csv = 'query,answer\nhello,world\n'
     const upstream = new Response(csv, {
       headers: {
@@ -73,7 +74,9 @@ describe('log export download route', () => {
     })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream))
 
-    const response = await GET(createRequest(), { params: Promise.resolve(params) })
+    const response = await GET(createRequest(automaticDownloadPath), {
+      params: Promise.resolve(params),
+    })
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8')
@@ -174,16 +177,38 @@ describe('log export download route', () => {
     },
   )
 
-  it('returns 502 when upstream fetch throws', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network down')))
+  it.each([401, 404, 500])(
+    'leaves the progress dialog open when an automatic download receives %i',
+    async (status) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status })))
 
-    const response = await GET(createRequest(), { params: Promise.resolve(params) })
+      const response = await GET(createRequest(automaticDownloadPath), {
+        params: Promise.resolve(params),
+      })
 
-    expect(response.status).toBe(502)
-    expect(response.headers.get('cache-control')).toBe('no-store')
-  })
+      expect(response.status).toBe(204)
+      expect(response.headers.get('location')).toBeNull()
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.body).toBeNull()
+    },
+  )
 
-  it('passes through a temporary storage redirect', async () => {
+  it.each([
+    { mode: 'manual', path: downloadPath, status: 502 },
+    { mode: 'automatic', path: automaticDownloadPath, status: 204 },
+  ])(
+    'returns $status when the $mode download request to the API fails',
+    async ({ path, status }) => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network down')))
+
+      const response = await GET(createRequest(path), { params: Promise.resolve(params) })
+
+      expect(response.status).toBe(status)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+    },
+  )
+
+  it('passes through a temporary storage redirect for an automatic download', async () => {
     const location = 'https://storage.example/logs.csv?signature=signed'
     vi.stubGlobal(
       'fetch',
@@ -192,7 +217,9 @@ describe('log export download route', () => {
         .mockResolvedValue(new Response(null, { status: 307, headers: { Location: location } })),
     )
 
-    const response = await GET(createRequest(), { params: Promise.resolve(params) })
+    const response = await GET(createRequest(automaticDownloadPath), {
+      params: Promise.resolve(params),
+    })
 
     expect(response.status).toBe(307)
     expect(response.headers.get('location')).toBe(location)

@@ -469,8 +469,8 @@ it('keeps the download link available when a follow-up email status poll fails a
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   const progressDownload = dialog.getByRole('link', { name: 'try downloading it again' })
   await expect.element(progressDownload).toBeVisible()
-  const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
-  await expect.poll(() => downloadRequests).toEqual([href])
+  const autoDownloadHref = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}?auto_download=1`
+  await expect.poll(() => downloadRequests).toEqual([autoDownloadHref])
   await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
   await expect.element(progressDownload).toBeVisible()
 
@@ -483,5 +483,5 @@ it('keeps the download link available when a follow-up email status poll fails a
   await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
   await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
   await expect.element(progressDownload).toBeVisible()
-  expect(downloadRequests).toEqual([href])
+  expect(downloadRequests).toEqual([autoDownloadHref])
 })

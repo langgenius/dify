@@ -367,14 +367,15 @@ it('downloads once while email status is still polling and lets the user downloa
   status = 'ready'
   await expect.element(progressDownload).toBeVisible()
   const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
-  await expect.poll(() => downloadRequests).toEqual([href])
+  const autoDownloadHref = `${href}?auto_download=1`
+  await expect.poll(() => downloadRequests).toEqual([autoDownloadHref])
   await expect.element(progressDownload).toHaveAttribute('href', href)
   await expect.element(emailWhenFinishedCheckbox).not.toBeInTheDocument()
   notification = 'queued'
   await expect.element(progressDialog.getByText('appLog.export.emailQueued')).toBeVisible()
-  expect(downloadRequests).toEqual([href])
+  expect(downloadRequests).toEqual([autoDownloadHref])
   await progressDownload.click()
-  expect(downloadRequests).toEqual([href, href])
+  expect(downloadRequests).toEqual([autoDownloadHref, href])
   expect(
     byTaskId.put.mock.calls.map(([{ params, body }]) => ({ taskId: params.task_id, ...body })),
   ).toEqual([
