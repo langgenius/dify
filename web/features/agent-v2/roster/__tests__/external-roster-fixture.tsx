@@ -41,7 +41,7 @@ export async function createRosterFixture({
   pageOwner = false,
   workspacePermissionKeys = [],
 }: {
-  role?: 'owner' | 'editor' | 'normal'
+  role?: 'owner' | 'editor' | 'normal' | 'dataset_operator'
   searchParams?: string
   pageOwner?: boolean
   workspacePermissionKeys?: string[]
