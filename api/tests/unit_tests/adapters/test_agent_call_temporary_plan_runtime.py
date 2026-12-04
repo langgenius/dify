@@ -173,7 +173,7 @@ def planned(request: pytest.FixtureRequest) -> _Case:
             },
             "prompt": {"system_prompt": "private-parent-prompt"},
             "config_note": "private-parent-note",
-                "config_files": [{"name": "private-parent-file", "file_id": _id(), "file_kind": "upload_file"}],
+            "config_files": [{"name": "private-parent-file", "file_id": _id(), "file_kind": "upload_file"}],
             "config_skills": [{"name": "approved", "file_id": "config-archive"}],
             "memory": {"artifacts": [{"name": "private-parent-memory", "url": "https://private.invalid/memory"}]},
             "app_variables": [
