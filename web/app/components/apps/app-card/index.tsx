@@ -131,7 +131,7 @@ export const AppCard = memo(
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
     const appCardClassName = cn(
       'inline-flex h-full w-full touch-manipulation flex-col rounded-xl outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed opacity-60',
+      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))

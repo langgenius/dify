@@ -265,6 +265,30 @@ it('queries collaborators only for workflow apps when collaboration is enabled',
   await waitFor(() => expect(api.online).toHaveBeenCalledWith({ body: { app_ids: ['app-2'] } }))
 })
 
+it('removes a newly published workflow from both unpublished lists on the next collaboration poll', async () => {
+  const draft = app({
+    name: 'Starred workflow',
+    mode: 'workflow',
+    workflow: null,
+    is_starred: true,
+  })
+  api.apps.mockResolvedValue(page([draft]))
+  api.starred.mockResolvedValue(page([draft]))
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    await setup('?published=unpublished', { features: { workflow_collaboration_enabled: true } })
+    expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(2)
+
+    api.apps.mockResolvedValue(page([]))
+    api.starred.mockResolvedValue(page([]))
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    await waitFor(() => expect(screen.queryAllByRole('link', { name: draft.name })).toHaveLength(0))
+    expect(emptyStatus()).toHaveTextContent('app.filterEmpty.noApps')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('combines real creator and tag selections with URL filters for both catalogs', async () => {
   const { user } = await setup('?keywords=sales&category=workflow')
   const scrollTo = vi.fn()
