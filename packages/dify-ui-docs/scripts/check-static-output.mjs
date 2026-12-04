@@ -54,5 +54,11 @@ for (const section of ['', ...sections]) {
   assert.ok(target && pages.includes(target), `/${section}: invalid redirect target ${target}`)
 }
 
-assert.ok(read('404.html').trim(), 'Missing 404 document')
+const notFound = read('404.html')
+assert.match(notFound, /<title>Page not found · Dify UI<\/title>/)
+assert.match(notFound, /<meta name="robots" content="noindex"/)
+assert.doesNotMatch(notFound, /<link[^>]*rel="canonical"/)
+assert.doesNotMatch(notFound, /<meta[^>]*property="og:url"/)
+assert.doesNotMatch(read('sitemap.xml'), /<loc>[^<]*\/404\/?<\/loc>/)
+assert.ok(!searchIds.has('/404'), '404 page must not be indexed')
 console.log(`Verified static output for ${pages.length} documentation pages`)

@@ -9,15 +9,40 @@ import { playwright } from 'vite-plus/test/browser-playwright'
 import { docsHighlighter } from './src/pipeline/highlighter'
 import { remarkDocs } from './src/pipeline/remark-docs'
 import { docsChecks } from './src/pipeline/vite-plugin'
-import { prerenderPaths } from './src/site/paths'
+import { navigationEntries } from './src/site/navigation'
+import { pagePath, prerenderPaths } from './src/site/paths'
+import { siteUrl } from './src/site/seo'
 
 const contentDir = path.resolve(import.meta.dirname, 'content')
 
 const spaShellPath = '/spa-shell'
 
-const prerendered = new Set([...prerenderPaths(), spaShellPath])
+const indexablePaths = new Set(navigationEntries.map((entry) => pagePath(entry)))
+
+const pages = [
+  ...prerenderPaths().map((page) => ({
+    path: page,
+    prerender: { crawlLinks: false },
+    ...(indexablePaths.has(page) ? {} : { sitemap: { exclude: true } }),
+  })),
+  {
+    path: '/404',
+    prerender: { crawlLinks: false, outputPath: '/404.html' },
+    sitemap: { exclude: true },
+  },
+  {
+    path: '/robots.txt',
+    prerender: { crawlLinks: false },
+    sitemap: { exclude: true },
+  },
+]
+
+const prerendered = new Set([...pages.map((page) => page.path), spaShellPath])
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_SITE_URL': JSON.stringify(siteUrl),
+  },
   resolve: {
     tsconfigPaths: true,
   },
@@ -41,10 +66,7 @@ export default defineConfig({
     }),
     tailwindcss(),
     tanstackStart({
-      pages: prerenderPaths().map((path) => ({
-        path,
-        prerender: { crawlLinks: !/\.(?:md|txt|json)$/.test(path) },
-      })),
+      pages,
       prerender: {
         enabled: true,
         autoStaticPathsDiscovery: false,
@@ -56,7 +78,8 @@ export default defineConfig({
         maskPath: spaShellPath,
       },
       sitemap: {
-        enabled: false,
+        enabled: true,
+        host: siteUrl,
       },
     }),
     react(),

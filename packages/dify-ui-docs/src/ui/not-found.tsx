@@ -1,7 +1,8 @@
 import type { NavigationEntry } from '../site/navigation'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
+import * as React from 'react'
 import { entryLocation } from '../site/links'
 import { defaultEntry, navigationEntries } from '../site/navigation'
 import { pagePath } from '../site/paths'
@@ -9,6 +10,22 @@ import { InlineCode } from './inline-code'
 import { DocsMain } from './layout'
 import { TextLink } from './link'
 import { searchHandle } from './search'
+
+function subscribeNoop() {
+  return () => {}
+}
+
+function getClientHydrated() {
+  return true
+}
+
+function getServerHydrated() {
+  return false
+}
+
+function useHydrated() {
+  return React.useSyncExternalStore(subscribeNoop, getClientHydrated, getServerHydrated)
+}
 
 function editDistance(a: string, b: string) {
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
@@ -37,8 +54,9 @@ function suggestPages(pathname: string): NavigationEntry[] {
 }
 
 function NotFoundPage() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const suggestions = suggestPages(pathname)
+  const hydrated = useHydrated()
+  const pathname = useLocation({ select: (location) => location.pathname })
+  const suggestions = hydrated ? suggestPages(pathname) : []
   return (
     <DocsMain>
       <article className="docs-prose pt-8 pb-24 lg:pt-12">
@@ -48,8 +66,14 @@ function NotFoundPage() {
           </h1>
         </header>
         <p>
-          The page <InlineCode>{pathname}</InlineCode> doesn&apos;t exist. It may have moved or been
-          renamed.
+          {hydrated ? (
+            <React.Fragment>
+              The page <InlineCode>{pathname}</InlineCode> doesn&apos;t exist.
+            </React.Fragment>
+          ) : (
+            "This page doesn't exist."
+          )}{' '}
+          It may have moved or been renamed.
         </p>
         {suggestions.length > 0 && (
           <p>
@@ -76,4 +100,4 @@ function NotFoundPage() {
   )
 }
 
-export { editDistance, NotFoundPage, suggestPages }
+export { NotFoundPage }

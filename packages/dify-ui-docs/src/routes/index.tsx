@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { entryLocation } from '../site/links'
 import { defaultEntry } from '../site/navigation'
+import { siteName } from '../site/seo'
 import { redirectHead, RedirectPage } from '../ui/redirect-page'
 
 export const Route = createFileRoute('/')({
@@ -9,7 +10,7 @@ export const Route = createFileRoute('/')({
       redirect({ ...entryLocation(defaultEntry), replace: true, throw: true })
     }
   },
-  head: () => redirectHead(defaultEntry, 'Dify UI'),
+  head: () => redirectHead(defaultEntry, siteName),
   component: IndexRedirect,
 })
 

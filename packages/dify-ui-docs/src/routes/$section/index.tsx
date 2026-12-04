@@ -1,6 +1,7 @@
 import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import { entryLocation } from '../../site/links'
 import { findSectionFirstEntry, isSectionId } from '../../site/navigation'
+import { formatPageTitle } from '../../site/seo'
 import { redirectHead, RedirectPage } from '../../ui/redirect-page'
 
 export const Route = createFileRoute('/$section/')({
@@ -18,7 +19,7 @@ export const Route = createFileRoute('/$section/')({
   },
   head: ({ params }) => {
     const entry = findSectionFirstEntry(params.section)
-    return entry ? redirectHead(entry, `${entry.sectionTitle} · Dify UI`) : {}
+    return entry ? redirectHead(entry, formatPageTitle(entry.sectionTitle)) : {}
   },
   component: SectionRedirect,
 })

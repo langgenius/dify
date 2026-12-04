@@ -3,7 +3,8 @@ import * as React from 'react'
 import { docs } from '../../collections/source'
 import { docsComponents } from '../../mdx/components'
 import { findNavigationEntry, isSectionId } from '../../site/navigation'
-import { contentPath, markdownPath } from '../../site/paths'
+import { contentPath, markdownPath, pagePath } from '../../site/paths'
+import { docPageHead } from '../../site/seo'
 import { DocsArticle } from '../../ui/layout'
 
 export const Route = createFileRoute('/$section/$slug')({
@@ -21,22 +22,13 @@ export const Route = createFileRoute('/$section/$slug')({
     await page.preload()
     return {
       path,
+      pathname: pagePath(entry),
       markdownHref: markdownPath(entry),
       title: page.title,
       description: page.description,
     }
   },
-  head: ({ loaderData }) => ({
-    meta: loaderData
-      ? [
-          { title: `${loaderData.title} · Dify UI` },
-          { name: 'description', content: loaderData.description },
-        ]
-      : [],
-    links: loaderData
-      ? [{ rel: 'alternate', type: 'text/markdown', href: loaderData.markdownHref }]
-      : [],
-  }),
+  head: ({ loaderData }) => (loaderData ? docPageHead(loaderData) : {}),
   component: DocPage,
 })
 

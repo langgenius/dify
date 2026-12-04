@@ -3,18 +3,23 @@ import { useNavigate } from '@tanstack/react-router'
 import * as React from 'react'
 import { entryLocation } from '../site/links'
 import { pagePath } from '../site/paths'
+import { absoluteUrl, formatPageTitle } from '../site/seo'
 import { DocsMain } from './layout'
 import { TextLink } from './link'
 
-function redirectHead(entry: NavigationEntry, title = `${entry.title} · Dify UI`) {
+function redirectHead(entry: NavigationEntry, title = formatPageTitle(entry.title)) {
   const target = pagePath(entry)
+  const canonicalUrl = absoluteUrl(target)
   return {
     meta: [
       { title },
       { name: 'robots', content: 'noindex' },
       { httpEquiv: 'refresh', content: `0; url=${target}` },
+      { property: 'og:title', content: title },
+      { property: 'og:url', content: canonicalUrl },
+      { name: 'twitter:title', content: title },
     ],
-    links: [{ rel: 'canonical', href: target }],
+    links: [{ rel: 'canonical', href: canonicalUrl }],
   }
 }
 
