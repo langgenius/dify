@@ -139,14 +139,13 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
           />
         </DialogContent>
       </Dialog>
-      {showConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onConfirm={() => void onDSLConfirm()}
-          onCancel={handleCancelConfirm}
-          confirmLoading={isConfirming}
-        />
-      )}
+      <DSLConfirmModal
+        open={showConfirmModal}
+        versions={versions}
+        onConfirm={() => void onDSLConfirm()}
+        onCancel={handleCancelConfirm}
+        confirmLoading={isConfirming}
+      />
       {showEditModal && (
         <Dialog
           open={showEditModal}

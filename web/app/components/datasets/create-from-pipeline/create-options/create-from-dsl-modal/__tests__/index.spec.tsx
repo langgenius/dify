@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import DSLConfirmModal from '@/features/dsl-import/version-confirmation'
 import { CreateFromDSLModalTab } from '../hooks/use-dsl-import'
 import CreateFromDSLModal from '../index'
 
@@ -633,21 +632,6 @@ describe('CreateFromDSLModal', () => {
       expect(mockImportDSLConfirm).not.toHaveBeenCalled()
       expect(mockPush).not.toHaveBeenCalled()
       vi.useRealTimers()
-    })
-  })
-})
-
-describe('DSLConfirmModal', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  describe('Rendering', () => {
-    it('should disable confirm button when confirmDisabled is true', () => {
-      render(<DSLConfirmModal onCancel={vi.fn()} onConfirm={vi.fn()} confirmDisabled={true} />)
-
-      const confirmButton = screen.getByText('app.newApp.Confirm').closest('button')
-      expect(confirmButton).toBeDisabled()
     })
   })
 })

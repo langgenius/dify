@@ -90,14 +90,13 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {showErrorModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={onCancel}
-          onConfirm={() => void onUpdateDSLConfirm()}
-          confirmLoading={loading}
-        />
-      )}
+      <DSLConfirmModal
+        open={showErrorModal}
+        versions={versions}
+        onCancel={onCancel}
+        onConfirm={() => void onUpdateDSLConfirm()}
+        confirmLoading={loading}
+      />
     </>
   )
 }
