@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vite-plus/test'
 const docsDir = path.resolve(import.meta.dirname, '../../..')
 
 function coverageProblems(exports: string[], modules: string[]) {
-  // The CSS entry is a stylesheet, not a component or utility API.
+  // The stylesheet and the manifest are not component or utility APIs.
   const publicModules = new Set(
-    exports.filter((entry) => entry !== './styles.css').map((entry) => entry.slice(2)),
+    exports
+      .filter((entry) => entry !== './styles.css' && entry !== './package.json')
+      .map((entry) => entry.slice(2)),
   )
   const documented = new Set(modules)
   return [

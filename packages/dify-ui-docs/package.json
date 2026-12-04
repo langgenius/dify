@@ -17,7 +17,6 @@
     "@langgenius/dify-ui": "workspace:*",
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-start": "catalog:",
-    "class-variance-authority": "catalog:",
     "fumadocs-core": "catalog:",
     "fumadocs-mdx": "catalog:",
     "react": "catalog:",

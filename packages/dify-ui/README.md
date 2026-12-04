@@ -4,12 +4,12 @@ Independent UI primitives, design tokens, CSS-first Tailwind styles, and the `cn
 Dify products.
 
 Most interactive primitives are thin, opinionated wrappers around [Base UI] headless components.
-Dify-authored primitives use semantic HTML, `cva`, `cn`, and Dify design tokens. The package is
-private to the workspace, but its public subpaths are treated as stable package boundaries.
+Dify-authored primitives use semantic HTML, `cva`, `cn`, and Dify design tokens. Documentation lives
+at [ui.langgenius.app].
 
 ## Usage
 
-Add the workspace dependency:
+Inside the Dify monorepo, packages consume the source through the workspace protocol:
 
 ```jsonc
 {
@@ -17,6 +17,12 @@ Add the workspace dependency:
     "@langgenius/dify-ui": "workspace:*",
   },
 }
+```
+
+Other projects install the published package together with its peer dependencies:
+
+```sh
+pnpm add @langgenius/dify-ui @base-ui/react react react-dom tailwindcss
 ```
 
 Import from a public subpath. The package intentionally has no root barrel:
@@ -80,3 +86,4 @@ For a known contract, go directly to its page in [Guides] or [Components].
 [Utilities]: ../dify-ui-docs/content/utilities
 [component authoring rules]: ./AGENTS.md
 [docs site]: ../dify-ui-docs
+[ui.langgenius.app]: https://ui.langgenius.app
