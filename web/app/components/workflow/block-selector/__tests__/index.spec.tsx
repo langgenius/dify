@@ -161,9 +161,9 @@ describe('BlockSelector', () => {
 
     await user.click(screen.getByRole('button', { name: 'selector-closed' }))
 
-    const reopenedInput = screen.getByRole('searchbox', {
+    const reopenedInput = screen.getByRole<HTMLInputElement>('searchbox', {
       name: 'workflow.tabs.searchBlock',
-    }) as HTMLInputElement
+    })
     expect(reopenedInput.value).toBe('')
     expect(screen.getByText('End')).toBeInTheDocument()
   })
@@ -417,9 +417,9 @@ describe('BlockSelector', () => {
       />,
     )
 
-    const searchInput = screen.getByRole('searchbox', {
+    const searchInput = screen.getByRole<HTMLInputElement>('searchbox', {
       name: 'workflow.tabs.searchBlock',
-    }) as HTMLInputElement
+    })
     document.body.addEventListener('keydown', handleParentKeyDown)
 
     try {

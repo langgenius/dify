@@ -1,9 +1,9 @@
 import type { FC } from 'react'
-import type { SegmentListContextValue } from '..'
+import type { SegmentListContextValue } from '../segment-list-context'
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
 import { Markdown } from '@/app/components/base/markdown'
-import { useSegmentListContext } from '..'
+import { useSegmentListContext } from '../segment-list-context'
 
 type ChunkContentProps = {
   detail: {

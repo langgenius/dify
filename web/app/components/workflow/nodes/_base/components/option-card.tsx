@@ -68,7 +68,7 @@ const OptionCard: FC<Props> = ({
         aria-pressed={selected}
         onClick={handleSelect}
         className={cn(
-          'flex min-w-0 flex-1 items-center self-stretch rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          'flex min-w-0 flex-1 items-center self-stretch rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           variants({ align }),
         )}
       >

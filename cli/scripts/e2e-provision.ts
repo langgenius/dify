@@ -29,6 +29,7 @@ import { Buffer } from 'node:buffer'
 import { appendFile, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { errorMessage } from '../src/errors/message.js'
 
 // ── Env ──────────────────────────────────────────────────────────────────────
 
@@ -276,7 +277,7 @@ async function provisionApps(
 
       results[envVar] = appId
     } catch (err) {
-      console.warn(`[provision] ${dslFile} skipped: ${err}`)
+      console.warn(`[provision] ${dslFile} skipped: ${errorMessage(err)}`)
     }
   }
 
@@ -348,7 +349,7 @@ async function main() {
     body: JSON.stringify({ tenant_id: primaryWsId }),
     signal: AbortSignal.timeout(10_000),
   }).catch((err: unknown) =>
-    console.warn(`[provision] switch-back to primary failed (non-fatal): ${err}`),
+    console.warn(`[provision] switch-back to primary failed (non-fatal): ${errorMessage(err)}`),
   )
   console.warn(`[provision] Session workspace reset to primary: ${primaryWsId}`)
 

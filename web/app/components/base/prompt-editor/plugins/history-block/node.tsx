@@ -1,5 +1,5 @@
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
-import type { RoleName } from './index'
+import type { NodeKey, SerializedLexicalNode } from 'lexical'
+import type { RoleName } from '../../types'
 import { noop } from 'es-toolkit/function'
 import { DecoratorNode } from 'lexical'
 import HistoryBlockComponent from './component'
@@ -85,10 +85,4 @@ export function $createHistoryBlockNode(
   onEditRole: () => void,
 ): HistoryBlockNode {
   return new HistoryBlockNode(roleName, onEditRole)
-}
-
-export function $isHistoryBlockNode(
-  node: HistoryBlockNode | LexicalNode | null | undefined,
-): node is HistoryBlockNode {
-  return node instanceof HistoryBlockNode
 }

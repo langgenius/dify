@@ -4,7 +4,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { FileResponse } from '@/types/workflow'
 import { memo } from 'react'
 import Thought from '@/app/components/base/chat/chat/thought'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { Markdown } from '@/app/components/base/markdown'
 

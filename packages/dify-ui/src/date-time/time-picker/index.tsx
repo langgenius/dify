@@ -43,15 +43,37 @@ type TimePickerChangeEventDetails = PickerChangeEventDetails
 
 type TimePickerProps = PickerFieldProps &
   Pick<TimePanelProps, 'hourCycle' | 'minuteStep'> & {
-    /** A 24-hour HH:mm wall time, independent of a date or time zone. */
+    /**
+     * The controlled value, a 24-hour `HH:mm` wall time independent of a date or time zone;
+     * `null` represents an empty field.
+     *
+     * To render an uncontrolled time picker, use the `defaultValue` prop instead.
+     */
     value?: string | null
+    /**
+     * The uncontrolled value when the picker is initially rendered.
+     *
+     * To render a controlled time picker, use the `value` prop instead.
+     * @default null
+     */
     defaultValue?: string | null
     /** Called on OK, clearing or form reset; popup draft edits do not emit changes. */
     onValueChange?: (value: string | null, details: TimePickerChangeEventDetails) => void
+    /**
+     * Returns `true` for an `HH:mm` time that cannot be selected.
+     */
     isTimeUnavailable?: (value: string) => boolean
+    /**
+     * The locale used to format the displayed time.
+     * @default 'en-US'
+     */
     locale?: Intl.LocalesArgument
     /** IANA zone used for Now and the initial empty draft; it does not convert value. */
     timeZone?: string
+    /**
+     * Text for the built-in controls and messages, usually translated strings.
+     * Missing entries fall back to English.
+     */
     labels?: Partial<TimePickerLabels>
   }
 type ContextValue = Omit<
@@ -81,6 +103,13 @@ const defaultLabels: TimePickerLabels = {
   apply: 'OK',
 }
 
+/**
+ * Groups all parts of a wall-clock time picker storing a 24-hour `HH:mm` value.
+ * Doesn't render its own HTML element.
+ *
+ * Popup edits stay in a draft until confirmed with the apply button; `timeZone` affects only the
+ * "Now" shortcut and initial empty draft.
+ */
 function TimePicker({
   value: valueProp,
   defaultValue = null,

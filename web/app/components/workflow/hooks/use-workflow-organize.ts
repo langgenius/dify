@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { useReactFlow } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { getLayoutByELK, getLayoutForChildNodes } from '../utils/elk-layout'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import { useNodesSyncDraft } from './use-nodes-sync-draft'

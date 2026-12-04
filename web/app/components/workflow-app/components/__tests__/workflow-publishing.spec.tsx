@@ -1,12 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Features } from '@/app/components/base/features/types'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { ORPCError } from '@orpc/client'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { FeaturesProvider } from '@/app/components/base/features/context'
+import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import {
   createEdge,
@@ -21,6 +22,7 @@ import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
@@ -28,6 +30,7 @@ import {
   seedAppDetail,
   seedAppDslVersion,
 } from '@/test/console/query-data'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
@@ -68,6 +71,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': async () => createFeaturesFixture({ workflow_max_tree_depth: 30 }),
       'apps.byAppId.workflows.publish.post': api.publish,
       'apps.byAppId.get': api.app,
       'workspaces.current.toolProvider.workflow.get.get': api.toolDetail,
@@ -372,6 +376,57 @@ it('rejects an incomplete code node through the real checklist', async () => {
   renderEditor({ graph })
   await user.click(await openPublisher(user))
   await waitFor(() => expect(error).toHaveBeenCalledWith('workflow.panel.checklistTip'))
+  expect(api.publish).not.toHaveBeenCalled()
+})
+
+it('rejects checklist warnings without changing the current App user authorization errors', async () => {
+  const user = userEvent.setup()
+  const error = vi.spyOn(toast, 'error')
+  const graph = validGraph()
+  graph.nodes.push(
+    createNode({
+      id: 'tool-1',
+      data: {
+        type: BlockEnum.Tool,
+        provider_type: CollectionType.builtIn,
+        provider_id: 'provider-1',
+        provider_name: 'provider-1',
+        tool_name: 'search',
+        tool_parameters: {},
+        tool_configurations: {},
+      },
+    }),
+  )
+  graph.edges.push(createEdge({ source: 'code', target: 'tool-1' }))
+  const { store } = renderEditor({
+    graph,
+    seedQueries(queryClient) {
+      seedToolProviders(queryClient, {
+        builtInTools: [
+          createToolProviderFixture({
+            id: 'provider-1',
+            name: 'provider-1',
+            allow_delete: true,
+            is_team_authorization: false,
+          }),
+        ],
+      })
+    },
+  })
+  act(() => {
+    store.getState().setNodeAppUserAuthDraft('tool-1', 'provider-1', 'provider-1', {
+      oauthEnabled: true,
+      apiKeyEnabled: false,
+      description: '',
+    })
+    store.getState().setNodeAuthorizationTab('tool-1', 'provider-1', 'provider-1', 'app-user-auth')
+  })
+  const errorsBeforePublish = structuredClone(store.getState().nodeAuthDrafts['tool-1']?.errors)
+  expect(errorsBeforePublish).toBeDefined()
+  await user.click(await openPublisher(user))
+  await waitFor(() => expect(error).toHaveBeenCalledWith('workflow.panel.checklistTip'))
+  expect(store.getState().nodeAuthDrafts['tool-1']?.errors).toEqual(errorsBeforePublish)
+  expect(api.save).toHaveBeenCalledOnce()
   expect(api.publish).not.toHaveBeenCalled()
 })
 

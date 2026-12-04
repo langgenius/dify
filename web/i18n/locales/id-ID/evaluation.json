@@ -170,6 +170,6 @@
   "results.title": "Detail Pengujian",
   "title": "Evaluasi",
   "unavailableUntilPublished": "Terbitkan terlebih dahulu untuk menyiapkan evaluasi.",
-  "upgradePreview.description": "Tingkatkan ke paket Professional atau Team untuk mengonfigurasi metrik dan menjalankan pengujian batch pada data Anda sendiri.",
-  "upgradePreview.title": "Anda sedang melihat pratinjau Evaluasi dengan data contoh"
+  "upgradePreview.description": "Jalankan pengujian batch dengan beberapa metrik untuk menilai dan meningkatkan performa.",
+  "upgradePreview.title": "Upgrade untuk mengevaluasi aplikasi, basis pengetahuan, dan agen Anda"
 }

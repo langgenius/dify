@@ -79,22 +79,22 @@ function VersionHistoryItem({
         'group relative flex gap-x-1 rounded-lg p-2',
         isSelected ? 'bg-state-accent-active' : 'hover:bg-state-base-hover',
       )}
-      onContextMenu={(e) => {
-        if (hideActionMenu) return
-
-        e.preventDefault()
-        setOpen(true)
-      }}
     >
       <button
         type="button"
         aria-labelledby={titleId}
         aria-current={isSelected ? 'true' : undefined}
         className={cn(
-          'absolute inset-0 rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
-          isSelected ? 'cursor-default' : 'cursor-pointer',
+          'absolute inset-0 rounded-lg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+          isSelected && 'cursor-default',
         )}
         onClick={handleClickItem}
+        onContextMenu={(e) => {
+          if (hideActionMenu) return
+
+          e.preventDefault()
+          setOpen(true)
+        }}
       />
       {!isLast && (
         <div

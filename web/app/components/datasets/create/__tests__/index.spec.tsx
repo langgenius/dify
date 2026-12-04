@@ -5,6 +5,7 @@ import type {
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -162,10 +163,9 @@ function setup({
   const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const view = renderWithConsoleQuery(
     <UrlProvider>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts require their Provider rather than React 19 context rendering. */}
-      <DatasetDetailContext.Provider value={{ dataset }}>
+      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
         <DatasetUpdateForm datasetId={dataset?.id} />
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </UrlProvider>,
     {
       queryClient,
@@ -179,9 +179,11 @@ function setup({
 
 beforeEach(() => {
   api.replace.mockReset()
-  api.crawl.mockReset().mockResolvedValue({ job_id: 'crawl-job' })
+  api.crawl.mockReset().mockResolvedValue({ job_id: 'crawl-job', status: 'active' })
   api.crawlStatus.mockReset().mockResolvedValue({
+    job_id: 'crawl-job',
     status: 'completed',
+    current: 1,
     total: 1,
     data: [
       {
@@ -219,7 +221,8 @@ beforeEach(() => {
 })
 
 async function uploadFile(user: ReturnType<typeof userEvent.setup>) {
-  const input = await screen.findByLabelText('datasetCreation.stepOne.uploader.browse')
+  await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
   await user.upload(input, new File(['Source content'], 'handbook.txt', { type: 'text/plain' }))
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'datasetCreation.stepOne.button' })).toBeEnabled(),
@@ -343,13 +346,17 @@ it('waits for permissions before redirecting a user who cannot add documents', a
   const dataset = createDatasetFixture({ id: 'restricted-dataset', permission_keys: [] })
   const { queryClient } = setup({ dataset, pendingPermissions: true })
   expect(api.replace).not.toHaveBeenCalled()
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   const { seedWorkspacePermissionsQuery } = await import('@/test/console/workspace-permissions')
   act(() => seedWorkspacePermissionsQuery(queryClient, []))
   await waitFor(() =>
     expect(api.replace).toHaveBeenCalledWith('/datasets/restricted-dataset/documents'),
   )
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
 })
 
 it('opens datasource settings from the real Notion connection action', async () => {
@@ -367,10 +374,12 @@ it('shows the source step after datasource authorization finishes loading', asyn
   const pending = createDeferred<Awaited<ReturnType<typeof api.sources>>>()
   api.sources.mockReturnValue(pending.promise)
   setup()
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   await act(async () => pending.resolve({ result: [] }))
   expect(
-    await screen.findByLabelText('datasetCreation.stepOne.uploader.browse'),
+    await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
   ).toBeInTheDocument()
 })
 
@@ -378,7 +387,9 @@ it('replaces the creation form with the unavailable message when datasource load
   api.sources.mockRejectedValue(new Error('Datasource service unavailable'))
   setup()
   expect(await screen.findByText('datasetCreation.error.unavailable')).toBeInTheDocument()
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
 })
 
 function source(provider: string): Awaited<ReturnType<typeof api.sources>>['result'][number] {

@@ -41,7 +41,7 @@ export function CreateAppDialogShell({
               <button
                 type="button"
                 aria-label="Close"
-                className="absolute inset-e-3 top-3 z-50 flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] bg-components-button-tertiary-bg hover:bg-components-button-tertiary-bg-hover"
+                className="absolute inset-e-3 top-3 z-50 flex h-9 w-9 items-center justify-center rounded-[10px] bg-components-button-tertiary-bg hover:bg-components-button-tertiary-bg-hover"
                 onClick={onClose}
               >
                 <span

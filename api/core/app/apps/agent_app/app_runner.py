@@ -61,6 +61,7 @@ from core.app.entities.queue_entities import (
     QueueRetrieverResourcesEvent,
 )
 from core.tools.entities.common_entities import I18nObjectDict
+from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File
@@ -81,7 +82,6 @@ from graphon.model_runtime.errors.invoke import (
 )
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import CreatorUserRole
 from models.model import Message, MessageAgentThought
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 
@@ -344,7 +344,10 @@ class _AgentProcessRecorder:
         status: AgentToolActivityStatus,
         part: Mapping[str, JsonValue] | None = None,
     ) -> AgentToolActivity | None:
-        """Build allowlisted metadata from a native call, never from model claims."""
+        """Build allowlisted metadata from a native call, never from model claims.
+
+        A tool retry records the failed attempt against the original call identity.
+        """
         if self._run_id is None or tool_call_id is None:
             return None
         thought_id = self._tool_by_call_id.get(self._call_key(tool_call_id))
@@ -365,7 +368,7 @@ class _AgentProcessRecorder:
                 )
             elif (
                 part.get("part_kind") == "retry-prompt"
-                or part.get("outcome") == "failure"
+                or part.get("outcome") in ("failure", "retried")
                 or runtime_tool_failed(metadata, has_quota=limit is not None)
             ):
                 status = "failed"

@@ -1,13 +1,13 @@
 'use client'
 import type { FC } from 'react'
 import type { OutputVar } from '../../../code/types'
-import type { VarType } from '@/app/components/workflow/types'
 import { Input } from '@langgenius/dify-ui/input'
 import { useDebounceFn } from 'ahooks'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 import RemoveButton from '../remove-button'
@@ -27,7 +27,7 @@ const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange
   const list = outputKeyOrders.map((key) => {
     return {
       variable: key,
-      variable_type: outputs[key]?.type!,
+      variable_type: outputs[key]?.type ?? VarType.string,
     }
   })
 

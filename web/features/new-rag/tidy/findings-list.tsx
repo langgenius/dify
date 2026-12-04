@@ -161,7 +161,7 @@ export function FindingsList({
               aria-pressed={queue.tab === tab}
               onClick={() => queue.selectTab(tab)}
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 system-sm-medium outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 system-sm-medium outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 queue.tab === tab
                   ? 'bg-components-panel-bg text-text-primary shadow-xs'
                   : 'text-text-tertiary hover:text-text-secondary',

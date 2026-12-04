@@ -126,3 +126,35 @@ it('omits actions explicitly disabled by the owning selector', () => {
   })
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
+
+it('opens the borrowed-credential explanation by click and keyboard without selecting the row', async () => {
+  const user = userEvent.setup()
+  const onItemClick = vi.fn()
+  renderItem({
+    credential: createCredential({
+      id: 'borrowed-id',
+      name: 'Borrowed Credential',
+      from_other_member: true,
+    }),
+    onItemClick,
+  })
+
+  const infoTrigger = screen.getByRole('button', { name: 'Borrowed Credential' })
+  await user.click(infoTrigger)
+  const dialog = await screen.findByRole('dialog', { name: 'Borrowed Credential' })
+  expect(dialog).toHaveTextContent('plugin.auth.onlyAtCreationHintTooltip')
+  expect(onItemClick).not.toHaveBeenCalled()
+
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog', { name: 'Borrowed Credential' })).not.toBeInTheDocument()
+
+  infoTrigger.focus()
+  await user.keyboard('{Enter}')
+  expect(await screen.findByRole('dialog', { name: 'Borrowed Credential' })).toHaveTextContent(
+    'plugin.auth.onlyAtCreationHintTooltip',
+  )
+  expect(onItemClick).not.toHaveBeenCalled()
+
+  await user.click(screen.getByText('Borrowed Credential'))
+  expect(onItemClick).toHaveBeenCalledExactlyOnceWith('borrowed-id')
+})

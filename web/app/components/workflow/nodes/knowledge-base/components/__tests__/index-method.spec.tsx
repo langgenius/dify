@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { ChunkStructureEnum, IndexMethodEnum } from '../../types'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { ChunkStructureEnum } from '../../types'
 import IndexMethod from '../index-method'
 
 function KeywordSettings({ onChange }: { onChange: (value: number) => void }) {

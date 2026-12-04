@@ -170,6 +170,6 @@
   "results.title": "Test Ayrıntıları",
   "title": "Değerlendirme",
   "unavailableUntilPublished": "Değerlendirmeyi ayarlamak için önce yayınlayın.",
-  "upgradePreview.description": "Metrikleri yapılandırmak ve kendi verilerinizle toplu testler çalıştırmak için Professional veya Team planına yükseltin.",
-  "upgradePreview.title": "Değerlendirmeyi örnek verilerle önizliyorsunuz"
+  "upgradePreview.description": "Performansı değerlendirmek ve iyileştirmek için birden çok metrikle toplu testler çalıştırın.",
+  "upgradePreview.title": "Uygulamalarınızı, bilgi tabanlarınızı ve ajanlarınızı değerlendirmek için yükseltin"
 }

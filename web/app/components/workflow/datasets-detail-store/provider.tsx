@@ -1,17 +1,11 @@
 import type { FC } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/types'
 import type { CommonNodeType, Node } from '../types'
-import { createContext, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { reportRequestError } from '@/app/query-error-toast'
 import { fetchDatasets } from '@/service/datasets'
 import { BlockEnum } from '../types'
-import { createDatasetsDetailStore } from './store'
-
-type DatasetsDetailStoreApi = ReturnType<typeof createDatasetsDetailStore>
-
-type DatasetsDetailContextType = DatasetsDetailStoreApi | undefined
-
-export const DatasetsDetailContext = createContext<DatasetsDetailContextType>(undefined)
+import { createDatasetsDetailStore, DatasetsDetailContext } from './store'
 
 type DatasetsDetailProviderProps = {
   nodes: Node[]
@@ -32,18 +26,23 @@ const DatasetsDetailProvider: FC<DatasetsDetailProviderProps> = ({ nodes, childr
     [store],
   )
 
-  useEffect(() => {
-    const knowledgeRetrievalNodes = nodes.filter(
-      (node) => node.data.type === BlockEnum.KnowledgeRetrieval,
-    )
-    const allDatasetIds = knowledgeRetrievalNodes.reduce<string[]>((acc, node) => {
+  const allDatasetIds = nodes
+    .filter((node) => node.data.type === BlockEnum.KnowledgeRetrieval)
+    .reduce<string[]>((acc, node) => {
       return Array.from(
         new Set([...acc, ...(node.data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids]),
       )
     }, [])
+  const datasetIdsKey = JSON.stringify(allDatasetIds)
+
+  const syncDatasetsDetail = useEffectEvent(() => {
     if (allDatasetIds.length === 0) return
     updateDatasetsDetail(allDatasetIds).catch((error) => reportRequestError(error))
-  }, [])
+  })
+
+  useEffect(() => {
+    syncDatasetsDetail()
+  }, [datasetIdsKey])
 
   return <DatasetsDetailContext.Provider value={store}>{children}</DatasetsDetailContext.Provider>
 }

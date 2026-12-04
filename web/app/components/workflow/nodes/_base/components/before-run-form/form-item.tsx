@@ -20,11 +20,11 @@ import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { Resolution, TransferMethod } from '@/types/app'
 import { BlockEnum, InputVarType, SupportUploadFileTypes } from '../../../../types'
 import { CodeLanguage } from '../../../code/types'
@@ -37,7 +37,7 @@ type Props = Readonly<{
   value: any
   onChange: (value: any) => void
   className?: string
-  autoFocus?: boolean
+  focusOnMount?: boolean
   inStepRun?: boolean
 }>
 
@@ -46,7 +46,7 @@ const FormItem: FC<Props> = ({
   value,
   onChange,
   className,
-  autoFocus,
+  focusOnMount,
   inStepRun = false,
 }) => {
   const collectionInputTypes: readonly InputVarType[] = [
@@ -57,6 +57,10 @@ const FormItem: FC<Props> = ({
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
   const labelId = React.useId()
   const { type } = payload
+  const focusTargetRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  React.useEffect(() => {
+    if (focusOnMount) focusTargetRef.current?.focus()
+  }, [focusOnMount, type])
   const fileSettings = useHooksStore((s) => s.fileSettings)
   const jsonSchemaPlaceholder = React.useMemo(() => {
     const schema = (payload as any)?.json_schema
@@ -177,12 +181,14 @@ const FormItem: FC<Props> = ({
       <div className="grow">
         {type === InputVarType.textInput && (
           <Input
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
             name={payload.variable}
             aria-labelledby={labelId}
             value={value || ''}
             onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
@@ -195,11 +201,13 @@ const FormItem: FC<Props> = ({
           >
             <NumberFieldGroup>
               <NumberFieldInput
+                ref={(el) => {
+                  focusTargetRef.current = el
+                }}
                 aria-labelledby={labelId}
                 placeholder={
                   typeof payload.label === 'object' ? payload.label.variable : payload.label
                 }
-                autoFocus={autoFocus}
               />
             </NumberFieldGroup>
           </NumberField>
@@ -207,11 +215,13 @@ const FormItem: FC<Props> = ({
 
         {type === InputVarType.paragraph && (
           <Textarea
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
             aria-labelledby={labelId}
             value={value || ''}
             onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
@@ -363,11 +373,15 @@ const FormItem: FC<Props> = ({
                 value={item}
                 title={<span>JSON</span>}
                 headerRight={
-                  (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                  value.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
-                      className="me-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                    </button>
                   ) : undefined
                 }
                 language={CodeLanguage.json}
@@ -391,11 +405,15 @@ const FormItem: FC<Props> = ({
                 }
                 onChange={handleArrayItemChange(index)}
                 headerRight={
-                  (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                  value.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
-                      className="me-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                    </button>
                   ) : undefined
                 }
               />

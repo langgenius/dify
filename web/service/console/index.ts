@@ -10,11 +10,19 @@ import { createConsoleQuery } from './query-policies'
 
 export type ConsoleClientContext = TanstackQueryOperationContext & {
   keepalive?: boolean
+  handleUnauthorizedLocally?: boolean
   /** The response is an event stream: no time limit on its first frame. */
   stream?: boolean
   onResponseHeaders?: (headers: Headers) => void
+  /** Captures the unbuffered streaming Response before OpenAPILink reads the body. */
+  onRawResponse?: (response: Response) => void
   /** Reports request-body upload progress; the call is sent over XHR without the default timeout. */
   onUploadProgress?: OnUploadProgress
+  /**
+   * Server rendering only: HTTP statuses the caller handles itself, such as a detail prefetch the
+   * browser repeats and turns into a redirect. They are not reported as server errors.
+   */
+  expectedErrorStatuses?: readonly number[]
 }
 
 export type ConsoleClient = JsonifiedClient<

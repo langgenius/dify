@@ -65,7 +65,7 @@ it('opens masked debug metadata from the keyboard and returns focus after dismis
     .element(popup.getByText('12345678abcdefghijklmnopqrst87654321'))
     .not.toBeInTheDocument()
   await expect
-    .element(popup.getByRole('link', { name: 'plugin.debugInfo.viewDocs' }))
+    .element(popup.getByRole('link', { name: /^plugin\.debugInfo\.viewDocs\b/ }))
     .toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin',

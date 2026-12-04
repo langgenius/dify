@@ -1,6 +1,11 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
-import type { EditableOutputConfig, EditingState, OutputDraft } from './utils'
+import type {
+  AgentOutputVariablesProps,
+  EditableOutputConfig,
+  EditingState,
+  OutputDraft,
+} from './utils'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
@@ -9,7 +14,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OutputTypeSelect } from './type-select'
@@ -23,7 +28,12 @@ import {
 const CANCEL_HOTKEY = 'Escape' satisfies HotkeyChord
 const CONFIRM_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
+function focusNameInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 function ConfirmHotkeyHint() {
+  const formatForDisplay = useFormatForDisplay()
   const displayKeys = formatForDisplay(CONFIRM_HOTKEY, { parts: true })
 
   return (
@@ -41,6 +51,8 @@ export function OutputEditCard({
   existingOutputs,
   editingIndex,
   allowDefaultValue = true,
+  isOutputDefaultValid,
+  parentOutput,
   reservedNames,
   state,
   onCancel,
@@ -49,14 +61,17 @@ export function OutputEditCard({
   existingOutputs: EditableOutputConfig[]
   editingIndex?: number
   allowDefaultValue?: boolean
+  isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid']
+  parentOutput?: { name: string; onEdit: () => void }
   reservedNames?: ReadonlySet<string>
   state: EditingState
   onCancel: () => void
-  onConfirm: (output: DeclaredOutputConfig, state: EditingState) => void
+  onConfirm: (output: DeclaredOutputConfig, state: EditingState) => false | void
 }) {
   const { t } = useTranslation(['common', 'workflowAgent'])
   const editorRef = useRef<HTMLFormElement>(null)
   const [draft, setDraft] = useState(state.draft)
+  const [hasParentDefaultError, setHasParentDefaultError] = useState(false)
   const trimmedName = draft.name.trim()
   const duplicateName = existingOutputs.some(
     (output, index) => output.name === trimmedName && index !== editingIndex,
@@ -64,15 +79,19 @@ export function OutputEditCard({
   const nameInvalid = !!trimmedName && !OUTPUT_NAME_PATTERN.test(trimmedName)
   const reservedName = reservedNames?.has(trimmedName) ?? false
   const hasNameError = duplicateName || nameInvalid || reservedName
-  const defaultValueErrorKey = getDefaultValueErrorKey(draft)
+  const defaultValueErrorKey = allowDefaultValue
+    ? getDefaultValueErrorKey(draft, isOutputDefaultValid)
+    : null
   const confirmDisabled =
     !trimmedName || nameInvalid || duplicateName || reservedName || !!defaultValueErrorKey
   function updateDraft(next: Partial<OutputDraft>) {
     setDraft((prev) => ({ ...prev, ...next }))
+    setHasParentDefaultError(false)
   }
   function handleConfirm() {
     if (confirmDisabled) return
-    onConfirm(createOutputFromDraft(draft, { includeDefaultValue: allowDefaultValue }), state)
+    const output = createOutputFromDraft(draft, { includeDefaultValue: allowDefaultValue })
+    if (onConfirm(output, state) === false) setHasParentDefaultError(true)
   }
   useHotkey(
     CONFIRM_HOTKEY,
@@ -124,8 +143,7 @@ export function OutputEditCard({
               {t(($) => $['nodes.agent.outputVars.nameLabel'], { ns: 'workflowAgent' })}
             </FieldLabel>
             <Input
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- Inline editor opens from an explicit user action and should focus the first editable field.
-              autoFocus
+              ref={focusNameInput}
               required
               pattern={OUTPUT_NAME_PATTERN_SOURCE}
               value={draft.name}
@@ -171,7 +189,7 @@ export function OutputEditCard({
       </div>
       {allowDefaultValue && (
         <Collapsible>
-          <CollapsibleTrigger className="group/collapsible flex h-8 min-h-8 w-full touch-manipulation items-center justify-start gap-2 gap-x-0.5 border-y border-divider-subtle ps-2.5 pe-2 text-start system-xs-regular text-text-tertiary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-inset">
+          <CollapsibleTrigger className="group/collapsible flex h-8 min-h-8 w-full touch-manipulation items-center justify-start gap-2 gap-x-0.5 border-y border-divider-subtle ps-2.5 pe-2 text-start system-xs-regular text-text-tertiary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:-outline-offset-2">
             <span
               aria-hidden="true"
               className="i-ri-arrow-down-double-line size-3 transition-transform duration-100 ease-out group-data-panel-open/collapsible:rotate-180 motion-reduce:transition-none"
@@ -180,7 +198,7 @@ export function OutputEditCard({
           </CollapsibleTrigger>
           <CollapsiblePanel className="border-t border-divider-subtle">
             <div className="px-3 py-2">
-              <Field name="defaultValue">
+              <Field name="defaultValue" invalid={!!defaultValueErrorKey}>
                 <FieldLabel className="system-xs-medium">
                   {t(($) => $['nodes.agent.outputVars.defaultValueLabel'], {
                     ns: 'workflowAgent',
@@ -204,6 +222,23 @@ export function OutputEditCard({
             </div>
           </CollapsiblePanel>
         </Collapsible>
+      )}
+      {hasParentDefaultError && (
+        <div className="flex flex-wrap items-center justify-between gap-1 px-3 pt-2">
+          <p role="alert" className="system-xs-regular text-text-destructive">
+            {t(($) => $['nodes.agent.outputVars.defaultValueTypeMismatch'], {
+              ns: 'workflowAgent',
+            })}
+          </p>
+          {parentOutput && (
+            <Button type="button" size="small" variant="tertiary" onClick={parentOutput.onEdit}>
+              {t(($) => $['nodes.agent.outputVars.edit'], {
+                ns: 'workflowAgent',
+                name: parentOutput.name,
+              })}
+            </Button>
+          )}
+        </div>
       )}
       <div className="flex h-12 items-center justify-end gap-x-2 px-3">
         <Button type="button" size="small" variant="secondary" onClick={onCancel}>
