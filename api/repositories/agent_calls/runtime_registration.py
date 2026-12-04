@@ -61,6 +61,8 @@ class AgentCallRuntimeRegistration:
                     AgentCall.dispatch_token,
                     AgentCall.execution_ref,
                     AgentCall.target_kind,
+                    AgentCall.deadline_at,
+                    AgentCall.stop_requested_at,
                 )
                 .join(AgentCall, AgentCall.parent_run_id == AgentCallParentRun.id)
                 .where(
@@ -72,9 +74,15 @@ class AgentCallRuntimeRegistration:
             ).one_or_none()
             if row is None:
                 return None
-            parent, status, token, execution_ref, target_kind = row
+            parent, status, token, execution_ref, target_kind, deadline_at, stop_requested_at = row
             return NativeCallWork(
-                _scope_from_row(parent), CallStatus(status), token, execution_ref, TargetKind(target_kind)
+                _scope_from_row(parent),
+                CallStatus(status),
+                token,
+                execution_ref,
+                TargetKind(target_kind),
+                min(parent.deadline_at, deadline_at) if deadline_at is not None else parent.deadline_at,
+                stop_requested_at,
             )
 
     def get_child_parent(self, call_id: str, native_run_id: str) -> ParentScope | None:

@@ -219,7 +219,15 @@ class SqlAlchemyNativeCallScheduling:
                             AgentCall.execution_ref.is_(None),
                             AgentCall.status.in_((CallStatus.DISPATCHING.value, *_UNCERTAIN)),
                             self._submission_due(now),
-                            or_(AgentCall.status == CallStatus.DISPATCHING.value, _deadline() >= now - RECOVERY_GRACE),
+                            or_(
+                                AgentCall.status == CallStatus.DISPATCHING.value,
+                                _deadline() >= now - RECOVERY_GRACE,
+                                and_(
+                                    AgentCall.status == CallStatus.OUTCOME_UNKNOWN.value,
+                                    AgentCall.stop_requested_at.is_(None),
+                                    _deadline() <= now,
+                                ),
+                            ),
                         ),
                     ),
                 )
@@ -250,7 +258,12 @@ class SqlAlchemyNativeCallScheduling:
             )
             if call is None:
                 return False
-            if call.status != CallStatus.DISPATCHING and self._recovery_has_ended(session, call, now):
+            needs_deadline_stop = call.status == CallStatus.OUTCOME_UNKNOWN and call.stop_requested_at is None
+            if (
+                call.status != CallStatus.DISPATCHING
+                and not needs_deadline_stop
+                and self._recovery_has_ended(session, call, now)
+            ):
                 return False
             call.next_poll_at = now + self._retry_interval
             return True

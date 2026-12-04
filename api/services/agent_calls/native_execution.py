@@ -67,6 +67,8 @@ class NativeCallWork:
     dispatch_token: str | None
     execution_ref: str | None
     target_kind: TargetKind = TargetKind.DIFY
+    deadline_at: datetime | None = None
+    stop_requested_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,21 +159,27 @@ class NativeAgentCallWorker:
     def _recover_submission(self, call_id: str, work: NativeCallWork) -> NativePoll | None:
         """Resolve a fenced missing receipt by looking up its original key without a second submit."""
         scheduling = self._scheduling
+        now = self._clock()
         if (
             scheduling is None
             or self._find_execution is None
             or work.dispatch_token is None
             or work.status not in (CallStatus.DISPATCHING, *_UNCERTAIN)
-            or not scheduling.reserve_submission_lookup(call_id, self._clock())
+            or not scheduling.reserve_submission_lookup(call_id, now)
         ):
             return None
+        deadline_due = work.deadline_at is not None and work.deadline_at <= now
+        stop_requested = work.stop_requested_at is not None
+        if deadline_due and not stop_requested:
+            self._calls.request_stop(work.scope, call_id, reason="deadline_exceeded")
+            stop_requested = True
         try:
             execution_ref = self._find_execution(native_call_idempotency_key(work.target_kind, call_id))
         except NativeObservationUnavailableError:
             execution_ref = None
         if execution_ref is not None:
             return self.bind_started(call_id, execution_ref)
-        if work.status == CallStatus.DISPATCHING:
+        if work.status == CallStatus.DISPATCHING or (stop_requested and work.status == CallStatus.OUTCOME_UNKNOWN):
             self._calls.record_uncertain(
                 work.scope, call_id, work.dispatch_token, "native_submission_unknown", submission_only=True
             )
