@@ -323,7 +323,3 @@ trustPolicyExclude:
   # reports a downgrade against the historical publisher of this package name.
   - tsrs@7.1.0-beta.tsrs2
 verifyDepsBeforeRun: install
-versioning:
-  changelog:
-    storage: repository
-  includePrivatePackages: false

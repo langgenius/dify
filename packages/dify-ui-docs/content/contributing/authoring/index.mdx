@@ -27,7 +27,7 @@ Component icons use `i-dify-ui-<collection>-<name>` classes, such as `i-dify-ui-
 
 ## Releases
 
-The npm package is built from source with `vp pack`, which generates `publishConfig.exports` from `package.json#exports`; CI fails when the committed `package.json` is out of step, and running `vp pack` updates it. A change that affects the published package records a change intent with `pnpm change`. A release runs `pnpm version -r` in a pull request, which applies the intents to the version and `CHANGELOG.md`, and merging it publishes to npm.
+The npm package is built from source with `vp pack`, which generates `publishConfig.exports` from `package.json#exports`; CI fails when the committed `package.json` is out of step, and running `vp pack` updates it. A release is a pull request that raises `version` in `package.json` and adds the version's section to `CHANGELOG.md` in this package; merging it publishes the version to npm.
 
 ## Subpaths and names
 
