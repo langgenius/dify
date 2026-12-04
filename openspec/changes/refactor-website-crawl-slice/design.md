@@ -112,7 +112,7 @@ The domain returns decisions. The application service performs the reads, writes
 
 Both handlers use `@console_account_admission()` with default arguments. That covers setup, login/CSRF, initialized account, and active workspace in the same order as the old stack, with no `allowed_roles` and no `rbac_checks`. The handler:
 
-1. Maps `WebsiteCrawlPayload` into `StartCrawlCommand`. `provider` is already a `Literal` and becomes `WebsiteCrawlProvider(...)`. `options` is mapped field by field into `CrawlOptions`, with today's defaults: limit 1, sub-pages off, only-main-content off, sitemap on.
+1. Maps `WebsiteCrawlPayload` into `StartCrawlCommand`. `provider` is already a `Literal` and becomes `WebsiteCrawlProvider(...)`. `options` is passed through as sent; the use case parses it into `CrawlOptions` with today's defaults (limit 1, sub-pages off, only-main-content off, sitemap on), so the "Options are required" rule stays in the application layer.
 2. Calls `application_services().data_sources.website_crawl.start_crawl(request_context, command)`.
 3. Serializes the result with the existing response models.
 
@@ -122,7 +122,7 @@ Response serialization is unchanged: `dump_response(..., exclude_unset=True)` fo
 
 ### 6. OpenAPI documentation fix
 
-Runtime check: `model_validate` turns a Pydantic failure into 422 `UnprocessableEntity` (`controllers/console/wraps.py:624-626`), not 400. The 500 `crawl_failed` response is already documented through `@error_responses`, so the generated reference is already right about it. The real mismatch is the two `@console_ns.response(400, …)` entries, "Invalid crawl parameters" and "Invalid provider". This change documents them as 422 and removes the duplicate `provider` parameter doc on the status route. It then regenerates `api/openapi/markdown/console-openapi.md` and `packages/contracts/generated/api/console/website/*`. The runtime is unchanged.
+Runtime check: `model_validate` turns a Pydantic failure into 422 `UnprocessableEntity` (`controllers/console/wraps.py:624-626`), not 400. The 500 `crawl_failed` response is already documented through `@error_responses`, so the generated reference is already right about it. The real mismatch is the two `@console_ns.response(400, …)` entries, "Invalid crawl parameters" and "Invalid provider". This change documents them as 422. The explicit `provider` parameter description on the status route stays, because the generated reference takes its description from it. It then regenerates `api/openapi/markdown/console-openapi.md` and `packages/contracts/generated/api/console/website/*`. The runtime is unchanged.
 
 ### 7. Composition: build once, reuse everywhere
 
@@ -161,7 +161,7 @@ Executable Gherkin is not used, because the end-to-end runner cannot provision p
 Reviewed in `data-structures-review.md` and approved. Wire schemas, stored JSON, and storage keys do not change.
 
 - Deleted: `WebsiteCrawlApiRequest`, `WebsiteCrawlStatusApiRequest`, `ScrapeRequest`, `CrawlStatusDict`, `CrawlStatusPageDict`, `MapResponse`, `SearchResponse`, `WebsiteCrawlDataSourceInfo`, and the duplicate provider enum in the cleanup service.
-- Frozen records in `contracts.py`: `StartCrawlCommand`, `CrawlOptions` (include and exclude paths parsed once into tuples), `ProviderCredential`, `ProviderCrawlStart`, `ProviderCrawlProgress`, `ProviderPage(title, description, source_url, content)`, `CrawledPage`, `CrawlStarted`, `PageCrawled`, `CrawlProgress`, `WebsiteJobSelection`.
+- Frozen records in `contracts.py`: `StartCrawlCommand`, `CrawlOptions` (include and exclude paths parsed once into tuples; the other option values are forwarded to the provider exactly as the caller sent them, so they are typed `object` instead of being cast), `ProviderCredential`, `ProviderCrawlStart`, `ProviderCrawlProgress`, `ProviderPage(title, description, source_url, content)`, `CrawledPage`, `CrawlStarted`, `PageCrawled`, `CrawlProgress`, `WebsiteJobSelection`.
 - `ProviderPage` is normalized by each gateway, so `extraction/processor.py` drops its per-provider key switch. The extracted document text and metadata are unchanged.
 - Domain values: `WebsiteCrawlProvider`, `WebsiteJobRef` (frozen dataclass, same field names), `StoredWebsiteSource(provider, job_id, provider_instance_id | None)`, and `ClaimDecision`. `StoredWebsiteSource` keeps the lenient stored job-ID check (no `/`, `\`, NUL) that cleanup uses today. The strict format applies to claims.
 - `WebsiteCrawlReceipt` keeps its exact JSON shape and becomes the repository's private storage schema.

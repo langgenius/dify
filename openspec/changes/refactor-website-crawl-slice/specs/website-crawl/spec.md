@@ -76,7 +76,7 @@ When a provider returns a job, the system SHALL record durable evidence that the
 
 ### Requirement: Report crawl progress only for jobs the workspace can claim
 
-The system SHALL report crawl progress only for a job the active workspace can claim. A workspace can claim a job when it holds ownership evidence for that job on the provider instance its credential currently points to. For a Firecrawl or WaterCrawl job with no evidence, a workspace can also claim it when the provider confirms, through that workspace's own credential, that the job exists and matches the requested identifier. The system SHALL then record evidence for the workspace. A Jina Reader job with no evidence SHALL NOT be claimable, because its status lookup is not authenticated per account. If the workspace's credential now points to a different endpoint than the one the job was recorded on, the request SHALL fail.
+The system SHALL report crawl progress only for a job the active workspace can claim. A workspace can claim a job when it holds ownership evidence for that job on the provider instance its credential currently points to. For a Firecrawl or WaterCrawl job with no evidence, a workspace can also claim it when the provider confirms, through that workspace's own credential, that the job exists and matches the requested identifier. The system SHALL then record evidence for the workspace. A Jina Reader job with no evidence SHALL NOT be claimable, because its status lookup is not authenticated per account. Evidence recorded on one endpoint SHALL NOT count on another: if the workspace's credential now points to a different endpoint than the one the job was recorded on, the job SHALL be treated as having no evidence.
 
 Progress SHALL include the job status, its identifier, total and completed page counts, the crawled pages (title, description, source URL, Markdown content), and elapsed time when the provider or the recorded start time supplies it. When a Firecrawl job completes, its crawled pages SHALL be retained so they can be imported later without crawling again.
 
@@ -110,7 +110,8 @@ Progress SHALL include the job status, its identifier, total and completed page 
 
 - **GIVEN** workspace A started a Firecrawl job and then pointed its Firecrawl credential at a different endpoint
 - **WHEN** a member of workspace A reads that job's progress
-- **THEN** the request fails with the message "Website provider endpoint has changed"
+- **THEN** the record made on the earlier endpoint is not used as evidence
+- **AND** the request succeeds only if the account on the new endpoint can access a job with that identifier
 
 ### Requirement: Report crawl failures without exposing internal faults
 
