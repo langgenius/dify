@@ -494,8 +494,13 @@ function readReturn(
   }
 }
 
-function readModuleSymbols(project: Project, file: string, partNames: readonly string[]) {
-  const loaded = project.getSourceFile(file)
+function readModuleSymbols(
+  project: Project,
+  file: string,
+  source: string,
+  partNames: readonly string[],
+) {
+  const loaded = project.getSourceFile(file, source)
   if (!loaded) throw new Error(`Failed to load ${file} into the TypeScript project`)
   const { checker } = loaded.project
   const moduleSymbol = checker.getSymbolAtLocation(loaded.sourceFile)
@@ -542,6 +547,7 @@ function readModuleSymbols(project: Project, file: string, partNames: readonly s
 type PartOptions = {
   module: string
   file: string
+  content: string
   part: string
   source: PartSource | undefined
   nativeEvents: ReadonlySet<string>
@@ -554,7 +560,7 @@ async function extractPart(
   generator: ReturnType<typeof createGenerator>,
   options: PartOptions,
 ): Promise<ApiPart> {
-  const { module, file, part, source, nativeEvents, registered, hiddenProps } = options
+  const { module, file, content, part, source, nativeEvents, registered, hiddenProps } = options
   const difyProps: ApiProp[] = []
   const inheritedProps: ApiProp[] = []
   const propBaseUiParts: BaseUiPart[] = []
@@ -592,7 +598,7 @@ async function extractPart(
     },
   }
   const [propsDoc] = await generator.generateDocumentation(
-    { path: file },
+    { path: file, content },
     `${part}Props`,
     generateOptions,
   )
@@ -666,7 +672,7 @@ async function extractModule(
     const generator = createGenerator({ project })
     state.nativeEvents ??= readNativeEventNames(generator)
     const nativeEvents = await state.nativeEvents
-    const symbols = readModuleSymbols(project, file, partNames)
+    const symbols = readModuleSymbols(project, file, source, partNames)
     const problems: string[] = []
     const parts: ApiPart[] = []
     for (const part of partNames) {
@@ -674,6 +680,7 @@ async function extractModule(
         await extractPart(generator, {
           module,
           file,
+          content: source,
           part,
           source: symbols.parts.get(part),
           nativeEvents,
