@@ -13,7 +13,6 @@ from core.helper.http_client_pooling import get_pooled_http_client
 from core.helper.ssrf_proxy import ssrf_proxy
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.oauth import OAuthHandler
-from domain.website_crawl.provider import WebsiteCrawlProvider
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from libs.datetime_utils import utc_now
@@ -47,6 +46,7 @@ from services.data_source.provider_service import DatasourceProviderService
 from services.data_source.website_crawl.contracts import (
     WebsiteCrawlCredentialReader,
     WebsiteCrawlGateway,
+    WebsiteCrawlProvider,
     WebsiteSourceReferenceQuery,
 )
 from services.data_source.website_crawl.crawling import WebsiteCrawlService

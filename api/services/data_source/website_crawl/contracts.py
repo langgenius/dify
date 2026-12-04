@@ -1,7 +1,8 @@
 """Records and ports of the website crawl slice.
 
 Records are immutable values that cross the slice boundary. Ports are owned by the use cases in this
-package; the provider gateways and the crawl job repository implement them.
+package; the provider gateways and the crawl job repository implement them. Other slices take the crawl
+domain types they need from here, not from the domain package.
 """
 
 import datetime
@@ -12,6 +13,26 @@ from typing import Protocol
 from domain.website_crawl.job_ref import JobEvidence, StoredWebsiteSource, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.website_crawl.errors import WebsiteCrawlInputError
+
+__all__ = [
+    "CrawlOptions",
+    "CrawlProgress",
+    "CrawlStarted",
+    "CrawledPage",
+    "PageCrawled",
+    "ProviderCrawlProgress",
+    "ProviderCrawlStart",
+    "ProviderCredential",
+    "StartCrawlCommand",
+    "StoredWebsiteSource",
+    "WebsiteCrawlCredentialReader",
+    "WebsiteCrawlGateway",
+    "WebsiteCrawlJobStore",
+    "WebsiteCrawlProvider",
+    "WebsiteJobRef",
+    "WebsiteJobSelection",
+    "WebsiteSourceReferenceQuery",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,9 +77,9 @@ class CrawlOptions:
 
 @dataclass(frozen=True, slots=True)
 class StartCrawlCommand:
-    provider: WebsiteCrawlProvider
+    provider: str
     url: str
-    options: Mapping[str, object]
+    options: CrawlOptions
 
 
 @dataclass(frozen=True, slots=True)

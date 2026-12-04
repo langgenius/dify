@@ -16,10 +16,10 @@ from controllers.console.datasets.website import (
     WebsiteCrawlStatusApi,
     WebsiteCrawlStatusQuery,
 )
-from domain.website_crawl.provider import WebsiteCrawlProvider
 from machinery.context import RequestContext
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
+    CrawlOptions,
     CrawlProgress,
     CrawlStarted,
     PageCrawled,
@@ -44,7 +44,7 @@ class RecordingCrawlService:
     )
     error: Exception | None = None
     crawl_calls: list[tuple[RequestContext, StartCrawlCommand]] = field(default_factory=list)
-    status_calls: list[tuple[RequestContext, WebsiteCrawlProvider, str]] = field(default_factory=list)
+    status_calls: list[tuple[RequestContext, str, str]] = field(default_factory=list)
 
     def start_crawl(self, context: RequestContext, command: StartCrawlCommand) -> CrawlStarted | PageCrawled:
         self.crawl_calls.append((context, command))
@@ -52,9 +52,7 @@ class RecordingCrawlService:
             raise self.error
         return self.crawl_result
 
-    def get_crawl_status(
-        self, context: RequestContext, *, provider: WebsiteCrawlProvider, job_id: str
-    ) -> CrawlProgress:
+    def get_crawl_status(self, context: RequestContext, *, provider: str, job_id: str) -> CrawlProgress:
         self.status_calls.append((context, provider, job_id))
         if self.error is not None:
             raise self.error
@@ -119,9 +117,7 @@ class TestWebsiteCrawlApi:
         assert crawl_service.crawl_calls == [
             (
                 request_context,
-                StartCrawlCommand(
-                    provider=WebsiteCrawlProvider.FIRECRAWL, url="https://example.com", options={"limit": 3}
-                ),
+                StartCrawlCommand(provider="firecrawl", url="https://example.com", options=CrawlOptions(limit=3)),
             )
         ]
 
@@ -181,6 +177,18 @@ class TestWebsiteCrawlApi:
         with app.test_request_context("/"), pytest.raises(RuntimeError, match="programming error"):
             unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
 
+    def test_reports_missing_options_as_a_crawl_failure(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        payload = WebsiteCrawlPayload(provider="firecrawl", url="https://example.com", options={})
+
+        with app.test_request_context("/"), pytest.raises(WebsiteCrawlRequestError) as raised:
+            unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
+
+        assert (raised.value.code, raised.value.error_code) == (500, "crawl_failed")
+        assert raised.value.description == "Options are required"
+        assert crawl_service.crawl_calls == []
+
     @pytest.mark.parametrize(
         "payload",
         [
@@ -228,7 +236,7 @@ class TestWebsiteCrawlStatusApi:
             "current": 1,
             "data": [{"title": None, "description": None, "source_url": None, "markdown": None}],
         }
-        assert crawl_service.status_calls == [(request_context, WebsiteCrawlProvider.FIRECRAWL, "job-123")]
+        assert crawl_service.status_calls == [(request_context, "firecrawl", "job-123")]
 
     @pytest.mark.parametrize("time_consuming", ["12.34", 7.5])
     def test_includes_elapsed_time_in_the_form_the_provider_reports_it(

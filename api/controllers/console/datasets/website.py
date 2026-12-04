@@ -9,13 +9,12 @@ from controllers.console import console_ns
 from controllers.console.datasets.error import WebsiteCrawlRequestError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
-from domain.website_crawl.provider import WebsiteCrawlProvider
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.data_source.website_crawl.contracts import StartCrawlCommand
+from services.data_source.website_crawl.contracts import CrawlOptions, StartCrawlCommand
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 
 
@@ -88,14 +87,15 @@ class WebsiteCrawlApi(Resource):
     @console_account_admission()
     @model_validate(WebsiteCrawlPayload)
     def post(self, req_data: WebsiteCrawlPayload, request_context: RequestContext) -> tuple[dict[str, object], int]:
-        command = StartCrawlCommand(
-            provider=WebsiteCrawlProvider(req_data.provider),
-            url=req_data.url,
-            options=req_data.options,
-        )
         try:
+            command = StartCrawlCommand(
+                provider=req_data.provider,
+                url=req_data.url,
+                options=CrawlOptions.from_mapping(req_data.options),
+            )
             result = application_services().data_sources.website_crawl.start_crawl(request_context, command)
         except WebsiteCrawlError as error:
+            # Every crawl failure keeps the legacy 500 ``crawl_failed`` response, with the failure as its message.
             raise WebsiteCrawlRequestError(str(error)) from error
         return dump_response(WebsiteCrawlResponse, result, exclude_unset=True), 200
 
@@ -119,9 +119,10 @@ class WebsiteCrawlStatusApi(Resource):
         try:
             result = application_services().data_sources.website_crawl.get_crawl_status(
                 request_context,
-                provider=WebsiteCrawlProvider(req_data.provider),
+                provider=req_data.provider,
                 job_id=job_id,
             )
         except WebsiteCrawlError as error:
+            # Every crawl failure keeps the legacy 500 ``crawl_failed`` response, with the failure as its message.
             raise WebsiteCrawlRequestError(str(error)) from error
         return dump_response(WebsiteCrawlProgressResponse, result), 200

@@ -4,9 +4,6 @@ from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from configs import dify_config
-from domain.website_crawl.errors import InvalidProviderInstanceError
-from domain.website_crawl.job_ref import WebsiteJobRef
-from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.credential_gateway import (
     ActorDatasourceCredentialResolver,
     NotionCredentialUnavailableError,
@@ -14,8 +11,9 @@ from services.data_source.credential_gateway import (
     resolve_stored_notion_access_token,
 )
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.website_crawl.contracts import WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteCrawlProvider, WebsiteJobRef, WebsiteJobSelection
 from services.data_source.website_crawl.errors import WebsiteCrawlError
+from services.data_source.website_crawl.jobs import stored_job_ref
 from services.extraction.contracts import (
     DatasourceType,
     ExtractSetting,
@@ -112,13 +110,13 @@ class WebsiteSourceAdapter:
             job_ref = self._resolve_stored_job_ref(workspace_id=workspace_id, provider=provider, job_id=job_id)
         else:
             try:
-                job_ref = WebsiteJobRef(
+                job_ref = stored_job_ref(
                     tenant_id=workspace_id,
-                    provider=WebsiteCrawlProvider(provider),
+                    provider=provider,
                     provider_instance_id=provider_instance_id,
                     job_id=job_id,
                 )
-            except InvalidProviderInstanceError as error:
+            except WebsiteCrawlError as error:
                 raise IndexingInputSourceError("invalid data source field: provider_instance_id") from error
         return ExtractSetting(
             datasource_type=DatasourceType.WEBSITE,

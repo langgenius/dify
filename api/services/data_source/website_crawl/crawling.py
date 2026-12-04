@@ -4,10 +4,9 @@ import datetime
 from collections.abc import Callable, Mapping
 
 from domain.website_crawl.job_ref import WebsiteJobRef, parse_job_id
-from domain.website_crawl.provider import WebsiteCrawlProvider
+from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider
 from machinery.context import RequestContext
 from services.data_source.website_crawl.contracts import (
-    CrawlOptions,
     CrawlProgress,
     CrawlStarted,
     PageCrawled,
@@ -48,9 +47,10 @@ class WebsiteCrawlService:
         """
         if not command.url:
             raise WebsiteCrawlInputError("URL is required")
-        options = CrawlOptions.from_mapping(command.options)
+        with domain_rules():
+            provider = parse_provider(command.provider)
+        options = command.options
         tenant_id = context.active_workspace_id
-        provider = command.provider
         credential = self._jobs.credential_for(tenant_id, provider)
         started = self._gateways[provider].start_crawl(credential, command.url, options)
 
@@ -72,9 +72,7 @@ class WebsiteCrawlService:
         self._retention.cleanup_after_crawl_start(ref, now=now)
         return CrawlStarted(status=started.status, job_id=job_id)
 
-    def get_crawl_status(
-        self, context: RequestContext, *, provider: WebsiteCrawlProvider, job_id: str
-    ) -> CrawlProgress:
+    def get_crawl_status(self, context: RequestContext, *, provider: str, job_id: str) -> CrawlProgress:
         """Report a job's progress once the active workspace's claim on it holds.
 
         When a provider whose results are retained reports completion, its pages are stored so a later
@@ -82,13 +80,13 @@ class WebsiteCrawlService:
         """
         ref = self._jobs.resolve_job_ref(
             tenant_id=context.active_workspace_id,
-            selection=WebsiteJobSelection(provider=provider.value, job_id=job_id),
+            selection=WebsiteJobSelection(provider=provider, job_id=job_id),
         )
         credential = self._jobs.usable_credential(ref)
-        progress = self._gateways[provider].get_progress(credential, job_id)
+        progress = self._gateways[ref.provider].get_progress(credential, job_id)
 
         time_consuming: str | float | None = progress.elapsed_seconds
-        if provider.retains_completed_results and progress.status == "completed":
+        if ref.provider.retains_completed_results and progress.status == "completed":
             self._job_store.save_retained_results(ref, progress.pages)
             started_at = self._job_store.started_at(ref)
             if started_at:

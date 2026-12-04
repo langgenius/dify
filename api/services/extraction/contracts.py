@@ -6,7 +6,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from domain.website_crawl.job_ref import WebsiteJobRef
+from services.data_source.website_crawl.contracts import WebsiteJobRef
 from services.entities import upload_file as upload_file_entities
 
 

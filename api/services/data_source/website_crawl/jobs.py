@@ -51,6 +51,20 @@ def domain_rules() -> Generator[None]:
         raise WebsiteCrawlJobError(str(error)) from error
 
 
+def stored_job_ref(*, tenant_id: str, provider: str, provider_instance_id: str, job_id: str) -> WebsiteJobRef:
+    """Rebuild the job reference a persisted source recorded, without checking that it is still usable.
+
+    Raises ``WebsiteCrawlError`` subtypes when the provider or the provider instance is not a valid identity.
+    """
+    with domain_rules():
+        return WebsiteJobRef(
+            tenant_id=tenant_id,
+            provider=parse_provider(provider),
+            provider_instance_id=provider_instance_id,
+            job_id=job_id,
+        )
+
+
 class WebsiteJobService:
     def __init__(
         self,
@@ -137,9 +151,9 @@ class WebsiteJobService:
             elif not is_provider_instance_id(identity.provider_instance_id):
                 raise StoredWebsiteSourceError("Website source provider instance is invalid")
             else:
-                ref = WebsiteJobRef(
+                ref = stored_job_ref(
                     tenant_id=tenant_id,
-                    provider=parse_provider(identity.provider),
+                    provider=identity.provider,
                     provider_instance_id=identity.provider_instance_id,
                     job_id=identity.job_id,
                 )

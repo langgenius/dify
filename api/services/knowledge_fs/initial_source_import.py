@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from core.db.session_factory import session_factory
-from domain.website_crawl.provider import WebsiteCrawlProvider
 from models.account import Account
 from models.knowledge_fs import KnowledgeFSControlSpaceState
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
     SQLAlchemyKnowledgeFSControlSpaceRepository,
 )
+from services.data_source.website_crawl.contracts import WebsiteCrawlProvider
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlImportPayload,
     KnowledgeFSDeferredSyncPolicyPayload,

@@ -24,9 +24,8 @@ from core.rag.extractor.unstructured.unstructured_pptx_extractor import Unstruct
 from core.rag.extractor.unstructured.unstructured_xml_extractor import UnstructuredXmlExtractor
 from core.rag.extractor.word_extractor import WordExtractor
 from core.rag.models.document import Document
-from domain.website_crawl.job_ref import WebsiteJobRef
 from extensions.ext_storage import storage
-from services.data_source.website_crawl.contracts import CrawledPage
+from services.data_source.website_crawl.contracts import CrawledPage, WebsiteJobRef
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.extraction.contracts import DatasourceType, ExtractionResult, ExtractSetting, ImageWriter
 

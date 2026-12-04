@@ -33,7 +33,9 @@ PAGE = CrawledPage(title="A", description="d", source_url="https://example.com/a
 
 
 def _command(provider: WebsiteCrawlProvider = FIRECRAWL, **options: object) -> StartCrawlCommand:
-    return StartCrawlCommand(provider=provider, url="https://example.com", options=options or {"limit": 1})
+    return StartCrawlCommand(
+        provider=provider, url="https://example.com", options=CrawlOptions.from_mapping(options or {"limit": 1})
+    )
 
 
 class TestStartCrawl:
@@ -137,17 +139,21 @@ class TestStartCrawl:
 
     def test_requires_a_url(self, world: CrawlWorld, context: RequestContext) -> None:
         with pytest.raises(WebsiteCrawlInputError, match="URL is required"):
-            world.crawling.start_crawl(context, StartCrawlCommand(provider=FIRECRAWL, url="", options={"limit": 1}))
-
-        assert world.gateways[FIRECRAWL].start_calls == []
-
-    def test_requires_options(self, world: CrawlWorld, context: RequestContext) -> None:
-        with pytest.raises(WebsiteCrawlInputError, match="Options are required"):
             world.crawling.start_crawl(
-                context, StartCrawlCommand(provider=FIRECRAWL, url="https://example.com", options={})
+                context, StartCrawlCommand(provider=FIRECRAWL, url="", options=CrawlOptions(limit=1))
             )
 
         assert world.gateways[FIRECRAWL].start_calls == []
+
+    def test_an_unknown_provider_is_an_input_error(self, world: CrawlWorld, context: RequestContext) -> None:
+        with pytest.raises(WebsiteCrawlInputError, match="Invalid provider"):
+            world.crawling.start_crawl(
+                context, StartCrawlCommand(provider="unknown", url="https://example.com", options=CrawlOptions())
+            )
+
+    def test_options_are_required(self) -> None:
+        with pytest.raises(WebsiteCrawlInputError, match="Options are required"):
+            CrawlOptions.from_mapping({})
 
     def test_records_nothing_when_the_provider_rejects_the_request(
         self, world: CrawlWorld, context: RequestContext
