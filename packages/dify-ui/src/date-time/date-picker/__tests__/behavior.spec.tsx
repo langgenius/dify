@@ -8,6 +8,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '../index'
@@ -15,8 +16,10 @@ import {
 function Parts() {
   return (
     <React.Fragment>
-      <DatePickerTrigger />
-      <DatePickerClear aria-label="Clear date" />
+      <DatePickerGroup>
+        <DatePickerTrigger />
+        <DatePickerClear aria-label="Clear date" />
+      </DatePickerGroup>
       <DatePickerContent />
     </React.Fragment>
   )
@@ -249,17 +252,17 @@ describe('DatePicker keyboard and form contract', () => {
       const screen = await render(
         <DatePicker defaultValue="2025-01-15" onValueChange={changed}>
           <DatePickerLabel className="sr-only">Date</DatePickerLabel>
-          <div>
+          <span id="clear-date-text" className="sr-only">
+            Clear date
+          </span>
+          <DatePickerGroup>
             <DatePickerTrigger />
-            <span id="clear-date-text" className="sr-only">
-              Clear date
-            </span>
             <DatePickerClear
               {...(naming === 'aria-label'
                 ? { 'aria-label': 'Clear date' }
                 : { 'aria-labelledby': 'clear-date-text' })}
             />
-          </div>
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>,
       )
@@ -460,4 +463,55 @@ it('keeps Persian month labels in the Gregorian calendar used by the value', asy
     '2025-02-15',
     expect.objectContaining({ reason: 'item-press' }),
   )
+})
+
+describe('Clear in the field group', () => {
+  async function renderFilled() {
+    const changed = vi.fn()
+    const screen = await render(
+      <DatePicker defaultValue="2025-01-15" onValueChange={changed}>
+        <DatePickerLabel className="sr-only">Date</DatePickerLabel>
+        <Parts />
+      </DatePicker>,
+    )
+    const trigger = screen.getByRole('button', { name: /^Date / }).element()
+    const clear = screen.getByRole('button', { name: 'Clear date' }).element()
+    const icon = trigger.querySelector('[aria-hidden="true"]')!
+    return { changed, trigger, clear, icon }
+  }
+
+  it('takes the trailing icon place on hover and keyboard focus without leaving the accessibility tree', async () => {
+    const { trigger, clear, icon } = await renderFilled()
+    expect(getComputedStyle(clear).opacity).toBe('0')
+    expect(getComputedStyle(icon).visibility).toBe('visible')
+
+    await userEvent.hover(trigger)
+    expect(getComputedStyle(clear).opacity).toBe('1')
+    expect(getComputedStyle(icon).visibility).toBe('hidden')
+
+    await userEvent.unhover(trigger)
+    expect(getComputedStyle(clear).opacity).toBe('0')
+    trigger.focus()
+    await userEvent.tab()
+    expect(clear).toHaveFocus()
+    expect(getComputedStyle(clear).opacity).toBe('1')
+  })
+
+  it('clears from the full field height at the trailing edge, not from the value text', async () => {
+    const { changed, trigger, clear } = await renderFilled()
+    const field = trigger.getBoundingClientRect()
+    const icon = clear.querySelector('span')!.getBoundingClientRect()
+    const hit = clear.getBoundingClientRect()
+    expect(hit.height).toBe(field.height)
+    expect(hit.width).toBeGreaterThanOrEqual(24)
+    expect(document.elementFromPoint(field.right - 1, field.top + 1)).toBe(clear)
+    expect(document.elementFromPoint(icon.left - 1, field.bottom - 1)).toBe(clear)
+    expect(document.elementFromPoint(icon.left - 4, icon.top + icon.height / 2)).not.toBe(clear)
+
+    await userEvent.click(clear, { position: { x: 2, y: 2 } })
+    expect(changed).toHaveBeenCalledExactlyOnceWith(
+      null,
+      expect.objectContaining({ reason: 'clear-press' }),
+    )
+  })
 })

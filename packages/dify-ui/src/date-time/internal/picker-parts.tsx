@@ -2,8 +2,7 @@
 
 import type { Field } from '@base-ui/react/field'
 import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
-import type { IconButtonProps } from '../../icon-button'
-import type { DistributiveOmit } from '../../internal/distributive-omit'
+import type { AccessibleName } from '../../internal/accessible-name'
 import type {
   PopoverActions,
   PopoverChangeEventDetails,
@@ -12,6 +11,7 @@ import type {
   PopoverTriggerProps,
 } from '../../popover'
 import type { PickerChangeEventDetails } from './use-picker-value'
+import { Button as BaseButton } from '@base-ui/react/button'
 import { createChangeEventDetails } from '@base-ui/react/internals/createBaseUIEventDetails'
 import {
   DEFAULT_VALIDITY_STATE,
@@ -35,7 +35,6 @@ import { useTimeout } from '@base-ui/utils/useTimeout'
 import { visuallyHidden, visuallyHiddenInput } from '@base-ui/utils/visuallyHidden'
 import * as React from 'react'
 import { cn } from '../../cn'
-import { IconButton } from '../../icon-button'
 import { formLabelClassName } from '../../internal/form-control'
 import { resolveClassName } from '../../internal/resolve-class-name'
 import { mergeProps } from '../../merge-props'
@@ -525,6 +524,7 @@ function PickerTrigger({
   ref,
   id,
   children,
+  glyph = 'i-ri-calendar-line',
   className,
   disabled,
   onFocus,
@@ -533,7 +533,7 @@ function PickerTrigger({
   'aria-labelledby': ariaLabelledBy,
   'aria-describedby': ariaDescribedBy,
   ...props
-}: PickerTriggerProps) {
+}: PickerTriggerProps & { glyph?: string }) {
   const field = usePickerContext()
   const baseField = useFieldRootContext()
   const triggerId = useLabelableId({ id })
@@ -575,8 +575,8 @@ function PickerTrigger({
       disabled={field.disabled || disabled}
       className={(state) =>
         cn(
-          'flex h-8 w-63 max-w-full items-center justify-between gap-0.5 rounded-lg bg-components-input-bg-normal ps-3 pe-2 text-start system-sm-regular text-components-input-text-filled',
-          'hover:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
+          'group/picker-trigger flex h-8 w-63 max-w-full items-center justify-between gap-0.5 rounded-lg bg-components-input-bg-normal ps-3 pe-2 text-start system-sm-regular text-components-input-text-filled in-data-dify-picker-group:w-full',
+          'hover:bg-state-base-hover-alt has-[~[data-dify-picker-clear]:hover]:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
           'aria-invalid:not-data-disabled:bg-components-input-bg-destructive aria-invalid:not-data-disabled:inset-ring-1 aria-invalid:not-data-disabled:inset-ring-components-input-border-destructive',
           'data-readonly:not-data-disabled:cursor-default data-readonly:not-data-disabled:not-aria-invalid:bg-components-input-bg-normal data-readonly:not-data-disabled:not-aria-invalid:hover:bg-components-input-bg-normal',
           'data-disabled:cursor-not-allowed data-disabled:bg-components-input-bg-disabled',
@@ -588,10 +588,7 @@ function PickerTrigger({
       {children ?? (
         <React.Fragment>
           <PickerValue />
-          <span
-            className="i-ri-calendar-line size-4 shrink-0 text-text-tertiary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
-            aria-hidden="true"
-          />
+          <PickerIcon glyph={glyph} />
         </React.Fragment>
       )}
     </PopoverTrigger>
@@ -612,20 +609,89 @@ function PickerValue({ children, ...props }: PickerValueProps) {
   )
 }
 
-type PickerClearProps = DistributiveOmit<
-  IconButtonProps,
-  'children' | 'size' | 'render' | 'nativeButton' | 'ref'
-> & {
-  ref?: React.Ref<HTMLButtonElement>
+type PickerIconProps = Omit<React.ComponentProps<'span'>, 'children'>
+function PickerIcon({ className, glyph, ...props }: PickerIconProps & { glyph: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      {...props}
+      className={cn(
+        glyph,
+        'size-4 shrink-0 text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none',
+        'group-data-popup-open/picker-trigger:text-text-secondary group-[:enabled:not([data-readonly]):hover]/picker-trigger:text-text-secondary',
+        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-focus-within/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible any-pointer-coarse:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
+        className,
+      )}
+    />
+  )
 }
-function PickerClear({ onClick, onFocus, onBlur, disabled, ref, ...props }: PickerClearProps) {
+
+type PickerGroupState = Field.Root.State & { readOnly: boolean }
+type PickerGroupProps = Omit<BaseUIComponentProps<'div', PickerGroupState>, 'render'>
+const pickerGroupProps = { role: 'group', 'data-dify-picker-group': '' }
+/**
+ * Groups Trigger and Clear, sharing the field's width and hover scope.
+ * Renders a `<div>` element.
+ *
+ * Place Clear after Trigger; it takes the place of the trailing icon.
+ */
+function PickerGroup({ className, style, ...props }: PickerGroupProps) {
+  const field = usePickerContext()
+  const baseField = useFieldRootContext()
+  return useRenderElement(
+    'div',
+    {
+      ...props,
+      style,
+      className: (state: PickerGroupState) =>
+        cn('group/picker relative w-63 max-w-full', resolveClassName(className, state)),
+    },
+    {
+      state: {
+        ...baseField.state,
+        disabled: Boolean(field.disabled),
+        valid: field.invalid ? false : baseField.state.valid,
+        readOnly: Boolean(field.readOnly),
+      },
+      stateAttributesMapping: fieldValidityMapping,
+      props: [pickerGroupProps, props],
+    },
+  )
+}
+
+type PickerClearProps = Omit<
+  BaseButton.Props,
+  'aria-label' | 'aria-labelledby' | 'children' | 'render' | 'nativeButton' | 'ref'
+> &
+  AccessibleName & {
+    ref?: React.Ref<HTMLButtonElement>
+  }
+/**
+ * Clears the committed value. Shown in place of the trailing icon on hover or focus within its
+ * Group, and always on devices with a touch pointer.
+ * Renders a `<button>` element, or nothing while the field is empty or read-only.
+ *
+ * Place it inside Group, after Trigger. Requires `aria-label` or `aria-labelledby`.
+ */
+function PickerClear({
+  onClick,
+  onFocus,
+  onBlur,
+  disabled,
+  ref,
+  className,
+  type = 'button',
+  ...props
+}: PickerClearProps) {
   const field = usePickerContext()
   const focusRef = usePickerFocusRef(field.clearRef, Boolean(field.disabled || disabled))
   const mergedRef = useMergedRefs(field.clearRef, ref, focusRef)
   if (!field.serializedValue || field.readOnly) return null
   return (
-    <IconButton
+    <BaseButton
       {...props}
+      type={type}
+      data-dify-picker-clear=""
       onFocus={
         mergeProps<'button'>({ onFocus: (event) => field.focus(event.currentTarget) }, { onFocus })
           .onFocus
@@ -635,18 +701,26 @@ function PickerClear({ onClick, onFocus, onBlur, disabled, ref, ...props }: Pick
           .onBlur
       }
       ref={mergedRef}
-      size="lg"
       disabled={field.disabled || disabled}
       onClick={(event) => {
         onClick?.(event)
         if (!event.defaultPrevented && !event.baseUIHandlerPrevented) field.clear(event)
       }}
+      className={(state) =>
+        cn(
+          'absolute inset-y-0 end-0 flex items-center ps-0.5 pe-2 text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:text-text-tertiary disabled:invisible any-pointer-coarse:ps-2',
+          'opacity-0 group-focus-within/picker:opacity-100 group-hover/picker:opacity-100 any-pointer-coarse:opacity-100',
+          resolveClassName(className, state),
+        )
+      }
     >
       <span
-        className="i-ri-close-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+        className="flex rounded-sm outline-offset-0 outline-state-accent-solid in-focus-visible:outline-2 in-focus-visible:outline-solid"
         aria-hidden="true"
-      />
-    </IconButton>
+      >
+        <span className="i-ri-close-circle-fill size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none" />
+      </span>
+    </BaseButton>
   )
 }
 
@@ -721,6 +795,8 @@ function PickerContent({
 export {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -731,6 +807,8 @@ export type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,

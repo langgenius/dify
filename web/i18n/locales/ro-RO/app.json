@@ -94,7 +94,7 @@
   "firstEmpty.blankDescription": "Începe cu un canvas gol când știi ce vrei să construiești.",
   "firstEmpty.builder.importDescription": "Importă un fișier .yml exportat dintr-o altă aplicație Dify.",
   "firstEmpty.builder.templateDescription": "Alege o aplicație gata făcută și modific-o.",
-  "firstEmpty.builder.title": "Încă nu există aplicații",
+  "firstEmpty.builder.title": "Creează prima ta aplicație",
   "firstEmpty.chatflowDescription": "Poartă o conversație",
   "firstEmpty.importDescription": "Importă un pachet de aplicație sau un fișier DSL pentru a restaura o aplicație partajată sau salvată într-o copie de rezervă.",
   "firstEmpty.importTitle": "Importă un fișier DSL",

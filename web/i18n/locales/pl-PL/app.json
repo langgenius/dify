@@ -95,7 +95,7 @@
   "firstEmpty.blankDescription": "Zacznij od pustego obszaru, gdy wiesz, co chcesz zbudować.",
   "firstEmpty.builder.importDescription": "Zaimportuj plik .yml wyeksportowany z innej aplikacji Dify.",
   "firstEmpty.builder.templateDescription": "Wybierz gotową aplikację i ją zmień.",
-  "firstEmpty.builder.title": "Nie ma jeszcze aplikacji",
+  "firstEmpty.builder.title": "Zbuduj swoją pierwszą aplikację",
   "firstEmpty.chatflowDescription": "Prowadzi rozmowę",
   "firstEmpty.importDescription": "Zaimportuj pakiet aplikacji lub plik DSL, aby przywrócić udostępnioną aplikację lub jej kopię zapasową.",
   "firstEmpty.importTitle": "Importuj plik DSL",
