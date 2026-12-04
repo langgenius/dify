@@ -795,7 +795,11 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         )}
 
         {!isStartPlaceholderPanel && (
-          <TabsPanel value={TabType.settings} className="flex flex-1 flex-col overflow-y-auto">
+          <TabsPanel
+            value={TabType.settings}
+            data-workflow-node-editor-area
+            className="flex flex-1 flex-col overflow-y-auto"
+          >
             {needsToolAuth && (
               <ToolAuthorization
                 nodeId={id}

@@ -26,7 +26,6 @@ type RunProps = {
   runOwner: WorkflowRunOwner
   runId?: string
 }
-
 type RunTab = NonNullable<RunProps['activeTab']>
 type RequestLifetime = {
   active: boolean

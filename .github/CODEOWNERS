@@ -244,7 +244,9 @@
 /web/app/components/apps/ @JzoNgKVO @iamjoel
 /web/app/components/app/create-app-dialog/ @JzoNgKVO @iamjoel
 /web/app/components/app/create-app-modal/ @JzoNgKVO @iamjoel
-/web/app/components/app/create-from-dsl-modal/ @JzoNgKVO @iamjoel
+/web/features/app-creation/dsl-dialog/ @JzoNgKVO @iamjoel
+/web/features/app-creation/dsl-version-confirm-dialog.tsx @JzoNgKVO @iamjoel
+/web/features/app-creation/__tests__/dsl-version-confirm-dialog.spec.tsx @JzoNgKVO @iamjoel
 
 # Frontend - App - Logs and Annotations
 /web/app/components/app/workflow-log/ @JzoNgKVO @iamjoel

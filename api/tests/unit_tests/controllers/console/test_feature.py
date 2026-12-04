@@ -55,6 +55,7 @@ class TestFeatureApi:
 
         features = FeatureModel(
             apps=LimitationModel(size=3, limit=10),
+            dify_builder_enabled=True,
             vector_space=LimitationModel(size=1, limit=2),
             next_credit_reset_date=1775001600,
         )
@@ -73,12 +74,14 @@ class TestFeatureApi:
             "end_user_auth_enabled": feature.dify_config.CONSOLE_END_USER_AUTH_ENABLED,
         }
         assert result["apps"] == {"size": 3, "limit": 10}
+        assert result["dify_builder_enabled"] is True
         retired_fields = {
             "vector_space",
             "next_credit_reset_date",
             "docs_processing",
             "knowledge_rate_limit",
             "dataset_operator_enabled",
+            "skill_learning_policy",
         }
         schema = feature.ConsoleFeatureResponse.model_json_schema(mode="serialization")
         assert retired_fields.isdisjoint(result)

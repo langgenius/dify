@@ -655,7 +655,7 @@ services:
 
   # plugin daemon
   plugin_daemon:
-    image: langgenius/dify-plugin-daemon:0.6.15-local
+    image: langgenius/dify-plugin-daemon:0.6.16-local
     restart: always
     env_file:
       - path: ./envs/core-services/api-worker.env
