@@ -1,9 +1,9 @@
 """Temporary Stub authority cannot become access to the Parent's configuration."""
 
-from types import SimpleNamespace
-from typing import cast
+import json
 from uuid import uuid4
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
@@ -15,6 +15,7 @@ from dify_agent.agent_stub.server.agent_stub_config import (
 from dify_agent.agent_stub.server.tokens.agent_stub import AgentStubPrincipal
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.shell.layer import ShellSession
+from dify_agent.runtime.context import Deps, Services
 
 
 def context(*, bound: bool = True) -> DifyExecutionContextLayerConfig:
@@ -51,19 +52,23 @@ def test_temporary_context_rejects_parent_version_and_hides_attempt_repr() -> No
     assert str(value.temporary_call.dispatch_token) not in repr(value)
 
 
-def test_shell_stamps_actual_native_run_without_mutating_saved_config() -> None:
+@pytest.mark.anyio
+async def test_shell_stamps_actual_native_run_without_mutating_saved_config() -> None:
     saved = context().model_dump(mode="json")
     original_run = saved["temporary_call"]["run_id"]
     native_run = str(uuid4())
-    session = cast(
-        ShellSession,
-        SimpleNamespace(
-            config=SimpleNamespace(execution_context="execution_context"),
-            deps=SimpleNamespace(run_id=native_run, layers={"execution_context": {"config": saved}}),
-        ),
-    )
-    result = ShellSession._resolve_execution_context(session)
-    assert result is not None and result.temporary_call is not None
+    async with httpx.AsyncClient(trust_env=False) as http:
+        deps = Deps(
+            layers={
+                "shell": {"config": {"execution_context": "execution_context"}, "state": {}},
+                "execution_context": {"config": saved, "state": {}},
+            },
+            services=Services(http, http),
+            run_id=native_run,
+        )
+        result = ShellSession("shell", deps)._resolve_execution_context()
+    assert result is not None
+    assert result.temporary_call is not None
     assert str(result.temporary_call.run_id) == native_run
     assert saved["temporary_call"]["run_id"] == original_run
 
@@ -73,16 +78,27 @@ async def test_temporary_skill_download_routes_only_exact_signed_attempt(monkeyp
     actor = principal()
     calls = []
 
-    async def post(self, path, payload):
-        calls.append((path, payload))
-        return {
-            "filename": "research.zip",
-            "mime_type": "application/zip",
-            "size": 12,
-            "download_uri": "/files/tools/archive.zip?sign=fixed",
-        }
+    original_client = httpx.AsyncClient
 
-    monkeypatch.setattr(DifyApiAgentStubConfigRequestHandler, "_post_inner_api_json", post)
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert str(request.url) == "https://api.example/inner/api/agent-call/temporary-skill-download"
+        assert request.headers["X-Inner-Api-Key"] == "private-key"
+        calls.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(
+            200,
+            json={
+                "filename": "research.zip",
+                "mime_type": "application/zip",
+                "size": 12,
+                "download_uri": "/files/tools/archive.zip?sign=fixed",
+            },
+        )
+
+    def client(**kwargs) -> httpx.AsyncClient:
+        return original_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr("dify_agent.agent_stub.server.agent_stub_config.httpx.AsyncClient", client)
     result = await handler().create_download_request(
         principal=actor, source=AgentStubConfigDownloadSource(kind="skill", name="research")
     )
@@ -117,8 +133,19 @@ async def test_temporary_skill_download_routes_only_exact_signed_attempt(monkeyp
     ],
 )
 async def test_temporary_general_config_access_denied_before_network(operation, kwargs) -> None:
+    owner = handler()
+    methods = {
+        "manifest": owner.manifest,
+        "get_prompt": owner.get_prompt,
+        "update_prompt": owner.update_prompt,
+        "update_env": owner.update_env,
+        "update_note": owner.update_note,
+        "push": owner.push,
+        "inspect_skill": owner.inspect_skill,
+        "create_download_request": owner.create_download_request,
+    }
     with pytest.raises(AgentStubConfigRequestError) as caught:
-        await getattr(handler(), operation)(principal=principal(), **kwargs)
+        await methods[operation](principal=principal(), **kwargs)
     assert caught.value.status_code == 403
 
 
