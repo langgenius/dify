@@ -247,7 +247,7 @@ it('loads only the active roster and removes outgoing filters from the URL on ta
     },
   })
 
-  await page.getByRole('tab', { name: 'External agents', exact: true }).click()
+  await page.getByRole('tab', { name: /^External agents beta$/i }).click()
   await expect.poll(urlParams).toEqual({ agent_type: 'external', utm_source: 'blog' })
   await expect.element(card('Vendor Screening Agent')).toBeVisible()
 })
