@@ -17,6 +17,7 @@ from core.dify_builder.contract import (
     FormCard,
     InteractionKind,
     InteractionResponseItem,
+    KnowledgeChoiceDisabledReason,
     LifecycleSettlement,
     NoticeItem,
     Phase,
@@ -269,7 +270,7 @@ class BuilderKnowledgeQuery(BaseModel):
 class BuilderKnowledgeChoice(ResponseModel):
     id: str
     label: str
-    disabled_reason: Literal["permission", "workflow_disabled", "unavailable"] | None
+    disabled_reason: KnowledgeChoiceDisabledReason | None
 
 
 class BuilderKnowledgePage(ResponseModel):

@@ -204,7 +204,7 @@ export type DifyBuilderStreamEventResponse =
     } & DifyBuilderErrorEventResponse)
 
 export type BuilderKnowledgeChoice = {
-  disabled_reason: 'permission' | 'unavailable' | 'workflow_disabled' | null
+  disabled_reason: KnowledgeChoiceDisabledReason | null
   id: string
   label: string
 }
@@ -528,6 +528,8 @@ export type DifyBuilderErrorEventResponse = {
   data: DifyBuilderErrorEventData
   event: 'error'
 }
+
+export type KnowledgeChoiceDisabledReason = 'permission' | 'unavailable' | 'workflow_disabled'
 
 export type ActionKind = 'automatic' | 'destructive' | 'primary' | 'secondary'
 

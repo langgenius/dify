@@ -79,24 +79,6 @@ export const zDifyBuilderTaskControlPayload = z.object({
 })
 
 /**
- * BuilderKnowledgeChoice
- */
-export const zBuilderKnowledgeChoice = z.object({
-  disabled_reason: z.enum(['permission', 'unavailable', 'workflow_disabled']).nullable(),
-  id: z.string(),
-  label: z.string(),
-})
-
-/**
- * BuilderKnowledgePage
- */
-export const zBuilderKnowledgePage = z.object({
-  data: z.array(zBuilderKnowledgeChoice),
-  has_more: z.boolean(),
-  page: z.int(),
-})
-
-/**
  * BuilderErrorCode
  *
  * Stable HTTP error codes returned by the Builder console routes.
@@ -317,6 +299,33 @@ export const zDifyBuilderCreateSessionPayload = z.union([
   zDifyBuilderCreateFixSessionPayload,
   zDifyBuilderCreateChecklistFixSessionPayload,
 ])
+
+/**
+ * KnowledgeChoiceDisabledReason
+ */
+export const zKnowledgeChoiceDisabledReason = z.enum([
+  'permission',
+  'unavailable',
+  'workflow_disabled',
+])
+
+/**
+ * BuilderKnowledgeChoice
+ */
+export const zBuilderKnowledgeChoice = z.object({
+  disabled_reason: zKnowledgeChoiceDisabledReason.nullable(),
+  id: z.string(),
+  label: z.string(),
+})
+
+/**
+ * BuilderKnowledgePage
+ */
+export const zBuilderKnowledgePage = z.object({
+  data: z.array(zBuilderKnowledgeChoice),
+  has_more: z.boolean(),
+  page: z.int(),
+})
 
 /**
  * ActionKind

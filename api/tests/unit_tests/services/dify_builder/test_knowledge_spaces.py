@@ -4,6 +4,7 @@ from typing import Never
 
 import pytest
 
+from core.dify_builder.contract import KnowledgeChoiceDisabledReason
 from core.dify_builder.models import Graph
 from models.knowledge_fs import KnowledgeFSControlSpaceState, KnowledgeFSControlSpaceVisibility
 from services.dify_builder import knowledge_spaces
@@ -189,13 +190,14 @@ def test_catalogue_search_before_pagination_and_read_only_rows(
 ) -> None:
     classic = resources.ResourceRef(id=SPACE, label="A classic", availability={"scope": "retrieval", "use": "allowed"})
     monkeypatch.setattr(resources, "list_dataset_resources", lambda *_args, **_kwargs: [classic])
-    monkeypatch.setattr(knowledge_spaces, "_visible_spaces", lambda *_args: [(refund_space, "workflow_disabled")])
+    reason = KnowledgeChoiceDisabledReason.WORKFLOW_DISABLED
+    monkeypatch.setattr(knowledge_spaces, "_visible_spaces", lambda *_args: [(refund_space, reason)])
     first, more = knowledge_spaces.search_choices("tenant", "member", "", 1, 1)
     assert more
     assert [item.id for item in first] == ["dataset:" + SPACE]
     found, more = knowledge_spaces.search_choices("tenant", "member", "REFUND", 1, 1)
     assert not more
-    assert found == [knowledge_spaces.KnowledgeChoice(SELECTED, "Refund policy", "workflow_disabled")]
+    assert found == [knowledge_spaces.KnowledgeChoice(SELECTED, "Refund policy", reason)]
 
 
 def test_mixed_native_bindings_replace_generated_ids_and_recheck_classic_access(
