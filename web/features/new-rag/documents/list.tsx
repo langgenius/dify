@@ -115,10 +115,7 @@ function DocumentStatus({
           <button
             type="button"
             aria-label={`${statusLabel}: ${failureReason}`}
-            className={cn(
-              className,
-              'rounded-sm text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-            )}
+            className={cn(className, 'rounded-sm text-start')}
           >
             {content}
           </button>
