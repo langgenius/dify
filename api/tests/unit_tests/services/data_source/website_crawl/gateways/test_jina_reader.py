@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -37,7 +38,11 @@ def _processed(url: str, *, title: str = "Title") -> dict[str, object]:
     return {"data": {"title": title, "description": "Description", "url": url, "content": "# Body"}}
 
 
-def test_a_single_page_is_read_directly_without_a_job() -> None:
+@pytest.mark.parametrize(
+    ("api_key", "authorization"),
+    [(None, None), ("", None), ("  ", None), ("jina-key", "Bearer jina-key"), (" jina-key ", "Bearer jina-key")],
+)
+def test_a_single_page_is_read_directly_without_a_job(api_key: str | None, authorization: str | None) -> None:
     requests: list[httpx.Request] = []
     page = {"title": "T", "url": "https://example.com", "content": "# Body", "usage": {"tokens": 3}}
 
@@ -45,12 +50,12 @@ def test_a_single_page_is_read_directly_without_a_job() -> None:
         requests.append(request)
         return _ok(page)
 
-    started = _gateway(handler).start_crawl(CREDENTIAL, "https://example.com", CrawlOptions())
+    started = _gateway(handler).start_crawl(replace(CREDENTIAL, api_key=api_key), "https://example.com", CrawlOptions())
 
     assert (started.status, started.job_id, started.page) == ("active", None, page)
     [request] = requests
     assert (request.method, str(request.url)) == ("GET", "https://r.jina.ai/https://example.com")
-    assert request.headers["Authorization"] == "Bearer jina-key"
+    assert request.headers.get("Authorization") == authorization
     assert request.headers["Accept"] == "application/json"
 
 
@@ -196,14 +201,26 @@ def test_reports_an_error_status() -> None:
         _gateway(lambda _: httpx.Response(500)).get_progress(CREDENTIAL, "task-1")
 
 
-def test_scraping_reads_the_page_afresh() -> None:
+@pytest.mark.parametrize(
+    ("api_key", "authorization"),
+    [(None, None), ("", None), ("  ", None), ("jina-key", "Bearer jina-key"), (" jina-key ", "Bearer jina-key")],
+)
+def test_scraping_reads_the_page_afresh(api_key: str | None, authorization: str | None) -> None:
+    requests: list[httpx.Request] = []
+
     def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "https://r.jina.ai/https://example.com/a"
+        requests.append(request)
         return _ok({"title": "T", "description": "D", "url": "https://example.com/a", "content": "# Body"})
 
-    page = _gateway(handler).scrape(CREDENTIAL, "https://example.com/a", only_main_content=True)
+    page = _gateway(handler).scrape(
+        replace(CREDENTIAL, api_key=api_key), "https://example.com/a", only_main_content=True
+    )
 
     assert page == CrawledPage(title="T", description="D", source_url="https://example.com/a", markdown="# Body")
+    [request] = requests
+    assert (request.method, str(request.url)) == ("GET", "https://r.jina.ai/https://example.com/a")
+    assert request.headers.get("Authorization") == authorization
+    assert request.headers["Accept"] == "application/json"
 
 
 def test_returns_the_jobs_copy_of_the_page() -> None:

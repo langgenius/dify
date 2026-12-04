@@ -109,10 +109,12 @@ class JinaReaderGateway:
             return next((_page(page) for page in pages if page.get("url") == url), None)
 
     def _read(self, credential: ProviderCredential, url: str) -> httpx.Response:
-        return self._reader_client.get(
-            f"{_READER_URL}/{url}",
-            headers={"Accept": "application/json", "Authorization": f"Bearer {credential.api_key}"},
-        )
+        """Read one page anonymously when the API key is missing or blank, returning the raw response."""
+        headers = {"Accept": "application/json"}
+        api_key = (credential.api_key or "").strip()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        return self._reader_client.get(f"{_READER_URL}/{url}", headers=headers)
 
     def _job(self, credential: ProviderCredential, request: dict[str, Any], job_id: str) -> dict[str, Any]:
         response = self._adaptive_crawl_client.post(
