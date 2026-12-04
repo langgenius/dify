@@ -1,19 +1,23 @@
 """SQL visibility predicate shared by Console app persistence adapters."""
 
-from sqlalchemy import ColumnElement, exists, or_
+from sqlalchemy import ColumnElement, and_, exists, or_
 
 from models.agent import Agent, AgentScope
 from models.model import App, AppMode
 
 
 def console_visible_condition() -> ColumnElement[bool]:
-    """Exclude workflow-only Agents' runtime backing Apps, including archived Agents.
+    """Exclude internal runtime backing Apps, including those of archived Agents.
 
-    Console must address these Apps through their owning workflow.
+    A Roster Agent with a public App still owns that App through `app_id`.
+    A backing-only Agent App is infrastructure for execution and logs.
     """
-    backs_workflow_only_agent = exists().where(
+    backs_hidden_agent = exists().where(
         Agent.tenant_id == App.tenant_id,
         Agent.backing_app_id == App.id,
-        Agent.scope == AgentScope.WORKFLOW_ONLY,
+        or_(
+            Agent.scope == AgentScope.WORKFLOW_ONLY,
+            and_(Agent.scope == AgentScope.ROSTER, or_(Agent.app_id.is_(None), Agent.app_id != App.id)),
+        ),
     )
-    return or_(App.mode != AppMode.AGENT, ~backs_workflow_only_agent)
+    return or_(App.mode != AppMode.AGENT, ~backs_hidden_agent)

@@ -48,6 +48,7 @@ from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource, CreatorUserRole, MessageStatus
 from models.model import App, AppMode, Conversation, Message, UploadFile
+from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
@@ -165,6 +166,7 @@ class NativeAgentCallAdapter:
             raise NativeChildUnavailableError("native_target_required")
         self._fresh(attempt)
         self._authorize(attempt)
+        self._ensure_runtime_app(attempt)
         child = self._prepare_session(attempt)
         grants = frozenset(str(UUID(identifier)) for identifier in attempt.material_ids)
         try:
@@ -239,6 +241,50 @@ class NativeAgentCallAdapter:
         self._authorize(attempt)
         self._fresh(attempt)
         return self._client.create_run(request).run_id
+
+    def _ensure_runtime_app(self, attempt: DispatchInput) -> None:
+        """Commit a missing Roster runtime App before workspace allocation can block.
+
+        Only an authorized, active tenant-native Roster target with no existing
+        App reference may acquire this internal App. Existing references are
+        never repaired or replaced; the normal preparation gate validates them.
+        The target creator supplies metadata only, never execution authority.
+        """
+        with self._sessions.begin() as session:
+            agent = session.scalar(
+                select(Agent)
+                .where(
+                    Agent.id == attempt.permit.target.id,
+                    Agent.tenant_id == attempt.scope.tenant_id,
+                    Agent.agent_kind == AgentKind.DIFY_AGENT,
+                    Agent.scope == AgentScope.ROSTER,
+                    Agent.status == AgentStatus.ACTIVE,
+                )
+                .with_for_update()
+            )
+            if agent is None:
+                raise NativeChildUnavailableError("snapshot_unavailable")
+            if agent.app_id is None and agent.backing_app_id is None:
+                facts = SQLAlchemyAgentCallTargetStore.read_targets_in_session(
+                    session,
+                    tenant_id=attempt.scope.tenant_id,
+                    targets=(attempt.permit.target,),
+                    pinned_version=attempt.permit.snapshot_id,
+                )
+                if not facts or facts[0].state != TargetState.AVAILABLE:
+                    raise NativeChildUnavailableError("snapshot_unavailable")
+                app = create_hidden_backing_app(
+                    session,
+                    tenant_id=agent.tenant_id,
+                    account_id=agent.created_by,
+                    name=agent.name,
+                    description=agent.description,
+                    icon_type=agent.icon_type,
+                    icon=agent.icon,
+                    icon_background=agent.icon_background,
+                )
+                agent.backing_app_id = app.id
+                session.flush()
 
     def _locked_context(self, session: Session, attempt: DispatchInput) -> AgentCallContext | None:
         """Lock the actual Parent, Call and context in repository order; retain the current generation only."""

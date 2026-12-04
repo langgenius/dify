@@ -20,6 +20,7 @@ from libs.login import current_account_with_tenant
 from models import App, AppMode
 from models.agent import AgentScope
 from models.enums import AppStatus
+from repositories.app.console_visibility import console_visible_condition
 
 __all__ = [
     "get_app_model",
@@ -36,6 +37,7 @@ def _load_app_model(session: Session | scoped_session, app_id: str) -> App | Non
             App.id == app_id,
             App.tenant_id == current_tenant_id,
             App.status == AppStatus.NORMAL,
+            console_visible_condition(),
         )
         .limit(1)
     )
