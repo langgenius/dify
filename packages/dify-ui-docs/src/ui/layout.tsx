@@ -14,7 +14,7 @@ import { entryLocation, githubTree } from '../site/links'
 import { defaultEntry, findNavigationEntry, navigation } from '../site/navigation'
 import { pagePath } from '../site/paths'
 import { CopyToastProvider } from './copy-button'
-import { focusRingClassName } from './focus'
+import { focusRingClassName, insetFocusRingClassName } from './focus'
 import { MobileNav } from './mobile-nav'
 import { PageActions, PageNav } from './page-chrome'
 import { SearchDialog, SearchTrigger } from './search'
@@ -162,8 +162,8 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <a
           href="#main"
           className={cn(
-            'docs-small sr-only rounded-lg bg-components-button-primary-bg px-3 py-1.5 font-medium text-components-button-primary-text focus:not-sr-only focus:fixed focus:start-4 focus:top-3 focus:z-2 active:not-sr-only active:fixed active:start-4 active:top-3 active:z-2',
-            focusRingClassName,
+            'docs-small sr-only rounded-lg bg-background-default font-medium text-text-accent underline decoration-text-accent/70 underline-offset-[0.2em] focus-visible:not-sr-only focus-visible:fixed focus-visible:start-3 focus-visible:top-3 focus-visible:z-2 focus-visible:inline-flex focus-visible:h-8 focus-visible:items-center focus-visible:px-2.5',
+            insetFocusRingClassName,
           )}
         >
           Skip to content
