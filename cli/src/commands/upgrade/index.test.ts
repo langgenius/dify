@@ -108,9 +108,12 @@ it('--dry-run reports without downloading or writing anything', async () => {
   expect((await readdir(w.dir)).sort()).toEqual([LEFTOVER, 'difyctl'])
 })
 
-it('removes Windows leftovers, and only them, when it installs', async () => {
+// On Windows the install itself leaves a new .difyctl.old.<pid>.exe for the next run.
+it('removes earlier Windows leftovers, not the binary, when it installs', async () => {
   await run(['upgrade'], { leftover: true })
-  expect(await readdir(w.dir)).toEqual(['difyctl'])
+  const files = await readdir(w.dir)
+  expect(files).not.toContain(LEFTOVER)
+  expect(files).toContain('difyctl')
 })
 
 it('starts the new binary without a Dify server, token or the real config dir', async () => {
