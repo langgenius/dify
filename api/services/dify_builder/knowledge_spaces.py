@@ -38,7 +38,7 @@ def selected_spaces(resource_ids: Sequence[str], prefix: str = SPACE_PREFIX) -> 
 def _visible_spaces(
     tenant_id: str, account_id: str | None, ids: list[str] | None = None
 ) -> list[tuple[KnowledgeFSSpaceListItemResponse, DisabledReason | None]]:
-    """List selectable spaces for recommendations or verify every manually selected ID."""
+    """List readable spaces and explain which of them cannot be bound to a workflow."""
     if ids is not None and (not ids or len(ids) > 10 or not all(ids)):
         raise KnowledgeSelectionError("Select between one and ten Agent Knowledge Bases.")
     if ids is not None:
@@ -143,7 +143,28 @@ def search_choices(
     return matches[offset : offset + limit], offset + limit < len(matches)
 
 
-def bind_generated_retrieval(graph: dict[str, Any], ids: list[str], dataset_ids: Sequence[str] = ()) -> list[str]:
+def classic_reranker(tenant_id: str, datasets: Sequence[ResourceRef]) -> dict[str, str] | None:
+    """Native retrieval requires a model to compare scores across different indexing techniques."""
+    if len({ref.binding.get("indexing_technique") for ref in datasets}) <= 1:
+        return None
+    from graphon.model_runtime.entities.model_entities import ModelType
+    from services.model_provider.service import ModelProviderService
+
+    model = ModelProviderService().resolve_default_model_selection(
+        tenant_id, ModelType.RERANK, session_factory=session_factory.get_session_maker()
+    )
+    if model is None:
+        raise KnowledgeSelectionError(
+            "These classic knowledge bases use different index methods. Configure a default rerank model "
+            "or select libraries with the same index method."
+        )
+    provider, name = model
+    return {"provider": provider, "model": name}
+
+
+def bind_generated_retrieval(
+    graph: dict[str, Any], ids: list[str], dataset_ids: Sequence[str] = (), *, reranker: dict[str, str] | None = None
+) -> list[str]:
     """Bind one step per selected native retrieval type, replacing all model-supplied resource IDs."""
     nodes = [node for node in graph.get("nodes", []) if isinstance(node, dict)]
     retrieval = [
@@ -166,13 +187,17 @@ def bind_generated_retrieval(graph: dict[str, Any], ids: list[str], dataset_ids:
                 else CLASSIC_NODE_TYPE
             )
         )
-        errors.extend(_bind_step(graph, nodes, node, kind, ids if kind == RETRIEVAL_NODE_TYPE else dataset_ids))
+        errors.extend(
+            _bind_step(graph, nodes, node, kind, ids if kind == RETRIEVAL_NODE_TYPE else dataset_ids, reranker)
+        )
     if {node["data"]["type"] for node in retrieval} != set(types):
         errors.append("Use a separate [Agent] and [Classic] retrieval step for mixed sources.")
     return errors
 
 
-def _bind_step(graph: dict, nodes: list[dict], node: dict, kind: str, ids: Sequence[str]) -> list[str]:
+def _bind_step(
+    graph: dict, nodes: list[dict], node: dict, kind: str, ids: Sequence[str], reranker: dict[str, str] | None
+) -> list[str]:
     data = node["data"]
     node["data"] = {
         "type": kind,
@@ -189,7 +214,11 @@ def _bind_step(graph: dict, nodes: list[dict], node: dict, kind: str, ids: Seque
         node["data"].update(
             dataset_ids=list(ids),
             retrieval_mode="multiple",
-            multiple_retrieval_config={"top_k": 4, "reranking_enable": False},
+            multiple_retrieval_config={
+                "top_k": 4,
+                "reranking_enable": reranker is not None,
+                **({"reranking_mode": "reranking_model", "reranking_model": reranker} if reranker else {}),
+            },
         )
     targets = {edge.get("target") for edge in graph.get("edges", []) if edge.get("source") == node.get("id")}
     for target in nodes:

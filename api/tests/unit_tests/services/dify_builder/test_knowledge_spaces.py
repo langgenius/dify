@@ -157,7 +157,9 @@ def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypat
     assert context.goal_text == "Use the refund policy"
 
 
-def test_classic_and_agent_candidates_share_recommendation_catalogue(monkeypatch, refund_space):
+def test_classic_and_agent_candidates_share_recommendation_catalogue(
+    monkeypatch: pytest.MonkeyPatch, refund_space: KnowledgeFSSpaceListItemResponse
+) -> None:
     from dataclasses import replace
 
     classic = resources.ResourceRef(
@@ -171,7 +173,7 @@ def test_classic_and_agent_candidates_share_recommendation_catalogue(monkeypatch
     monkeypatch.setattr(knowledge_spaces, "list_spaces", lambda *_args: [refund_space])
     dataset = "dataset:" + SPACE
 
-    def recommend(_model, *, user, **_kwargs):
+    def recommend(_model: object, *, user: str, **_kwargs: object) -> dict[str, object]:
         assert dataset in user
         assert SELECTED in user
         assert denied.id not in user
@@ -182,7 +184,9 @@ def test_classic_and_agent_candidates_share_recommendation_catalogue(monkeypatch
     assert [option.id for option in options] == [dataset]
 
 
-def test_catalogue_search_before_pagination_and_read_only_rows(monkeypatch, refund_space):
+def test_catalogue_search_before_pagination_and_read_only_rows(
+    monkeypatch: pytest.MonkeyPatch, refund_space: KnowledgeFSSpaceListItemResponse
+) -> None:
     classic = resources.ResourceRef(id=SPACE, label="A classic", availability={"scope": "retrieval", "use": "allowed"})
     monkeypatch.setattr(resources, "list_dataset_resources", lambda *_args, **_kwargs: [classic])
     monkeypatch.setattr(knowledge_spaces, "_visible_spaces", lambda *_args: [(refund_space, "workflow_disabled")])
@@ -194,8 +198,10 @@ def test_catalogue_search_before_pagination_and_read_only_rows(monkeypatch, refu
     assert found == [knowledge_spaces.KnowledgeChoice(SELECTED, "Refund policy", "workflow_disabled")]
 
 
-def test_mixed_native_bindings_replace_generated_ids_and_recheck_classic_access(monkeypatch):
-    graph = {
+def test_mixed_native_bindings_replace_generated_ids_and_recheck_classic_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph: Graph = {
         "nodes": [
             {
                 "id": "k1",
@@ -237,3 +243,29 @@ def test_mixed_native_bindings_replace_generated_ids_and_recheck_classic_access(
             account_id="member",
             confirmed_ids=["dataset:" + SPACE, "knowledge-fs:agent-space"],
         )
+
+
+def test_different_classic_index_methods_require_a_workspace_reranker(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.model_provider.service import ModelProviderService
+
+    vector = resources.ResourceRef("hq", "Vector", binding={"indexing_technique": "high_quality"})
+    keyword = resources.ResourceRef("eco", "Keywords", binding={"indexing_technique": "economy"})
+    assert knowledge_spaces.classic_reranker("tenant", [vector, vector]) is None
+    monkeypatch.setattr(knowledge_spaces.session_factory, "get_session_maker", lambda: None)
+    monkeypatch.setattr(ModelProviderService, "resolve_default_model_selection", lambda *_, **__: None)
+    with pytest.raises(KnowledgeSelectionError, match="different index methods"):
+        knowledge_spaces.classic_reranker("tenant", [vector, keyword])
+    monkeypatch.setattr(ModelProviderService, "resolve_default_model_selection", lambda *_, **__: ("provider", "model"))
+    model = knowledge_spaces.classic_reranker("tenant", [vector, keyword])
+    graph: Graph = {
+        "nodes": [{"id": "kb", "data": {"type": "knowledge-retrieval", "query_variable_selector": ["s", "q"]}}]
+    }
+    assert not knowledge_spaces.bind_generated_retrieval(graph, [], ["hq", "eco"], reranker=model)
+    node = graph["nodes"][0]
+    assert validate_runtime_node(node).type == "knowledge-retrieval"
+    assert node["data"]["multiple_retrieval_config"] == {
+        "top_k": 4,
+        "reranking_enable": True,
+        "reranking_mode": "reranking_model",
+        "reranking_model": {"provider": "provider", "model": "model"},
+    }
