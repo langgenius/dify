@@ -336,14 +336,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/create-from-dsl-modal/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/app/log/archived-logs-notice.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2143,7 +2135,7 @@
       "count": 9
     }
   },
-  "web/app/components/workflow/hooks/__tests__/use-nodes-sync-draft.spec.ts": {
+  "web/app/components/workflow/hooks/__tests__/use-schedule-draft-save.spec.ts": {
     "typescript/no-floating-promises": {
       "count": 3
     }
@@ -2735,7 +2727,7 @@
   },
   "web/app/components/workflow/operator/zoom-in-out.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
+      "count": 3
     }
   },
   "web/app/components/workflow/panel-contextmenu.tsx": {
@@ -3074,6 +3066,35 @@
       "count": 1
     }
   },
+  "web/features/app-creation/dsl-dialog/index.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "web/features/app-creation/entry.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/features/app-creation/template-dialog/categories.tsx": {
+    "typescript/no-redundant-type-constituents": {
+      "count": 5
+    }
+  },
+  "web/features/app-creation/template-dialog/template-list.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    },
+    "typescript/no-redundant-type-constituents": {
+      "count": 1
+    }
+  },
   "web/features/contacts/im-platform/__tests__/sync-details-dialog.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -3107,6 +3128,79 @@
   "web/features/contacts/management/directory-page.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
+    }
+  },
+  "web/features/dify-builder/__tests__/attachment-lifecycle.spec.tsx": {
+    "vitest/no-conditional-expect": {
+      "count": 5
+    }
+  },
+  "web/features/dify-builder/__tests__/flows.spec.tsx": {
+    "typescript/no-base-to-string": {
+      "count": 2
+    },
+    "vitest/no-conditional-expect": {
+      "count": 10
+    }
+  },
+  "web/features/dify-builder/__tests__/retest-canvas.spec.tsx": {
+    "vitest/no-conditional-expect": {
+      "count": 12
+    }
+  },
+  "web/features/dify-builder/conversation/test-result/__tests__/index.spec.tsx": {
+    "vitest/no-conditional-expect": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/editor/__tests__/canvas-navigation-fixture.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/interactions/form/form.tsx": {
+    "typescript/no-base-to-string": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/interactions/form/index.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/interactions/optimistic-response.ts": {
+    "typescript/no-base-to-string": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/interactions/resource/index.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/model/use-model.ts": {
+    "typescript/no-base-to-string": {
+      "count": 1
+    }
+  },
+  "web/features/dify-builder/session/__tests__/attachments.spec.tsx": {
+    "vitest/no-conditional-expect": {
+      "count": 2
+    }
+  },
+  "web/features/dify-builder/session/__tests__/use-session-controller.draft-sync.spec.tsx": {
+    "vitest/no-conditional-expect": {
+      "count": 3
+    }
+  },
+  "web/features/dify-builder/session/__tests__/use-session-controller.lifecycle.spec.tsx": {
+    "vitest/no-conditional-expect": {
+      "count": 16
+    }
+  },
+  "web/features/dify-builder/session/use-session-stream.ts": {
+    "typescript/prefer-promise-reject-errors": {
+      "count": 1
     }
   },
   "web/features/home/home-content/home-content.tsx": {

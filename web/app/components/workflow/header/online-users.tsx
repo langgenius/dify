@@ -32,8 +32,8 @@ const OnlineUsers = () => {
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const {
-    onlineUsers,
     cursors,
+    onlineUsers,
     isConnected,
     isEnabled: isCollaborationEnabled,
   } = useCollaboration(appId, canEdit)
