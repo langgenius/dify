@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Haga clic para ver el esquema de parámetros",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> tiene {{original}} caracteres y supera el límite de {{limit}} por variable. El agente solo recibió los primeros {{sent}} caracteres.",
   "nodes.agent.installPlugin.cancel": "Cancelar",
   "nodes.agent.installPlugin.changelog": "Registro de cambios",
   "nodes.agent.installPlugin.desc": "A punto de instalar la siguiente integración",
@@ -69,6 +70,7 @@
   "nodes.agent.task.learnMore": "Aprende más",
   "nodes.agent.task.mention": "Mencionar",
   "nodes.agent.task.placeholder": "Describe lo que este agente debe hacer...",
+  "nodes.agent.task.textVariableCharacterLimit": "El agente recibe como máximo los primeros {{limit}} caracteres de cada variable de texto referenciada.",
   "nodes.agent.task.tooltip": "Lo que el agente debe hacer en este paso.",
   "nodes.agent.toolbox": "caja de herramientas",
   "nodes.agent.unsupportedStrategy": "Estrategia no respaldada"

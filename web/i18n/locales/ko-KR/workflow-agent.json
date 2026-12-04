@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "매개변수 스키마 보려면 클릭하세요.",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable>의 길이는 {{original}}자로, 변수당 {{limit}}자 제한을 초과합니다. 에이전트는 처음 {{sent}}자만 받았습니다.",
   "nodes.agent.installPlugin.cancel": "취소",
   "nodes.agent.installPlugin.changelog": "변경 로그",
   "nodes.agent.installPlugin.desc": "다음 통합을 설치하려고 합니다.",
@@ -69,6 +70,7 @@
   "nodes.agent.task.learnMore": "더 알아보세요",
   "nodes.agent.task.mention": "멘션",
   "nodes.agent.task.placeholder": "이 Agent가 수행해야 할 작업을 설명하세요...",
+  "nodes.agent.task.textVariableCharacterLimit": "에이전트는 참조된 각 텍스트 변수의 처음 {{limit}}자까지만 받습니다.",
   "nodes.agent.task.tooltip": "이 단계에서 에이전트가 수행해야 할 작업입니다.",
   "nodes.agent.toolbox": "도구",
   "nodes.agent.unsupportedStrategy": "지원되지 않는 전략"

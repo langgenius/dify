@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Натисніть, щоб переглянути схему параметрів",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> містить {{original}} симв., що перевищує обмеження в {{limit}} симв. на змінну. Агент отримав лише перші {{sent}} симв.",
   "nodes.agent.installPlugin.cancel": "Скасувати",
   "nodes.agent.installPlugin.changelog": "Журнал змін",
   "nodes.agent.installPlugin.desc": "Буде встановлено наступну інтеграцію",
@@ -69,6 +70,7 @@
   "nodes.agent.task.learnMore": "Дізнатися більше",
   "nodes.agent.task.mention": "Згадати",
   "nodes.agent.task.placeholder": "Опишіть, що має робити цей агент…",
+  "nodes.agent.task.textVariableCharacterLimit": "Агент отримує щонайбільше перші {{limit}} символів кожної текстової змінної, на яку є посилання.",
   "nodes.agent.task.tooltip": "Що агент має зробити на цьому кроці.",
   "nodes.agent.toolbox": "ящик для інструментів",
   "nodes.agent.unsupportedStrategy": "Стратегія без підтримки"

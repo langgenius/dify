@@ -16,6 +16,7 @@ import { ENABLE_HITL_IM } from '@/config'
 import { submitHumanInputForm } from '@/service/workflow'
 import { editorAppIdAtom } from '../editor-resource/state'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
+import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
 import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
@@ -360,25 +361,27 @@ const WorkflowPreview = () => {
             </div>
           )}
           {currentTab === 'TRACING' && (
-            <TracingPanel
-              key={workflowRunningData?.result.id}
-              externalTraceRun={
-                appId && workflowRunningData?.result?.id
-                  ? { appId, workflowRunId: workflowRunningData.result.id }
-                  : undefined
-              }
-              className="bg-background-section-burn"
-              list={workflowRunningData?.tracing || []}
-              workflowRun={
-                appId && workflowRunningData?.result.id
-                  ? {
-                      appId,
-                      runId: workflowRunningData.result.id,
-                      status: workflowRunningData.result.status,
-                    }
-                  : undefined
-              }
-            />
+            <AgentInputTruncationCanvasScope>
+              <TracingPanel
+                key={workflowRunningData?.result.id}
+                externalTraceRun={
+                  appId && workflowRunningData?.result?.id
+                    ? { appId, workflowRunId: workflowRunningData.result.id }
+                    : undefined
+                }
+                className="bg-background-section-burn"
+                list={workflowRunningData?.tracing || []}
+                workflowRun={
+                  appId && workflowRunningData?.result.id
+                    ? {
+                        appId,
+                        runId: workflowRunningData.result.id,
+                        status: workflowRunningData.result.status,
+                      }
+                    : undefined
+                }
+              />
+            </AgentInputTruncationCanvasScope>
           )}
           {currentTab === 'TRACING' && !workflowRunningData?.tracing?.length && (
             <div className="flex h-full items-center justify-center bg-background-section-burn!">

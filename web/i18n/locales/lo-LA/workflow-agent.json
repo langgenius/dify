@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "ຄລິກເພື່ອເບິ່ງ Parameter Schema",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> ມີ {{original}} ຕົວອັກສອນ ເຊິ່ງເກີນຂີດຈຳກັດ {{limit}} ຕົວອັກສອນຕໍ່ຕົວແປ. Agent ໄດ້ຮັບພຽງ {{sent}} ຕົວອັກສອນທຳອິດເທົ່ານັ້ນ.",
   "nodes.agent.installPlugin.cancel": "ຍົກເລີກ",
   "nodes.agent.installPlugin.changelog": "ບັນທຶກການປ່ຽນແປງ",
   "nodes.agent.installPlugin.desc": "ກຳລັງຈະຕິດຕັ້ງການເຊື່ອມຕໍ່ຕໍ່ໄປນີ້",
@@ -69,6 +70,7 @@
   "nodes.agent.task.learnMore": "ຮຽນຮູ້ເພີ່ມເຕີມ",
   "nodes.agent.task.mention": "ກ່າວເຖິງ",
   "nodes.agent.task.placeholder": "ອະທິບາຍວ່າ Agent ນີ້ຄວນເຮັດຫຍັງ...",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent ຈະໄດ້ຮັບສູງສຸດ {{limit}} ຕົວອັກສອນທຳອິດຂອງແຕ່ລະຕົວແປຂໍ້ຄວາມທີ່ອ້າງອີງ.",
   "nodes.agent.task.tooltip": "ສິ່ງທີ່ Agent ຄວນເຮັດໃນຂັ້ນຕອນນີ້.",
   "nodes.agent.toolbox": "ກ່ອງເຄື່ອງມື",
   "nodes.agent.unsupportedStrategy": "ກົນລະຍຸດທີ່ບໍ່ຮອງຮັບ"

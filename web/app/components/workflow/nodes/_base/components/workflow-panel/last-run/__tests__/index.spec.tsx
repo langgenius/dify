@@ -37,9 +37,13 @@ const props = {
   updateNodeRunningStatus: vi.fn(),
   onSingleRunClicked: vi.fn(),
 }
-const setup = (overrides: Partial<ComponentProps<typeof LastRun>> = {}) =>
+const setup = (
+  overrides: Partial<ComponentProps<typeof LastRun>> = {},
+  queryClient?: ReturnType<typeof createTestQueryClient>,
+) =>
   render(<LastRun {...props} {...overrides} />, {
     resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    queryClient,
   })
 let visibilityState = 'visible'
 const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
@@ -101,6 +105,48 @@ it('keeps the accepted single-run result when Last Run returns a different agent
   await act(async () => pending.resolve(staleExecution))
   expect(await screen.findByDisplayValue(/Current answer/)).toBeInTheDocument()
   expect(screen.queryByDisplayValue(/Saved answer/)).not.toBeInTheDocument()
+})
+
+it.each([200, 404])(
+  'shows the native Agent response while last-run returns stale or missing data (%i)',
+  async (status) => {
+    if (status === 404)
+      lastRun.mockRejectedValue(createHttpError(new Response(null, { status: 404 })))
+    else lastRun.mockResolvedValue({ ...result, id: 'older', created_at: 10 })
+    const singleRunResult = createNodeTracing({
+      id: 'current',
+      created_at: 20,
+      status: NodeRunningStatus.Succeeded,
+      outputs: { answer: 'Current answer' },
+    })
+    const queryClient = createTestQueryClient()
+    seedSystemFeatures(queryClient)
+    seedAppDslVersion(queryClient)
+    seedAccountProfileQuery(queryClient)
+    setup(
+      { isNativeAgent: true, runningStatus: NodeRunningStatus.Succeeded, singleRunResult },
+      queryClient,
+    )
+
+    await waitFor(() => expect(lastRun).toHaveBeenCalledOnce())
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(await screen.findByDisplayValue(/Current answer/)).toBeInTheDocument()
+    expect(screen.queryByDisplayValue(/Saved answer/)).not.toBeInTheDocument()
+  },
+)
+
+it('uses a genuinely newer saved execution after a native Agent single run', async () => {
+  lastRun.mockResolvedValue({ ...result, id: 'newer', created_at: 30 })
+  const singleRunResult = createNodeTracing({
+    id: 'current',
+    created_at: 20,
+    status: NodeRunningStatus.Succeeded,
+    outputs: { answer: 'Current answer' },
+  })
+  setup({ isNativeAgent: true, runningStatus: NodeRunningStatus.Succeeded, singleRunResult })
+
+  expect(await screen.findByDisplayValue(/Saved answer/)).toBeInTheDocument()
+  expect(screen.queryByDisplayValue(/Current answer/)).not.toBeInTheDocument()
 })
 
 const setupWithErrorToasts = () => {

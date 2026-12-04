@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "पैरामीटर स्कीमा देखने के लिए क्लिक करें",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> में {{original}} वर्ण हैं, जो हर वैरिएबल के लिए तय {{limit}} वर्णों की सीमा से ज़्यादा हैं। एजेंट को केवल शुरुआती {{sent}} वर्ण मिले।",
   "nodes.agent.installPlugin.cancel": "रद्द करें",
   "nodes.agent.installPlugin.changelog": "परिवर्तन लॉग",
   "nodes.agent.installPlugin.desc": "निम्नलिखित एकीकरण स्थापित करने वाले हैं",
@@ -69,6 +70,7 @@
   "nodes.agent.task.learnMore": "और अधिक जानें",
   "nodes.agent.task.mention": "उल्लेख करें",
   "nodes.agent.task.placeholder": "वर्णन करें कि यह एजेंट क्या करे...",
+  "nodes.agent.task.textVariableCharacterLimit": "एजेंट को हर संदर्भित टेक्स्ट वैरिएबल के शुरुआती {{limit}} वर्ण तक मिलते हैं।",
   "nodes.agent.task.tooltip": "इस चरण में एजेंट को क्या करना चाहिए।",
   "nodes.agent.toolbox": "टूलबॉक्स",
   "nodes.agent.unsupportedStrategy": "असमर्थित रणनीति"

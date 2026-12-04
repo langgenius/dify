@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Click pentru a vizualiza schema parametrilor",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> conține {{original}} caractere și depășește limita de {{limit}} de caractere per variabilă. Agentul a primit doar primele {{sent}} de caractere.",
   "nodes.agent.installPlugin.cancel": "Anula",
   "nodes.agent.installPlugin.changelog": "Jurnal de modificări",
   "nodes.agent.installPlugin.desc": "Urmează să instalați următoarea integrare",
@@ -69,6 +70,7 @@
   "nodes.agent.task.learnMore": "Află mai multe",
   "nodes.agent.task.mention": "Menționează",
   "nodes.agent.task.placeholder": "Descrieți ce ar trebui să facă acest agent...",
+  "nodes.agent.task.textVariableCharacterLimit": "Agentul primește cel mult primele {{limit}} caractere din fiecare variabilă de text la care se face referire.",
   "nodes.agent.task.tooltip": "Ce trebuie să facă agentul la acest pas.",
   "nodes.agent.toolbox": "cutie de scule",
   "nodes.agent.unsupportedStrategy": "Strategie neacceptată"

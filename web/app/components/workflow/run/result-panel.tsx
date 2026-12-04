@@ -15,11 +15,13 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
+import { AgentInputTruncationWarnings } from './agent-input-truncation-warnings'
 import { ExternalAgentCaptureRow } from './external-agent-capture-row'
 import { ExternalTraceRow } from './external-trace-row'
 import MetaData from './meta'
 import StatusPanel from './status'
 import { getRunStatusPresentation } from './status-presentation'
+import { useAgentInputTruncationWarnings } from './use-agent-input-truncation-warnings'
 
 export type ResultPanelProps = {
   nodeInfo?: NodeTracing
@@ -92,6 +94,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
   handleShowAgentOrToolLog,
 }) => {
   const { t } = useTranslation(['workflow'])
+  const inputTruncationWarnings = useAgentInputTruncationWarnings(nodeInfo, externalInvocationId)
   const isIterationNode = nodeInfo?.node_type === BlockEnum.Iteration && !!nodeInfo?.details?.length
   const isLoopNode = nodeInfo?.node_type === BlockEnum.Loop && !!nodeInfo?.details?.length
   const isRetryNode = hasRetryNode(nodeInfo?.node_type) && !!nodeInfo?.retryDetail?.length
@@ -153,6 +156,9 @@ const ResultPanel: FC<ResultPanelProps> = ({
           language={CodeLanguage.json}
           value={inputs}
           isJSONStringifyBeauty
+          tip={
+            inputTruncationWarnings && <AgentInputTruncationWarnings {...inputTruncationWarnings} />
+          }
           footer={inputs_truncated && <LargeDataAlert textHasNoExport className="mx-1 mt-2 mb-1" />}
         />
         {process_data && (
