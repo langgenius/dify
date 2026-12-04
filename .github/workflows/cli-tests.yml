@@ -52,6 +52,10 @@ jobs:
       - name: CI pipeline (tree, coverage, build)
         run: pnpm run ci
 
+      - name: Upgrade end to end
+        timeout-minutes: 5
+        run: bun --preload ./test/setup.ts scripts/upgrade-e2e.ts
+
       - name: Report coverage
         if: matrix.os == 'depot-ubuntu-24.04'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
