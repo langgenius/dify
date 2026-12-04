@@ -1,4 +1,4 @@
-import type { ApiPart } from '../../../data/api-reference'
+import type { ApiFunction, ApiPart } from '../../../data/api-reference'
 import { describe, expect, it } from 'vite-plus/test'
 import { apiReferenceToMarkdown } from '../markdown'
 
@@ -65,5 +65,37 @@ describe('apiReferenceToMarkdown', () => {
     expect(
       apiReferenceToMarkdown([{ ...part, props: [], inherited: null, dataAttributes: [] }]),
     ).toContain('Accepts the props of the element it renders.')
+  })
+
+  it('renders functions with signatures, parameters and return properties', () => {
+    const fn: ApiFunction = {
+      name: 'useMediaQuery',
+      description: [[{ type: 'text', value: 'Subscribes to a CSS media query.' }]],
+      signature: 'useMediaQuery(query: string, options: UseMediaQueryOptions): boolean',
+      parameters: [
+        {
+          name: 'query',
+          type: 'string',
+          default: null,
+          description: [[{ type: 'text', value: 'The CSS media query.' }]],
+          required: true,
+          deprecated: false,
+        },
+      ],
+      returns: {
+        type: 'boolean',
+        description: [],
+        callSignatures: [],
+        members: [],
+      },
+    }
+    const markdown = apiReferenceToMarkdown([], [fn])
+    expect(markdown).toContain('### useMediaQuery')
+    expect(markdown).toContain(
+      '```ts\nuseMediaQuery(query: string, options: UseMediaQueryOptions): boolean\n```',
+    )
+    expect(markdown).toContain('**Parameters**')
+    expect(markdown).toContain('`query`')
+    expect(markdown).toContain('**Returns:** `boolean`')
   })
 })

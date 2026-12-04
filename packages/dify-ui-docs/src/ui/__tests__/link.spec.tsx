@@ -117,7 +117,17 @@ describe('HeadingAnchor and Toc', () => {
 
 describe('ApiPart inherited links', () => {
   it('uses consistent, disambiguated link names for the same upstream URL', async () => {
-    const part: ApiPartView = {
+    const inheritedProp = {
+      name: 'render',
+      type: 'ReactElement',
+      typeTokens: [{ text: 'ReactElement', color: 'type' as const }],
+      default: null,
+      defaultTokens: null,
+      description: [],
+      required: false,
+      deprecated: false,
+    }
+    const passthroughPart: ApiPartView = {
       name: 'CustomTrigger',
       description: [],
       props: [],
@@ -125,28 +135,35 @@ describe('ApiPart inherited links', () => {
       inherited: {
         part: null,
         url: 'https://base-ui.com/react/components/dialog#trigger',
-        props: [
-          {
-            name: 'render',
-            type: 'ReactElement',
-            typeTokens: [{ text: 'ReactElement', color: 'type' }],
-            default: null,
-            defaultTokens: null,
-            description: [],
-            required: false,
-            deprecated: false,
-          },
-        ],
+        props: [inheritedProp],
       },
       dataAttributes: [],
       cssVariables: [],
     }
+    const hybridPart: ApiPartView = {
+      ...passthroughPart,
+      name: 'CustomButton',
+      props: [{ ...inheritedProp, name: 'variant', type: "'primary'" }],
+    }
 
-    await renderWithRouter(<ApiPart part={part} />)
+    await renderWithRouter(
+      <div>
+        <ApiPart part={passthroughPart} />
+        <ApiPart part={hybridPart} />
+      </div>,
+    )
 
-    const links = page.getByRole('link', { name: 'Base UI CustomTrigger docs' }).elements()
-    expect(links).toHaveLength(2)
-    expect(links.every((link) => link.getAttribute('href') === part.inherited?.url)).toBe(true)
+    const passthroughLinks = page
+      .getByRole('link', { name: 'Base UI CustomTrigger docs' })
+      .elements()
+    expect(passthroughLinks).toHaveLength(1)
+    expect(passthroughLinks[0]).toHaveAttribute('href', passthroughPart.inherited?.url)
+
+    const hybridLinks = page.getByRole('link', { name: 'Base UI CustomButton docs' }).elements()
+    expect(hybridLinks).toHaveLength(2)
+    expect(
+      hybridLinks.every((link) => link.getAttribute('href') === hybridPart.inherited?.url),
+    ).toBe(true)
   })
 })
 

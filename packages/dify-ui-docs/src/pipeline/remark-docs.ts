@@ -6,7 +6,7 @@ import type {
   MdxJsxTextElement,
 } from 'mdast-util-mdx'
 import type { VFile } from 'vfile'
-import type { ApiPartView } from '../data/api-reference'
+import type { ApiFunctionView, ApiPartView } from '../data/api-reference'
 import type { JsonValue } from './estree'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,7 +19,7 @@ import { inspectApiReference } from './api/extract'
 import { constDeclarationProgram, expressionProgram, valueToEstree } from './estree'
 import { foundationSourcePaths } from './foundations/sources'
 import { reportProblem } from './problems'
-import { highlightApiPart } from './syntax-tokens'
+import { highlightApiFunction, highlightApiPart } from './syntax-tokens'
 
 type JsxElement = MdxJsxFlowElement | MdxJsxTextElement
 
@@ -159,37 +159,63 @@ function expressionAttribute(
 
 function renderApiReference(
   node: MdxJsxFlowElement,
-  parts: ApiPartView[],
+  data: { parts: ApiPartView[]; functions: ApiFunctionView[] },
   local: string,
 ): RootContent {
+  const member = (property: 'parts' | 'functions') => ({
+    type: 'MemberExpression' as const,
+    object: { type: 'Identifier' as const, name: local },
+    property: { type: 'Identifier' as const, name: property },
+    computed: false,
+    optional: false,
+  })
+  const indexed = (property: 'parts' | 'functions', index: number) => ({
+    type: 'MemberExpression' as const,
+    object: member(property),
+    property: { type: 'Literal' as const, value: index },
+    computed: true,
+    optional: false,
+  })
   node.attributes.push(
-    expressionAttribute('parts', local, expressionProgram({ type: 'Identifier', name: local })),
+    expressionAttribute('parts', `${local}.parts`, expressionProgram(member('parts'))),
+    expressionAttribute('functions', `${local}.functions`, expressionProgram(member('functions'))),
   )
-  node.children = parts.flatMap((part, index): MdxJsxFlowElement['children'] => [
-    { type: 'heading', depth: 3, children: [{ type: 'text', value: part.name }] },
-    {
-      type: 'mdxJsxFlowElement',
-      name: 'ApiPart',
-      attributes: [
-        expressionAttribute(
-          'part',
-          `${local}[${index}]`,
-          expressionProgram({
-            type: 'MemberExpression',
-            object: { type: 'Identifier', name: local },
-            property: { type: 'Literal', value: index },
-            computed: true,
-            optional: false,
-          }),
-        ),
-      ],
-      children: [],
-    },
-  ])
+  node.children = [
+    ...data.parts.flatMap((part, index): MdxJsxFlowElement['children'] => [
+      { type: 'heading', depth: 3, children: [{ type: 'text', value: part.name }] },
+      {
+        type: 'mdxJsxFlowElement',
+        name: 'ApiPart',
+        attributes: [
+          expressionAttribute(
+            'part',
+            `${local}.parts[${index}]`,
+            expressionProgram(indexed('parts', index)),
+          ),
+        ],
+        children: [],
+      },
+    ]),
+    ...data.functions.flatMap((fn, index): MdxJsxFlowElement['children'] => [
+      { type: 'heading', depth: 3, children: [{ type: 'text', value: fn.name }] },
+      {
+        type: 'mdxJsxFlowElement',
+        name: 'ApiFunction',
+        attributes: [
+          expressionAttribute(
+            'fn',
+            `${local}.functions[${index}]`,
+            expressionProgram(indexed('functions', index)),
+          ),
+        ],
+        children: [],
+      },
+    ]),
+  ]
   return {
     type: 'mdxjsEsm',
-    value: `const ${local} = ${JSON.stringify(parts)}`,
-    data: { estree: constDeclarationProgram(local, parts) },
+    value: `const ${local} = ${JSON.stringify(data)}`,
+    data: { estree: constDeclarationProgram(local, data) },
   }
 }
 
@@ -359,17 +385,21 @@ function remarkDocs({ contentDir }: RemarkDocsOptions) {
       const attributes = readStringAttributes(node, file)
       if (attributes.module) {
         const pageAttributes = await loadModuleAttributes(path.dirname(file.path))
-        const { parts, problems, dependencies } = await inspectApiReference(
+        const { parts, functions, problems, dependencies } = await inspectApiReference(
           attributes.module,
           pageAttributes.attributes,
         )
         for (const dependency of dependencies) file.data._compiler?.addDependency(dependency)
         if (pageAttributes.file) file.data._compiler?.addDependency(pageAttributes.file)
         for (const problem of problems) reportProblem(file, problem, node)
+        const [highlightedParts, highlightedFunctions] = await Promise.all([
+          Promise.all(parts.map(highlightApiPart)),
+          Promise.all(functions.map(highlightApiFunction)),
+        ])
         declarations.push(
           renderApiReference(
             node,
-            await Promise.all(parts.map(highlightApiPart)),
+            { parts: highlightedParts, functions: highlightedFunctions },
             `DocsApi${apiCount++}`,
           ),
         )

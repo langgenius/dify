@@ -1,4 +1,4 @@
-import type { ApiAttribute, ApiPartView, ApiPropView } from '../data/api-reference'
+import type { ApiAttribute, ApiFunctionView, ApiPartView, ApiPropView } from '../data/api-reference'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -211,8 +211,72 @@ function InheritedProps({ part }: { part: ApiPartView }) {
   )
 }
 
+function PassthroughProps({ part }: { part: ApiPartView }) {
+  const [open, setOpen] = React.useState(false)
+  const tableId = React.useId()
+  const inherited = part.inherited
+  const anchors = new Set(inherited?.props.map((prop) => propAnchor(part.name, prop.name)))
+
+  useHashMatch(
+    (hash) => anchors.has(hash),
+    () => {
+      setOpen(true)
+      requestAnimationFrame(() => document.getElementById(currentHash())?.scrollIntoView())
+    },
+  )
+
+  if (!inherited) return null
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <Button
+          variant="secondary"
+          size="small"
+          aria-expanded={open}
+          aria-controls={tableId}
+          onClick={() => setOpen(!open)}
+        >
+          Inherited from Base UI ({inherited.props.length})
+          <span
+            aria-hidden="true"
+            className={cn('i-ri-arrow-down-s-line size-4', open && 'rotate-180')}
+          />
+        </Button>
+      </div>
+      <div id={tableId} hidden={!open}>
+        <Table className="table-fixed">
+          <TableCaption>Inherited props</TableCaption>
+          <colgroup>
+            <col className="w-[30%]" />
+            <col />
+            <col className="w-[18%] max-sm:hidden" />
+            <col className="w-10" />
+          </colgroup>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell scope="col">Prop</TableHeaderCell>
+              <TableHeaderCell scope="col">Type</TableHeaderCell>
+              <TableHeaderCell scope="col" className="max-sm:hidden">
+                Default
+              </TableHeaderCell>
+              <TableHeaderCell scope="col">
+                <span className="sr-only">Details</span>
+              </TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          {inherited.props.map((prop) => (
+            <PropRows key={prop.name} part={part.name} prop={prop} />
+          ))}
+        </Table>
+      </div>
+    </div>
+  )
+}
+
 function PropsTable({ part }: { part: ApiPartView }) {
   if (part.props.length === 0 && !part.inherited) return null
+  if (part.props.length === 0 && part.inherited) return <PassthroughProps part={part} />
   return (
     <Table className="table-fixed">
       <TableCaption>Props</TableCaption>
@@ -337,17 +401,129 @@ function ApiPart({ part }: { part: ApiPartView }) {
   )
 }
 
+type EntriesTableProps = {
+  owner: string
+  caption: string
+  header: string
+  entries: ApiPropView[]
+}
+
+function EntriesTable({ owner, caption, header, entries }: EntriesTableProps) {
+  if (entries.length === 0) return null
+  return (
+    <Table className="table-fixed">
+      <TableCaption>{caption}</TableCaption>
+      <colgroup>
+        <col className="w-[26%]" />
+        <col className="w-[34%]" />
+        <col />
+      </colgroup>
+      <TableHead>
+        <TableRow>
+          <TableHeaderCell scope="col">{header}</TableHeaderCell>
+          <TableHeaderCell scope="col">Type</TableHeaderCell>
+          <TableHeaderCell scope="col">Description</TableHeaderCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {entries.map((entry) => (
+          <TableRow key={entry.name}>
+            <TableHeaderCell scope="row">
+              <InlineCode id={propAnchor(owner, entry.name.replace(/^\.\.\./, ''))}>
+                {entry.name}
+              </InlineCode>
+              {entry.required && (
+                <React.Fragment>
+                  <span aria-hidden="true" className="ms-0.5 text-text-destructive">
+                    *
+                  </span>
+                  <span className="sr-only"> required</span>
+                </React.Fragment>
+              )}
+            </TableHeaderCell>
+            <TableCell>
+              <SyntaxCode tokens={entry.typeTokens} className="block wrap-break-word" />
+            </TableCell>
+            <TableCell className="[&>p+p]:mt-1">
+              {entry.deprecated && <p className="font-semibold text-text-warning">Deprecated.</p>}
+              {entry.description.length > 0 ? (
+                <RichTextView value={entry.description} />
+              ) : (
+                <NoValue label="No description" />
+              )}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+function ApiFunction({ fn }: { fn: ApiFunctionView }) {
+  return (
+    <div data-block="" className="flex flex-col gap-6">
+      {fn.description.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <RichTextView value={fn.description} />
+        </div>
+      )}
+      <pre className="docs-code overflow-x-auto rounded-xl border border-divider-regular bg-background-section px-4 py-3 text-(--docs-syntax-plain)">
+        <code>
+          <SyntaxCode tokens={fn.signatureTokens} className="whitespace-pre" />
+        </code>
+      </pre>
+      <EntriesTable
+        owner={fn.name}
+        caption="Parameters"
+        header="Parameter"
+        entries={fn.parameters}
+      />
+      {fn.returns && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <p className="docs-label text-text-tertiary">Returns</p>
+            <div>
+              <SyntaxCode tokens={fn.returns.typeTokens} className="wrap-break-word" />
+            </div>
+            {fn.returns.description.length > 0 && <RichTextView value={fn.returns.description} />}
+          </div>
+          {fn.returns.callSignatureTokens.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p className="docs-label text-text-tertiary">Call signatures</p>
+              <ul className="flex flex-col gap-1.5">
+                {fn.returns.callSignatureTokens.map((tokens, index) => (
+                  <li key={fn.returns?.callSignatures[index]}>
+                    <SyntaxCode tokens={tokens} className="wrap-break-word" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <EntriesTable
+            owner={fn.name}
+            caption="Return properties"
+            header="Member"
+            entries={fn.returns.members}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ApiReference({
   parts = [],
+  functions = [],
   children,
 }: {
   parts?: ApiPartView[]
+  functions?: ApiFunctionView[]
   children?: React.ReactNode
 }) {
   const target = asMarkdown()
   if (target === 'search') return null
-  if (target === 'markdown') return apiReferenceToMarkdown(parts)
+  if (target === 'markdown') return apiReferenceToMarkdown(parts, functions)
   return <React.Fragment>{children}</React.Fragment>
 }
 
-export { ApiPart, ApiReference, propAnchor }
+export { ApiFunction, ApiPart, ApiReference, propAnchor }

@@ -66,9 +66,9 @@ type ApiPartView = Omit<ApiPart, 'props' | 'inherited'> & {
   inherited: (Omit<ApiInheritedProps, 'props'> & { props: ApiPropView[] }) | null
 }
 
-type ApiReturnView = Omit<ApiReturn, 'callSignatures' | 'members'> & {
+type ApiReturnView = Omit<ApiReturn, 'members'> & {
   typeTokens: SyntaxToken[]
-  callSignatures: SyntaxToken[][]
+  callSignatureTokens: SyntaxToken[][]
   members: ApiPropView[]
 }
 

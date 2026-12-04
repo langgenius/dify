@@ -87,4 +87,19 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
         ?.dataAttributes.map((attribute) => attribute.name),
     ).toContain('data-variant')
   })
+
+  it('extracts functions and hooks for utility modules', async () => {
+    const mediaQuery = await inspectApiReference('use-media-query')
+    expect(mediaQuery.functions.map((fn) => fn.name)).toEqual(['useMediaQuery'])
+    expect(mediaQuery.functions[0]?.parameters.map((param) => param.name)).toEqual([
+      'query',
+      'options',
+    ])
+
+    const cn = await inspectApiReference('cn')
+    expect(cn.functions[0]?.parameters.map((param) => param.name)).toEqual(['...inputs'])
+
+    const mergeProps = await inspectApiReference('merge-props')
+    expect(mergeProps.functions.map((fn) => fn.name)).toEqual(['mergeProps'])
+  })
 })

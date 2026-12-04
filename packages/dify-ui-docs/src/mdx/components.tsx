@@ -3,7 +3,7 @@ import type { DemoSourceFile } from '../ui/demo'
 import type { DemoProps, RenderedComponentProps } from './contract'
 import { asMarkdown } from 'fumadocs-core/server'
 import * as React from 'react'
-import { ApiPart, ApiReference } from '../ui/api-reference'
+import { ApiFunction, ApiPart, ApiReference } from '../ui/api-reference'
 import { Callout } from '../ui/callout'
 import { CodeBlock, InsidePreContext } from '../ui/code-block'
 import { Demo, DemoPreview, DemoSource } from '../ui/demo'
@@ -64,6 +64,7 @@ function MdxDemo({ preview, children }: DemoProps) {
 }
 
 const docsComponents = {
+  ApiFunction,
   ApiPart,
   ApiReference,
   Callout,

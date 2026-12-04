@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { runnerImport } from 'vite'
+import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 
 const attributeSchema = z.strictObject({
@@ -47,11 +47,16 @@ function parseModuleAttributes(value: unknown, file: string): ModuleAttributes {
 async function loadModuleAttributes(pageDirectory: string) {
   const file = path.join(pageDirectory, attributesFileName)
   if (!fs.existsSync(file)) return { file: null, attributes: {} }
-  const { module } = await runnerImport<Record<string, unknown>>(file, {
-    configFile: false,
-    logLevel: 'silent',
-  })
-  return { file, attributes: parseModuleAttributes(module.attributes, file) }
+  const { mtimeMs } = fs.statSync(file)
+  const version = String(mtimeMs).replace('.', '-')
+  const module: unknown = await import(
+    /* @vite-ignore */ `${pathToFileURL(file).href}?t=${version}`
+  )
+  const attributes =
+    typeof module === 'object' && module !== null && 'attributes' in module
+      ? module.attributes
+      : undefined
+  return { file, attributes: parseModuleAttributes(attributes, file) }
 }
 
 const definitionPatterns = [

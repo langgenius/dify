@@ -1,10 +1,20 @@
 import type { Element, ElementContent, Root } from 'hast'
-import type { ApiPart, ApiPartView, ApiProp, ApiPropView } from '../data/api-reference'
+import type {
+  ApiFunction,
+  ApiFunctionView,
+  ApiPart,
+  ApiPartView,
+  ApiProp,
+  ApiPropView,
+  ApiReturn,
+  ApiReturnView,
+} from '../data/api-reference'
 import type { SyntaxColor, SyntaxToken } from '../data/syntax'
 import { syntaxColors } from '../data/syntax'
 import { docsHighlighter } from './highlighter'
 
 const typePrefix = 'type T = '
+const functionPrefix = 'declare function '
 
 const highlighter = docsHighlighter({ transformers: [] })
 
@@ -27,7 +37,13 @@ function collectTokens(nodes: ElementContent[], color: SyntaxColor, tokens: Synt
       if (previous?.color === color) previous.text += node.value
       else tokens.push({ text: node.value, color })
     } else if (node.type === 'element') {
-      collectTokens(node.children, node.tagName === 'span' ? tokenColor(node) : color, tokens)
+      if (node.tagName === 'br') {
+        const previous = tokens.at(-1)
+        if (previous?.color === 'plain') previous.text += '\n'
+        else tokens.push({ text: '\n', color: 'plain' })
+      } else {
+        collectTokens(node.children, node.tagName === 'span' ? tokenColor(node) : color, tokens)
+      }
     }
   }
 }
@@ -46,10 +62,10 @@ function dropPrefix(tokens: SyntaxToken[], length: number) {
   return output
 }
 
-async function highlightType(type: string): Promise<SyntaxToken[]> {
+async function highlightPrefixed(prefix: string, code: string): Promise<SyntaxToken[]> {
   languagesReady ??= Promise.resolve(highlighter.loadLanguage?.('ts')).then(() => undefined)
   await languagesReady
-  const root: Root = highlighter.codeToHast(`${typePrefix}${type}`, {
+  const root: Root = highlighter.codeToHast(`${prefix}${code}`, {
     lang: 'ts',
     structure: 'inline',
     meta: { __raw: '' },
@@ -60,7 +76,15 @@ async function highlightType(type: string): Promise<SyntaxToken[]> {
     'plain',
     tokens,
   )
-  return dropPrefix(tokens, typePrefix.length)
+  return dropPrefix(tokens, prefix.length)
+}
+
+function highlightType(type: string): Promise<SyntaxToken[]> {
+  return highlightPrefixed(typePrefix, type)
+}
+
+function highlightSignature(signature: string): Promise<SyntaxToken[]> {
+  return highlightPrefixed(functionPrefix, signature)
 }
 
 async function highlightProp(prop: ApiProp): Promise<ApiPropView> {
@@ -69,6 +93,24 @@ async function highlightProp(prop: ApiProp): Promise<ApiPropView> {
     prop.default === null ? null : highlightType(prop.default),
   ])
   return { ...prop, typeTokens, defaultTokens }
+}
+
+async function highlightReturn(value: ApiReturn): Promise<ApiReturnView> {
+  const [typeTokens, callSignatureTokens, members] = await Promise.all([
+    highlightType(value.type),
+    Promise.all(value.callSignatures.map(highlightType)),
+    Promise.all(value.members.map(highlightProp)),
+  ])
+  return { ...value, typeTokens, callSignatureTokens, members }
+}
+
+async function highlightApiFunction(fn: ApiFunction): Promise<ApiFunctionView> {
+  const [signatureTokens, parameters, returns] = await Promise.all([
+    highlightSignature(fn.signature),
+    Promise.all(fn.parameters.map(highlightProp)),
+    fn.returns ? highlightReturn(fn.returns) : null,
+  ])
+  return { ...fn, signatureTokens, parameters, returns }
 }
 
 async function highlightApiPart(part: ApiPart): Promise<ApiPartView> {
@@ -84,4 +126,4 @@ async function highlightApiPart(part: ApiPart): Promise<ApiPartView> {
   }
 }
 
-export { highlightApiPart, highlightType }
+export { highlightApiFunction, highlightApiPart, highlightType }

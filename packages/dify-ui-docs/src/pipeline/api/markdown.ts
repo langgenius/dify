@@ -1,4 +1,4 @@
-import type { ApiAttribute, ApiPart, ApiProp } from '../../data/api-reference'
+import type { ApiAttribute, ApiFunction, ApiPart, ApiProp } from '../../data/api-reference'
 import { markdownTable } from 'fumadocs-core/mdx-plugins/stringifier'
 import { richTextToMarkdown } from '../rich-text'
 
@@ -68,8 +68,45 @@ function apiPartToMarkdown(part: ApiPart) {
   return blocks.join('\n\n')
 }
 
-function apiReferenceToMarkdown(parts: ApiPart[]) {
-  return parts.map(apiPartToMarkdown).join('\n\n')
+function namedEntriesTable(header: string, entries: ApiProp[]) {
+  return markdownTable([
+    [header, 'Type', 'Description'],
+    ...entries.map((entry) =>
+      [
+        code(`${entry.name}${entry.required ? '' : '?'}`),
+        code(entry.type),
+        `${entry.deprecated ? '**Deprecated.** ' : ''}${richTextToMarkdown(entry.description, ' ')}`,
+      ].map(cell),
+    ),
+  ])
 }
 
-export { apiReferenceToMarkdown }
+function apiFunctionToMarkdown(fn: ApiFunction) {
+  const blocks = [`### ${fn.name}`]
+  if (fn.description.length > 0) blocks.push(richTextToMarkdown(fn.description))
+  blocks.push(`\`\`\`ts\n${fn.signature}\n\`\`\``)
+  if (fn.parameters.length > 0)
+    blocks.push('**Parameters**', namedEntriesTable('Parameter', fn.parameters))
+  if (fn.returns) {
+    const returnLine = [
+      `**Returns:** ${code(fn.returns.type)}`,
+      ...(fn.returns.description.length > 0 ? [richTextToMarkdown(fn.returns.description)] : []),
+    ].join('\n\n')
+    blocks.push(returnLine)
+    if (fn.returns.callSignatures.length > 0) {
+      blocks.push(
+        '**Call signatures**',
+        fn.returns.callSignatures.map((signature) => `- ${code(signature)}`).join('\n'),
+      )
+    }
+    if (fn.returns.members.length > 0)
+      blocks.push('**Return properties**', namedEntriesTable('Member', fn.returns.members))
+  }
+  return blocks.join('\n\n')
+}
+
+function apiReferenceToMarkdown(parts: ApiPart[], functions: ApiFunction[] = []) {
+  return [...parts.map(apiPartToMarkdown), ...functions.map(apiFunctionToMarkdown)].join('\n\n')
+}
+
+export { apiFunctionToMarkdown, apiReferenceToMarkdown }

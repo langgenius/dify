@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import type { ApiPartView } from '../data/api-reference'
+import type { ApiFunctionView, ApiPartView } from '../data/api-reference'
 import type { GeneratedBlockProps } from '../pipeline/generated-block'
 import { z } from 'zod'
 import { foundationBlocks } from '../pipeline/foundations/blocks'
@@ -19,6 +19,10 @@ type ApiPartProps = {
   part: ApiPartView
 }
 
+type ApiFunctionProps = {
+  fn: ApiFunctionView
+}
+
 type CalloutProps = {
   type: 'note' | 'tip' | 'warning' | 'danger'
   children: React.ReactNode
@@ -30,8 +34,9 @@ type KeyboardKeysProps = {
 
 type ApiReferenceProps = {
   module: string
-  parts: ApiPartView[]
-  children: React.ReactNode
+  parts?: ApiPartView[]
+  functions?: ApiFunctionView[]
+  children?: React.ReactNode
 }
 
 type FoundationBlocks = typeof foundationBlocks
@@ -44,6 +49,7 @@ type RenderedComponentProps = FoundationComponentProps & {
   Demo: DemoProps
   ApiReference: ApiReferenceProps
   ApiPart: ApiPartProps
+  ApiFunction: ApiFunctionProps
   Callout: CalloutProps
   KeyboardKeys: KeyboardKeysProps
 }
@@ -51,6 +57,7 @@ type RenderedComponentProps = FoundationComponentProps & {
 export { authoredComponents, foundationBlocks }
 
 export type {
+  ApiFunctionProps,
   ApiPartProps,
   ApiReferenceProps,
   CalloutProps,

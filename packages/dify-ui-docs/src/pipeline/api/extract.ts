@@ -18,9 +18,15 @@ import type {
 } from '../../data/api-reference'
 import type { BaseUiConstant, BaseUiPart } from './base-ui'
 import type { DifyOwnedAttribute, ModuleAttributes } from './dify-attributes'
-import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
-import { createGenerator, createProject } from 'fumadocs-typescript'
+import {
+  createFileSystemGeneratorCache,
+  createGenerator,
+  createProject,
+  generateHash,
+} from 'fumadocs-typescript'
 import { ModifierFlags, SyntaxKind } from 'typescript/ast'
 import { SignatureKind, SymbolFlags, TypeFlags, TypeFormatFlags } from 'typescript/sync'
 import { parseRichText } from '../rich-text'
@@ -404,7 +410,9 @@ function readParameters(
   )
   return signature.getParameters().map((parameter) => {
     const declaration = parameter.valueDeclaration?.resolve(project)
+    const rest = isParameter(declaration) && declaration.dotDotDotToken !== undefined
     const optional =
+      !rest &&
       isParameter(declaration) &&
       (declaration.questionToken !== undefined || declaration.initializer !== undefined)
     const type = context.checker.getTypeOfSymbol(parameter)
@@ -413,7 +421,7 @@ function readParameters(
       paramTags.get(parameter.name) ||
       ''
     return {
-      name: parameter.name,
+      name: rest ? `...${parameter.name}` : parameter.name,
       type: formatType(type, context, optional),
       default: null,
       description: parseRichText(cleanDocumentation(description)),
@@ -699,27 +707,52 @@ async function extractModule(
   }
 }
 
-const cache = new Map<string, Promise<ApiInspection>>()
+const cacheSchemaVersion = 'v2'
 
-const cacheLimit = 100
+const baseUiVersion = (() => {
+  const pkgPath = createRequire(import.meta.url).resolve('@base-ui/react/package.json')
+  const parsed: unknown = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+  return typeof parsed === 'object' &&
+    parsed !== null &&
+    'version' in parsed &&
+    typeof parsed.version === 'string'
+    ? parsed.version
+    : 'unknown'
+})()
 
-function inspectApiReference(module: string, registered: ModuleAttributes = {}) {
+const apiCache = createFileSystemGeneratorCache(
+  path.resolve(import.meta.dirname, '../../../node_modules/.cache/dify-ui-docs/api'),
+)
+
+function isApiInspection(value: unknown): value is ApiInspection {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'parts' in value &&
+    Array.isArray(value.parts) &&
+    'functions' in value &&
+    Array.isArray(value.functions) &&
+    'problems' in value &&
+    Array.isArray(value.problems) &&
+    'dependencies' in value &&
+    Array.isArray(value.dependencies)
+  )
+}
+
+async function inspectApiReference(
+  module: string,
+  registered: ModuleAttributes = {},
+): Promise<ApiInspection> {
   const file = resolveDifyUiModule(module)
   const graph = readModuleGraph(file)
-  const key = createHash('sha256')
-    .update(JSON.stringify([module, graph, registered]))
-    .digest('hex')
-  let reference = cache.get(key)
-  if (!reference) {
-    reference = extractModule(module, file, graph, registered)
-    cache.set(key, reference)
-    if (cache.size > cacheLimit) {
-      const [oldest] = cache.keys()
-      if (oldest !== undefined) cache.delete(oldest)
-    }
-    reference.catch(() => cache.delete(key))
-  }
-  return reference
+  const hash = `${module}-${generateHash(
+    JSON.stringify([cacheSchemaVersion, baseUiVersion, module, graph, registered]),
+  )}`
+  const cached = await apiCache.read(hash)
+  if (isApiInspection(cached)) return cached
+  const result = await extractModule(module, file, graph, registered)
+  await apiCache.write(hash, result)
+  return result
 }
 
 async function extractApiReference(module: string, registered: ModuleAttributes = {}) {
