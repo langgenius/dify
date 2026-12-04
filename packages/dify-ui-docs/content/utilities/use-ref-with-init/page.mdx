@@ -17,13 +17,6 @@ import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 - **Keep the initializer safe to retry or discard**: it runs during render, so it must not subscribe, start timers or cause other side effects.
 - **Use `React.useRef` for a cheap initial value**: a literal such as `null`, `0` or `false` does not need an initializer.
 
-## Signature
-
-```tsx
-function useRefWithInit<T>(init: () => T): React.RefObject<T>
-function useRefWithInit<T, U>(init: (arg: U) => T, initArg: U): React.RefObject<T>
-```
-
 ## Examples
 
 ### Registry of elements

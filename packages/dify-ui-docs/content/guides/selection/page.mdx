@@ -78,9 +78,9 @@ import {
   ComboboxList,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
-import { useMemo } from 'react'
+import * as React from 'react'
 
-const userItems = useMemo(
+const userItems = React.useMemo(
   () =>
     createComboboxItems(users, {
       getValue: user => user.id,

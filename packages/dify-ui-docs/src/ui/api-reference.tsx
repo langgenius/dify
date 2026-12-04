@@ -486,7 +486,7 @@ function ApiFunction({ fn }: { fn: ApiFunctionView }) {
       </div>
       <EntriesTable
         owner={fn.name}
-        caption="Parameters"
+        caption={fn.signature.includes('\n\n') ? 'Shared parameters' : 'Parameters'}
         header="Parameter"
         entries={fn.parameters}
       />

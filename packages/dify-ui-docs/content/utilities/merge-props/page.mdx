@@ -17,34 +17,7 @@ import { mergeProps } from '@langgenius/dify-ui/merge-props'
 - **Merge refs separately**: `ref` is not merged. Combine refs with [`useMergedRefs`](/utilities/use-merged-refs).
 - **Do not use it for a `render` element**: Base UI already merges a part's props into the element passed to `render`. [`useRender`](/utilities/use-render) also merges its `props` with the `render` element.
 
-## Signature
-
-```tsx
-function mergeProps<T extends ElementType>(a: InputProps<T>, b: InputProps<T>): PropsOf<T>
-function mergeProps<T extends ElementType>(
-  a: InputProps<T>,
-  b: InputProps<T>,
-  c: InputProps<T>,
-): PropsOf<T>
-function mergeProps<T extends ElementType>(
-  a: InputProps<T>,
-  b: InputProps<T>,
-  c: InputProps<T>,
-  d: InputProps<T>,
-): PropsOf<T>
-function mergeProps<T extends ElementType>(
-  a: InputProps<T>,
-  b: InputProps<T>,
-  c: InputProps<T>,
-  d: InputProps<T>,
-  e: InputProps<T>,
-): PropsOf<T>
-
-type ElementType = React.ElementType
-type PropsOf<T extends React.ElementType> = WithBaseUIEvent<React.ComponentPropsWithRef<T>>
-type InputProps<T extends React.ElementType> =
-  PropsOf<T> | ((otherProps: PropsOf<T>) => PropsOf<T>) | undefined
-```
+Each argument accepts React props, a function receiving the previously merged props, or `undefined`.
 
 The merge rules:
 

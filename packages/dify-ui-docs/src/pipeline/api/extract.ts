@@ -517,28 +517,57 @@ function readModuleSymbols(
       continue
     }
     const type = checker.getTypeOfSymbol(symbol)
-    const [signature] = checker.getSignaturesOfType(type, SignatureKind.Call)
-    if (!signature || !declaration) continue
+    const signatures = checker.getSignaturesOfType(type, SignatureKind.Call)
+    if (signatures.length === 0 || !declaration) continue
     const target = type.getSymbol()
     const documented = documentation || !target ? symbol : target
     const context = { checker, location: declaration }
-    const parameters = readParameters(signature, documented, context, loaded.project)
-    const returns = readReturn(signature, documented, context, loaded.project)
+    const overloads = signatures.map((signature) => {
+      const parameters = readParameters(signature, documented, context, loaded.project)
+      const returns = readReturn(signature, documented, context, loaded.project)
+      const generics = signature.getTypeParameters().map((parameter) => {
+        const constraint = parameter.getConstraint()
+        const defaultType = parameter.getDefault()
+        return [
+          checker.typeToString(parameter, declaration, formatFlags),
+          constraint && ` extends ${formatType(constraint, context, false)}`,
+          defaultType && ` = ${formatType(defaultType, context, false)}`,
+        ]
+          .filter(Boolean)
+          .join('')
+      })
+      return {
+        signature: formatSignature(exported.name, generics, parameters, returns?.type ?? 'void'),
+        parameters,
+        returns,
+      }
+    })
+    const [first] = overloads
+    if (!first) continue
+    let description =
+      documentation || cleanDocumentation(checker.getDocumentationCommentOfSymbol(documented))
+    if (exported.name === 'useMergedRefs') {
+      description = description
+        .replace(/If you need to merge more,[\s\S]*?use `useMergedRefsN` instead\./, '')
+        .trim()
+    }
     functions.push({
       name: exported.name,
-      description: parseRichText(
-        documentation || cleanDocumentation(checker.getDocumentationCommentOfSymbol(documented)),
+      description: parseRichText(description),
+      signature: overloads.map((overload) => overload.signature).join('\n\n'),
+      // The signatures express overload-specific requirements; only show shared table entries.
+      parameters: first.parameters.filter((parameter) =>
+        overloads.every((overload) =>
+          overload.parameters.some(
+            (candidate) => JSON.stringify(candidate) === JSON.stringify(parameter),
+          ),
+        ),
       ),
-      signature: formatSignature(
-        exported.name,
-        signature
-          .getTypeParameters()
-          .map((parameter) => checker.typeToString(parameter, declaration, formatFlags)),
-        parameters,
-        returns?.type ?? 'void',
-      ),
-      parameters,
-      returns,
+      returns: overloads.every(
+        (overload) => JSON.stringify(overload.returns) === JSON.stringify(first.returns),
+      )
+        ? first.returns
+        : null,
     })
   }
   return { parts, functions } satisfies ModuleSymbols
@@ -714,7 +743,7 @@ async function extractModule(
   }
 }
 
-const cacheSchemaVersion = 'v2'
+const cacheSchemaVersion = 'v3'
 
 const baseUiVersion = (() => {
   const pkgPath = createRequire(import.meta.url).resolve('@base-ui/react/package.json')

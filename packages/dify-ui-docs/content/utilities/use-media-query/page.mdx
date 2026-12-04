@@ -17,11 +17,9 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 - **Expect `defaultMatches` before hydration**: on the server and during hydration the hook returns `defaultMatches` (`false` by default), or the `ssrMatchMedia` result when it is set, then the real result. Set `defaultMatches` to the more likely value, or `noSsr` when the result is used only on the client.
 - **Write the query without `@media`**: a leading `@media` is stripped, so `'(width < 40rem)'` and `'@media (width < 40rem)'` behave the same.
 
-## Signature
+## Options
 
 ```tsx
-function useMediaQuery(query: string, options: useMediaQuery.Options): boolean
-
 interface UseMediaQueryOptions {
   /**
    * As `window.matchMedia()` is unavailable on the server,

@@ -17,22 +17,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 - **Prefer data attributes for state**: before writing a conditional class from React state, check whether the primitive exposes a data attribute such as `data-checked` or `data-disabled` that a Tailwind variant can read.
 - **Skip it for a single static string**: a literal `className` with no caller override and no conditions does not need `cn`.
 
-## Signature
-
-```tsx
-declare const cn: CnFunction
-
-type CnFunction = (...inputs: ClassValue[]) => string
-
-type ClassValue =
-  ClassArray | ClassDictionary | string | number | bigint | null | boolean | undefined
-type ClassArray = ClassValue[]
-interface ClassDictionary {
-  [id: string]: any
-}
-```
-
-Falsy values are dropped, object keys are kept when their value is truthy, and arrays are flattened.
+Class values can be strings, numbers, bigints, booleans, nullish values, nested arrays or dictionaries. Falsy values are dropped, object keys are kept when their value is truthy, and arrays are flattened.
 
 ## Examples
 

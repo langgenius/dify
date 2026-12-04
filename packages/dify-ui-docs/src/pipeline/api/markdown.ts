@@ -86,7 +86,10 @@ function apiFunctionToMarkdown(fn: ApiFunction) {
   if (fn.description.length > 0) blocks.push(richTextToMarkdown(fn.description))
   blocks.push(`\`\`\`ts\n${fn.signature}\n\`\`\``)
   if (fn.parameters.length > 0)
-    blocks.push('**Parameters**', namedEntriesTable('Parameter', fn.parameters))
+    blocks.push(
+      fn.signature.includes('\n\n') ? '**Shared parameters**' : '**Parameters**',
+      namedEntriesTable('Parameter', fn.parameters),
+    )
   if (fn.returns) {
     const returnLine = [
       `**Returns:** ${code(fn.returns.type)}`,

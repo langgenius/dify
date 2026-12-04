@@ -102,4 +102,29 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     const mergeProps = await inspectApiReference('merge-props')
     expect(mergeProps.functions.map((fn) => fn.name)).toEqual(['mergeProps'])
   })
+  it('preserves every overload in the generated reference without exposing unexported helpers', async () => {
+    const refs = await inspectApiReference('use-merged-refs')
+    const [fn] = refs.functions
+    expect(fn?.signature.match(/useMergedRefs</g)).toHaveLength(3)
+    expect(fn?.signature).toContain('d: InputRef<I>')
+    const markdown = apiReferenceToMarkdown(refs.parts, refs.functions)
+    expect(markdown.match(/useMergedRefs</g)).toHaveLength(3)
+    expect(markdown).not.toContain('useMergedRefsN')
+    expect(markdown.match(/^### useMergedRefs$/gm)).toHaveLength(1)
+    expect(markdown).toContain('**Shared parameters**')
+
+    const init = await inspectApiReference('use-ref-with-init')
+    expect(init.functions[0]?.signature.match(/useRefWithInit</g)).toHaveLength(2)
+    expect(init.functions[0]?.signature).toContain('initArg: U')
+
+    const merge = await inspectApiReference('merge-props')
+    expect(merge.functions[0]?.signature.match(/mergeProps</g)).toHaveLength(4)
+    expect(merge.functions[0]?.signature).toContain('e: InputProps<T>')
+    expect(merge.functions[0]?.signature).toContain(' extends ')
+
+    const render = await inspectApiReference('use-render')
+    expect(render.functions[0]?.signature).toMatch(
+      /Enabled extends (?:boolean \| undefined|undefined \| boolean) = undefined/,
+    )
+  })
 })

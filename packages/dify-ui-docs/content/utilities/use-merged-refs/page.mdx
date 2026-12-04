@@ -17,17 +17,7 @@ import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
 - **Do not merge refs for a `render` element or `useRender`**: Base UI parts and [`useRender`](/utilities/use-render) already merge their `ref` with the `render` element's ref.
 - **Skip it when one ref is enough**: forward the caller's `ref` directly when the component does not read the element itself.
 
-## Signature
-
-```tsx
-function useMergedRefs<I>(a: InputRef<I>, b: InputRef<I>): Result<I>
-function useMergedRefs<I>(a: InputRef<I>, b: InputRef<I>, c: InputRef<I>): Result<I>
-function useMergedRefs<I>(a: InputRef<I>, b: InputRef<I>, c: InputRef<I>, d: InputRef<I>): Result<I>
-
-type Empty = null | undefined
-type InputRef<I> = React.Ref<I> | Empty
-type Result<I> = React.RefCallback<I> | null
-```
+Each input ref may be a React ref, `null` or `undefined`. The result is a callback ref or `null`.
 
 The returned callback stays the same while the refs passed in are the same, so the element is not detached and reattached on every render.
 

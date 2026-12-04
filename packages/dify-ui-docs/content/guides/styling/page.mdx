@@ -50,9 +50,7 @@ Keep block-axis and sizing utilities unchanged. Preserve physical directions for
 
 ## Border radius
 
-Check the actual radius value in Figma before choosing a `rounded-*` class; matching token names do not imply matching values. For example, `radius/sm = 6px` requires `rounded-md`, not `rounded-sm` (4px). Prefer a standard Tailwind class with the matching value; use an arbitrary value only when none matches, such as `rounded-[10px]` for 10px.
-
-Use semantic Dify tokens and existing component variants before hard-coded values or repeated primitive classes. Use an important modifier only for a tightly scoped compatibility override after the owning variant, data attribute, and selector structure cannot express the state.
+Choose a Tailwind radius utility by its actual design value, not its name. See [Radius](/foundations/radius) for the mapping and override guidance.
 
 ## Scroll padding
 
@@ -66,7 +64,7 @@ A control does not set a cursor for its enabled state; the consuming app's base 
 
 ## Focus indicator
 
-`src/internal/focus.ts` owns the outer, inset, and separated focus-visible outlines. All three constants set `outline-state-accent-solid` and `outline-offset` at rest so `transition-colors` does not animate the color in on focus and callers can switch an outer indicator to inset with `-outline-offset-2`, and they set `focus-visible:outline-solid` so `outline-hidden` on a base or caller class does not suppress the indicator. A package-wide interaction contract can have a shared style owner; visual similarity alone is not a reason to share constants. Keep component-specific selectors local.
+Dify UI provides outer, inset and separated focus-visible outlines. To move an outer indicator inside a control, use `-outline-offset-2` rather than adding another focus ring. The indicator uses `outline-state-accent-solid` and sets its color and offset before focus so `transition-colors` does not animate the color in. Its `focus-visible:outline-solid` also keeps an `outline-hidden` base class from suppressing the indicator.
 
 Controls own their focus indicator, so callers never write one. That includes every trigger that opens a surface (Popover, Menu, Collapsible, Combobox, Dialog, AlertDialog, Drawer); they share one ring. Rows inside a composite defer to its highlight. Parts that only attach behavior (Tooltip, PreviewCard, and ContextMenu triggers, and Close parts) add no styles.
 
