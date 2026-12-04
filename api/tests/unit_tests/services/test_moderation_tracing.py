@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from typing import NoReturn, override
 
 import httpx
 import pytest
@@ -143,6 +144,7 @@ def test_hosted_live_and_cached_rejections_emit_flagged_segments_without_secrets
     live_spans = span_exporter.get_finished_spans()
     hosted_span = _span_by_name(live_spans, "moderation.hosted.check")
     batch_span = _span_by_name(live_spans, "moderation.hosted.batch")
+    assert hosted_span.context is not None
     assert batch_span.parent is not None
     assert batch_span.parent.span_id == hosted_span.context.span_id
     assert hosted_span.status.status_code == StatusCode.ERROR
@@ -228,6 +230,7 @@ def test_parallel_batch_pool_and_rpm_errors_are_traced(
     hosted_span = _span_by_name(spans, "moderation.hosted.check")
     batch_spans = [span for span in spans if span.name == "moderation.hosted.batch"]
     assert len(batch_spans) == 2
+    assert hosted_span.context is not None
     assert hosted_span.status.status_code == StatusCode.ERROR
     assert all(b.parent is not None and b.parent.span_id == hosted_span.context.span_id for b in batch_spans)
     assert any((b.attributes or {}).get("dify.moderation.rpm_wait_ms") == 12 for b in batch_spans)
@@ -239,8 +242,9 @@ def test_parallel_batch_pool_and_rpm_errors_are_traced(
 
 def test_cache_errors_and_moderation_service_evaluate_redaction(span_exporter: InMemorySpanExporter) -> None:
     class _FailingRedis(RedisClientWrapper):
-        def pipeline(self, transaction: bool = False) -> object:
-            _ = transaction
+        @override
+        def pipeline(self, transaction: bool = True, shard_hint: str | None = None) -> NoReturn:
+            _ = (transaction, shard_hint)
             raise RedisError("connection refused")
 
     cache = RedisHostedModerationVerdictCache(_FailingRedis(), ttl=60, hash_key=b"test-key")
