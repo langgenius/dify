@@ -2,152 +2,154 @@
 
 ## Purpose
 
-Define how Dify provisions per-tenant encryption keys and encrypts, decrypts, batches, masks, and resets tenant credentials (such as LLM and tool provider secrets). Covers key provider selection and configuration (`local` RSA and `azure-keyvault`), hybrid AES-EAX envelope formats, reusable decoding contexts, error handling, and the self-hosted key-reset CLI. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
+Define the observable behavior of per-tenant key management and credential encryption/decryption in Dify: how deployments configure a key provider, how tenant keys are provisioned and rotated, how secrets are encrypted, decrypted, and masked, what persisted workspace data is encrypted under a tenant's key (as the inventory for key migration), and how self-hosted key resets behave. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
 
 ## Requirements
 
-### Requirement: Select and configure a tenant key provider
+### Requirement: Configure the tenant key provider
 
-The system SHALL select the active `BaseKeyProvider` from `KEY_PROVIDER_TYPE` (defaulting to `"local"`, accepting `"local"` or `"azure-keyvault"`, and raising `ValueError` otherwise). For `"azure-keyvault"`, `AZURE_KEYVAULT_VAULT_URL` SHALL be required, `AZURE_KEYVAULT_KEY_SIZE` SHALL default to `2048`, and `AZURE_KEYVAULT_ROTATION_INTERVAL_DAYS` SHALL default to `None` (normalizing blank strings to `None`) and be `>= 7` when set.
+The system SHALL select its tenant key provider from the deployment's key-provider setting (`local` by default, or `azure-keyvault`), rejecting any unsupported provider type. When `azure-keyvault` is selected, a vault URL SHALL be required, the default key size SHALL be 2048 bits, and an optional automatic rotation interval SHALL be at least 7 days (with an empty value treated as unset).
 
 #### Scenario: Default provider is local
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is not explicitly configured
-- **WHEN** the key provider manager initializes
-- **THEN** `KEY_PROVIDER_TYPE` defaults to `"local"` and the active provider is `RSAKeyProvider`
+- **GIVEN** no key-provider setting is specified
+- **WHEN** the application initializes
+- **THEN** it uses the `local` key provider
 
-#### Scenario: Unsupported key provider type is rejected
+#### Scenario: Unsupported key provider is rejected
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is set to an unknown value such as `"aws-kms"`
-- **WHEN** `KeyProviderManager.get_provider_factory` resolves the provider
-- **THEN** it raises `ValueError`
+- **GIVEN** the key-provider setting is an unsupported value such as `aws-kms`
+- **WHEN** the application resolves the key provider
+- **THEN** it fails with a configuration error
 
-#### Scenario: Azure Key Vault requires a vault URL
+#### Scenario: Azure Key Vault requires a vault URL and valid rotation interval
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"azure-keyvault"` and `AZURE_KEYVAULT_VAULT_URL` is `None` or empty
-- **WHEN** `AzureKeyVaultKeyProvider` is instantiated
-- **THEN** it raises `ValueError` stating that `AZURE_KEYVAULT_VAULT_URL` must be configured
+- **GIVEN** the key-provider setting is `azure-keyvault`
+- **WHEN** the vault URL is missing or empty
+- **THEN** initializing the key provider fails with an error
+- **AND** if a rotation interval is configured, a blank string is treated as unset while a value below 7 days is rejected
 
-#### Scenario: Azure Key Vault rotation interval validation
+### Requirement: Provision a key for each tenant
 
-- **GIVEN** `AzureKeyVaultConfig` is parsed from environment settings
-- **WHEN** `AZURE_KEYVAULT_ROTATION_INTERVAL_DAYS` is `""` or whitespace
-- **THEN** it normalizes to `None`
-- **AND** a value less than `7` (e.g., `6`) fails settings validation
+When a workspace (tenant) is provisioned or its key is reset, the system SHALL allocate a dedicated encryption key for that tenant and store the resulting public key or key reference on the tenant record. Under `local`, it SHALL generate a 2048-bit RSA key pair and store the private key in the configured storage backend. Under `azure-keyvault`, it SHALL create a tenant-scoped RSA key in the vault with an optional non-expiring rotation policy.
 
-### Requirement: Provision per-tenant encryption keys
+#### Scenario: Local tenant key provisioning
 
-`generate_key_pair(tenant_id)` SHALL provision a key for `tenant_id` via the active provider and return an opaque reference for `Tenant.encrypt_public_key`. Under `"local"`, it SHALL generate a 2048-bit RSA key pair, save the private PEM to `privkeys/{tenant_id}/private.pem` in `STORAGE_TYPE`, and return the public PEM string. Under `"azure-keyvault"`, it SHALL create RSA key `dify-tenant-{tenant_id}` (with optional non-expiring rotation policy) and return its name.
+- **GIVEN** the `local` key provider is active
+- **WHEN** a new tenant is provisioned
+- **THEN** a per-tenant 2048-bit RSA key pair is generated, its private key is saved in the configured storage backend, and its public key is stored on the tenant record
 
-#### Scenario: Provision local RSA key pair for a new tenant
+#### Scenario: Azure Key Vault tenant key provisioning with rotation
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"local"`
-- **WHEN** `generate_key_pair("tenant-1")` is called
-- **THEN** a 2048-bit RSA private key PEM is saved to `privkeys/tenant-1/private.pem` via `storage.save`
-- **AND** the returned value is the PEM-encoded RSA public key string
+- **GIVEN** the `azure-keyvault` key provider is active with a 90-day rotation interval
+- **WHEN** a new tenant is provisioned
+- **THEN** a tenant-scoped RSA key is created in Azure Key Vault with a 90-day rotation policy and no version expiration, and the key reference is stored on the tenant record
 
-#### Scenario: Provision Azure Key Vault key with automatic rotation and no expiry
+#### Scenario: Azure Key Vault tenant key provisioning without rotation
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"azure-keyvault"` and `AZURE_KEYVAULT_ROTATION_INTERVAL_DAYS` is `90`
-- **WHEN** `generate_key_pair("tenant-1")` is called
-- **THEN** an RSA key named `dify-tenant-tenant-1` is created in the vault with size `AZURE_KEYVAULT_KEY_SIZE`
-- **AND** its rotation policy configures a `rotate` action with `time_after_create="P90D"` and no `expires_in`
-- **AND** the returned reference is `"dify-tenant-tenant-1"`
+- **GIVEN** the `azure-keyvault` key provider is active with no rotation interval configured
+- **WHEN** a new tenant is provisioned
+- **THEN** a tenant-scoped RSA key is created in Azure Key Vault without configuring an automatic rotation policy
 
-#### Scenario: Provision Azure Key Vault key without rotation policy
+### Requirement: Encrypt and decrypt tenant secrets
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"azure-keyvault"` and `AZURE_KEYVAULT_ROTATION_INTERVAL_DAYS` is `None`
-- **WHEN** `generate_key_pair("tenant-1")` is called
-- **THEN** the key `dify-tenant-tenant-1` is created and `update_key_rotation_policy` is not called
+The system SHALL encrypt plaintext secrets for a tenant into non-deterministic ciphertext supporting arbitrary-length UTF-8 strings (including empty strings and special characters), and SHALL recover the exact original plaintext when decrypting for that same tenant. Batch decryption for a tenant SHALL reuse the tenant's key context across items in the batch. Cross-tenant decryption, tampered ciphertext, malformed ciphertext, or a missing tenant/key SHALL fail with an error.
 
-### Requirement: Encrypt tenant credentials with hybrid envelope encryption
+#### Scenario: Randomized encryption and arbitrary-length round-trip
 
-`encrypt_token(tenant_id, token)` SHALL return a base64-encoded UTF-8 string of the provider's ciphertext, while `TenantBoundCredentialCipher.encrypt` SHALL return raw `bytes`. Each encryption SHALL use a fresh random 16-byte AES-128 key in `AES.MODE_EAX` and wrap the key with the tenant's RSA key (RSA-OAEP SHA-1 under `"local"`, `rsa_oaep_256` against the latest key version under `"azure-keyvault"`), prefixed with `b"HYBRID:"`.
+- **GIVEN** a tenant with a provisioned encryption key
+- **WHEN** the same secret (including strings longer than a single RSA block, empty strings, or strings with null bytes, newlines, or Unicode emoji) is encrypted multiple times
+- **THEN** each encryption produces a distinct ciphertext, and decrypting each returns the exact original string
 
-#### Scenario: Encrypt long and special-character tokens with randomized output
+#### Scenario: Batch decryption reuses tenant key context
 
-- **GIVEN** a tenant with a provisioned key
-- **WHEN** `encrypt_token` is called multiple times with a 300-character string (exceeding 2048-bit RSA-OAEP direct payload limits) or strings containing null bytes, newlines, or Unicode emoji
-- **THEN** each call succeeds, returns a valid base64 string, and produces distinct ciphertexts across calls
+- **GIVEN** multiple encrypted secrets belonging to the same tenant
+- **WHEN** the system batch-decrypts them
+- **THEN** it resolves the tenant's decryption key context once and returns all decrypted plaintexts in order
 
-#### Scenario: Local hybrid envelope layout and tenant validation
+#### Scenario: Cross-tenant isolation and tamper detection
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"local"`
-- **WHEN** `encrypt_token("tenant-1", "secret")` is called
-- **THEN** the raw payload is `b"HYBRID:" + enc_aes_key + nonce (16B) + tag (16B) + ciphertext`
-- **AND** if `"tenant-1"` does not exist or has `encrypt_public_key=None`, `ValueError` is raised
+- **GIVEN** a secret encrypted for tenant A
+- **WHEN** decryption is attempted under tenant B's key, or after altering any byte of the ciphertext or authentication tag
+- **THEN** decryption fails with an error and does not return partial or corrupted plaintext
 
-#### Scenario: Azure Key Vault envelope layout and missing version check
+#### Scenario: Missing tenant, missing key, or invalid encoding
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"azure-keyvault"`
-- **WHEN** `encrypt_token("tenant-1", "secret")` is called
-- **THEN** the provider resolves the latest key version by `created_on` (raising `ValueError` if none exist)
-- **AND** outputs `b"HYBRID:" + version (1B = 1) + metadata_len (2B BE) + metadata (JSON {"key_version", "wrap_alg"}) + wrapped_key_len (2B BE) + wrapped_key + nonce (16B) + tag (16B) + ciphertext`
+- **GIVEN** a nonexistent tenant, a tenant without a provisioned key reference, a missing private key in storage, or invalid base64 ciphertext
+- **WHEN** encryption or decryption is attempted
+- **THEN** the operation fails with an error
 
-### Requirement: Decrypt tenant credentials and support reusable decoding contexts
+### Requirement: Preserve decryption across key rotation and legacy formats
 
-`decrypt_token(tenant_id, token)` SHALL base64-decode `token` (raising `binascii.Error` on invalid base64) and return the UTF-8 plaintext. `get_decrypt_decoding(tenant_id)` SHALL return a reusable decoding context for `decrypt_token_with_decoding` and `batch_decrypt_token`. Tampered ciphertext, malformed envelopes, or cross-tenant decryption SHALL raise `ValueError`.
+Under `azure-keyvault`, new encryptions SHALL use the latest key version while existing ciphertexts SHALL remain decryptable after automatic or manual key rotation by resolving the key version that originally encrypted each ciphertext. If a referenced key version is unavailable or disabled in the vault, decryption of that secret SHALL fail cleanly with an error. Under `local`, decryption SHALL continue to accept legacy non-hybrid ciphertexts alongside current hybrid ciphertexts.
 
-#### Scenario: Batch decryption reuses a single decoding context
+#### Scenario: Pre-rotation secrets remain readable after Azure Key Vault rotation
 
-- **GIVEN** a list of encrypted tokens for `"tenant-1"`
-- **WHEN** `batch_decrypt_token("tenant-1", tokens)` is called
-- **THEN** `get_decrypt_decoding("tenant-1")` is invoked once and all tokens are decrypted in order using that context
+- **GIVEN** a secret encrypted under key version `v1` in Azure Key Vault
+- **WHEN** the tenant's key rotates to a new current version `v2`
+- **THEN** new secrets are encrypted under `v2`, while the `v1` secret still decrypts to its original plaintext
 
-#### Scenario: Local private key caching, missing key, and legacy compatibility
+#### Scenario: Unavailable key version or malformed envelope fails cleanly
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"local"`
-- **WHEN** `get_decrypt_decoding("tenant-1")` is called
-- **THEN** it checks Redis (`tenant_privkey:{sha3_256(filepath)}`, TTL 120s) before `storage.load("privkeys/tenant-1/private.pem")`, raising `PrivkeyNotFoundError` on `FileNotFoundError`
-- **AND** decryption accepts both `HYBRID:` envelopes and legacy raw RSA-OAEP ciphertexts
+- **GIVEN** the `azure-keyvault` key provider is active
+- **WHEN** decryption encounters a truncated or unsupported ciphertext envelope, or a key version that has been disabled or deleted in the vault
+- **THEN** decryption fails with an error
 
-#### Scenario: Cross-tenant decryption and tampered ciphertext are rejected
+#### Scenario: Legacy local ciphertext remains decryptable
 
-- **GIVEN** a token encrypted for `"tenant-1"`
-- **WHEN** it is decrypted under `"tenant-2"`'s key, or when a byte in the AES-EAX ciphertext or tag is flipped and decrypted under `"tenant-1"`
-- **THEN** `ValueError` is raised (such as `"Incorrect decryption"` or `"MAC check failed"`)
+- **GIVEN** the `local` key provider is active and a secret was encrypted in the legacy direct-RSA format
+- **WHEN** the system decrypts that secret
+- **THEN** it recovers the original plaintext
 
-#### Scenario: Azure Key Vault decrypts pre-rotation token via pinned key version
+### Requirement: Scope of tenant-encrypted data
 
-- **GIVEN** a token encrypted under Azure Key Vault key version `"v1"` before the key rotated to `"v2"`
-- **WHEN** `decrypt_token("tenant-1", token)` is called after rotation
-- **THEN** the provider unwraps the AES key using `key_version` (`"v1"`) and `wrap_alg` (defaulting to `rsa_oaep_256`) from the envelope metadata and returns the original plaintext
+Every secret encrypted under a tenant's key SHALL be bound to a single owning tenant across all persisted workspace domains: model providers and load balancing, tools and MCP providers, trigger subscriptions and OAuth clients, data sources and website crawlers, workflow secret environment variables, API-based extensions, app tracing configurations, file-scan providers, end-user connections, external agents, human-input channels/forms, and plugin integration secrets.
 
-#### Scenario: Malformed Azure Key Vault envelope or Azure SDK error raises ValueError
+#### Scenario: Inventory of tenant-encrypted workspace domains
 
-- **GIVEN** `KEY_PROVIDER_TYPE` is `"azure-keyvault"`
-- **WHEN** decryption receives a truncated envelope, an unsupported `envelope_version` (not `1`), a non-`HYBRID:` prefix, or an `AzureError` (e.g., disabled key version)
-- **THEN** `ValueError` is raised
+- **GIVEN** a workspace with configured integrations and secrets
+- **THEN** the following persisted data is encrypted under that workspace's tenant key:
+  - Model provider credentials, per-model credentials, and model load-balancing credentials
+  - Built-in/plugin tool provider credentials, custom API tool credentials, and MCP tool provider credentials and server URLs
+  - Trigger subscription credentials and custom trigger OAuth client secrets
+  - Data source OAuth/API-key bindings and website crawler API keys
+  - Secret-typed workflow environment variables
+  - API-based extension API keys (used by external data tools, API moderation, and extensions)
+  - App tracing provider secret fields
+  - Workspace file-scan provider credentials
+  - Per-end-user connection credentials
+  - External agent secrets
+  - Human-input email channel credentials, IM channel/bot credentials, and form initiator/protected tokens
+  - Plugin integration secrets
 
-### Requirement: Obfuscate and mask sensitive tokens for display
+### Requirement: Mask sensitive secrets for display
 
-`obfuscated_token(token)` SHALL return `""` for an empty string, `"*" * 20` when `len(token) <= 8`, and `token[:6] + "*" * 12 + token[-2:]` when `len(token) > 8`. `full_mask_token(token_length=20)` SHALL return `"*" * token_length`. `ProviderConfigEncrypter` SHALL encrypt and decrypt only fields declared with `ProviderConfigType.SECRET_INPUT` and SHALL mask only `SECRET_INPUT` fields on a deep copy without mutating the input mapping.
+When returning configured secrets for display, the system SHALL obfuscate secret values rather than exposing plaintext: empty strings SHALL remain empty, secrets of 8 characters or fewer SHALL be replaced with a fixed 20-character mask, and longer secrets SHALL preserve only the first 6 and last 2 characters separated by 12 mask characters. Secret-scoped credential masking SHALL mask only fields declared as secret inputs without mutating the input data.
 
-#### Scenario: Token obfuscation boundary lengths
+#### Scenario: Secret obfuscation length rules
 
-- **GIVEN** tokens `""`, `"12345678"`, and `"123456789abcdef"`
-- **WHEN** `obfuscated_token` is called on each
-- **THEN** it returns `""`, `"*" * 20`, and `"123456" + "*" * 12 + "ef"` respectively
+- **GIVEN** secrets `""`, `"12345678"`, and `"123456789abcdef"`
+- **WHEN** each secret is obfuscated for display
+- **THEN** they render as `""`, `"********************"`, and `"123456************ef"` respectively
 
-#### Scenario: ProviderConfigEncrypter scopes operations to SECRET_INPUT fields
+#### Scenario: Secret-scoped credential masking preserves non-secret fields
 
-- **GIVEN** a provider config containing a `SECRET_INPUT` field `"api_key"` and a non-secret field `"endpoint"`
-- **WHEN** `ProviderConfigEncrypter.encrypt` or `mask_credentials` is called on a credential dictionary
-- **THEN** only `"api_key"` is encrypted or masked in the returned copy, `"endpoint"` is preserved unchanged, and the original dictionary is not mutated
+- **GIVEN** a credential object with a secret-input field and a non-secret field
+- **WHEN** the system masks credentials for display
+- **THEN** only the secret-input field is masked in the returned copy, the non-secret field is unchanged, and the original object is not mutated
 
-### Requirement: Reset tenant encryption keys in self-hosted installations
+### Requirement: Reset tenant encryption keys in self-hosted deployments
 
-The `reset-encrypt-key-pair` CLI command SHALL run only when `DEPLOYMENT_EDITION` is not `DeploymentEdition.CLOUD` (printing an error and exiting otherwise). In `SELF_HOSTED` edition, after confirmation, it SHALL regenerate `Tenant.encrypt_public_key` for every tenant and purge that tenant's encrypted custom `Provider`, `ProviderModel`, `BuiltinToolProvider`, `ApiToolProvider`, and `MCPToolProvider` records.
+The `reset-encrypt-key-pair` CLI command SHALL be permitted only in self-hosted deployments and SHALL refuse execution in Cloud deployments without modifying any data. In self-hosted deployments, after user confirmation, it SHALL regenerate the encryption key for every tenant and purge stale encrypted custom model provider, model, and built-in/API/MCP tool provider records for each tenant.
 
-#### Scenario: Self-hosted reset regenerates keys and purges stale credentials
+#### Scenario: Self-hosted key reset regenerates keys and purges provider credentials
 
-- **GIVEN** a `SELF_HOSTED` deployment with existing tenants and encrypted custom model/tool provider records
-- **WHEN** `flask reset-encrypt-key-pair` is executed and confirmed
-- **THEN** each tenant's `encrypt_public_key` is replaced with a newly generated key reference
-- **AND** all custom `Provider`, `ProviderModel`, `BuiltinToolProvider`, `ApiToolProvider`, and `MCPToolProvider` rows for each tenant are deleted
+- **GIVEN** a self-hosted deployment with existing tenants and encrypted model or tool provider credentials
+- **WHEN** an operator runs `reset-encrypt-key-pair` and confirms the prompt
+- **THEN** each tenant receives a newly provisioned key reference and its custom model provider, model, and built-in/API/MCP tool provider records are deleted
 
-#### Scenario: Cloud edition refuses key pair reset
+#### Scenario: Cloud deployment refuses key reset
 
-- **GIVEN** `DEPLOYMENT_EDITION` is `DeploymentEdition.CLOUD`
-- **WHEN** `flask reset-encrypt-key-pair` is executed and confirmed
-- **THEN** it reports that the command is only for `SELF_HOSTED` installations and leaves all tenants and provider records untouched
+- **GIVEN** a Cloud deployment
+- **WHEN** an operator runs `reset-encrypt-key-pair` and confirms the prompt
+- **THEN** the command reports that it is only supported for self-hosted installations and leaves all tenants and credentials unchanged
