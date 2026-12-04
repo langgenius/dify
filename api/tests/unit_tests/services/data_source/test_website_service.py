@@ -747,19 +747,21 @@ def test_crawl_with_jinareader_single_page_success(monkeypatch: pytest.MonkeyPat
             "Jina Reader failed to crawl the page.",
         ),
         (httpx.Response(502, text="<html>private details</html>"), "Jina Reader failed to crawl the page."),
+        (httpx.Response(500, json=[]), "Jina Reader failed to crawl the page."),
     ],
-    ids=["upstream-message", "missing-message", "multiline-message", "invalid-json"],
+    ids=["upstream-message", "missing-message", "multiline-message", "invalid-json", "non-object-json"],
 )
 def test_crawl_with_jinareader_single_page_failure(
     monkeypatch: pytest.MonkeyPatch, response: httpx.Response, message: str
 ) -> None:
-    monkeypatch.setattr(website_service_module._jina_http_client, "get", MagicMock(return_value=response))
     req = WebsiteCrawlApiRequest(
         provider="jinareader", url="https://example.com", options={"crawl_sub_pages": False}
     ).to_crawl_request()
 
-    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        WebsiteService._crawl_with_jinareader(request=req, api_key="key")
+    with httpx.Client(transport=httpx.MockTransport(lambda _: response)) as client:
+        monkeypatch.setattr(website_service_module, "_jina_http_client", client)
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            WebsiteService._crawl_with_jinareader(request=req, api_key="key")
 
 
 def test_crawl_with_jinareader_multi_page_success(monkeypatch: pytest.MonkeyPatch) -> None:
