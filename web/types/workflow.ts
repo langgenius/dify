@@ -65,9 +65,9 @@ export type NodeTracing = {
   error?: string
   elapsed_time: number
   execution_metadata?: {
-    total_tokens: number
-    total_price: number
-    currency: string
+    total_tokens?: number
+    total_price?: number
+    currency?: string
     iteration_id?: string
     iteration_index?: number
     loop_id?: string
@@ -345,6 +345,7 @@ export type AgentLogResponse = {
 export type HumanInputFormData = {
   form_version?: '1' | '2'
   form_id: string
+  node_execution_id?: string
   node_id: string
   node_title: string
   form_content: string
