@@ -7,6 +7,10 @@ import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Returns the class names of `Button` for a variant, size, and tone, so a link can share the
+ * button's look without button semantics.
+ */
 const buttonVariants = cva(
   [
     focusRingClassName,

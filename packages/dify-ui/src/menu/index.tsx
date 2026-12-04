@@ -39,6 +39,9 @@ const createMenuHandle = BaseMenu.createHandle
 // A filterable menu hosts its input in `MenuInputGroup` and its items in `MenuList`,
 // so the list owns the `menu` role and the scrolling while the popup keeps its padding.
 const MenuFilterProvider = BaseMenu.FilterProvider
+/**
+ * Matches text against a query according to the user's locale, for filtering menu items yourself.
+ */
 const useMenuFilter = BaseMenu.useFilter
 
 type MenuHandle<Payload = unknown> = BaseMenu.Handle<Payload>

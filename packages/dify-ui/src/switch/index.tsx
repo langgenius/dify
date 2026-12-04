@@ -145,6 +145,10 @@ const switchSkeletonVariants = cva('bg-text-quaternary opacity-20', {
 type SwitchSkeletonProps = React.ComponentProps<'div'> &
   NonNullableVariantProps<typeof switchSkeletonVariants>
 
+/**
+ * A loading placeholder in the shape of a switch.
+ * Renders a `<div>` element.
+ */
 function SwitchSkeleton({ size = 'md', className, ...props }: SwitchSkeletonProps) {
   return <div className={cn(switchSkeletonVariants({ size }), className)} {...props} />
 }

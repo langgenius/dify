@@ -143,6 +143,11 @@ function DialogContent({ children, className, backdropProps, ...props }: DialogC
 
 type DialogHeaderProps = React.ComponentProps<'div'>
 
+/**
+ * The top section of the dialog that holds its title and description, and reserves space for
+ * a `DialogHeaderCloseButton` placed inside it.
+ * Renders a `<div>` element.
+ */
 function DialogHeader({ className, ...props }: DialogHeaderProps) {
   return (
     <div
@@ -190,6 +195,10 @@ function DialogHeaderCloseButton({
 
 type DialogBodyProps = React.ComponentProps<'div'>
 
+/**
+ * The scrollable section between the dialog header and footer.
+ * Renders a `<div>` element.
+ */
 function DialogBody({ className, ...props }: DialogBodyProps) {
   return (
     <div
@@ -204,6 +213,10 @@ function DialogBody({ className, ...props }: DialogBodyProps) {
 
 type DialogFooterProps = React.ComponentProps<'div'>
 
+/**
+ * The bottom section of the dialog that aligns its actions to the end.
+ * Renders a `<div>` element.
+ */
 function DialogFooter({ className, ...props }: DialogFooterProps) {
   return (
     <div
