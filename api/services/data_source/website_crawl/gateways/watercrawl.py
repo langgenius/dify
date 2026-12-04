@@ -3,7 +3,7 @@
 import json
 from collections.abc import Generator, Iterator
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urljoin
 
 import httpx
@@ -86,7 +86,7 @@ class WaterCrawlGateway:
     def _read_job(self, credential: ProviderCredential, job_id: str) -> tuple[ProviderCrawlProgress, object]:
         """Return the job's progress and the job identifier WaterCrawl reported for it."""
         with provider_failures():
-            response = _json(self._request(credential, "GET", f"/api/v1/core/crawl-requests/{job_id}/"))
+            response = _json(self._get(credential, f"/api/v1/core/crawl-requests/{job_id}/"))
             remote_status = response["status"]
             pages: tuple[CrawledPage, ...] = ()
             if remote_status in {"new", "running"}:
@@ -121,9 +121,8 @@ class WaterCrawlGateway:
         while has_more:
             page_number += 1
             response = _json(
-                self._request(
+                self._get(
                     credential,
-                    "GET",
                     f"/api/v1/core/crawl-requests/{job_id}/results/",
                     params={**query, "prefetched": "true", "page": page_number, "page_size": _RESULTS_PAGE_SIZE},
                 )
@@ -144,13 +143,12 @@ class WaterCrawlGateway:
             "url": url,
             "options": {"spider_options": spider_options, "page_options": page_options, "plugin_options": {}},
         }
-        return _json(self._request(credential, "POST", "/api/v1/core/crawl-requests/", data=data))
+        return _json(self._post(credential, "/api/v1/core/crawl-requests/", data))
 
     def _monitor(self, credential: ProviderCredential, job_id: str) -> Iterator[dict[str, Any]]:
         """Yield the events of a crawl's status stream until the stream ends."""
-        response = self._request(
+        response = self._get(
             credential,
-            "GET",
             f"/api/v1/core/crawl-requests/{job_id}/status/",
             params={"prefetched": "true"},
             stream=True,
@@ -167,34 +165,49 @@ class WaterCrawlGateway:
         finally:
             response.close()
 
-    def _request(
+    def _get(
         self,
         credential: ProviderCredential,
-        method: Literal["GET", "POST"],
         endpoint: str,
         *,
         params: dict[str, Any] | None = None,
-        data: dict[str, Any] | None = None,
         stream: bool = False,
     ) -> httpx.Response:
-        # With no configured base URL this is a relative URL, which the HTTP layer rejects.
-        url = urljoin(credential.base_url or "", endpoint)
-        send = self._http.get if method == "GET" else self._http.post
-        return send(
-            url,
-            headers={
-                "X-API-Key": credential.api_key,
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "User-Agent": "WaterCrawl-Plugin",
-                "Accept-Language": "en-US",
-            },
+        return self._http.get(
+            _url(credential, endpoint),
+            headers=_headers(credential),
             params=params,
-            json=data,
+            json=None,
             max_retries=0,
             stream_response=stream,
             timeout=_STREAM_TIMEOUT if stream else _REQUEST_TIMEOUT,
         )
+
+    def _post(self, credential: ProviderCredential, endpoint: str, data: dict[str, Any]) -> httpx.Response:
+        return self._http.post(
+            _url(credential, endpoint),
+            headers=_headers(credential),
+            params=None,
+            json=data,
+            max_retries=0,
+            stream_response=False,
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+
+def _url(credential: ProviderCredential, endpoint: str) -> str:
+    # With no configured base URL this is a relative URL, which the HTTP layer rejects.
+    return urljoin(credential.base_url or "", endpoint)
+
+
+def _headers(credential: ProviderCredential) -> dict[str, str | None]:
+    return {
+        "X-API-Key": credential.api_key,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "WaterCrawl-Plugin",
+        "Accept-Language": "en-US",
+    }
 
 
 def _raise_for_rejection(response: httpx.Response) -> None:
