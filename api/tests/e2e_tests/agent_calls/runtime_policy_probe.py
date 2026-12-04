@@ -4,6 +4,7 @@ Console and Service API requests create the actual configurations, actors and
 uploads. Calls use application_services().agent_call_parents and .agent_calls.
 Backend/conversation/Workflow execution IDs are explicit adapter fixtures:
 this probe does not claim tool, worker, downstream execution or file handoff.
+The isolated probe controls dispatch, so keep Native workers stopped during it.
 """
 
 from __future__ import annotations
@@ -369,18 +370,22 @@ class RuntimePolicyProbe(FullConfigAcceptance):
             permit.dispatch_token,
             TerminalResult(uid(), CallStatus.SUCCEEDED, {"fixture": "continuation-precondition-not-real-child"}),
         )
-        queued_old = self.queued(scope, nt)
+        queued_before_release = self.queued(scope, nt)
+        require(
+            self.calls.get_call(scope, queued_before_release).snapshot_id is None, "Fresh Native pinned at admission"
+        )
         self.configure(native["path"], "agent_app", [], variables=[{"name": "material", "type": "file"}])
         latest = self.publish(native["path"])
-        old_permit = self.calls.dispatch(scope, queued_old)
+        fresh_permit = self.calls.dispatch(scope, queued_before_release)
         require(
-            old_permit is not None and old_permit.snapshot_id == current_native,
-            "Queued Native silently switched publication",
+            fresh_permit is not None and fresh_permit.snapshot_id == latest,
+            "Fresh Native did not resolve the current publication at dispatch",
         )
         fresh = self.queued(scope, nt)
+        dispatched = self.calls.dispatch(scope, fresh)
         require(
-            self.calls.get_call(scope, fresh).snapshot_id == latest,
-            "Fresh Native did not select the current publication",
+            dispatched is not None and dispatched.snapshot_id == latest,
+            "Fresh Native did not keep the exact dispatch-time publication",
         )
         continued = self.calls.admit(scope, AdmissionRequest(uid(), nt, {}, previous_call_id=call_id))
         continuation = self.calls.dispatch(scope, continued.call_id)
@@ -389,7 +394,7 @@ class RuntimePolicyProbe(FullConfigAcceptance):
             "Continuation lost its original native pin",
         )
         self.denied(scope, Target(TargetKind.DIFY, unconfigured), "target_not_configured")
-        self.check(f"{variant}:frozen_Parent_and_native_pins_ignore_dirty_edits_and_preserve_continuation_version")
+        self.check(f"{variant}:fresh_dispatch_uses_current_release_and_continuation_keeps_original_version")
 
         queued_external = self.queued(scope, et)
         require(

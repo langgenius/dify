@@ -1,7 +1,7 @@
 """Exercise Native worker handoff with the durable Call repository."""
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -9,6 +9,8 @@ from dify_agent.protocol import RunEventsResponse
 from dify_agent.protocol.schemas import (
     PydanticAIStreamRunEvent,
     RunCancelledEvent,
+    RunFailedEvent,
+    RunFailedEventData,
     RunSucceededEvent,
     RunSucceededEventData,
 )
@@ -68,6 +70,7 @@ class _Backend:
     stops: list[str] = field(default_factory=list)
     pages: dict[str, RunEventsResponse] = field(default_factory=dict)
     error: Exception | None = None
+    read_error: NativeObservationUnavailableError | None = None
     checkpoint_unavailable: bool = False
 
     def start(self, attempt: DispatchInput) -> str:
@@ -84,6 +87,8 @@ class _Backend:
 
     def read(self, execution_ref: str, *, after: str) -> RunEventsResponse:
         assert execution_ref == self.run_id
+        if self.read_error is not None:
+            raise self.read_error
         return self.pages.get(after, RunEventsResponse(run_id=self.run_id, events=[]))
 
     def request_stop(self, execution_ref: str) -> bool:
@@ -221,3 +226,201 @@ def test_retry_binds_the_known_run_without_resubmitting(
     assert harness.worker.bind_started(harness.call_id, error.value.execution_ref) == NativePoll(harness.call_id)
     assert harness.calls.get_call(harness.scope, harness.call_id).execution_ref == harness.backend.run_id
     assert len(harness.backend.starts) == 1
+
+
+def test_losing_the_backend_record_preserves_uncertainty_without_resubmission(harness: _Harness) -> None:
+    poll = harness.worker.start(harness.call_id)
+    assert poll is not None
+    harness.backend.read_error = NativeObservationUnavailableError(run_missing=True)
+
+    assert harness.worker.observe(poll) is None
+    assert harness.worker.start(harness.call_id) is None
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.OUTCOME_UNKNOWN
+    assert view.execution_ref == harness.backend.run_id
+    assert view.terminal_at is None
+    assert len(harness.backend.starts) == 1
+
+
+@pytest.mark.parametrize("wrong_identity", ["page", "event"])
+def test_foreign_native_page_or_event_cannot_finish_this_call_or_change_another_call(
+    harness: _Harness, wrong_identity: str
+) -> None:
+    poll = harness.worker.start(harness.call_id)
+    assert poll is not None
+    other = harness.calls.admit(harness.scope, AdmissionRequest("other", Target(TargetKind.DIFY, _id()), "other input"))
+    wrong_run = uuid4().hex
+    terminal = RunSucceededEvent(
+        id="1-0",
+        run_id=wrong_run if wrong_identity == "event" else harness.backend.run_id,
+        data=RunSucceededEventData(output="foreign output", session_snapshot=SessionSnapshot()),
+    )
+    harness.backend.pages[poll.cursor] = RunEventsResponse(
+        run_id=wrong_run if wrong_identity == "page" else harness.backend.run_id, events=[terminal]
+    )
+
+    assert harness.worker.observe(poll) is None
+
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.OUTCOME_UNKNOWN
+    assert view.terminal_reason == "native_execution_mismatch"
+    assert view.execution_ref == harness.backend.run_id
+    assert view.output_data is None
+    assert view.terminal_at is None
+    assert harness.backend.terminals == []
+    assert harness.calls.list_messages(harness.scope, harness.call_id) == ()
+    untouched = harness.calls.get_call(harness.scope, other.call_id)
+    assert untouched.status == CallStatus.QUEUED
+    assert untouched.output_data is None
+
+
+def _timed_worker(harness: _Harness, sessions: sessionmaker[Session], clock: datetime) -> NativeAgentCallWorker:
+    return NativeAgentCallWorker(
+        calls=harness.calls,
+        work=AgentCallRuntimeRegistration(sessions),
+        runtime=harness.backend,
+        events=harness.backend,
+        clock=lambda: clock,
+    )
+
+
+def test_transient_read_retries_same_cursor_and_stops_exactly_at_boundary_once(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    initial = harness.worker.start(harness.call_id)
+    assert initial is not None
+    harness.calls.request_stop(harness.scope, harness.call_id)
+    boundary = harness.calls.get_call(harness.scope, harness.call_id).stop_requested_at
+    assert boundary is not None
+    poll = NativePoll(harness.call_id, "7-0")
+    harness.backend.read_error = NativeObservationUnavailableError()
+    before = _timed_worker(harness, sqlite_session_factory, boundary - timedelta(microseconds=1))
+    assert before.observe(poll) == poll
+    assert harness.backend.stops == []
+    exact = _timed_worker(harness, sqlite_session_factory, boundary)
+
+    stopped = exact.observe(poll)
+
+    assert stopped == NativePoll(harness.call_id, "7-0", stop_sent=True)
+    assert harness.backend.stops == [harness.backend.run_id]
+    assert stopped is not None
+    assert exact.observe(stopped) == stopped
+    assert harness.backend.stops == [harness.backend.run_id]
+    assert harness.calls.get_call(harness.scope, harness.call_id).status == CallStatus.RUNNING
+    harness.backend.read_error = None
+    terminal = RunCancelledEvent(id="8-0", run_id=harness.backend.run_id)
+    harness.backend.pages["7-0"] = RunEventsResponse(
+        run_id=harness.backend.run_id, events=[terminal], next_cursor="8-0"
+    )
+    assert exact.observe(stopped) is None
+    assert harness.calls.get_call(harness.scope, harness.call_id).status == CallStatus.STOPPED
+
+
+def test_authoritative_terminal_wins_over_elapsed_grace_without_an_extra_cancel(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    poll = harness.worker.start(harness.call_id)
+    assert poll is not None
+    harness.calls.close_parent(harness.scope)
+    boundary = harness.calls.get_call(harness.scope, harness.call_id).stop_requested_at
+    assert boundary is not None
+    terminal = RunSucceededEvent(
+        id="2-0",
+        run_id=harness.backend.run_id,
+        data=RunSucceededEventData(output="late fact", session_snapshot=SessionSnapshot()),
+    )
+    harness.backend.pages[poll.cursor] = RunEventsResponse(run_id=harness.backend.run_id, events=[terminal])
+    late = _timed_worker(harness, sqlite_session_factory, boundary + timedelta(minutes=2))
+
+    assert late.observe(poll) is None
+
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.SUCCEEDED
+    assert view.output_data == "late fact"
+    assert harness.backend.stops == []
+    assert harness.calls.offer_result(harness.scope, harness.call_id) is None
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("read_error", "native_outcome_unavailable"),
+        ("empty_page", "native_terminal_unconfirmed"),
+        ("checkpoint", "native_checkpoint_unavailable"),
+    ],
+)
+def test_elapsed_stop_grace_remains_unconfirmed_without_releasing_or_resubmitting(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session], failure: str, reason: str
+) -> None:
+    poll = harness.worker.start(harness.call_id)
+    assert poll is not None
+    harness.calls.request_stop(harness.scope, harness.call_id)
+    boundary = harness.calls.get_call(harness.scope, harness.call_id).stop_requested_at
+    assert boundary is not None
+    if failure == "read_error":
+        harness.backend.read_error = NativeObservationUnavailableError()
+    elif failure == "checkpoint":
+        harness.backend.checkpoint_unavailable = True
+        terminal = RunSucceededEvent(
+            id="2-0",
+            run_id=harness.backend.run_id,
+            data=RunSucceededEventData(output="not yet durable", session_snapshot=SessionSnapshot()),
+        )
+        harness.backend.pages[poll.cursor] = RunEventsResponse(run_id=harness.backend.run_id, events=[terminal])
+    elapsed = _timed_worker(harness, sqlite_session_factory, boundary + timedelta(minutes=1))
+
+    assert elapsed.observe(poll) is None
+
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.STOP_UNCONFIRMED
+    assert view.terminal_reason == reason
+    assert view.terminal_at is None
+    assert view.stop_confirmed_at is None
+    assert elapsed.start(harness.call_id) is None
+    assert len(harness.backend.starts) == 1
+
+
+def test_parent_close_between_claim_and_preparation_rejects_without_starting(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = harness.calls.get_dispatch
+
+    def closed(scope: ParentScope, call_id: str, token: str) -> DispatchInput:
+        harness.calls.close_parent(scope)
+        return original(scope, call_id, token)
+
+    monkeypatch.setattr(harness.calls, "get_dispatch", closed)
+
+    assert harness.worker.start(harness.call_id) is None
+
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.NOT_EXECUTED
+    assert view.terminal_reason == "parent_not_active"
+    assert view.execution_ref is None
+    assert harness.backend.starts == []
+
+
+def test_missing_work_and_wrong_known_runner_cannot_create_or_rebind(harness: _Harness) -> None:
+    missing = _id()
+    assert harness.worker.start(missing) is None
+    assert harness.worker.bind_started(missing, harness.backend.run_id) is None
+    assert harness.worker.observe(NativePoll(missing)) is None
+    poll = harness.worker.start(harness.call_id)
+    assert poll is not None
+    assert harness.worker.bind_started(harness.call_id, uuid4().hex) is None
+    assert harness.calls.get_call(harness.scope, harness.call_id).execution_ref == harness.backend.run_id
+    assert len(harness.backend.starts) == 1
+
+
+def test_native_failure_remains_a_failed_fact_without_success_output(harness: _Harness) -> None:
+    poll = harness.worker.start(harness.call_id)
+    assert poll is not None
+    terminal = RunFailedEvent(id="1-0", run_id=harness.backend.run_id, data=RunFailedEventData(error="provider failed"))
+    harness.backend.pages[poll.cursor] = RunEventsResponse(run_id=harness.backend.run_id, events=[terminal])
+
+    assert harness.worker.observe(poll) is None
+
+    view = harness.calls.get_call(harness.scope, harness.call_id)
+    assert view.status == CallStatus.FAILED
+    assert view.terminal_reason == "native_execution_failed"
+    assert view.output_data is None

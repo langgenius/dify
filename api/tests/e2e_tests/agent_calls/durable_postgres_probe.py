@@ -82,11 +82,11 @@ class Policy:
         return PolicyDecision(self.allowed, snapshot_id=snapshot, reason=None if self.allowed else "probe_denied")
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
-        """Recheck authorization and the exact admitted version on the phase boundary."""
-        _ = scope, queued
+        """Resolve the current release for fresh work and keep the authorized continuation pin."""
+        _ = scope
         return PolicyDecision(
             self.dispatch_allowed,
-            snapshot_id=self.snapshot,
+            snapshot_id=queued.pinned_snapshot_id or self.snapshot,
             reason=None if self.dispatch_allowed else "probe_access_revoked",
         )
 
@@ -517,8 +517,11 @@ def run_surface(
     policy.dispatch_allowed = True
     changed = api.admit(scope, AdmissionRequest(uid(), Target(TargetKind.DIFY, uid()), {"task": "version changed"}))
     policy.snapshot = "probe-snapshot-v8"
-    assert api.dispatch(scope, changed.call_id) is None
-    assert api.get_call(scope, changed.call_id).status == CallStatus.NOT_EXECUTED
+    changed_permit = api.dispatch(scope, changed.call_id)
+    assert changed_permit is not None
+    assert changed_permit.snapshot_id == "probe-snapshot-v8"
+    api.record_started(scope, changed.call_id, changed_permit.dispatch_token, "new-version-execution")
+    api.finish_call(scope, changed.call_id, changed_permit.dispatch_token, TerminalResult(uid(), CallStatus.SUCCEEDED))
 
     policy.snapshot = "probe-snapshot-v7"
     racing = api.admit(scope, AdmissionRequest(uid(), Target(TargetKind.DIFY, uid()), {"task": "terminal/feed race"}))

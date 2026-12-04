@@ -5,10 +5,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import override
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from dify_agent.layers.agent_call import AgentCallLayerConfig
+from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -40,7 +41,18 @@ from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegist
 from services.agent.prompt_mentions import PromptMention, parse_prompt_mentions
 from services.agent_call_targets.contracts import RuntimeTargetAccess
 from services.agent_call_targets.service import RuntimeTargetResolver
-from services.agent_calls.contracts import AdmissionRequest, ParentScope, PolicyDecision, QueuedCall, Target
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    DispatchPermit,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    QueuedCall,
+    Target,
+    TargetKind,
+    TerminalResult,
+)
 from services.agent_calls.ports import AgentCallPolicy
 from services.agent_calls.service import AgentCallService
 
@@ -260,6 +272,101 @@ def test_workflow_launch_uses_actual_attempt_namespace_frozen_config_and_origina
         assert parent.deadline_at == retried.deadline_at == launch.started_at + timedelta(seconds=120)
         assert session.scalar(select(func.count()).select_from(AgentCallParentRun)) == 2
         assert session.scalar(select(func.count()).select_from(AgentCall)) == 0
+
+
+def test_child_launch_uses_own_published_config_and_settles_only_bound_native_checkpoint(
+    launch: _LaunchFixture,
+) -> None:
+    """Exercise durable dispatch authority and nested ACK/close without claiming native execution."""
+    own_soul = AgentSoulConfig.model_validate(
+        {"prompt": {"system_prompt": "Child's own published policy"}, "allow_temporary_agents": True}
+    )
+    with launch.sessions.begin() as session:
+        agent = session.get_one(Agent, launch.target_id)
+        assert agent.app_id is not None
+        child_app_id = agent.app_id
+        release = AgentConfigSnapshot(tenant_id=agent.tenant_id, agent_id=agent.id, version=3, config_snapshot=own_soul)
+        session.add(release)
+        session.flush()
+        agent.active_config_snapshot_id = release.id
+        published_id = release.id
+    root = launch.gateway.workflow(launch.context, soul=launch.soul, granted_upload_ids=frozenset({_id()}))
+    assert root is not None
+
+    def dispatch(scope: ParentScope, target: Target) -> DispatchPermit:
+        # Trusted policy decisions are explicit; this fixture never submits a backend run.
+        now = naive_utc_now()
+        decision = PolicyDecision(True, published_id)
+        accepted = launch.repository.admit(scope, AdmissionRequest(_id(), target, "task"), decision, now)
+        queued = launch.repository.inspect_queued(scope, accepted.call_id, now)
+        assert queued is not None
+        permit = launch.repository.claim_dispatch(scope, queued, decision, now)
+        assert permit is not None
+        return permit
+
+    permit = dispatch(root.scope, Target(TargetKind.DIFY, launch.target_id))
+    deadline = launch.started_at + timedelta(seconds=120)
+    grants = frozenset({_id()})
+    child = launch.gateway.child(
+        root.scope,
+        permit,
+        app_id=child_app_id,
+        soul=own_soul,
+        granted_upload_ids=grants,
+        deadline_at=deadline,
+    )
+    assert child is not None
+    assert child.scope.root_run_id == root.scope.root_run_id
+    assert child.scope.parent_run_id == child.scope.parent_call_id == permit.call_id
+    assert child.scope.principal_id == root.scope.principal_id
+    assert child.scope.principal_kind == root.scope.principal_kind
+    assert child.scope.parent_agent_id == launch.target_id
+    assert child.scope.app_id == child_app_id != root.scope.app_id
+    assert child.scope.surface == ParentSurface.AGENT_APP
+    assert child.scope.conversation_id == permit.context_id
+    own_config = launch.repository.get_parent_config(child.scope)
+    assert own_config is not None
+    assert own_config.configuration_id == published_id == permit.snapshot_id
+    assert own_config.configured_targets == frozenset()
+    assert own_config.granted_upload_ids == grants
+    assert own_config.allow_temporary
+    layer = AgentCallLayerConfig.model_validate(child.layer.config)
+    assert layer.candidates == []
+    run_id = uuid4().hex
+    assert launch.gateway.open(layer.capability, run_id) == child.scope
+    root.calls.record_started(root.scope, permit.call_id, permit.dispatch_token, run_id)
+    nested = dispatch(child.scope, Target(TargetKind.TEMPORARY, _id()))
+    root.calls.record_started(child.scope, nested.call_id, nested.dispatch_token, uuid4().hex)
+    root.calls.finish_call(
+        child.scope, nested.call_id, nested.dispatch_token, TerminalResult("child-result", CallStatus.SUCCEEDED, "done")
+    )
+    offered = root.calls.offer_result(child.scope, nested.call_id)
+    assert offered is not None
+    checkpoint = SessionSnapshot(
+        layers={
+            "agent_call": {
+                "run_id": run_id,
+                "receipts": [{"call_id": nested.call_id, "delivery_token": offered.delivery_token}],
+            }
+        }
+    )
+    launch.gateway.settle_child(permit.call_id, uuid4().hex, checkpoint)
+    assert root.calls.get_call(child.scope, nested.call_id).delivery_consumed_at is None
+    with launch.sessions() as session:
+        assert session.get_one(AgentCallParentRun, child.scope.parent_run_id).closed_at is None
+    launch.gateway.settle_child(permit.call_id, run_id, checkpoint)
+    launch.gateway.settle_child(permit.call_id, run_id, checkpoint)
+    assert root.calls.get_call(child.scope, nested.call_id).delivery_consumed_at is not None
+    with launch.sessions() as session:
+        parent = session.get_one(AgentCallParentRun, child.scope.parent_run_id)
+        assert parent.native_run_id == str(UUID(run_id))
+        assert parent.deadline_at == deadline
+        assert parent.closed_at is not None
+        assert session.get_one(AgentCallParentRun, root.scope.parent_run_id).closed_at is None
+        completed = session.get_one(AgentCall, nested.call_id)
+        assert completed.delivery_checkpoint == f"native-session:{run_id}"
+        assert completed.status == CallStatus.SUCCEEDED
+        assert completed.output_data == "done"
 
 
 def test_launch_projects_only_safe_current_card_metadata_and_resolves_mentions_by_stable_identity(

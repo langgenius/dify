@@ -123,14 +123,14 @@ def test_admitted_notification_runs_after_every_durable_receipt(boundary: _Bound
 
 
 def test_rejected_admission_never_publishes_a_queue_notification(boundary: _Boundary) -> None:
-    on_admitted = Mock()
+    def on_admitted(kind: TargetKind, call_id: str) -> None:
+        pytest.fail(f"Rejected {kind} Call {call_id} was published")
+
     service = AgentCallService(boundary.repository, boundary.policy, clock=boundary.clock, on_admitted=on_admitted)
     boundary.repository.admit.side_effect = ParentNotActiveError("deadline_elapsed_before_commit")
 
     with pytest.raises(ParentNotActiveError):
         service.admit(boundary.scope, boundary.request)
-
-    on_admitted.assert_not_called()
 
 
 def test_admission_denied_by_policy_never_reaches_durable_claim(boundary: _Boundary) -> None:
