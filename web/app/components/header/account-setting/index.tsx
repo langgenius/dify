@@ -40,6 +40,7 @@ import { MembersPage } from './members-page'
 import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
+import UsageLimitsPage from './usage-limits-page'
 import WorkflowLogArchivesPage from './workflow-log-archives-page'
 
 const ContactsImPlatformAccountSettingPage = lazy(() =>
@@ -207,6 +208,12 @@ function AccountSettingContent({
       activeIcon: <span className={cn('i-ri-archive-drawer-fill', iconClassName)} />,
     },
     {
+      key: ACCOUNT_SETTING_TAB.USAGE_LIMITS,
+      name: t(($) => $['settings.usageLimits'], { ns: 'navigation' }),
+      icon: <span className={cn('i-ri-speed-line', iconClassName)} />,
+      activeIcon: <span className={cn('i-ri-speed-fill', iconClassName)} />,
+    },
+    {
       key: ACCOUNT_SETTING_TAB.CUSTOM,
       name: t(($) => $.custom, { ns: 'custom' }),
       icon: <span className={cn('i-ri-color-filter-line', iconClassName)} />,
@@ -243,6 +250,7 @@ function AccountSettingContent({
       visibleTabs.push(ACCOUNT_SETTING_TAB.CUSTOM)
 
     if (canViewWorkflowLogArchives) visibleTabs.push(ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES)
+    if (!isCurrentWorkspaceDatasetOperator) visibleTabs.push(ACCOUNT_SETTING_TAB.USAGE_LIMITS)
 
     return visibleTabs
       .map((tab) => settingItems.find((item) => item.key === tab))
@@ -371,6 +379,7 @@ function AccountSettingContent({
                   {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
                     <WorkflowLogArchivesPage />
                   )}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.USAGE_LIMITS && <UsageLimitsPage />}
                   {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
                   {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
                 </Suspense>

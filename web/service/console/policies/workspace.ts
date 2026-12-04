@@ -60,6 +60,15 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
       },
     },
     current: {
+      settings: {
+        post: {
+          mutationOptions: {
+            // The usage limits editor clears its draft after the workspace limit reloads.
+            onSuccess: (_data, _variables, _result, { client }) =>
+              invalidateQueryKeys(client, [consoleQuery.workspaces.current.summary.get.queryKey()]),
+          },
+        },
+      },
       customizedSnippets: {
         post: {
           mutationOptions: {
