@@ -11,6 +11,7 @@ from models.dataset import Document, DocumentSegment
 from models.model import UploadFile
 from tasks.clean_dataset_task import clean_dataset_task
 from tasks.clean_document_task import _delete_document_rows_and_unreferenced_files
+from tests.helpers.unit.services.website_crawl_fakes import worker_crawl_services
 from tests.unit_tests.repositories.knowledge.test_document_repository import _dataset, _document, _upload_file
 
 
@@ -44,8 +45,8 @@ def test_dataset_cleanup_skips_external_index_without_index_configuration(
     steps: list[str] = []
     monkeypatch.setattr(
         task_module,
-        "cleanup_dataset_crawl_cache",
-        lambda tenant_id, dataset_id: steps.append(f"crawl:{tenant_id}:{dataset_id}"),
+        "build_website_crawl_services_for_worker",
+        worker_crawl_services(lambda tenant_id, dataset_id: steps.append(f"crawl:{tenant_id}:{dataset_id}")),
     )
     monkeypatch.setattr(task_module, "_clean_index", lambda *_args: pytest.fail("index cleanup must be skipped"))
     _record_relational_steps(monkeypatch, steps)
@@ -86,7 +87,7 @@ def test_dataset_cleanup_retry_remembers_completed_index_cleanup(
         yield object()
 
     monkeypatch.setattr(task_module.session_factory, "create_session", create_session)
-    monkeypatch.setattr(task_module, "cleanup_dataset_crawl_cache", lambda *_args: None)
+    monkeypatch.setattr(task_module, "build_website_crawl_services_for_worker", worker_crawl_services())
     monkeypatch.setattr(
         task_module,
         "_clean_index",
@@ -133,7 +134,9 @@ def test_dataset_cleanup_task_has_bounded_retry_policy() -> None:
 
 def test_dataset_cleanup_can_be_replayed_after_late_ack_redelivery(monkeypatch: pytest.MonkeyPatch) -> None:
     steps: list[str] = []
-    monkeypatch.setattr(task_module, "cleanup_dataset_crawl_cache", lambda *_args: steps.append("crawl"))
+    monkeypatch.setattr(
+        task_module, "build_website_crawl_services_for_worker", worker_crawl_services(lambda *_: steps.append("crawl"))
+    )
     _record_relational_steps(monkeypatch, steps)
 
     for _ in range(2):

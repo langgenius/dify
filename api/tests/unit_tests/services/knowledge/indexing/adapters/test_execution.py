@@ -19,6 +19,8 @@ from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import AttachmentDocument, ChildDocument
 from core.rag.models.document import Document as IndexDocument
+from domain.website_crawl.job_ref import WebsiteJobRef
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models import Account
@@ -27,9 +29,8 @@ from models.enums import DataSourceType, IndexingStatus, ProcessRuleMode, Segmen
 from models.model import UploadFile
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
-from services.data_source.entities.website import WebsiteJobRef
-from services.data_source.website_crawl_cache import website_crawl_provider_instance_id
-from services.data_source.website_service import WebsiteService
+from services.data_source.website_crawl.contracts import ProviderPage
+from services.data_source.website_crawl.jobs import WebsiteJobService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import (
     DatasourceType,
@@ -93,12 +94,14 @@ BackendFixture = tuple[
 
 
 @pytest.fixture
-def website_service() -> WebsiteService:
-    return create_autospec(WebsiteService, instance=True, spec_set=True)
+def website_service() -> WebsiteJobService:
+    return create_autospec(WebsiteJobService, instance=True, spec_set=True)
 
 
 @pytest.fixture
-def backend(sqlite_session_factory: sessionmaker[Session], website_service: WebsiteService) -> Iterator[BackendFixture]:
+def backend(
+    sqlite_session_factory: sessionmaker[Session], website_service: WebsiteJobService
+) -> Iterator[BackendFixture]:
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [_dataset("dataset-1", "workspace-1"), _document("document-1", status=IndexingStatus.SPLITTING)]
@@ -288,7 +291,7 @@ def test_keyword_io_releases_transactions_and_commits_before_unlocking(
 )
 def test_extract_attaches_document_metadata_and_forwards_source_context(
     backend: BackendFixture,
-    website_service: WebsiteService,
+    website_service: WebsiteJobService,
     mode: str,
     expected_is_automatic: bool,
 ) -> None:
@@ -301,7 +304,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
         assert is_automatic is expected_is_automatic
         assert kwargs["capture_source_version"] is True
         assert kwargs["image_writer"] is None
-        assert kwargs["website_service"] is website_service
+        assert kwargs["website_pages"] is website_service
         return ExtractionResult(documents=[text])
 
     with patch(f"{MODULE}.ExtractProcessor.extract", side_effect=extract):
@@ -314,7 +317,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
 def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit(
     backend: BackendFixture,
     sqlite_session_factory: sessionmaker[Session],
-    website_service: WebsiteService,
+    website_service: WebsiteJobService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -375,7 +378,7 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
     backend: BackendFixture,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    website_service: WebsiteService,
+    website_service: WebsiteJobService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -645,7 +648,7 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _adapter, documents, segments, _sources, job, _redis = backend
-    provider_instance_id = website_crawl_provider_instance_id(provider="jinareader")
+    provider_instance_id = WebsiteCrawlProvider.JINA_READER.instance_id()
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, "dataset-1").data_source_type = DataSourceType.WEBSITE_CRAWL
         document = session.get_one(Document, "document-1")
@@ -670,15 +673,12 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     sources = CompositeStoredSourceResolver(adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter()})
     crawl_calls: list[tuple[WebsiteJobRef, str, bool]] = []
 
-    class WebsiteServiceStub:
-        @staticmethod
-        def get_crawl_url_data_by_ref(job_ref: WebsiteJobRef, url: str, *, use_job: bool) -> dict[str, str]:
-            crawl_calls.append((job_ref, url, use_job))
-            return {"content": "fresh Jina content", "url": url, "title": "Current page"}
+    def read_crawled_page(job_ref: WebsiteJobRef, url: str, *, use_job: bool) -> ProviderPage:
+        crawl_calls.append((job_ref, url, use_job))
+        return ProviderPage(title="Current page", description=None, source_url=url, content="fresh Jina content")
 
-    website_stub = WebsiteServiceStub()
-    website = create_autospec(WebsiteService, instance=True, spec_set=True)
-    website.get_crawl_url_data_by_ref.side_effect = website_stub.get_crawl_url_data_by_ref
+    website = create_autospec(WebsiteJobService, instance=True, spec_set=True)
+    website.read_crawled_page.side_effect = read_crawled_page
     adapter = IndexingExecutionAdapter(
         session_factory=sqlite_session_factory,
         documents=documents,
@@ -708,7 +708,7 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
         (
             WebsiteJobRef(
                 tenant_id="workspace-1",
-                provider="jinareader",
+                provider=WebsiteCrawlProvider.JINA_READER,
                 provider_instance_id=provider_instance_id,
                 job_id="",
             ),

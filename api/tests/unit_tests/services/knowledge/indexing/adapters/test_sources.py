@@ -4,13 +4,13 @@ from dataclasses import dataclass, field
 import pytest
 
 from core.rag.extractor.notion_extractor import NotionExtractor
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_gateway import (
     DatasourceCredentialNotFoundError,
     DatasourceCredentialRefreshError,
 )
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.website_crawl_cache import website_crawl_provider_instance_id
 from services.extraction.contracts import DatasourceType, UploadFileExtractionInput
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.sources import (
@@ -116,7 +116,7 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
             "website_crawl",
             {
                 "provider": "firecrawl",
-                "provider_instance_id": website_crawl_provider_instance_id(provider="firecrawl"),
+                "provider_instance_id": WebsiteCrawlProvider.FIRECRAWL.instance_id(),
                 "job_id": "job-1",
                 "url": "https://example.com",
                 "mode": "crawl",
@@ -155,7 +155,7 @@ def test_stored_jina_single_page_source_accepts_empty_job_id(mode: str) -> None:
             "website_crawl",
             {
                 "provider": "jinareader",
-                "provider_instance_id": website_crawl_provider_instance_id(provider="jinareader"),
+                "provider_instance_id": WebsiteCrawlProvider.JINA_READER.instance_id(),
                 "job_id": "",
                 "url": "https://example.com/single-page",
                 "mode": mode,

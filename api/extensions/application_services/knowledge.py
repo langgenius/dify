@@ -26,7 +26,7 @@ from services.data_source.credential_gateway import (
     TrustedStoredDatasourceCredentialGateway,
 )
 from services.data_source.provider_service import DatasourceProviderService
-from services.data_source.website_service import WebsiteService
+from services.data_source.website_crawl.jobs import WebsiteJobService
 from services.extraction.contracts import DatasourceType
 from services.feature_service import FeatureService
 from services.file_scan.admission import reject_dataset_upload_file
@@ -142,6 +142,7 @@ def build_knowledge_services(
     actor_credentials: ActorAwareDatasourceCredentialGateway,
     stored_credentials: TrustedStoredDatasourceCredentialGateway,
     providers: DatasourceProviderService,
+    website_jobs: WebsiteJobService,
     redis: RedisClientWrapper,
     tags: TagTargetQuery,
     rbac_members: MemberService,
@@ -160,9 +161,6 @@ def build_knowledge_services(
         stored_credentials=stored_credentials,
     )
     file_sources = FileSourceAdapter(uploads=uploads)
-    website_jobs = WebsiteService(
-        providers=providers,
-    )
     website_sources = WebsiteSourceAdapter(
         jobs=website_jobs,
     )

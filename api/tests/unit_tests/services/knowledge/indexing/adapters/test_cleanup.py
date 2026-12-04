@@ -19,6 +19,7 @@ from tasks.batch_clean_document_task import batch_clean_document_task
 from tasks.clean_document_task import clean_document_task
 from tasks.clean_notion_document_task import clean_notion_document_task
 from tests.helpers.unit.model_factories import make_dataset, make_document, make_upload_file
+from tests.helpers.unit.services.website_crawl_fakes import worker_crawl_services
 
 
 @pytest.fixture
@@ -215,7 +216,7 @@ def test_cleanup_reclaims_child_only_files_after_vector_cleanup(
     monkeypatch.setattr("tasks.clean_document_task.storage.delete", deleted.append)
     monkeypatch.setattr("tasks.clean_document_task.schedule_billing_vector_space_refresh", lambda _tenant_id: None)
     monkeypatch.setattr(dataset_task, "schedule_billing_vector_space_refresh", lambda _tenant_id: None)
-    monkeypatch.setattr(dataset_task, "cleanup_dataset_crawl_cache", lambda *_args: None)
+    monkeypatch.setattr(dataset_task, "build_website_crawl_services_for_worker", worker_crawl_services())
     monkeypatch.setattr(
         "core.rag.index_processor.processor.parent_child_index_processor.Vector",
         lambda *_args, **_kwargs: vector,

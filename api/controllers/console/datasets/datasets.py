@@ -52,7 +52,7 @@ from models.account import TenantAccountRole
 from models.enums import DatasetQuerySource
 from models.enums import PermissionEnum as DatasetPermissionEnum
 from models.model import AppMode, IconType
-from services.data_source.entities.website import WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteJobSelection
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeModelsUnavailableError,

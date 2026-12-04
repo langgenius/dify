@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from core.db.session_factory import session_factory
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from models.account import Account
 from models.knowledge_fs import KnowledgeFSControlSpaceState
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
@@ -35,11 +36,7 @@ from services.knowledge_fs.product_remote import (
 )
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 
-_LEGACY_WEBSITE_PLUGIN_IDS = {
-    "firecrawl": "langgenius/firecrawl_datasource",
-    "jinareader": "langgenius/jina_datasource",
-    "watercrawl": "watercrawl/watercrawl_datasource",
-}
+_LEGACY_WEBSITE_PLUGIN_IDS = {provider.value: provider.plugin_id for provider in WebsiteCrawlProvider}
 _PAGE_SIZE = 200
 
 logger = logging.getLogger(__name__)

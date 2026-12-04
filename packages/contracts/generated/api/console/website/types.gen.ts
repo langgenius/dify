@@ -71,7 +71,7 @@ export type PostWebsiteCrawlData = {
 }
 
 export type PostWebsiteCrawlErrors = {
-  400: ErrorResponse
+  422: ErrorResponse
   500: CrawlFailedError | ErrorResponse
   default: ErrorResponse
 }
@@ -96,7 +96,7 @@ export type GetWebsiteCrawlStatusByJobIdData = {
 }
 
 export type GetWebsiteCrawlStatusByJobIdErrors = {
-  400: ErrorResponse
+  422: ErrorResponse
   500: CrawlFailedError | ErrorResponse
   default: ErrorResponse
 }
