@@ -138,6 +138,7 @@ function NodeActionsMenuContent(props: NodeActionsContentProps) {
                   render={
                     <PopoverTrigger
                       nativeButton={false}
+                      // oxlint-disable-next-line shadcn/no-restyle -- The enclosing MenuItem owns the keyboard focus highlight.
                       className="focus-visible:outline-none"
                       render={<div />}
                     />
