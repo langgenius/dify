@@ -1,6 +1,7 @@
 import type { ChatConfig, ChatItemInTree } from '../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { act, renderHook } from '@testing-library/react'
+import { createMultiRoundTrace } from '@/app/components/workflow/__tests__/fixtures'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { useParams, usePathname } from '@/next/navigation'
 import { sseGet, ssePost } from '@/service/base'
@@ -695,9 +696,13 @@ describe('useChat', () => {
       expect(result.current.isResponding).toBe(false) // from onError
     })
 
-    it('should restore responding state when a paused human input workflow resumes', async () => {
+    it('resumes a Loop with human input and keeps only the container in the summary', async () => {
       let initialCallbacks: HookCallbacks
       let resumedCallbacks: HookCallbacks
+      const { container, events } = createMultiRoundTrace('loop')
+      const child = events[0]!.data
+      const form = { form_id: child.id, node_id: child.node_id }
+      const pauseReasons = [{ TYPE: 'human_input', node_id: child.node_id }]
 
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
         initialCallbacks = options as HookCallbacks
@@ -713,19 +718,46 @@ describe('useChat', () => {
       })
       act(() => {
         initialCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
-        initialCallbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } })
+        initialCallbacks.onLoopStart({ data: container })
+        initialCallbacks.onNodeStarted({ data: { ...child, execution_metadata: null } })
+        initialCallbacks.onHumanInputRequired({ workflow_run_id: 'wr-1', data: form })
+        initialCallbacks.onWorkflowPaused({
+          data: { workflow_run_id: 'wr-1', reasons: pauseReasons },
+        })
       })
       await act(async () => {
         await initialCallbacks.onCompleted()
       })
 
       expect(result.current.isResponding).toBe(false)
+      expect(result.current.chatList.at(-1)?.humanInputFormDataList).toEqual([form])
 
       act(() => {
         resumedCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
+        resumedCallbacks.onNodeStarted({
+          data: { ...container, id: 'persisted-loop-execution', execution_metadata: null },
+        })
       })
 
       expect(result.current.isResponding).toBe(true)
+
+      act(() => {
+        resumedCallbacks.onHumanInputFormFilled({
+          data: { form_id: form.form_id, node_id: form.node_id, action_id: 'approve' },
+        })
+        events.slice(1).forEach(({ type, data }) => {
+          const payload = { data: { ...data, execution_metadata: null } }
+          if (type === 'started') resumedCallbacks.onNodeStarted(payload)
+          else resumedCallbacks.onNodeFinished(payload)
+        })
+        resumedCallbacks.onLoopFinish({ data: container })
+        resumedCallbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
+      })
+      const response = result.current.chatList.at(-1)
+      expect(response?.humanInputFormDataList).toEqual([])
+      expect(response?.workflowProcess?.tracing).toEqual([
+        expect.objectContaining({ node_id: container.node_id, status: 'succeeded' }),
+      ])
     })
 
     it('should only allow submission after the continuation stream observes the pause', async () => {
@@ -1374,20 +1406,17 @@ describe('useChat', () => {
       expect(result.current.suggestedQuestions).toEqual([])
     })
 
-    it('should ignore node start and finish callbacks when loop_id exists in request data', () => {
+    it('keeps Loop children out of the public workflow summary during the initial stream', () => {
       let callbacks: HookCallbacks
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
         callbacks = options as HookCallbacks
       })
 
       const { result } = renderHook(() => useChat())
+      const { container, events } = createMultiRoundTrace('loop')
 
       act(() => {
-        result.current.handleSend(
-          'test-url',
-          { query: 'loop node guards', loop_id: 'loop-parent' },
-          {},
-        )
+        result.current.handleSend('test-url', { query: 'loop summary' }, { isPublicAPI: true })
       })
 
       act(() => {
@@ -1396,12 +1425,23 @@ describe('useChat', () => {
           task_id: 't-loop',
           message_id: 'm-loop',
         })
-        callbacks.onNodeStarted({ data: { node_id: 'n-loop', id: 'n-loop' } })
-        callbacks.onNodeFinished({ data: { node_id: 'n-loop', id: 'n-loop' } })
+        callbacks.onLoopStart({ data: container })
+        events.forEach(({ type, data }) => {
+          const payload = { data: { ...data, execution_metadata: null } }
+          if (type === 'started') callbacks.onNodeStarted(payload)
+          else callbacks.onNodeFinished(payload)
+        })
+        callbacks.onLoopFinish({ data: container })
+        const topLevelNode = { node_id: 'answer', id: 'answer-execution' }
+        callbacks.onNodeStarted({ data: topLevelNode })
+        callbacks.onNodeFinished({ data: { ...topLevelNode, status: 'succeeded' } })
       })
 
       const latestResponse = result.current.chatList[result.current.chatList.length - 1]
-      expect(latestResponse!.workflowProcess?.tracing).toHaveLength(0)
+      expect(latestResponse!.workflowProcess?.tracing).toEqual([
+        expect.objectContaining({ id: container.id, status: 'succeeded' }),
+        expect.objectContaining({ id: 'answer-execution', status: 'succeeded' }),
+      ])
     })
 
     it('should handle paused workflow finish, thought id binding, empty tts chunk, and human-input pause updates', () => {
@@ -2089,6 +2129,12 @@ describe('useChat', () => {
           data: { node_id: 'n-iter', id: 'n-iter', iteration_id: 'iter-skip' },
         })
         callbacks.onNodeFinished({ data: { id: 'n-iter', iteration_id: 'iter-skip' } })
+        const { events } = createMultiRoundTrace('loop')
+        events.forEach(({ type, data }) => {
+          const payload = { data: { ...data, loop_id: 'loop-init', execution_metadata: null } }
+          if (type === 'started') callbacks.onNodeStarted(payload)
+          else callbacks.onNodeFinished(payload)
+        })
 
         callbacks.onNodeStarted({ data: { node_id: 'n-1', id: 'n-1' } })
         callbacks.onNodeStarted({ data: { node_id: 'n-1', id: 'n-1', title: 'updated' } })
@@ -2100,7 +2146,11 @@ describe('useChat', () => {
           },
         })
         callbacks.onNodeFinished({
-          data: { id: 'n-parallel', execution_metadata: { parallel_id: 'p-1' } },
+          data: {
+            node_id: 'n-parallel',
+            id: 'n-parallel',
+            execution_metadata: { parallel_id: 'p-1' },
+          },
         })
 
         callbacks.onWorkflowStarted({ workflow_run_id: 'wr-branches', task_id: 't-branches' })
@@ -2112,9 +2162,12 @@ describe('useChat', () => {
       expect(lastResponse!.conversationId).toBe('c-resume-branches')
       expect(lastResponse!.citation).toEqual([{ id: 'r-1' }])
       expect(lastResponse!.workflowProcess?.status).toBe('succeeded')
-      expect(lastResponse!.workflowProcess?.tracing?.some((item) => item.id === 'n-parallel')).toBe(
-        true,
-      )
+      expect(lastResponse!.workflowProcess?.tracing.map((item) => item.node_id)).toEqual([
+        'loop-init',
+        'iter-init',
+        'n-1',
+        'n-parallel',
+      ])
     })
   })
 

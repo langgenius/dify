@@ -2,6 +2,7 @@ import type { HumanInputRequiredResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
+import { pauseHumanInputTrace } from '@/app/components/workflow/run/utils/update-tracing'
 import { useWorkflowStore } from '@/app/components/workflow/store'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 
@@ -28,13 +29,7 @@ export const useWorkflowNodeHumanInputRequired = () => {
             draft.humanInputFormDataList.push(data)
           }
         }
-        const currentIndex = draft.tracing!.findIndex((item) => item.node_id === data.node_id)
-        if (currentIndex > -1) {
-          draft.tracing![currentIndex] = {
-            ...draft.tracing![currentIndex]!,
-            status: NodeRunningStatus.Paused,
-          }
-        }
+        pauseHumanInputTrace(draft.tracing!, data)
       })
       setWorkflowRunningData(newWorkflowRunningData)
 

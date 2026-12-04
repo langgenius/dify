@@ -2,6 +2,7 @@ import type { NodeStartedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
+import { startNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
 import { useWorkflowStore } from '@/app/components/workflow/store'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 
@@ -22,28 +23,11 @@ export const useWorkflowNodeStarted = () => {
       const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
       const { getNodes, setNodes, edges, setEdges, transform } = store.getState()
       const nodes = getNodes()
-      const currentIndex = workflowRunningData?.tracing?.findIndex(
-        (item) => item.node_id === data.node_id,
+      setWorkflowRunningData(
+        produce(workflowRunningData!, (draft) => {
+          startNodeTrace(draft.tracing!, data)
+        }),
       )
-      if (currentIndex && currentIndex > -1) {
-        setWorkflowRunningData(
-          produce(workflowRunningData!, (draft) => {
-            draft.tracing![currentIndex] = {
-              ...data,
-              status: NodeRunningStatus.Running,
-            }
-          }),
-        )
-      } else {
-        setWorkflowRunningData(
-          produce(workflowRunningData!, (draft) => {
-            draft.tracing!.push({
-              ...data,
-              status: NodeRunningStatus.Running,
-            })
-          }),
-        )
-      }
 
       const { setViewport } = reactflow
       const currentNodeIndex = nodes.findIndex((node) => node.id === data.node_id)

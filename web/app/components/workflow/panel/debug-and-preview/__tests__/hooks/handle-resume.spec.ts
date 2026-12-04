@@ -1,5 +1,6 @@
 import type { ChatItemInTree } from '@/app/components/base/chat/types'
 import { act, renderHook } from '@testing-library/react'
+import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { useChat } from '../../hooks'
 
 const mockHandleRun = vi.fn()
@@ -546,79 +547,34 @@ describe('useChat – handleResume', () => {
     })
   })
 
-  describe('onIterationStart / onIterationFinish', () => {
-    it('should push and update iteration tracing entries', async () => {
+  it.each([
+    [BlockEnum.Iteration, 'onIterationStart', 'onIterationFinish'],
+    [BlockEnum.Loop, 'onLoopStart', 'onLoopFinish'],
+  ] as const)(
+    'merges the %s snapshot into the live container trace',
+    async (nodeType, start, finish) => {
       const { result } = await setupResumeWithTree()
+      const container = { id: 'container', node_id: 'container', node_type: nodeType }
+      const traces = () =>
+        result.current.chatList.find((item) => item.id === 'msg-resume')!.workflowProcess!.tracing
 
       act(() => {
-        capturedResumeOptions.onIterationStart({
-          data: { id: 'iter-r1', node_id: 'n-iter-r' },
+        capturedResumeOptions[finish]({ data: { ...container, node_id: 'other' } })
+        capturedResumeOptions[start]({ data: container })
+        capturedResumeOptions.onNodeStarted({ data: { ...container, id: 'container-execution' } })
+      })
+
+      expect(traces()).toMatchObject([{ id: 'container', status: NodeRunningStatus.Running }])
+
+      act(() => {
+        capturedResumeOptions[finish]({
+          data: { ...container, status: NodeRunningStatus.Succeeded },
         })
       })
 
-      let answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.id).toBe('iter-r1')
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('running')
-
-      act(() => {
-        capturedResumeOptions.onIterationFinish({
-          data: { id: 'iter-r1', node_id: 'n-iter-r', execution_metadata: {} },
-        })
-      })
-
-      answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('succeeded')
-    })
-
-    it('should handle iteration finish when no match found', async () => {
-      await setupResumeWithTree()
-
-      act(() => {
-        capturedResumeOptions.onIterationFinish({
-          data: { id: 'no-match', node_id: 'no-match', execution_metadata: {} },
-        })
-      })
-    })
-  })
-
-  describe('onLoopStart / onLoopFinish', () => {
-    it('should push and update loop tracing entries', async () => {
-      const { result } = await setupResumeWithTree()
-
-      act(() => {
-        capturedResumeOptions.onLoopStart({
-          data: { id: 'loop-r1', node_id: 'n-loop-r' },
-        })
-      })
-
-      let answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.id).toBe('loop-r1')
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('running')
-
-      act(() => {
-        capturedResumeOptions.onLoopFinish({
-          data: { id: 'loop-r1', node_id: 'n-loop-r', execution_metadata: {} },
-        })
-      })
-
-      answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('succeeded')
-    })
-
-    it('should handle loop finish when no match found', async () => {
-      await setupResumeWithTree()
-
-      act(() => {
-        capturedResumeOptions.onLoopFinish({
-          data: { id: 'no-match', node_id: 'no-match', execution_metadata: {} },
-        })
-      })
-    })
-  })
+      expect(traces()).toMatchObject([{ id: 'container', status: NodeRunningStatus.Succeeded }])
+    },
+  )
 
   describe('onNodeStarted / onNodeFinished', () => {
     it('should add and update node tracing entries', async () => {
@@ -655,46 +611,61 @@ describe('useChat – handleResume', () => {
       expect((finishedTrace as any).status).toBe('succeeded')
     })
 
-    it('should skip onNodeStarted when iteration_id is present', async () => {
+    it('restores iteration children and retains the input of each execution', async () => {
       const { result } = await setupResumeWithTree()
+      const child = { id: 'child-1', node_id: 'child', iteration_id: 'container' }
+      const next = { ...child, id: 'child-2' }
 
       act(() => {
-        capturedResumeOptions.onWorkflowStarted({
-          workflow_run_id: 'wfr-2',
-          task_id: 'task-2',
+        capturedResumeOptions.onNodeStarted({ data: child })
+        capturedResumeOptions.onNodeFinished({
+          data: { ...child, status: NodeRunningStatus.Succeeded, inputs: { arg1: 1 } },
         })
-      })
-
-      act(() => {
-        capturedResumeOptions.onNodeStarted({
-          data: { node_id: 'rn-child', id: 'rtrace-child', iteration_id: 'iter-parent' },
+        capturedResumeOptions.onNodeStarted({ data: next })
+        capturedResumeOptions.onNodeFinished({
+          data: { ...next, status: NodeRunningStatus.Succeeded, inputs: { arg1: 2 } },
         })
       })
 
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing.some((t: any) => t.node_id === 'rn-child')).toBe(
-        false,
-      )
+      expect(answer!.workflowProcess!.tracing).toMatchObject([
+        { id: 'child-1', status: NodeRunningStatus.Succeeded, inputs: { arg1: 1 } },
+        { id: 'child-2', status: NodeRunningStatus.Succeeded, inputs: { arg1: 2 } },
+      ])
     })
 
-    it('should skip onNodeFinished when iteration_id is present', async () => {
-      await setupResumeWithTree()
+    it('keeps the live trace order and loop details on snapshot replay', async () => {
+      const { result } = await setupResumeWithTree()
+      const child = { id: 'execution-2', node_id: 'child', loop_id: 'loop', index: 1 }
+      const details = {
+        inputs: { num: 1 },
+        process_data: { operation: '+=' },
+        outputs: { num: 2 },
+        execution_metadata: { loop_id: 'loop', loop_index: 1 },
+      }
+      const finished = { ...child, status: NodeRunningStatus.Succeeded }
+      const snapshot = { ...child, index: 5, inputs: null }
 
       act(() => {
-        capturedResumeOptions.onWorkflowStarted({
-          workflow_run_id: 'wfr-2',
-          task_id: 'task-2',
-        })
-      })
-
-      act(() => {
+        capturedResumeOptions.onNodeStarted({ data: child })
+        capturedResumeOptions.onNodeFinished({ data: { ...finished, ...details } })
+        capturedResumeOptions.onNodeStarted({ data: snapshot })
         capturedResumeOptions.onNodeFinished({
-          data: { node_id: 'rn-1', id: 'rtrace-1', iteration_id: 'iter-parent' },
+          data: {
+            ...snapshot,
+            status: NodeRunningStatus.Succeeded,
+            process_data: null,
+            outputs: null,
+            execution_metadata: null,
+          },
         })
       })
+
+      const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
+      expect(answer!.workflowProcess!.tracing).toMatchObject([{ ...finished, ...details }])
     })
 
-    it('should update existing node in tracing on onNodeStarted', async () => {
+    it('updates the existing trace for a replayed execution', async () => {
       const { result } = await setupResumeWithTree()
 
       act(() => {
@@ -712,20 +683,19 @@ describe('useChat – handleResume', () => {
 
       act(() => {
         capturedResumeOptions.onNodeStarted({
-          data: { node_id: 'rn-1', id: 'rtrace-1-v2' },
+          data: { node_id: 'rn-1', id: 'rtrace-1', title: 'Replayed node' },
         })
       })
 
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      const matchingTraces = answer!.workflowProcess!.tracing.filter(
-        (t: any) => t.node_id === 'rn-1',
-      )
+      const matchingTraces = answer!.workflowProcess!.tracing.filter((t) => t.node_id === 'rn-1')
       expect(matchingTraces).toHaveLength(1)
-      expect(matchingTraces[0]!.id).toBe('rtrace-1-v2')
+      expect(matchingTraces[0]!.id).toBe('rtrace-1')
+      expect(matchingTraces[0]!.title).toBe('Replayed node')
       expect(matchingTraces[0]!.status).toBe('running')
     })
 
-    it('should match nodeFinished with parallel_id', async () => {
+    it('finishes the same execution when the snapshot supplies different parallel metadata', async () => {
       const { result } = await setupResumeWithTree()
 
       act(() => {
@@ -747,16 +717,16 @@ describe('useChat – handleResume', () => {
             node_id: 'rn-1',
             id: 'rtrace-1',
             status: 'succeeded',
-            execution_metadata: { parallel_id: 'p1' },
+            execution_metadata: { parallel_id: 'p2' },
           },
         })
       })
 
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      const trace = answer!.workflowProcess!.tracing.find((t: any) => t.id === 'rtrace-1')
+      const trace = answer!.workflowProcess!.tracing.find((t) => t.id === 'rtrace-1')
       expect(trace).toBeDefined()
-      expect((trace as any).status).toBe('succeeded')
-      expect((trace as any).execution_metadata.parallel_id).toBe('p1')
+      expect(trace!.status).toBe('succeeded')
+      expect(trace!.execution_metadata!.parallel_id).toBe('p2')
     })
   })
 
@@ -802,7 +772,7 @@ describe('useChat – handleResume', () => {
       expect(answer!.humanInputFormDataList).toHaveLength(2)
     })
 
-    it('should set tracing node to Paused when tracing match is found', async () => {
+    it('pauses the execution associated with the pending form after resume', async () => {
       const { result } = await setupResumeWithTree()
 
       act(() => {
@@ -814,19 +784,32 @@ describe('useChat – handleResume', () => {
 
       act(() => {
         capturedResumeOptions.onNodeStarted({
-          data: { node_id: 'rn-human', id: 'trace-human' },
+          data: { node_id: 'rn-human', id: 'prior-execution', loop_id: 'loop' },
+        })
+        capturedResumeOptions.onNodeFinished({
+          data: { node_id: 'rn-human', id: 'prior-execution', status: NodeRunningStatus.Succeeded },
+        })
+        capturedResumeOptions.onNodeStarted({
+          data: { node_id: 'rn-human', id: 'trace-human', loop_id: 'loop' },
         })
       })
 
       act(() => {
         capturedResumeOptions.onHumanInputRequired({
-          data: { node_id: 'rn-human', form_token: 'rt-1' },
+          data: {
+            form_id: 'form-rn-human',
+            node_execution_id: 'trace-human',
+            node_id: 'rn-human',
+            form_token: 'rt-1',
+          },
         })
       })
 
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      const trace = answer!.workflowProcess!.tracing.find((t: any) => t.node_id === 'rn-human')
-      expect(trace!.status).toBe('paused')
+      expect(answer!.workflowProcess!.tracing).toMatchObject([
+        { id: 'prior-execution', status: NodeRunningStatus.Succeeded },
+        { id: 'trace-human', status: NodeRunningStatus.Paused },
+      ])
     })
   })
 
@@ -1144,7 +1127,7 @@ describe('useChat – handleResume with bare prevChatTree (no humanInputFormData
 
     act(() => {
       capturedResumeOptions.onHumanInputRequired({
-        data: { node_id: 'hn-with-trace', form_token: 'ft-tr' },
+        data: { form_id: 'trace-hn', node_id: 'hn-with-trace', form_token: 'ft-tr' },
       })
     })
 

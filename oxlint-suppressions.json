@@ -878,7 +878,7 @@
       "count": 2
     },
     "typescript/no-explicit-any": {
-      "count": 12
+      "count": 11
     }
   },
   "web/app/components/base/chat/chat/log/index.tsx": {
@@ -3483,11 +3483,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/use-workflow-run-event/use-workflow-agent-log.ts": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-workflow-run-event/use-workflow-finished.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -4709,7 +4704,7 @@
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/hooks/handle-resume.spec.ts": {
     "typescript/no-explicit-any": {
-      "count": 69
+      "count": 63
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/hooks/handle-send.spec.ts": {
@@ -4734,7 +4729,7 @@
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/hooks/sse-callbacks.spec.ts": {
     "typescript/no-explicit-any": {
-      "count": 34
+      "count": 28
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/chat-wrapper.tsx": {
@@ -4752,7 +4747,7 @@
       "count": 2
     },
     "typescript/no-explicit-any": {
-      "count": 11
+      "count": 9
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/user-input.tsx": {
