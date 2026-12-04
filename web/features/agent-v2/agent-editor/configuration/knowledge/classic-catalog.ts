@@ -5,90 +5,107 @@ import { v4 as uuid4 } from 'uuid'
 import { getMultipleRetrievalConfig } from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
 import { DATASET_DEFAULT } from '@/config'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 
 export type ClassicCatalogEntry =
-  | { kind: 'binding'; item: AgentKnowledgeRetrievalItem }
-  | { kind: 'dataset'; dataset: DatasetDetailWithPartialMembersResponse }
+  | { kind: 'binding'; rowKey: string; item: AgentKnowledgeRetrievalItem }
+  | { kind: 'dataset'; rowKey: string; dataset: DatasetDetailWithPartialMembersResponse }
+
+const datasetIdsOf = (item: AgentKnowledgeRetrievalItem) =>
+  (item.selectedDatasets ?? item.datasetRefs ?? []).flatMap((dataset) =>
+    dataset.id ? [dataset.id] : [],
+  )
+
+export function createClassicBinding(
+  dataset: DatasetDetailWithPartialMembersResponse,
+  existingBindings: AgentKnowledgeRetrievalItem[],
+): AgentKnowledgeRetrievalItem {
+  const baseName = dataset.name.trim() || dataset.name
+  let name = baseName
+  let suffix = 2
+  while (
+    existingBindings.some(
+      (item) => item.name?.trim().toLocaleLowerCase() === name.toLocaleLowerCase(),
+    )
+  )
+    name = `${baseName} (${suffix++})`
+  return {
+    id: uuid4(),
+    name,
+    description: dataset.description ?? '',
+    selectedDatasets: [dataset],
+    queryMode: 'agent',
+    multipleRetrievalConfig: getMultipleRetrievalConfig(
+      { top_k: DATASET_DEFAULT.top_k, score_threshold: null, reranking_enable: false },
+      [dataset],
+      [],
+    ),
+  }
+}
 
 export function useClassicKnowledgeCatalog({
-  draft,
   initialBindings,
+  addedClassic,
+  keyword,
 }: {
-  draft: AgentKnowledgeRetrievalItem[]
   initialBindings: AgentKnowledgeRetrievalItem[]
+  addedClassic: AgentKnowledgeRetrievalItem[]
+  keyword: string
 }) {
   const query = useInfiniteQuery(
     consoleQuery.datasets.get.infiniteOptions({
-      input: (page: number) => ({ query: { page, limit: 50 } }),
+      input: (page: number) => ({
+        query: { page, limit: 50, ...(keyword ? { keyword } : {}) },
+      }),
       initialPageParam: 1,
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
+      placeholderData: keepPreviousDataForKey(consoleQuery.datasets.get.key({ type: 'infinite' })),
+      meta: { errorToast: false },
     }),
   )
-  // A saved set is one option, even when it contains multiple datasets. Deselecting
-  // and reselecting it restores its identity, query policy and retrieval settings.
-  const bindings = [
-    ...new Map(
-      [...initialBindings, ...draft]
-        .filter((item) => !item.controlSpaceId)
-        .map((item) => [item.id, item]),
-    ).values(),
-  ]
-  const datasetIdsOf = (item: AgentKnowledgeRetrievalItem) =>
-    (item.selectedDatasets ?? item.datasetRefs ?? []).flatMap((dataset) =>
-      dataset.id ? [dataset.id] : [],
-    )
-  const boundIds = new Set(bindings.flatMap(datasetIdsOf))
+
+  const savedClassic = initialBindings.filter((item) => !item.controlSpaceId)
+  const boundIds = new Set([...savedClassic, ...addedClassic].flatMap(datasetIdsOf))
   const catalog =
     query.data?.pages
       .flatMap((page) => page.data)
       .filter((dataset) => dataset.indexing_technique || dataset.provider === 'external') ?? []
-  const datasets = catalog.filter((dataset) => !boundIds.has(dataset.id))
-  // Saved sets lead the list. A set created in this dialog takes the place of the dataset
-  // it came from, so ticking or unticking a row never moves it under the pointer.
-  const savedIds = new Set(initialBindings.map((item) => item.id))
-  const createdByDataset = new Map<string, AgentKnowledgeRetrievalItem>()
-  for (const item of bindings) {
+  const catalogIds = new Set(catalog.map((dataset) => dataset.id))
+  const normalizedKeyword = keyword.toLocaleLowerCase()
+  const matchesBinding = (item: AgentKnowledgeRetrievalItem) => {
+    if (!normalizedKeyword) return true
+    if ((item.name ?? '').toLocaleLowerCase().includes(normalizedKeyword)) return true
+    if ((item.description ?? '').toLocaleLowerCase().includes(normalizedKeyword)) return true
+    return datasetIdsOf(item).some((id) => catalogIds.has(id))
+  }
+
+  // Saved sets lead the list. A set created in this dialog keeps the dataset's rowKey
+  // so ticking or unticking a row never remounts it or shifts it under the pointer.
+  const addedByOriginDataset = new Map<string, AgentKnowledgeRetrievalItem>()
+  for (const item of addedClassic) {
     const origin = datasetIdsOf(item)[0]
-    if (!savedIds.has(item.id) && origin) createdByDataset.set(origin, item)
+    if (origin) addedByOriginDataset.set(origin, item)
   }
   const placed = new Set<string>()
   const entries: ClassicCatalogEntry[] = [
-    ...bindings
-      .filter((item) => savedIds.has(item.id))
-      .map((item) => ({ kind: 'binding' as const, item })),
+    ...savedClassic
+      .filter(matchesBinding)
+      .map((item) => ({ kind: 'binding' as const, rowKey: `binding:${item.id}`, item })),
     ...catalog.flatMap((dataset): ClassicCatalogEntry[] => {
-      const created = createdByDataset.get(dataset.id)
-      if (created && !placed.has(created.id)) {
-        placed.add(created.id)
-        return [{ kind: 'binding', item: created }]
+      const added = addedByOriginDataset.get(dataset.id)
+      if (added && !placed.has(added.id)) {
+        placed.add(added.id)
+        return [{ kind: 'binding', rowKey: `dataset:${dataset.id}`, item: added }]
       }
-      return boundIds.has(dataset.id) ? [] : [{ kind: 'dataset', dataset }]
+      return boundIds.has(dataset.id)
+        ? []
+        : [{ kind: 'dataset', rowKey: `dataset:${dataset.id}`, dataset }]
     }),
   ]
-  for (const item of bindings) {
-    if (!savedIds.has(item.id) && !placed.has(item.id)) entries.push({ kind: 'binding', item })
-  }
-  const createBinding = (
-    dataset: DatasetDetailWithPartialMembersResponse,
-    current: AgentKnowledgeRetrievalItem[],
-  ): AgentKnowledgeRetrievalItem => {
-    let name = dataset.name
-    let suffix = 2
-    while (current.some((item) => item.name?.toLocaleLowerCase() === name.toLocaleLowerCase()))
-      name = `${dataset.name} (${suffix++})`
-    return {
-      id: uuid4(),
-      name,
-      description: dataset.description ?? '',
-      selectedDatasets: [dataset],
-      queryMode: 'agent',
-      multipleRetrievalConfig: getMultipleRetrievalConfig(
-        { top_k: DATASET_DEFAULT.top_k, score_threshold: null, reranking_enable: false },
-        [dataset],
-        [],
-      ),
-    }
+  for (const item of addedClassic) {
+    if (!placed.has(item.id) && matchesBinding(item))
+      entries.push({ kind: 'binding', rowKey: `binding:${item.id}`, item })
   }
 
-  return { query, bindings, datasets, entries, createBinding }
+  return { query, entries }
 }

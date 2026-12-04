@@ -11,7 +11,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 type DSLConfirmModalProps = {
-  open?: boolean
+  open: boolean
   versions?: {
     importedVersion: string
     systemVersion: string
@@ -23,7 +23,7 @@ type DSLConfirmModalProps = {
 }
 
 function DSLConfirmModal({
-  open = true,
+  open,
   versions = { importedVersion: '', systemVersion: '' },
   onCancel,
   onConfirm,
@@ -35,8 +35,10 @@ function DSLConfirmModal({
   return (
     <AlertDialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !confirmLoading) onCancel()
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen) return
+        if (confirmLoading) details.cancel()
+        else onCancel()
       }}
     >
       <AlertDialogContent>

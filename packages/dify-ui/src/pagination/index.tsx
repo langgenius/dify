@@ -1,6 +1,9 @@
 'use client'
 
 import { Button as BaseButton } from '@base-ui/react/button'
+import { formatNumber } from '@base-ui/utils/formatNumber'
+import { ownerDocument } from '@base-ui/utils/owner'
+import { activeElement } from '@base-ui/utils/shadowDom'
 import * as React from 'react'
 import { cn } from '../cn'
 import { iconButtonVariants } from '../icon-button'
@@ -264,7 +267,7 @@ function Pagination({
   const defaultProps: useRender.ElementProps<'nav'> = {
     'aria-label': 'Pagination',
     className: cn(
-      'flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
+      '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
       className,
     ),
     children: <PaginationContext.Provider value={context}>{children}</PaginationContext.Provider>,
@@ -282,10 +285,15 @@ type PaginationNavigationProps = useRender.ComponentProps<'div'>
 
 type PaginationContentProps = useRender.ComponentProps<'div'>
 
+/**
+ * Lays out the navigation, page list, and page size in three columns, wrapping them in narrow
+ * containers.
+ * Renders a `<div>` element.
+ */
 function PaginationContent({ render, className, ...props }: PaginationContentProps) {
   const defaultProps: useRender.ElementProps<'div'> = {
     className: cn(
-      'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2',
+      'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:justify-between',
       className,
     ),
   }
@@ -297,6 +305,10 @@ function PaginationContent({ render, className, ...props }: PaginationContentPro
   })
 }
 
+/**
+ * Groups the previous, page jump, and next controls on a shared surface.
+ * Renders a `<div>` element.
+ */
 function PaginationNavigation({ render, className, ...props }: PaginationNavigationProps) {
   const defaultProps: useRender.ElementProps<'div'> = {
     className: cn(
@@ -331,6 +343,10 @@ const paginationArrowButtonClassName = cn(
   'size-7 shrink-0 touch-manipulation',
 )
 
+/**
+ * A button that goes to the previous page; disabled on the first page.
+ * Renders a `<button>` element.
+ */
 function PaginationPrevious({
   className,
   children,
@@ -358,7 +374,7 @@ function PaginationPrevious({
     >
       {children ?? (
         <span
-          className="i-ri-arrow-left-line size-4 [&:dir(rtl)]:-scale-x-100"
+          className="i-dify-ui-ri-arrow-left-line size-4 [&:dir(rtl)]:-scale-x-100"
           aria-hidden="true"
         />
       )}
@@ -366,6 +382,10 @@ function PaginationPrevious({
   )
 }
 
+/**
+ * A button that goes to the next page; disabled on the last page.
+ * Renders a `<button>` element.
+ */
 function PaginationNext({
   className,
   children,
@@ -393,12 +413,17 @@ function PaginationNext({
     >
       {children ?? (
         <span
-          className="i-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
+          className="i-dify-ui-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
           aria-hidden="true"
         />
       )}
     </BaseButton>
   )
+}
+
+const pageNumberFormat: Intl.NumberFormatOptions = {
+  useGrouping: false,
+  maximumFractionDigits: 0,
 }
 
 type PaginationPageJumpProps = Omit<BaseButton.Props, 'children'> & {
@@ -413,6 +438,11 @@ type PaginationPageJumpProps = Omit<BaseButton.Props, 'children'> & {
   children?: React.ReactNode
 }
 
+/**
+ * A button showing the current and total pages that turns into a number input for jumping to a
+ * page. Enter or blur commits the page and Escape cancels.
+ * Renders a `<button>` element, or an `<input>` element while editing.
+ */
 function PaginationPageJump({
   className,
   ref,
@@ -425,7 +455,16 @@ function PaginationPageJump({
   const [editing, setEditing] = React.useState(false)
   const summaryButtonRef = React.useRef<HTMLButtonElement | null>(null)
   const restoreSummaryFocusRef = React.useRef(false)
+  const pendingKeyboardValueRef = React.useRef<number | null>(null)
+  const settledRef = React.useRef(false)
   const mergedSummaryRef = useMergedRefs(summaryButtonRef, ref)
+
+  if (props.disabled && editing) setEditing(false)
+
+  React.useLayoutEffect(() => {
+    pendingKeyboardValueRef.current = null
+    settledRef.current = false
+  }, [editing, pagination.page])
 
   React.useLayoutEffect(() => {
     if (editing || !restoreSummaryFocusRef.current) return
@@ -435,15 +474,25 @@ function PaginationPageJump({
     const summaryButton = summaryButtonRef.current
     if (!summaryButton) return
 
-    const activeElement = summaryButton.ownerDocument.activeElement
-    if (activeElement && activeElement !== summaryButton.ownerDocument.body) return
+    const doc = ownerDocument(summaryButton)
+    const currentActiveElement = activeElement(doc)
+    if (currentActiveElement && currentActiveElement !== doc.body) return
 
     summaryButton.focus({ preventScroll: true })
   }, [editing])
 
   if (!pagination.hasPages) return null
 
-  if (editing) {
+  const commitPage = (nextPage: number | null) => {
+    if (settledRef.current || props.disabled) return
+
+    settledRef.current = true
+    pendingKeyboardValueRef.current = null
+
+    if (nextPage !== null) pagination.onPageChange(nextPage)
+  }
+
+  if (editing && !props.disabled) {
     return (
       <span
         data-page-summary={`${pagination.page}/${pagination.totalPages}`}
@@ -453,23 +502,49 @@ function PaginationPageJump({
           key={pagination.page}
           className="col-start-1 row-start-1 w-full"
           defaultValue={pagination.page}
+          format={pageNumberFormat}
           min={1}
           max={Math.max(pagination.totalPages, 1)}
-          onValueCommitted={(value) => {
-            if (value !== null) pagination.onPageChange(value)
+          smallStep={1}
+          onValueChange={(_value, eventDetails) => {
+            if (eventDetails.reason !== 'keyboard') pendingKeyboardValueRef.current = null
+          }}
+          onValueCommitted={(value, eventDetails) => {
+            if (settledRef.current || props.disabled) return
 
+            if (eventDetails.reason === 'keyboard') {
+              pendingKeyboardValueRef.current = value
+              return
+            }
+
+            commitPage(value)
             setEditing(false)
           }}
         >
-          <NumberFieldGroup className="h-7 w-full min-w-0 rounded-lg border-[0.5px] border-components-input-border-active bg-components-input-bg-active shadow-xs">
+          <NumberFieldGroup className="h-7 border-[0.5px] bg-components-input-bg-active shadow-xs">
             <NumberFieldInput
               aria-label={inputLabel ?? pagination.labels.pageNumberInput}
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- Editing starts after an explicit user action and focus must move to the replacement input.
               autoFocus
-              className="px-2 py-1.5 text-center system-xs-medium tabular-nums"
-              onBlur={() => setEditing(false)}
+              className="px-2 py-1.5 text-center system-xs-medium tabular-nums select-text"
+              onBlur={(event) => {
+                if (
+                  !settledRef.current &&
+                  !props.disabled &&
+                  pendingKeyboardValueRef.current !== null &&
+                  event.currentTarget.value ===
+                    formatNumber(pendingKeyboardValueRef.current, undefined, pageNumberFormat)
+                ) {
+                  commitPage(pendingKeyboardValueRef.current)
+                }
+
+                setEditing(false)
+              }}
               onFocus={(event) => event.currentTarget.select()}
               onKeyDown={(event) => {
+                // oxlint-disable-next-line typescript/no-deprecated -- Safari reports IME composition through keyCode 229 without or after isComposing.
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+
                 if (event.key === 'Enter') {
                   event.preventDefault()
                   restoreSummaryFocusRef.current = true
@@ -479,6 +554,8 @@ function PaginationPageJump({
 
                 if (event.key === 'Escape') {
                   event.preventDefault()
+                  settledRef.current = true
+                  pendingKeyboardValueRef.current = null
                   restoreSummaryFocusRef.current = true
                   setEditing(false)
                 }
@@ -500,7 +577,9 @@ function PaginationPageJump({
       }
       className={(state) =>
         cn(
-          'inline-flex h-7 touch-manipulation items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 system-xs-medium text-text-secondary tabular-nums hover:cursor-text hover:bg-state-base-hover-alt',
+          'group/page-jump inline-flex h-7 touch-manipulation items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 system-xs-medium text-text-secondary tabular-nums',
+          'not-data-disabled:hover:cursor-text not-data-disabled:hover:bg-state-base-hover-alt',
+          'data-disabled:cursor-not-allowed data-disabled:text-text-disabled',
           focusRingClassName,
           resolveClassName(className, state),
         )
@@ -508,13 +587,19 @@ function PaginationPageJump({
       onClick={(event) => {
         props.onClick?.(event)
 
-        if (!event.defaultPrevented) setEditing(true)
+        if (!event.defaultPrevented && !props.disabled) {
+          settledRef.current = false
+          pendingKeyboardValueRef.current = null
+          setEditing(true)
+        }
       }}
     >
       {children ?? (
         <React.Fragment>
           <span>{pagination.page}</span>
-          <span className="text-text-quaternary">/</span>
+          <span className="text-text-quaternary group-data-disabled/page-jump:text-text-disabled">
+            /
+          </span>
           <span>{pagination.totalPages}</span>
         </React.Fragment>
       )}
@@ -524,12 +609,16 @@ function PaginationPageJump({
 
 type PaginationPageListProps = useRender.ComponentProps<'ol'>
 
+/**
+ * Lists a page button for each page in the computed range, with ellipses for skipped pages.
+ * Renders an `<ol>` element.
+ */
 function PaginationPageList({ render, className, ...props }: PaginationPageListProps) {
   const pagination = usePaginationContext('PaginationPageList')
 
   const defaultProps: useRender.ElementProps<'ol'> = {
     className: cn(
-      'col-start-2 flex min-w-0 list-none items-center gap-0.5 justify-self-center',
+      'col-start-2 flex min-w-0 list-none items-center gap-0.5 justify-self-center @max-2xl:flex-wrap @max-2xl:justify-center',
       className,
     ),
     children: pagination.items.map((item) => (
@@ -559,6 +648,11 @@ type PaginationPageProps = Omit<BaseButton.Props, 'children'> & {
   children?: React.ReactNode
 }
 
+/**
+ * A button that goes to a specific page, marked with `aria-current="page"` when it is the
+ * current page.
+ * Renders a `<button>` element.
+ */
 function PaginationPage({
   page,
   className,
@@ -580,17 +674,22 @@ function PaginationPage({
       }
       className={(state) =>
         cn(
-          'inline-flex h-8 min-w-8 touch-manipulation items-center justify-center rounded-lg px-1 py-2 system-sm-medium text-text-tertiary tabular-nums hover:bg-components-button-ghost-bg-hover hover:text-text-secondary',
+          'inline-flex h-8 min-w-8 touch-manipulation items-center justify-center rounded-lg px-1 py-2 system-sm-medium text-text-tertiary tabular-nums',
+          'not-data-disabled:hover:bg-components-button-ghost-bg-hover not-data-disabled:hover:text-text-secondary',
+          'data-disabled:cursor-not-allowed data-disabled:text-text-disabled',
           focusRingClassName,
-          current &&
-            'bg-components-button-tertiary-bg text-components-button-tertiary-text hover:bg-components-button-ghost-bg-hover',
+          current && [
+            'bg-components-button-tertiary-bg text-components-button-tertiary-text',
+            'not-data-disabled:hover:bg-components-button-ghost-bg-hover',
+            'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled',
+          ],
           resolveClassName(className, state),
         )
       }
       onClick={(event) => {
         props.onClick?.(event)
 
-        if (!event.defaultPrevented) pagination.onPageChange(page)
+        if (!event.defaultPrevented && !props.disabled) pagination.onPageChange(page)
       }}
     >
       {children ?? page}
@@ -600,6 +699,10 @@ function PaginationPage({
 
 type PaginationEllipsisProps = useRender.ComponentProps<'span'>
 
+/**
+ * A decorative marker for skipped pages, hidden from assistive technology.
+ * Renders a `<span>` element.
+ */
 function PaginationEllipsis({ render, className, ...props }: PaginationEllipsisProps) {
   const defaultProps: useRender.ElementProps<'span'> = {
     'aria-hidden': true,
@@ -646,6 +749,11 @@ type PaginationPageSizeProps<Value extends number = number> = {
   className?: string
 }
 
+/**
+ * A segmented control for choosing how many items to show per page. Works inside or outside
+ * `Pagination`.
+ * Renders a `<div>` element.
+ */
 function PaginationPageSize<Value extends number = number>({
   value,
   options,
@@ -657,21 +765,32 @@ function PaginationPageSize<Value extends number = number>({
   const pagination = React.useContext(PaginationContext)
   const resolvedLabel =
     label === undefined ? (pagination?.labels.perPage ?? defaultLabels.perPage) : label
+  const hasLabel =
+    resolvedLabel !== null &&
+    resolvedLabel !== false &&
+    resolvedLabel !== undefined &&
+    resolvedLabel !== ''
   const resolvedAriaLabel = ariaLabel ?? pagination?.labels.perPage ?? defaultLabels.perPage
 
   return (
     <div
       className={cn(
-        'group/page-size col-start-3 flex shrink-0 items-center justify-end gap-2 justify-self-end',
+        'group/page-size pointer-events-none col-start-3 flex max-w-full min-w-0 items-center justify-end gap-2 justify-self-end',
         className,
       )}
     >
-      <div className="w-13 shrink-0 text-end system-2xs-regular-uppercase text-text-tertiary opacity-0 transition-opacity group-focus-within/page-size:opacity-100 group-hover/page-size:opacity-100 motion-reduce:transition-none">
-        {resolvedLabel}
-      </div>
+      {hasLabel && (
+        <div
+          aria-hidden="true"
+          className="max-w-36 min-w-0 truncate text-end system-2xs-regular-uppercase text-text-tertiary opacity-0 transition-opacity group-focus-within/page-size:opacity-100 group-hover/page-size:opacity-100 motion-reduce:transition-none"
+        >
+          {resolvedLabel}
+        </div>
+      )}
       <SegmentedControl
         value={value}
         aria-label={resolvedAriaLabel}
+        className="pointer-events-auto shrink-0"
         onValueChange={(value) => onValueChange(value)}
       >
         {options.map((option) => (
@@ -690,21 +809,25 @@ function PaginationPageSize<Value extends number = number>({
 
 type PaginationSkeletonProps = useRender.ComponentProps<'div'>
 
+/**
+ * A loading placeholder that matches the pagination layout, hidden from assistive technology.
+ * Renders a `<div>` element.
+ */
 function PaginationSkeleton({ render, className, ...props }: PaginationSkeletonProps) {
   const defaultProps: useRender.ElementProps<'div'> = {
     'aria-hidden': true,
     className: cn(
-      'flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
+      '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
       className,
     ),
     children: (
-      <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+      <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:justify-between">
         <div className="flex shrink-0 items-center gap-0.5 justify-self-start rounded-[10px] bg-background-section-burn p-0.5">
           <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
           <div className="h-7 min-w-14 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
           <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
         </div>
-        <div className="col-start-2 flex items-center gap-0.5 justify-self-center">
+        <div className="col-start-2 flex min-w-0 items-center gap-0.5 justify-self-center @max-2xl:flex-wrap @max-2xl:justify-center">
           {range(1, 8).map((item) => (
             <div
               key={item}

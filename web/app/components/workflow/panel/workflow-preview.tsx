@@ -1,10 +1,11 @@
+import type { ResultPanelProps } from '../run/result-panel'
 import type { Shape } from '../store/workflow'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useId, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import ReasoningPanel from '@/app/components/base/chat/chat/answer/reasoning-panel'
@@ -29,6 +30,7 @@ import { getPreviewPanelMaxWidth } from './panel-width'
 import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
 
+type WorkflowPreviewProps = Pick<ResultPanelProps, 'renderFailureActions'>
 type WorkflowRunningData = Shape['workflowRunningData']
 
 function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) {
@@ -44,9 +46,10 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
   return undefined
 }
 
-const WorkflowPreview = () => {
+const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
   const panelId = useId()
+  const panelRef = useRef<HTMLDivElement>(null)
   const appId = useAtomValue(editorAppIdAtom)
   const connections = useTestConnections()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
@@ -110,8 +113,8 @@ const WorkflowPreview = () => {
 
   const resize = useCallback(
     (e: MouseEvent) => {
-      if (isResizing) {
-        const newWidth = window.innerWidth - e.clientX
+      if (isResizing && panelRef.current) {
+        const newWidth = panelRef.current.getBoundingClientRect().right - e.clientX
         if (newWidth >= 400 && newWidth <= maxPanelWidth) setPreviewPanelWidth(newWidth)
       }
     },
@@ -147,6 +150,7 @@ const WorkflowPreview = () => {
 
   return (
     <div
+      ref={panelRef}
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{ width: `${panelWidth}px` }}
@@ -185,6 +189,7 @@ const WorkflowPreview = () => {
           {showInputsPanel && (
             <button
               type="button"
+              aria-pressed={currentTab === 'INPUT'}
               className={cn(
                 'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'INPUT' && 'border-[rgb(21,94,239)]! text-text-secondary',
@@ -196,43 +201,40 @@ const WorkflowPreview = () => {
           )}
           <button
             type="button"
+            aria-pressed={currentTab === 'RESULT'}
+            disabled={!workflowRunningData}
             className={cn(
               'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               currentTab === 'RESULT' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
-            onClick={() => {
-              if (!workflowRunningData) return
-              switchTab('RESULT')
-            }}
+            onClick={() => switchTab('RESULT')}
           >
             {t(($) => $.result, { ns: 'runLog' })}
           </button>
           <button
             type="button"
+            aria-pressed={currentTab === 'DETAIL'}
+            disabled={!workflowRunningData}
             className={cn(
               'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               currentTab === 'DETAIL' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
-            onClick={() => {
-              if (!workflowRunningData) return
-              switchTab('DETAIL')
-            }}
+            onClick={() => switchTab('DETAIL')}
           >
             {t(($) => $.detail, { ns: 'runLog' })}
           </button>
           <button
             type="button"
+            aria-pressed={currentTab === 'TRACING'}
+            disabled={!workflowRunningData}
             className={cn(
               'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               currentTab === 'TRACING' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
-            onClick={() => {
-              if (!workflowRunningData) return
-              switchTab('TRACING')
-            }}
+            onClick={() => switchTab('TRACING')}
           >
             {t(($) => $.tracing, { ns: 'runLog' })}
           </button>
@@ -352,6 +354,7 @@ const WorkflowPreview = () => {
                   : undefined
               }
               onOpenTracingTab={handleOpenTracingTab}
+              renderFailureActions={renderFailureActions}
             />
           )}
           {currentTab === 'DETAIL' && !workflowRunningData?.result && (

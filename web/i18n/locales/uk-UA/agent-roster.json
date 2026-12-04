@@ -116,6 +116,7 @@
   "external.filters.disabled": "Вимкнені",
   "external.filters.enabled": "Увімкнені",
   "external.filters.label": "Статус зовнішнього агента",
+  "external.list.noAccess": "Ваша роль у робочому просторі не дозволяє переглядати зовнішніх агентів.",
   "external.monitoring.allApps": "Усі застосунки",
   "external.monitoring.apps": "Застосунки",
   "external.monitoring.averageCallDuration": "Середня тривалість виклику",

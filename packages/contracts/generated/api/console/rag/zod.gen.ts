@@ -222,6 +222,18 @@ export const zWorkflowDraftVariablePatchPayload = z.object({
 })
 
 /**
+ * SecretVariableResetUnsupportedError
+ *
+ * This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
+ */
+export const zSecretVariableResetUnsupportedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('secret_variable_reset_unsupported'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * RagPipelineWorkflowPublishResponse
  */
 export const zRagPipelineWorkflowPublishResponse = z.object({

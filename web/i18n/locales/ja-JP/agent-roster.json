@@ -112,6 +112,7 @@
   "external.filters.disabled": "無効",
   "external.filters.enabled": "有効",
   "external.filters.label": "外部エージェントの状態",
+  "external.list.noAccess": "現在のワークスペースのロールでは、外部エージェントを表示する権限がありません。",
   "external.monitoring.allApps": "すべてのアプリ",
   "external.monitoring.apps": "アプリ",
   "external.monitoring.averageCallDuration": "平均呼び出し時間",

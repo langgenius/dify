@@ -5,6 +5,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -21,6 +23,8 @@ import { formatDateValue, getInitialMonth, requireDateValue } from '../internal/
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -154,6 +158,16 @@ type DatePickerLabelProps = PickerLabelProps
 type DatePickerValueProps = PickerValueProps
 const DatePickerTrigger = PickerTrigger
 const DatePickerClear = PickerClear
+type DatePickerGroupProps = PickerGroupProps
+type DatePickerIconProps = PickerIconProps
+const DatePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DatePickerIcon(props: DatePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DatePickerLabel = PickerLabel
 const DatePickerValue = PickerValue
 function DatePickerContent(props: DatePickerContentProps) {
@@ -199,6 +213,8 @@ export {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
   DatePickerValue,
@@ -208,6 +224,8 @@ export type {
   DatePickerChangeEventReason,
   DatePickerClearProps,
   DatePickerContentProps,
+  DatePickerGroupProps,
+  DatePickerIconProps,
   DatePickerLabelProps,
   DatePickerProps,
   DatePickerTriggerProps,

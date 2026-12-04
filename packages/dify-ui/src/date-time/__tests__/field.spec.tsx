@@ -4,6 +4,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@langgenius/dify-ui/date-picker'
@@ -11,6 +12,7 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@langgenius/dify-ui/date-time-picker'
@@ -20,6 +22,7 @@ import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
 } from '@langgenius/dify-ui/time-picker'
@@ -42,8 +45,10 @@ const families = [
       return (
         <DatePicker name="fallback" defaultValue={empty ? null : '2025-01-15'} {...props}>
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       )
@@ -63,8 +68,10 @@ const families = [
       return (
         <TimePicker name="fallback" defaultValue={empty ? null : '13:30'} {...props}>
           <TimePickerLabel>Departure</TimePickerLabel>
-          <TimePickerTrigger />
-          <TimePickerClear aria-label="Clear departure" />
+          <TimePickerGroup>
+            <TimePickerTrigger />
+            <TimePickerClear aria-label="Clear departure" />
+          </TimePickerGroup>
           <TimePickerContent />
         </TimePicker>
       )
@@ -91,8 +98,10 @@ const families = [
           {...props}
         >
           <DateTimePickerLabel>Departure</DateTimePickerLabel>
-          <DateTimePickerTrigger />
-          <DateTimePickerClear aria-label="Clear departure" />
+          <DateTimePickerGroup>
+            <DateTimePickerTrigger />
+            <DateTimePickerClear aria-label="Clear departure" />
+          </DateTimePickerGroup>
           <DateTimePickerContent />
         </DateTimePicker>
       )
@@ -609,8 +618,10 @@ it('revalidates a required field after a committed selection', async () => {
       <Field name="departure">
         <DatePicker required defaultValue="2025-01-15">
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
         <FieldError match="valueMissing">Departure is required.</FieldError>
@@ -954,8 +965,10 @@ it('releases focus when an external controlled update unmounts the focused Clear
       <ObservedField name="departure">
         <DatePicker value={value}>
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       </ObservedField>

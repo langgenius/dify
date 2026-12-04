@@ -11,6 +11,7 @@ describe('DSLConfirmModal', () => {
       const onConfirm = vi.fn()
       render(
         <DSLConfirmModal
+          open
           versions={{ importedVersion: '1.0.0', systemVersion: '2.0.0' }}
           onCancel={onCancel}
           onConfirm={onConfirm}

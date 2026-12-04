@@ -119,6 +119,10 @@ const numberFieldUnitVariants = cva(
 type NumberFieldUnitProps = React.ComponentProps<'span'> &
   NonNullableVariantProps<typeof numberFieldUnitVariants>
 
+/**
+ * A unit label, such as `px` or `%`, shown after the input inside the group.
+ * Renders a `<span>` element.
+ */
 function NumberFieldUnit({ className, size = 'medium', ...props }: NumberFieldUnitProps) {
   return <span className={cn(numberFieldUnitVariants({ size }), className)} {...props} />
 }
@@ -129,6 +133,10 @@ const numberFieldControlsVariants = cva(
 
 type NumberFieldControlsProps = React.ComponentProps<'div'>
 
+/**
+ * A stacked column that holds the increment and decrement buttons at the end of the group.
+ * Renders a `<div>` element.
+ */
 function NumberFieldControls({ className, ...props }: NumberFieldControlsProps) {
   return <div className={cn(numberFieldControlsVariants(), className)} {...props} />
 }
@@ -217,7 +225,7 @@ function NumberFieldIncrement({
         )
       }
     >
-      {children ?? <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />}
+      {children ?? <span aria-hidden="true" className="i-dify-ui-ri-arrow-up-s-line size-3" />}
     </BaseNumberField.Increment>
   )
 }
@@ -241,7 +249,7 @@ function NumberFieldDecrement({
         )
       }
     >
-      {children ?? <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />}
+      {children ?? <span aria-hidden="true" className="i-dify-ui-ri-arrow-down-s-line size-3" />}
     </BaseNumberField.Decrement>
   )
 }

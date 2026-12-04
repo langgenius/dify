@@ -14,7 +14,7 @@ import { getTemplateImportSource } from '@/app/components/explore/template-impor
 import { EducationExpireNotice } from '@/app/education/expire-notice'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useImportDSL } from '@/hooks/use-import-dsl'
+import { useImportDSL } from '@/features/app-creation/use-import-dsl'
 import { DSLImportMode } from '@/models/app'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
