@@ -13,6 +13,7 @@ import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
+import navigation from '@/i18n/locales/en-US/navigation.json'
 import {
   createExternalAgentAsset,
   createExternalAgentCapabilities,
@@ -48,7 +49,7 @@ export async function createRosterFixture({
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { agentRoster, common, app } },
+    resources: { 'en-US': { agentRoster, common, app, navigation } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
