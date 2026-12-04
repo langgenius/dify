@@ -44,20 +44,15 @@ jobs:
         run: |
           version="$(node -p "require('./package.json').version")"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          if npm view "@langgenius/dify-ui@${version}" version >/dev/null 2>&1; then
+          if vp pm view "@langgenius/dify-ui@${version}" version >/dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"
             echo "::notice::@langgenius/dify-ui@${version} is already on npm"
           else
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # pnpm pack resolves catalog: ranges and applies publishConfig; prepack builds and runs publint and attw.
-      - name: Pack
-        if: steps.version.outputs.published == 'false'
-        run: pnpm pack --pack-destination "$RUNNER_TEMP"
-
-      # npm trusted publishing authenticates through OIDC and attaches provenance on its own.
-      # The version stays staged until a maintainer approves it on npmjs.com with 2FA.
+      # Publishing resolves catalog: ranges and applies publishConfig; prepack builds and runs publint and attw.
+      # Trusted publishing authenticates through OIDC, and the version stays staged until a maintainer approves it on npmjs.com.
       - name: Stage publish
         if: steps.version.outputs.published == 'false'
         env:
@@ -67,4 +62,4 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             tag=next
           fi
-          npm stage publish "$RUNNER_TEMP/langgenius-dify-ui-${VERSION}.tgz" --access public --tag "$tag"
+          vp pm stage publish --access public --tag "$tag"
