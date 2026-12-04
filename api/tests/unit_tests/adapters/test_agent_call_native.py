@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable, Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import override
 from uuid import uuid4
@@ -542,6 +542,85 @@ def test_target_revoke_or_material_transfer_needing_new_grants_never_submits(nat
     requires_grant = native.attempt(materials=(identifier,))
     with pytest.raises(NativeChildUnavailableError, match="material_handoff_unavailable"):
         native.adapter.start(requires_grant)
+    assert native.wire_runs == []
+
+
+def test_malformed_material_id_rolls_back_child_workspace_without_submitting(native: _Native) -> None:
+    attempt = native.attempt(materials=("not-an-upload-uuid",))
+    with pytest.raises(NativeChildUnavailableError, match="material_handoff_unavailable"):
+        native.adapter.start(attempt)
+    assert native.wire_runs == []
+    assert native.builder.contexts == []
+    with native.sessions() as session:
+        assert session.get(Conversation, attempt.permit.context_id) is None
+        assert session.scalar(select(func.count()).select_from(AgentWorkspaceBinding)) == 0
+    assert native.calls.get_call(native.scope, attempt.permit.call_id).execution_ref is None
+
+
+def test_terminal_from_different_native_run_cannot_write_history_or_close_child(native: _Native) -> None:
+    run, attempt = native.start(native.attempt())
+    unrelated = RunSucceededEvent(
+        id="1-0", run_id=uuid4().hex, data=RunSucceededEventData(output="wrong", session_snapshot=_history("wrong"))
+    )
+    with pytest.raises(NativeObservationUnavailableError):
+        native.adapter.record_terminal(attempt, unrelated)
+    with native.sessions() as session:
+        assert session.get(Message, attempt.permit.call_id) is None
+        conversation = session.get_one(Conversation, attempt.permit.context_id)
+        assert conversation.agent_workspace_binding_id is not None
+        assert session.get_one(AgentWorkspaceBinding, conversation.agent_workspace_binding_id).session_snapshot is None
+    assert native.calls.get_call(native.scope, attempt.permit.call_id).status == CallStatus.RUNNING
+    correct = RunSucceededEvent(
+        id="1-0", run_id=run, data=RunSucceededEventData(output="correct", session_snapshot=_history("correct"))
+    )
+    native.adapter.record_terminal(attempt, correct)
+    with native.sessions() as session:
+        assert session.get_one(Message, attempt.permit.call_id).answer == "correct"
+
+
+@pytest.mark.parametrize("unavailable", ["snapshot_deleted", "model_removed"])
+def test_live_pinned_snapshot_or_model_removal_prevents_workspace_allocation(native: _Native, unavailable: str) -> None:
+    attempt = native.attempt()
+    with native.sessions.begin() as session:
+        snapshot = session.get_one(AgentConfigSnapshot, native.snapshot_id)
+        if unavailable == "snapshot_deleted":
+            session.delete(snapshot)
+        else:
+            snapshot.config_snapshot = AgentSoulConfig()
+    reason = "snapshot_unavailable" if unavailable == "snapshot_deleted" else "agent_model_not_configured"
+    with pytest.raises(NativeChildUnavailableError, match=reason):
+        native.adapter.start(attempt)
+    assert native.allocations == []
+    assert native.wire_runs == []
+    with native.sessions() as session:
+        assert session.get(Conversation, attempt.permit.context_id) is None
+
+
+@pytest.mark.parametrize("changed", ["previous_call", "snapshot"])
+def test_worker_payload_drift_cannot_change_durable_native_dispatch(native: _Native, changed: str) -> None:
+    attempt = native.attempt()
+    stale = (
+        replace(attempt, previous_call_id=_id())
+        if changed == "previous_call"
+        else replace(attempt, permit=replace(attempt.permit, snapshot_id=_id()))
+    )
+    with pytest.raises(NativeChildUnavailableError, match="native_dispatch_changed"):
+        native.adapter.start(stale)
+    assert native.allocations == []
+    assert native.wire_runs == []
+    assert native.calls.get_dispatch(native.scope, attempt.permit.call_id, attempt.permit.dispatch_token) == attempt
+
+
+def test_permission_revoked_during_request_planning_prevents_backend_submission(native: _Native) -> None:
+    attempt = native.attempt()
+
+    def revoke() -> None:
+        native.policy.denied = "forbidden"
+
+    native.builder.before_build = revoke
+    with pytest.raises(NativeChildUnavailableError, match="forbidden"):
+        native.adapter.start(attempt)
+    assert len(native.allocations) == 1
     assert native.wire_runs == []
 
 
