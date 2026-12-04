@@ -19,8 +19,9 @@ A workflow SHALL support at most 5 webhook trigger nodes. Syncing a draft workfl
 #### Scenario: Exceeding five webhook nodes is rejected
 
 - **GIVEN** a workflow graph containing 6 webhook trigger nodes
-- **WHEN** draft sync or publication binding sync runs
-- **THEN** synchronization rejects the workflow because the maximum allowed webhook node count is 5
+- **WHEN** publication binding sync runs
+- **THEN** publication is rejected before creating a published workflow because the maximum allowed webhook node count is 5
+- **AND** when draft binding sync runs after a draft save, binding synchronization rejects with the same limit error after the draft graph has already been saved
 
 ### Requirement: Admit public webhook requests by publication and trigger status
 

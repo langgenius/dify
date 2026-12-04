@@ -38,7 +38,7 @@ Publishing a workflow app SHALL extract the first schedule trigger node in the p
 
 ### Requirement: Poll due schedules with non-blocking claims and circuit-breaking
 
-The schedule poller SHALL claim only due schedule plans whose matching published trigger is `enabled`, using non-blocking concurrent claims so duplicate runs are not queued. Each claimed plan SHALL advance its next run time and enqueue one execution, rolling back the advancement if queueing fails. When a positive per-tick dispatch cap is configured, polling SHALL stop at the first batch boundary at or after that cap.
+The schedule poller SHALL claim only due schedule plans whose published trigger is `enabled`, using non-blocking claims so concurrent pollers do not queue duplicates while a claim is open. Each claimed plan SHALL advance its next run time and enqueue one run, rolling back on queueing failure; a post-enqueue commit failure also rolls back and may redeliver on the next poll. A positive per-tick cap SHALL stop polling at the first batch boundary at or after that cap.
 
 #### Scenario: Disabled or rate-limited schedules are not claimed
 
@@ -46,11 +46,12 @@ The schedule poller SHALL claim only due schedule plans whose matching published
 - **WHEN** the schedule poller runs
 - **THEN** that schedule plan is neither claimed nor advanced, and no execution is queued
 
-#### Scenario: Queueing failure rolls back next run advancement
+#### Scenario: Queueing failure or post-enqueue commit failure rolls back next run advancement
 
 - **GIVEN** a batch of due enabled schedules claimed by the poller
 - **WHEN** publishing the execution tasks fails
 - **THEN** the batch rolls back so each plan's next run time remains due for the next polling tick
+- **AND** if publishing succeeds but committing the next run advancement subsequently fails, the advancement rolls back and the next polling tick can enqueue those schedules again
 
 #### Scenario: Per-tick dispatch limit bounds polling
 

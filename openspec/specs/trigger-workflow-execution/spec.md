@@ -82,7 +82,7 @@ Enqueueing a triggered workflow SHALL record a `pending` trigger log, reserve wo
 
 ### Requirement: Poll and execute draft triggers during debugging
 
-Draft trigger debugging SHALL support single-node polling and ordered multi-node polling for workflow apps, requiring edit and test-run permissions. When no debug event is ready, polling SHALL temporarily register the caller's node listener and return a waiting status with a retry interval. Multi-node polling SHALL execute the first ready trigger in request order.
+Draft trigger debugging SHALL support single-node polling and ordered multi-node polling for workflow apps, requiring workspace edit permission when RBAC is disabled or the app's test-and-run permission (skipping the legacy workspace edit check) when RBAC is enabled. When no debug event is ready, polling SHALL temporarily register the caller's node listener and return a waiting status with a retry interval. Multi-node polling SHALL execute the first ready trigger in request order.
 
 #### Scenario: Single-node schedule debug executes immediately while multi-node debug waits for due time
 
