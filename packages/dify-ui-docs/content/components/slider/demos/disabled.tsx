@@ -11,11 +11,11 @@ import {
 
 export function SliderDisabledDemo() {
   return (
-    <Field className="w-80">
-      <Slider defaultValue={3} min={1} max={10} disabled className="flex-col gap-1">
-        <div className="flex items-center justify-between">
+    <Field disabled className="w-full max-w-80">
+      <Slider defaultValue={3} min={1} max={10} className="flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
           <SliderLabel>Top K</SliderLabel>
-          <SliderValue className="system-sm-medium text-text-secondary tabular-nums" />
+          <SliderValue className="shrink-0 system-sm-medium text-text-secondary tabular-nums" />
         </div>
         <SliderControl>
           <SliderTrack>

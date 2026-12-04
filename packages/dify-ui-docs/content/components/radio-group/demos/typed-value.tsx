@@ -7,7 +7,7 @@ export function RadioGroupTypedValueDemo() {
   const [stream, setStream] = React.useState(true)
 
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div className="flex w-full max-w-80 flex-col items-start gap-2">
       <Field name="stream">
         <Fieldset
           render={
@@ -20,14 +20,14 @@ export function RadioGroupTypedValueDemo() {
         >
           <FieldsetLegend className="w-full">Response mode</FieldsetLegend>
           <FieldItem>
-            <FieldLabel className="flex items-center gap-2">
-              <Radio<boolean> value={true} />
+            <FieldLabel className="flex items-start gap-2">
+              <Radio<boolean> value={true} className="mt-0.5" />
               Streaming
             </FieldLabel>
           </FieldItem>
           <FieldItem>
-            <FieldLabel className="flex items-center gap-2">
-              <Radio<boolean> value={false} />
+            <FieldLabel className="flex items-start gap-2">
+              <Radio<boolean> value={false} className="mt-0.5" />
               Blocking
             </FieldLabel>
           </FieldItem>

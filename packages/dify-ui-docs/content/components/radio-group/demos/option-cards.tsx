@@ -40,7 +40,7 @@ export function RadioGroupOptionCardsDemo() {
               render={<button type="button" />}
               aria-labelledby={`${id}-${technique.value}-title`}
               aria-describedby={`${id}-${technique.value}-description`}
-              className="flex w-full items-start gap-3 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start hover:bg-components-option-card-option-bg-hover focus-visible:outline-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg"
+              className="flex w-full items-start gap-3 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start outline-offset-2 outline-state-accent-solid transition-colors not-data-checked:hover:border-components-option-card-option-border-hover not-data-checked:hover:bg-components-option-card-option-bg-hover focus-visible:outline-2 focus-visible:outline-solid not-data-checked:active:bg-state-base-active data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg motion-reduce:transition-none"
             >
               <span className="flex min-w-0 grow flex-col gap-0.5">
                 <span
@@ -56,7 +56,7 @@ export function RadioGroupOptionCardsDemo() {
                   {technique.description}
                 </span>
               </span>
-              <RadioControl />
+              <RadioControl className="mt-0.5" />
             </RadioItem>
           </FieldItem>
         ))}

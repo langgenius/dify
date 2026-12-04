@@ -14,8 +14,10 @@ export function StatusDotStatusesDemo() {
     <ul className="flex w-full max-w-72 flex-col gap-2">
       {nodes.map((node) => (
         <li key={node.name} className="flex items-center justify-between gap-4">
-          <span className="system-sm-regular text-text-secondary">{node.name}</span>
-          <span className="flex items-center gap-1.5 system-xs-medium text-text-tertiary">
+          <span className="min-w-0 truncate system-sm-regular text-text-secondary">
+            {node.name}
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5 system-xs-medium text-text-tertiary">
             <StatusDot status={node.status} />
             {node.label}
           </span>

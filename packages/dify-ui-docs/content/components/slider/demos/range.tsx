@@ -18,11 +18,11 @@ export function SliderRangeDemo() {
       max={30}
       locale="en-US"
       format={{ style: 'unit', unit: 'second', unitDisplay: 'narrow' }}
-      className="w-80 flex-col gap-1"
+      className="w-full max-w-80 flex-col gap-1"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <SliderLabel>Latency</SliderLabel>
-        <SliderValue className="system-sm-medium text-text-secondary tabular-nums" />
+        <SliderValue className="shrink-0 system-sm-medium text-text-secondary tabular-nums" />
       </div>
       <SliderControl>
         <SliderTrack>

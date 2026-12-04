@@ -6,6 +6,7 @@ description: A checkbox for one boolean field value, with an indeterminate state
 import { CheckboxDisabledDemo } from './demos/disabled'
 import { CheckboxHeroDemo } from './demos/hero'
 import { CheckboxIndeterminateDemo } from './demos/indeterminate'
+import { CheckboxReadOnlyDemo } from './demos/read-only'
 
 <Demo preview={<CheckboxHeroDemo />}>
   <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
@@ -54,6 +55,14 @@ Set `disabled` on `Field` to disable the checkbox and its label together. The de
 
 <Demo preview={<CheckboxDisabledDemo />}>
   <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+### Read-only
+
+`readOnly` keeps the checkbox focusable, readable and included in form submission without allowing changes.
+
+<Demo preview={<CheckboxReadOnlyDemo />}>
+  <include meta='title="read-only.tsx"'>./demos/read-only.tsx</include>
 </Demo>
 
 ## Keyboard

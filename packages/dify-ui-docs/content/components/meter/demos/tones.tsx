@@ -21,19 +21,22 @@ function toneFor(used: number, limit: number): MeterTone {
 
 export function MeterTonesDemo() {
   return (
-    <div className="flex w-80 flex-col gap-4">
+    <div className="flex w-full max-w-80 flex-col gap-4">
       {quotas.map((quota) => (
         <Meter
           key={quota.label}
           value={quota.used}
           max={quota.limit}
+          locale="en-US"
           format={{ maximumFractionDigits: 0 }}
           getAriaValueText={(formattedValue) => `${formattedValue} of ${quota.limit}`}
           className="flex flex-col gap-2"
         >
-          <div className="flex items-center justify-between">
-            <MeterLabel>{quota.label}</MeterLabel>
-            <MeterValue>{(formattedValue) => `${formattedValue} / ${quota.limit}`}</MeterValue>
+          <div className="flex items-center justify-between gap-2">
+            <MeterLabel className="truncate">{quota.label}</MeterLabel>
+            <MeterValue className="shrink-0">
+              {(formattedValue) => `${formattedValue} / ${quota.limit}`}
+            </MeterValue>
           </div>
           <MeterTrack>
             <MeterIndicator tone={toneFor(quota.used, quota.limit)} />

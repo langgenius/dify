@@ -9,14 +9,16 @@ import {
 export function MeterFormatDemo() {
   return (
     <Meter
-      value={0.73}
-      max={1}
-      format={{ style: 'percent', maximumFractionDigits: 0 }}
-      className="flex w-80 flex-col gap-2"
+      value={4.2}
+      max={5}
+      locale="en-US"
+      format={{ style: 'unit', unit: 'gigabyte', maximumFractionDigits: 1 }}
+      getAriaValueText={(formattedValue) => `${formattedValue} of 5 GB`}
+      className="flex w-full max-w-80 flex-col gap-2"
     >
-      <div className="flex items-center justify-between">
-        <MeterLabel>Relevance score</MeterLabel>
-        <MeterValue />
+      <div className="flex items-center justify-between gap-2">
+        <MeterLabel className="truncate">Vector storage (5 GB)</MeterLabel>
+        <MeterValue className="shrink-0" />
       </div>
       <MeterTrack>
         <MeterIndicator />

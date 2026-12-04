@@ -23,16 +23,18 @@ export function ProgressLiveDemo() {
   const labelId = React.useId()
 
   return (
-    <div className="flex w-80 flex-col gap-4">
+    <div className="flex w-full max-w-80 flex-col gap-4">
       <Progress
         value={indexed ?? 0}
         max={total}
         getAriaValueText={(_formattedValue, value) => `${value ?? 0} of ${total} segments`}
         className="flex flex-col gap-2"
       >
-        <div className="flex items-center justify-between">
-          <ProgressLabel>Indexing segments</ProgressLabel>
-          <ProgressValue>{(_formattedValue, value) => `${value ?? 0} / ${total}`}</ProgressValue>
+        <div className="flex items-center justify-between gap-2">
+          <ProgressLabel className="truncate">Indexing segments</ProgressLabel>
+          <ProgressValue className="shrink-0">
+            {(_formattedValue, value) => `${value ?? 0} / ${total}`}
+          </ProgressValue>
         </div>
         <ProgressTrack>
           <ProgressIndicator />
@@ -45,7 +47,7 @@ export function ProgressLiveDemo() {
         onClick={() => setIndexed(0)}
       >
         <span id={labelId}>
-          {running ? 'Indexing' : indexed === total ? 'Re-index' : 'Start indexing'}
+          {running ? 'Indexing…' : indexed === total ? 'Re-index' : 'Start indexing'}
         </span>
       </Button>
     </div>

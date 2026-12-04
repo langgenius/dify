@@ -16,12 +16,14 @@ export function SegmentedControlTypedValueDemo() {
         aria-label="Logs per page"
       >
         {pageSizes.map((size) => (
-          <SegmentedControlItem<PageSize> key={size} value={size}>
+          <SegmentedControlItem<PageSize> key={size} value={size} className="tabular-nums">
             {size}
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
-      <p className="system-xs-regular text-text-tertiary">Showing {pageSize} logs per page.</p>
+      <p className="system-xs-regular text-text-tertiary tabular-nums">
+        Showing {pageSize} logs per page.
+      </p>
     </div>
   )
 }

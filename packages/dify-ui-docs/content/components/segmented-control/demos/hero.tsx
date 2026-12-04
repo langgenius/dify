@@ -17,11 +17,11 @@ export function SegmentedControlHeroDemo() {
   const visibleRuns = filter === 'all' ? runs : runs.filter((run) => run.status === filter)
 
   return (
-    <div className="w-full max-w-96 rounded-xl border border-divider-subtle bg-components-panel-bg">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider-subtle px-4 py-3">
-        <h3 id={titleId} className="system-md-semibold whitespace-nowrap text-text-primary">
+    <div className="flex w-full max-w-sm flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p id={titleId} className="system-sm-semibold whitespace-nowrap text-text-primary">
           Run history
-        </h3>
+        </p>
         <SegmentedControl<RunFilter>
           value={filter}
           onValueChange={setFilter}
@@ -32,14 +32,14 @@ export function SegmentedControlHeroDemo() {
           <SegmentedControlItem<RunFilter> value="failed">Failed</SegmentedControlItem>
         </SegmentedControl>
       </div>
-      <ul aria-labelledby={titleId} className="flex flex-col p-1.5">
+      <ul aria-labelledby={titleId} className="flex flex-col divide-y divide-divider-subtle">
         {visibleRuns.map((run) => (
-          <li key={run.id} className="flex items-start gap-2.5 rounded-lg px-2.5 py-2">
+          <li key={run.id} className="flex items-start gap-2.5 py-2.5 first:pt-0 last:pb-0">
             <StatusDot
               status={run.status === 'succeeded' ? 'success' : 'error'}
               className="mt-1.5"
             />
-            <div className="flex min-w-0 flex-col">
+            <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate system-sm-medium text-text-secondary">{run.name}</span>
               <span className="system-xs-regular text-text-tertiary">
                 {run.status === 'succeeded' ? 'Succeeded' : 'Failed'} · {run.time}

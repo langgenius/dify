@@ -4,6 +4,7 @@ description: A bar or circle that shows how far a task has run.
 ---
 
 import { ProgressCircleDemo } from './demos/circle'
+import { ProgressCircleSizesDemo } from './demos/circle-sizes'
 import { ProgressHeroDemo } from './demos/hero'
 import { ProgressIndeterminateDemo } from './demos/indeterminate'
 import { ProgressLiveDemo } from './demos/live'
@@ -51,7 +52,7 @@ The linear parts style Base UI Progress and leave the layout of the label and va
 
 ### Indeterminate
 
-With `value={null}` the track stays empty until the task can report an amount. The indeterminate bar does not animate, so this example adds a decorative `SpinnerIcon` to show the task is running.
+With `value={null}` the track stays empty until the task can report an amount. Keep `ProgressIndicator` inside `ProgressTrack` so it hides automatically while indeterminate and appears once a number arrives. The indeterminate bar does not animate, so this example adds a decorative `SpinnerIcon` to show the task is running.
 
 <Demo preview={<ProgressIndeterminateDemo />}>
   <include meta='title="indeterminate.tsx"'>./demos/indeterminate.tsx</include>
@@ -67,10 +68,18 @@ The indicator width follows `value` with a transition that is removed for reduce
 
 ### Circle
 
-`ProgressCircle` fits rows and dense lists. `color` takes `gray`, `white`, `blue` (the default), `warning` or `error`, and `size` takes `small` (the default), `medium` or `large`. A `null` value draws an empty circle.
+`ProgressCircle` fits rows and dense lists. `color` takes `blue` (the default), `gray`, `warning`, `error` or `white` (for dark or accent surfaces). A `null` value draws an empty circle.
 
 <Demo preview={<ProgressCircleDemo />}>
   <include meta='title="circle.tsx"'>./demos/circle.tsx</include>
+</Demo>
+
+### Circle sizes
+
+`small` (the default), `medium` and `large` render 12, 16 and 20 pixels.
+
+<Demo preview={<ProgressCircleSizesDemo />}>
+  <include meta='title="circle-sizes.tsx"'>./demos/circle-sizes.tsx</include>
 </Demo>
 
 ## API reference

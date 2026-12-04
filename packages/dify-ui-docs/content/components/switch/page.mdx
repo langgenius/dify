@@ -7,6 +7,7 @@ import { SwitchDisabledDemo } from './demos/disabled'
 import { SwitchHeroDemo } from './demos/hero'
 import { SwitchLoadingDemo } from './demos/loading'
 import { SwitchSizesDemo } from './demos/sizes'
+import { SwitchSkeletonDemo } from './demos/skeleton'
 
 <Demo preview={<SwitchHeroDemo />}>
   <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
@@ -56,6 +57,14 @@ The switch keeps its current value and ignores further presses while the change 
 
 <Demo preview={<SwitchLoadingDemo />}>
   <include meta='title="loading.tsx"'>./demos/loading.tsx</include>
+</Demo>
+
+### Skeleton
+
+Render `SwitchSkeleton` at the matching `size` while the saved preference is still loading, rather than guessing an initial value.
+
+<Demo preview={<SwitchSkeletonDemo />}>
+  <include meta='title="skeleton.tsx"'>./demos/skeleton.tsx</include>
 </Demo>
 
 ### Disabled

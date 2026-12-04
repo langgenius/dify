@@ -5,17 +5,21 @@ import * as React from 'react'
 export function SpinnerIconDemo() {
   const [loading, setLoading] = React.useState(false)
 
+  React.useEffect(() => {
+    if (!loading) return
+    const timer = setTimeout(() => setLoading(false), 2000)
+    return () => clearTimeout(timer)
+  }, [loading])
+
   return (
     <IconButton
-      aria-label="Play voice preview"
+      aria-label={loading ? 'Loading voice preview' : 'Play voice preview'}
+      aria-busy={loading || undefined}
       variant="secondary"
       size="lg"
       disabled={loading}
       focusableWhenDisabled
-      onClick={() => {
-        setLoading(true)
-        setTimeout(() => setLoading(false), 2000)
-      }}
+      onClick={() => setLoading(true)}
     >
       {loading ? (
         <SpinnerIcon />

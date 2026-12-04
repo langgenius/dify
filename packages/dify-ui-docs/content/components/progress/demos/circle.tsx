@@ -15,7 +15,7 @@ const files: {
 
 export function ProgressCircleDemo() {
   return (
-    <ul className="flex w-80 flex-col gap-2">
+    <ul className="flex w-full max-w-80 flex-col gap-2">
       {files.map((file) => (
         <li key={file.name} className="flex items-center gap-2">
           <ProgressCircle
@@ -27,7 +27,7 @@ export function ProgressCircleDemo() {
           <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">
             {file.name}
           </span>
-          <span className="system-xs-regular text-text-tertiary">{file.status}</span>
+          <span className="shrink-0 system-xs-regular text-text-tertiary">{file.status}</span>
         </li>
       ))}
     </ul>

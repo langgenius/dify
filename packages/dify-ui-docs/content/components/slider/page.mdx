@@ -3,10 +3,10 @@ title: Slider
 description: A track and thumb that picks a number or range by dragging.
 ---
 
+import { SliderCommittedDemo } from './demos/committed'
 import { SliderDisabledDemo } from './demos/disabled'
 import { SliderHeroDemo } from './demos/hero'
 import { SliderRangeDemo } from './demos/range'
-import { SliderStepDemo } from './demos/step'
 
 <Demo preview={<SliderHeroDemo />}>
   <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
@@ -59,17 +59,17 @@ Render one `SliderThumb` per value with its `index` and an `aria-label`. `Slider
   <include meta='title="range.tsx"'>./demos/range.tsx</include>
 </Demo>
 
-### Step and large step
+### Commit on release
 
-A fine `step` keeps arrow keys precise, while `largeStep` moves in coarser jumps.
+Use `onValueCommitted` to trigger expensive work such as re-querying retrieval results only after the pointer is released or a keyboard step finishes, while `SliderValue` updates live during the drag.
 
-<Demo preview={<SliderStepDemo />}>
-  <include meta='title="step.tsx"'>./demos/step.tsx</include>
+<Demo preview={<SliderCommittedDemo />}>
+  <include meta='title="committed.tsx"'>./demos/committed.tsx</include>
 </Demo>
 
 ### Disabled
 
-`disabled` on the root dims every part and ignores pointer and keyboard input. Wrap the slider in `Field` and say why it is locked with `FieldDescription`, which stays readable and becomes the thumb's accessible description.
+Set `disabled` on `Field` (or on `Slider` directly) to dim the slider and block pointer and keyboard input. Keep `FieldDescription` on the field to explain why it is locked; it stays readable and becomes the thumb's accessible description.
 
 <Demo preview={<SliderDisabledDemo />}>
   <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>

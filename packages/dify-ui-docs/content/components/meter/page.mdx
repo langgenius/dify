@@ -54,7 +54,7 @@ import {
 
 ### Formatted value
 
-`format` takes `Intl.NumberFormat` options for both `MeterValue` and `aria-valuetext`. A score between 0 and 1 reads as a percentage.
+`format` takes `Intl.NumberFormat` options for both `MeterValue` and `aria-valuetext`. Without it, `MeterValue` displays a percentage of the range (`84%` here); passing `style: 'unit'` formats the measured value directly, and `locale` keeps the unit and decimal separator consistent across browsers.
 
 <Demo preview={<MeterFormatDemo />}>
   <include meta='title="format.tsx"'>./demos/format.tsx</include>

@@ -43,7 +43,7 @@ import {
 
 ### Icons and icon-only items
 
-Put a decorative icon before the label, or use the icon alone with an `aria-label` on the item and a `Tooltip` that shows the same words, with the item as the `render` of `TooltipTrigger`.
+Put a decorative icon before the label, or use the icon alone with an `aria-label` on the item and a `Tooltip` that shows the same words, with the item as the `render` of `TooltipTrigger`. Wrap adjacent tooltips in `TooltipProvider` so moving between items skips the open delay.
 
 <Demo preview={<SegmentedControlIconsDemo />}>
   <include meta='title="icons.tsx"'>./demos/icons.tsx</include>

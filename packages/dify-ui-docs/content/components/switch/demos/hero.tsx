@@ -24,9 +24,9 @@ const features = [
 
 export function SwitchHeroDemo() {
   return (
-    <div className="flex w-full max-w-96 flex-col divide-y divide-divider-subtle rounded-xl border border-divider-subtle bg-components-panel-bg">
+    <div className="flex w-full max-w-sm flex-col divide-y divide-divider-subtle">
       {features.map((feature) => (
-        <Field key={feature.name} name={feature.name} className="gap-0.5 px-4 py-3">
+        <Field key={feature.name} name={feature.name} className="gap-0.5 py-3 first:pt-0 last:pb-0">
           <FieldLabel className="flex w-full items-center justify-between gap-4">
             {feature.label}
             <Switch defaultChecked={feature.enabled} />
