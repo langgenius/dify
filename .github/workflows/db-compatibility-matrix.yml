@@ -1,6 +1,9 @@
 name: DB Compatibility Matrix
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/db-compatibility-matrix.yml'
   schedule:
     # Run daily at 02:00 UTC (10:00 UTC+8)
     - cron: '0 2 * * *'
