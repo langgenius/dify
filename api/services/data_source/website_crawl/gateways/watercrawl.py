@@ -86,7 +86,7 @@ class WaterCrawlGateway:
     def _read_job(self, credential: ProviderCredential, job_id: str) -> tuple[ProviderCrawlProgress, object]:
         """Return the job's progress and the job identifier WaterCrawl reported for it."""
         with provider_failures():
-            response = self._json(self._request(credential, "GET", f"/api/v1/core/crawl-requests/{job_id}/"))
+            response = _json(self._request(credential, "GET", f"/api/v1/core/crawl-requests/{job_id}/"))
             remote_status = response["status"]
             pages: tuple[CrawledPage, ...] = ()
             if remote_status in {"new", "running"}:
@@ -120,7 +120,7 @@ class WaterCrawlGateway:
         has_more = True
         while has_more:
             page_number += 1
-            response = self._json(
+            response = _json(
                 self._request(
                     credential,
                     "GET",
@@ -144,7 +144,7 @@ class WaterCrawlGateway:
             "url": url,
             "options": {"spider_options": spider_options, "page_options": page_options, "plugin_options": {}},
         }
-        return self._json(self._request(credential, "POST", "/api/v1/core/crawl-requests/", data=data))
+        return _json(self._request(credential, "POST", "/api/v1/core/crawl-requests/", data=data))
 
     def _monitor(self, credential: ProviderCredential, job_id: str) -> Iterator[dict[str, Any]]:
         """Yield the events of a crawl's status stream until the stream ends."""
@@ -196,17 +196,6 @@ class WaterCrawlGateway:
             timeout=_STREAM_TIMEOUT if stream else _REQUEST_TIMEOUT,
         )
 
-    @staticmethod
-    def _json(response: httpx.Response) -> dict[str, Any]:
-        _raise_for_rejection(response)
-        content_type = response.headers.get("Content-Type", "")
-        if content_type.split(";", 1)[0].strip().lower() != "application/json":
-            raise WebsiteCrawlProviderError(f"Unknown response type: {content_type}")
-        try:
-            return response.json() or {}
-        except ValueError as error:
-            raise WebsiteCrawlProviderError("Invalid JSON response from WaterCrawl") from error
-
 
 def _raise_for_rejection(response: httpx.Response) -> None:
     """Raise for an error status with the message shown to callers.
@@ -241,3 +230,14 @@ def _page(result: dict[str, Any]) -> CrawledPage:
         source_url=result.get("url"),
         markdown=result.get("result", {}).get("markdown"),
     )
+
+
+def _json(response: httpx.Response) -> dict[str, Any]:
+    _raise_for_rejection(response)
+    content_type = response.headers.get("Content-Type", "")
+    if content_type.split(";", 1)[0].strip().lower() != "application/json":
+        raise WebsiteCrawlProviderError(f"Unknown response type: {content_type}")
+    try:
+        return response.json() or {}
+    except ValueError as error:
+        raise WebsiteCrawlProviderError("Invalid JSON response from WaterCrawl") from error

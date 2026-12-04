@@ -1,5 +1,6 @@
 """Jina Reader gateway: single-page reads and adaptive multi-page crawls."""
 
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -33,7 +34,7 @@ class JinaReaderGateway:
                 response = self._read(credential, url)
                 if response.json().get("code") != 200:
                     raise WebsiteCrawlProviderError("Failed to crawl:")
-                return ProviderCrawlStart(status="active", page=response.json().get("data"))
+                return ProviderCrawlStart(status="active", page=_single_page(response.json().get("data")))
             response = self._adaptive_crawl_client.post(
                 _ADAPTIVE_CRAWL_URL,
                 json={"url": url, "maxPages": options.limit, "useSitemap": options.use_sitemap},
@@ -139,3 +140,14 @@ def _page(data: dict[str, Any]) -> CrawledPage:
         source_url=data.get("url"),
         markdown=data.get("content", ""),
     )
+
+
+def _single_page(page: object) -> Mapping[str, object]:
+    """Accept a provider's single page, keeping the extra fields the provider sent."""
+    if not isinstance(page, Mapping):
+        raise WebsiteCrawlProviderError("Invalid crawled page")
+    for field in ("title", "description", "url", "content"):
+        value = page.get(field)
+        if value is not None and not isinstance(value, str):
+            raise WebsiteCrawlProviderError("Invalid crawled page")
+    return dict(page)

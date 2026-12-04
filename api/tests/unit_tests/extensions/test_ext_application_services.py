@@ -160,7 +160,7 @@ from services.knowledge.documents.application import DatasetDocumentApplicationS
 from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalKnowledgeApplicationService
 from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
-from services.knowledge.indexing.adapters.sources import NotionSourceResolver
+from services.knowledge.indexing.adapters.sources import NotionSourceResolver, WebsiteSourceAdapter
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
 from services.knowledge.segments.application import DatasetSegmentApplicationService
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
@@ -1132,7 +1132,9 @@ def test_build_application_services_wires_website_crawl(
         WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway,
         WebsiteCrawlProvider.JINA_READER: JinaReaderGateway,
     }
-    assert services.knowledge.indexing_estimates._websites._jobs is jobs
+    website_sources = services.knowledge.indexing_estimates._websites
+    assert isinstance(website_sources, WebsiteSourceAdapter)
+    assert website_sources._jobs is jobs
 
 
 def test_build_application_services_wires_data_source_api_key_auth(

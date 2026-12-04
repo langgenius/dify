@@ -130,7 +130,7 @@ class StoredSourceIdentity:
 def parse_stored_source_identity(source_info: Mapping[str, object]) -> StoredSourceIdentity:
     """Read the identity a knowledge document stored for its website source.
 
-    Raises ``StoredWebsiteSourceError`` when a field has the wrong type.
+    Raises ``StoredWebsiteSourceError`` when a field has the wrong type or the provider instance is malformed.
     """
     provider = source_info.get("provider")
     job_id = source_info.get("job_id", "")
@@ -139,8 +139,9 @@ def parse_stored_source_identity(source_info: Mapping[str, object]) -> StoredSou
         raise StoredWebsiteSourceError("Website source provider is not recorded")
     if not isinstance(job_id, str):
         raise StoredWebsiteSourceError("Website source job ID is invalid")
-    if provider_instance_id is not None and not isinstance(provider_instance_id, str):
+    if provider_instance_id is not None and not is_provider_instance_id(provider_instance_id):
         raise StoredWebsiteSourceError("Website source provider instance is invalid")
+    assert provider_instance_id is None or isinstance(provider_instance_id, str)
     return StoredSourceIdentity(provider=provider, job_id=job_id, provider_instance_id=provider_instance_id)
 
 
@@ -184,7 +185,4 @@ class StoredWebsiteSource:
         job_id = identity.job_id
         if not job_id or any(char in job_id for char in _STORED_JOB_ID_FORBIDDEN_CHARACTERS):
             return None
-        instance_id = identity.provider_instance_id
-        if instance_id is not None and not is_provider_instance_id(instance_id):
-            return None
-        return cls(provider=provider, job_id=job_id, provider_instance_id=instance_id)
+        return cls(provider=provider, job_id=job_id, provider_instance_id=identity.provider_instance_id)

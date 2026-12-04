@@ -120,15 +120,6 @@ class TestStartCrawl:
         assert world.storage.objects == {}
         assert world.cache.values == {}
 
-    @pytest.mark.parametrize("page", [None, "text", {"title": 5}, {"content": ["not", "text"]}])
-    def test_an_unusable_jina_single_page_is_a_provider_failure(
-        self, world: CrawlWorld, context: RequestContext, page: object
-    ) -> None:
-        world.gateways[JINA].start = ProviderCrawlStart(status="active", page=page)
-
-        with pytest.raises(WebsiteCrawlProviderError, match="Invalid crawled page"):
-            world.crawling.start_crawl(context, _command(JINA, crawl_sub_pages=False))
-
     def test_a_jina_sub_page_crawl_records_its_job(self, world: CrawlWorld, context: RequestContext) -> None:
         world.gateways[JINA].start = ProviderCrawlStart(status="active", job_id="task-1")
 

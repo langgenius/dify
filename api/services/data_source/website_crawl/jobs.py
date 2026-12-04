@@ -6,14 +6,8 @@ credential, and whatever the gateways and the job store report through their por
 """
 
 import datetime
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 
-from domain.website_crawl.errors import (
-    InvalidCrawlProviderError,
-    StoredWebsiteSourceError,
-    WebsiteCrawlDomainError,
-)
 from domain.website_crawl.job_ref import (
     ClaimDecision,
     WebsiteJobRef,
@@ -24,7 +18,7 @@ from domain.website_crawl.job_ref import (
     resolve_stored_ref_without_instance,
     single_page_ref,
 )
-from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id, parse_provider
+from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
     ProviderCredential,
@@ -35,20 +29,9 @@ from services.data_source.website_crawl.contracts import (
 )
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,
-    WebsiteCrawlInputError,
     WebsiteCrawlJobError,
+    domain_rules,
 )
-
-
-@contextmanager
-def domain_rules() -> Generator[None]:
-    """Translate crawl rule violations into the slice's application errors, keeping their messages."""
-    try:
-        yield
-    except InvalidCrawlProviderError as error:
-        raise WebsiteCrawlInputError(str(error)) from error
-    except WebsiteCrawlDomainError as error:
-        raise WebsiteCrawlJobError(str(error)) from error
 
 
 def stored_job_ref(*, tenant_id: str, provider: str, provider_instance_id: str, job_id: str) -> WebsiteJobRef:
@@ -148,8 +131,6 @@ class WebsiteJobService:
                 ref = resolve_stored_ref_without_instance(
                     tenant_id=tenant_id, provider=identity.provider, job_id=identity.job_id
                 )
-            elif not is_provider_instance_id(identity.provider_instance_id):
-                raise StoredWebsiteSourceError("Website source provider instance is invalid")
             else:
                 ref = stored_job_ref(
                     tenant_id=tenant_id,

@@ -264,19 +264,19 @@ def _retained_page(value: object) -> CrawledPage:
     """
     if not isinstance(value, dict):
         raise WebsiteCrawlStorageError("Invalid Firecrawl crawl cache document")
-
-    def optional_string(field: str) -> str | None:
-        field_value = value.get(field)
-        if field_value is not None and not isinstance(field_value, str):
-            raise WebsiteCrawlStorageError(f"Invalid Firecrawl crawl cache field: {field}")
-        return field_value
-
     return CrawledPage(
-        title=optional_string("title"),
-        description=optional_string("description"),
-        source_url=optional_string("source_url"),
-        markdown=optional_string("markdown") if "markdown" in value else "",
+        title=_optional_string(value, "title"),
+        description=_optional_string(value, "description"),
+        source_url=_optional_string(value, "source_url"),
+        markdown=_optional_string(value, "markdown") if "markdown" in value else "",
     )
+
+
+def _optional_string(document: dict[object, object], field: str) -> str | None:
+    field_value = document.get(field)
+    if field_value is not None and not isinstance(field_value, str):
+        raise WebsiteCrawlStorageError(f"Invalid Firecrawl crawl cache field: {field}")
+    return field_value
 
 
 def _job_prefix(ref: WebsiteJobRef) -> str:

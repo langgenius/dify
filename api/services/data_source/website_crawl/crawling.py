@@ -15,11 +15,9 @@ from services.data_source.website_crawl.contracts import (
     WebsiteCrawlJobStore,
     WebsiteJobSelection,
 )
-from services.data_source.website_crawl.errors import WebsiteCrawlInputError, WebsiteCrawlProviderError
-from services.data_source.website_crawl.jobs import WebsiteJobService, domain_rules
+from services.data_source.website_crawl.errors import WebsiteCrawlInputError, domain_rules
+from services.data_source.website_crawl.jobs import WebsiteJobService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
-
-_PAGE_TEXT_FIELDS = ("title", "description", "url", "content")
 
 
 class WebsiteCrawlService:
@@ -54,8 +52,8 @@ class WebsiteCrawlService:
         credential = self._jobs.credential_for(tenant_id, provider)
         started = self._gateways[provider].start_crawl(credential, command.url, options)
 
-        if started.job_id is None and provider.reads_single_page_without_job and not options.crawl_sub_pages:
-            return PageCrawled(status=started.status, data=_single_page(started.page))
+        if started.page is not None:
+            return PageCrawled(status=started.status, data=started.page)
 
         with domain_rules():
             job_id = parse_job_id(started.job_id)
@@ -99,14 +97,3 @@ class WebsiteCrawlService:
             data=progress.pages,
             time_consuming=time_consuming,
         )
-
-
-def _single_page(page: object) -> Mapping[str, object]:
-    """Accept a provider's single page, keeping the extra fields the provider sent."""
-    if not isinstance(page, Mapping):
-        raise WebsiteCrawlProviderError("Invalid crawled page")
-    for field in _PAGE_TEXT_FIELDS:
-        value = page.get(field)
-        if value is not None and not isinstance(value, str):
-            raise WebsiteCrawlProviderError("Invalid crawled page")
-    return dict(page)

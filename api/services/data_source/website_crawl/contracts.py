@@ -142,7 +142,7 @@ class ProviderCrawlStart:
 
     status: str
     job_id: object = None
-    page: object = None
+    page: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)

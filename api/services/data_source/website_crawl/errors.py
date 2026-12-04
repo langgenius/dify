@@ -4,6 +4,11 @@ Messages are user-facing: the console reports them as the crawl failure reason, 
 stores them on the failed document. None carries protocol status or response shape.
 """
 
+from collections.abc import Generator
+from contextlib import contextmanager
+
+from domain.website_crawl.errors import InvalidCrawlProviderError, WebsiteCrawlDomainError
+
 
 class WebsiteCrawlError(Exception):
     """Base class for expected website crawl failures."""
@@ -27,3 +32,14 @@ class WebsiteCrawlProviderError(WebsiteCrawlError):
 
 class WebsiteCrawlStorageError(WebsiteCrawlError):
     """Crawl results or ownership records could not be stored or are corrupt."""
+
+
+@contextmanager
+def domain_rules() -> Generator[None]:
+    """Translate crawl rule violations into the slice's application errors, keeping their messages."""
+    try:
+        yield
+    except InvalidCrawlProviderError as error:
+        raise WebsiteCrawlInputError(str(error)) from error
+    except WebsiteCrawlDomainError as error:
+        raise WebsiteCrawlJobError(str(error)) from error

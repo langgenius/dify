@@ -50,6 +50,11 @@ class TestStartCrawl:
         assert request.headers["Authorization"] == "Bearer jina-key"
         assert request.headers["Accept"] == "application/json"
 
+    @pytest.mark.parametrize("page", [None, "text", {"title": 5}, {"content": ["not", "text"]}])
+    def test_an_unusable_single_page_is_a_provider_failure(self, page: object) -> None:
+        with pytest.raises(WebsiteCrawlProviderError, match="Invalid crawled page"):
+            _gateway(lambda _: _ok(page)).start_crawl(CREDENTIAL, "https://example.com", CrawlOptions())
+
     def test_a_sub_page_crawl_creates_an_adaptive_crawl_job(self) -> None:
         requests: list[httpx.Request] = []
 
