@@ -37,7 +37,7 @@ export function FormHeroDemo() {
         <Textarea
           rows={2}
           defaultValue="Answers billing and plan questions from the help center."
-          placeholder="Summarizes support tickets and suggests replies."
+          placeholder="e.g. Summarizes support tickets and suggests replies."
         />
         <FieldDescription>Optional summary visible to workspace members.</FieldDescription>
       </Field>

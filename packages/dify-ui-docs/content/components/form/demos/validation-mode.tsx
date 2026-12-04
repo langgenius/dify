@@ -65,7 +65,7 @@ export function FormValidationModeDemo() {
         </Field>
         <Field name="displayName">
           <FieldLabel>Display name</FieldLabel>
-          <Input required maxLength={30} placeholder="Ada Lovelace" autoComplete="off" />
+          <Input required maxLength={30} placeholder="e.g. Ada Lovelace" autoComplete="off" />
           <FieldError match="valueMissing">Enter a display name.</FieldError>
         </Field>
         <div className="flex items-center justify-between gap-3">

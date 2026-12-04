@@ -11,7 +11,7 @@ export function TextareaStatesDemo() {
       <Field name="openingStatement" invalid={invalidOpening}>
         <FieldLabel>Opening statement</FieldLabel>
         <Textarea
-          placeholder="Hi! How can I help you with Dify today?"
+          placeholder="e.g. Hi! How can I help you with Dify today?"
           value={openingStatement}
           onValueChange={setOpeningStatement}
         />
@@ -22,14 +22,14 @@ export function TextareaStatesDemo() {
         <Textarea
           readOnly
           defaultValue="Generated from the published workflow configuration."
-          placeholder="Summarizes documents using a knowledge base."
+          placeholder="e.g. Summarizes documents using a knowledge base."
         />
       </Field>
       <Field name="lockedInstructions" disabled>
         <FieldLabel>Instructions</FieldLabel>
         <Textarea
           defaultValue="Instructions are managed by the workspace owner."
-          placeholder="Answer using the retrieved context."
+          placeholder="e.g. Answer using the retrieved context."
         />
       </Field>
     </div>

@@ -25,7 +25,7 @@ export function TextareaValidationDemo() {
         <Textarea
           required
           minLength={20}
-          placeholder="Product FAQs and troubleshooting guides for the support team."
+          placeholder="e.g. Product FAQs and troubleshooting guides for the support team."
         />
         <FieldDescription>Shown to teammates when they choose a knowledge source.</FieldDescription>
         <FieldError match="valueMissing">Description is required.</FieldError>

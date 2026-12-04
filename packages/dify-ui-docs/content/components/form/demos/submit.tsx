@@ -37,7 +37,7 @@ export function FormSubmitDemo() {
       >
         <Field name="name">
           <FieldLabel>Key name</FieldLabel>
-          <Input required autoComplete="off" placeholder="Production runner" />
+          <Input required autoComplete="off" placeholder="e.g. Production runner" />
           <FieldDescription>Only visible to workspace admins.</FieldDescription>
           <FieldError match="valueMissing">Enter a key name.</FieldError>
         </Field>
