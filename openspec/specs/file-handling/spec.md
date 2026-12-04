@@ -56,9 +56,9 @@ The system SHALL select primary storage from configuration, defaulting to OpenDA
 └── {relative_name}.csv                                     # CLI app log exports written to cloud storage
 ```
 
-#### Scenario: EE - Archive storage directory trees
+#### Scenario: Cloud archive storage directory trees
 
-- **GIVEN** a deployment with paid-plan workflow run archiving enabled
+- **GIVEN** a Cloud deployment with paid-plan workflow run archiving enabled
 - **WHEN** enumerating files in the separate archive and export buckets
 - **THEN** archive bundles and prepared export downloads follow these separate bucket trees:
 
@@ -411,15 +411,15 @@ Evaluation reports, app packages, asynchronous log exports, CLI cloud-storage lo
 - **WHEN** accessed or deleted
 - **THEN** downloads require authorized workspace access, evaluation reports are deleted when their evaluation run is deleted, and expired free-plan database records are archived under `free_plan_tenant_expired_logs/{tenant_id}/` before database removal
 
-#### Scenario: EE - Cloud compliance document download
+#### Scenario: Cloud compliance document download
 
 - **GIVEN** a Cloud workspace requesting a compliance document within per-account and per-workspace rate limits
 - **WHEN** the request is processed
 - **THEN** Dify requests the external download URL from the billing service and returns that URL directly to the caller without reading or writing local or object storage
 
-#### Scenario: EE - Paid-plan workflow run archives and exports
+#### Scenario: Cloud paid-plan workflow run archives and exports
 
-- **GIVEN** a deployment with paid-plan workflow run archiving enabled
+- **GIVEN** a Cloud deployment with paid-plan workflow run archiving enabled
 - **WHEN** monthly bundles are archived, archive CSV ZIP downloads are prepared, or an app or archive month is deleted
 - **THEN** v2 monthly bundles are stored in the archive bucket, prepared downloads sanitize CSV formulas and write ZIPs to the separate export bucket (removing temporary local files on completion or error), monthly archive deletion removes v2 bundles and exports, and asynchronous app deletion cleans only legacy v1 per-app archives after workflow run records are removed
 
