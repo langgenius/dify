@@ -34,6 +34,7 @@ from graphon.model_runtime.entities.message_entities import (
     VideoPromptMessageContent,
 )
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError
 from models.model import App, AppMode
 from models.provider import ProviderType
 from services.agent_llm_inner_service import (
@@ -808,3 +809,56 @@ def test_gateway_buffers_usage_based_quota_until_terminal_usage(
     assert events == ["provider:first", "provider:last", "commit", "consumer:first"]
     reservation.commit.assert_called_once_with(terminal_usage)
     reservation.release.assert_called_once_with()
+
+
+def test_gateway_retries_rate_limit_before_first_chunk_and_skips_after_chunk(mocker: MockerFixture) -> None:
+    request = _request()
+    model_instance = make_model_instance(provider=request.target.provider, model=request.target.model)
+    chunk = _chunk("recovered")
+    calls = 0
+
+    def recover_invoke(**_: object) -> Generator[LLMResultChunk]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+
+            def rejected() -> Generator[LLMResultChunk]:
+                raise InvokeRateLimitError("429 Too Many Requests")
+                yield chunk
+
+            return rejected()
+
+        def delivered() -> Generator[LLMResultChunk]:
+            yield chunk
+
+        return delivered()
+
+    mocker.patch.object(model_instance.model_type_instance, "invoke", side_effect=recover_invoke)
+    sleep = mocker.patch("core.model_manager.time.sleep")
+    prepared = PreparedAgentLLMInvocation(request=request, model_instance=model_instance)
+
+    assert list(AgentLLMInnerService().invoke(prepared)) == [chunk]
+    assert calls == 2
+    sleep.assert_called_once()
+
+    post_chunk_calls = 0
+
+    def mid_stream_rate_limit(**_: object) -> Generator[LLMResultChunk]:
+        nonlocal post_chunk_calls
+        post_chunk_calls += 1
+
+        def partial() -> Generator[LLMResultChunk]:
+            yield chunk
+            raise InvokeRateLimitError("429 Too Many Requests")
+
+        return partial()
+
+    mocker.patch.object(model_instance.model_type_instance, "invoke", side_effect=mid_stream_rate_limit)
+    sleep.reset_mock()
+
+    stream = AgentLLMInnerService().invoke(prepared)
+    assert next(stream) == chunk
+    with pytest.raises(InvokeRateLimitError):
+        next(stream)
+    assert post_chunk_calls == 1
+    sleep.assert_not_called()
