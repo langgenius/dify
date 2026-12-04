@@ -43,7 +43,7 @@ const config: KnipConfig = {
     'packages/dify-ui': {
       // Compile-only type contract fixtures included in tsconfig without Vitest `.spec.` suffix.
       entry: ['src/**/__tests__/types.tsx'],
-      // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/plugins/icons.ts`.
+      // Resolved by path in `scripts/generate-icons.ts` and by `@egoist/tailwindcss-icons` in `vitest.icons.ts`.
       ignoreDependencies: ['@iconify-json/ri'],
     },
     'packages/dify-ui-docs': {

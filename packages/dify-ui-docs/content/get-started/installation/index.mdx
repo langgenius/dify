@@ -43,26 +43,9 @@ Components ship as source, and their classes live in that source. Tailwind gener
 
 ### Icons
 
-Components draw icons from the Remix Icon set with `i-ri-*` classes. They come from the `@egoist/tailwindcss-icons` plugin with the `ri` collection from `@iconify-json/ri`, both installed as dev dependencies. The options match Dify UI's own plugin configuration, so icons keep the default size and display the components are written against:
+The Dify UI stylesheet carries the icons its components draw, as `i-dify-ui-*` utilities, so components need no icon setup. These utilities are internal to the components and cover only the icons they use.
 
-```ts title="icons.ts"
-import { getIconCollections, iconsPlugin } from '@egoist/tailwindcss-icons'
-
-export default iconsPlugin({
-  collections: getIconCollections(['ri']),
-  extraProperties: {
-    width: '1rem',
-    height: '1rem',
-    display: 'block',
-  },
-})
-```
-
-```css title="globals.css"
-@plugin './icons.ts';
-```
-
-The plugin can register more collections next to `ri` for the application's own icons.
+The application's own icons come from its own icon setup, such as the `@egoist/tailwindcss-icons` plugin with Iconify collections. Its class names do not collide with `i-dify-ui-*`.
 
 ### Theme
 

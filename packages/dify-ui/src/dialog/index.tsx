@@ -181,7 +181,7 @@ function DialogHeaderCloseButton({
           size="lg"
           className="absolute inset-e-5 top-5"
         >
-          <span aria-hidden className="i-ri-close-line size-4.5" />
+          <span aria-hidden className="i-dify-ui-ri-close-line size-4.5" />
         </IconButton>
       }
     />

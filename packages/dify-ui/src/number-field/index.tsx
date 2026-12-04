@@ -217,7 +217,7 @@ function NumberFieldIncrement({
         )
       }
     >
-      {children ?? <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />}
+      {children ?? <span aria-hidden="true" className="i-dify-ui-ri-arrow-up-s-line size-3" />}
     </BaseNumberField.Increment>
   )
 }
@@ -241,7 +241,7 @@ function NumberFieldDecrement({
         )
       }
     >
-      {children ?? <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />}
+      {children ?? <span aria-hidden="true" className="i-dify-ui-ri-arrow-down-s-line size-3" />}
     </BaseNumberField.Decrement>
   )
 }

@@ -116,7 +116,7 @@ function PasswordFieldToggle({ disabled, ...props }: PasswordFieldToggleProps) {
       >
         <span
           aria-hidden="true"
-          className={visible ? 'i-ri-eye-off-line size-4' : 'i-ri-eye-line size-4'}
+          className={visible ? 'i-dify-ui-ri-eye-off-line size-4' : 'i-dify-ui-ri-eye-line size-4'}
         />
       </IconButton>
     </InputGroupAddon>
