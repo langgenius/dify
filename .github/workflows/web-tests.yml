@@ -260,7 +260,13 @@ jobs:
       # publint and attw fail the build when the published package would be broken.
       - name: Build the published package
         if: ${{ !cancelled() }}
-        run: vp pack
+        run: |
+          vp pack
+          if ! git diff --quiet -- package.json; then
+            git diff -- package.json
+            echo "::error file=packages/dify-ui/package.json::publishConfig.exports is out of date. Run vp pack in packages/dify-ui and commit package.json."
+            exit 1
+          fi
 
       # Recursively uploads unit and visual failure artifacts (traces, failure screenshots, and visual actual/diff images).
       - name: Upload dify-ui test failure artifacts
