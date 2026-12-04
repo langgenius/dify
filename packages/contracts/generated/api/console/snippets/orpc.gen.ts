@@ -14,6 +14,7 @@ import {
   zInternalServerError,
   zInvalidComposerConfigError,
   zPlaintextSecretNotAllowedError,
+  zSecretVariableResetUnsupportedError,
 } from './zod.gen.ts'
 import {
   zDeleteSnippetsBySnippetIdWorkflowsByWorkflowIdPath,
@@ -734,6 +735,9 @@ export const put2 = oc
   })
   .input(z.object({ params: zPutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetPath }))
   .output(zPutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetResponse)
+  .errors({
+    secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+  })
 
 export const reset = {
   put: put2,

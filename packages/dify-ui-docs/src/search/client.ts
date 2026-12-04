@@ -148,27 +148,25 @@ function useStaticDocsSearch() {
     return () => clearTimeout(timer)
   }, [trimmed, isLoading])
 
-  const slow = trimmed !== '' && isLoading && slowForQuery === trimmed
-  const results = React.useMemo(
-    () =>
-      trimmed !== '' && data && data.query === trimmed
-        ? groupSearchResults(data.items, trimmed)
-        : null,
-    [trimmed, data],
+  const hasQuery = trimmed !== ''
+  const isError = hasQuery && error !== undefined && !isLoading
+  const resolved = React.useMemo(
+    () => (data ? groupSearchResults(data.items, data.query) : null),
+    [data],
   )
-  const isError = trimmed !== '' && error !== undefined && !isLoading
-  const noResults = !isError && results !== null && results.length === 0
+  const results = hasQuery && !isError ? resolved : null
+  const isLoadingSlow = hasQuery && isLoading && slowForQuery === trimmed && results === null
+  const noResults = results !== null && results.length === 0
   const count = results?.reduce((total, group) => total + group.items.length, 0) ?? 0
+  const resultsQuery = data?.query ?? ''
 
   let status = ''
-  if (trimmed !== '') {
-    if (isLoading) status = slow ? 'Loading search…' : ''
-    else if (isError) status = 'Search is unavailable.'
-    else if (results !== null)
-      status = noResults
-        ? `No results for “${trimmed}”`
-        : `${count} ${count === 1 ? 'result' : 'results'}`
-  }
+  if (isLoadingSlow) status = 'Loading search…'
+  else if (isError) status = 'Search is unavailable.'
+  else if (results !== null)
+    status = noResults
+      ? `No results for “${resultsQuery}”`
+      : `${count} ${count === 1 ? 'result' : 'results'}`
 
   const retry = () => {
     setSlowForQuery('')
@@ -178,11 +176,11 @@ function useStaticDocsSearch() {
   return {
     query,
     setQuery: changeQuery,
-    trimmed,
-    hasQuery: trimmed !== '',
+    hasQuery,
     results,
+    resultsQuery,
     noResults,
-    isLoadingSlow: slow,
+    isLoadingSlow,
     isError,
     status,
     retry,

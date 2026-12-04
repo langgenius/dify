@@ -84,8 +84,16 @@ class VariableResetError(WorkflowDraftVariableError):
     pass
 
 
+class SecretVariableResetError(VariableResetError):
+    """The execution log masks the Secret output needed for reset."""
+
+
 class UpdateNotSupportedError(WorkflowDraftVariableError):
     pass
+
+
+class DraftVariableTypeChangedError(WorkflowDraftVariableError):
+    """A concurrent write changed the type used to parse the edit."""
 
 
 class DraftVarLoader(VariableLoader):
@@ -373,9 +381,13 @@ class WorkflowDraftVariableService:
         name: str | None = None,
         value: Segment | None = None,
     ) -> WorkflowDraftVariable:
+        """Apply an edit only if its value was parsed for the type of the locked draft."""
+        expected_value_type = variable.value_type
         variable = self._lock_variable_for_update(variable)
         previous_value_type = variable.value_type
         previous_value = variable.value
+        if value is not None and expected_value_type != previous_value_type:
+            raise DraftVariableTypeChangedError
         if not variable.editable:
             raise UpdateNotSupportedError(f"variable not support updating, id={variable.id}")
         if name is not None:
@@ -462,6 +474,12 @@ class WorkflowDraftVariableService:
     def _reset_node_var_or_sys_var(
         self, workflow: Workflow, variable: WorkflowDraftVariable
     ) -> WorkflowDraftVariable | None:
+        """Reset a persisted node or system variable while holding its draft row lock.
+
+        Skip noneditable drafts and delete editable drafts with no execution. For a saved
+        execution, skip variable assigners and reject Secret outputs before loading them.
+        Restore other outputs and clear the edit time, or delete the draft if its output is absent.
+        """
         variable = self._lock_variable_for_update(variable)
         previous_value_type = variable.value_type
         previous_value = variable.value
@@ -487,10 +505,6 @@ class WorkflowDraftVariableService:
             self._session.flush()
             return None
 
-        outputs_dict = node_exec.load_full_outputs(self._session, storage) or {}
-        # a sentinel value used to check the absent of the output variable key.
-        absent = object()
-
         if variable.get_variable_type() == DraftVariableType.NODE:
             # Get node type for proper value extraction
             node_config = workflow.get_node_config_by_id(variable.node_id)
@@ -504,18 +518,20 @@ class WorkflowDraftVariableService:
             # and `save` methods.
             if node_type == BuiltinNodeTypes.VARIABLE_ASSIGNER:
                 return variable
-            output_value = outputs_dict.get(variable.name, absent)
+            output_name = variable.name
         else:
-            output_value = outputs_dict.get(f"sys.{variable.name}", absent)
+            output_name = f"sys.{variable.name}"
 
-        # We cannot use `is None` to check the existence of an output variable here as
-        # the value of the output may be `None`.
-        if output_value is absent:
+        if variable.value_type == SegmentType.SECRET:
+            raise SecretVariableResetError
+
+        outputs_dict = node_exec.load_full_outputs(self._session, storage) or {}
+        if output_name not in outputs_dict:
             # If variable not found in execution data, delete the variable
             self.delete_variable(variable)
             self._session.flush()
             return None
-        value_seg = WorkflowDraftVariable.build_segment_with_type(variable.value_type, output_value)
+        value_seg = WorkflowDraftVariable.build_segment_with_type(variable.value_type, outputs_dict[output_name])
         # Extract variable value using unified logic
         variable.set_value(value_seg)
         variable.last_edited_at = None  # Reset to indicate this is a reset operation

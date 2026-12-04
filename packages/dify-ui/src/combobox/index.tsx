@@ -278,7 +278,7 @@ function ComboboxClear({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
     </BaseCombobox.Clear>
   )
 }
@@ -304,7 +304,7 @@ function ComboboxInputTrigger({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Trigger>
   )
 }
@@ -319,7 +319,7 @@ function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Icon>
   )
 }
@@ -419,7 +419,7 @@ function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIn
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-ri-check-line h-4 w-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
     </BaseCombobox.ItemIndicator>
   )
 }
@@ -552,7 +552,7 @@ function ComboboxChipRemove({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-3" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-3" aria-hidden="true" />}
     </BaseCombobox.ChipRemove>
   )
 }

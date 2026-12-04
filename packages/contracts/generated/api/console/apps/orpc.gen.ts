@@ -64,6 +64,7 @@ import {
   zRosterAgentPackageImportFailedError,
   zRosterAgentPackageResourceUnavailableError,
   zRosterAgentPackageTooLargeError,
+  zSecretVariableResetUnsupportedError,
   zSpeechToTextDisabledError,
   zTestCredentialsNotReadyError,
   zTooManyFilesError,
@@ -5756,7 +5757,10 @@ export const put8 = oc
   })
   .input(z.object({ params: zPutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetPath }))
   .output(zPutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetResponse)
-  .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
+  .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
+    secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+  })
 
 export const reset = {
   put: put8,

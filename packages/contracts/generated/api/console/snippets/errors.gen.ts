@@ -98,6 +98,14 @@ const zInternalServerError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('secret_variable_reset_unsupported'),
+      status: z.literal(409),
+    }),
+  ))()
+
 export const get7Errors = {
   draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
 }
@@ -142,6 +150,10 @@ export const putErrors = {
   internal_server_error: { status: 503, data: zInternalServerError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
+}
+
+export const put2Errors = {
+  secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
 }
 
 export const get14Errors = {

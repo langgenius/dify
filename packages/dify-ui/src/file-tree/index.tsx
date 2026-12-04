@@ -224,16 +224,16 @@ type FileTreeIconType =
   | 'archive'
 
 const fileTreeIconClassNames: Record<Exclude<FileTreeIconType, 'folder'>, string> = {
-  file: 'i-ri-file-3-fill text-[#A4AABF]',
-  markdown: 'i-ri-markdown-fill text-[#309BEC]',
-  json: 'i-ri-braces-fill text-[#A4AABF]',
-  image: 'i-ri-file-image-fill text-[#00B2EA]',
-  code: 'i-ri-file-code-fill text-[#A4AABF]',
-  database: 'i-ri-database-2-fill text-[#A4AABF]',
-  text: 'i-ri-file-text-fill text-[#6F8BB5]',
-  pdf: 'i-ri-file-pdf-2-fill text-[#EA3434]',
-  table: 'i-ri-file-excel-fill text-[#01AC49]',
-  archive: 'i-ri-file-zip-fill text-[#A4AABF]',
+  file: 'i-dify-ui-ri-file-3-fill text-[#A4AABF]',
+  markdown: 'i-dify-ui-ri-markdown-fill text-[#309BEC]',
+  json: 'i-dify-ui-ri-braces-fill text-[#A4AABF]',
+  image: 'i-dify-ui-ri-file-image-fill text-[#00B2EA]',
+  code: 'i-dify-ui-ri-file-code-fill text-[#A4AABF]',
+  database: 'i-dify-ui-ri-database-2-fill text-[#A4AABF]',
+  text: 'i-dify-ui-ri-file-text-fill text-[#6F8BB5]',
+  pdf: 'i-dify-ui-ri-file-pdf-2-fill text-[#EA3434]',
+  table: 'i-dify-ui-ri-file-excel-fill text-[#01AC49]',
+  archive: 'i-dify-ui-ri-file-zip-fill text-[#A4AABF]',
 }
 
 type FileTreeIconProps = Omit<useRender.ComponentProps<'span'>, 'children'> & {
@@ -261,8 +261,8 @@ function FileTreeIcon({ type = 'file', render, className, children, ...props }: 
         {children ??
           (type === 'folder' ? (
             <React.Fragment>
-              <span className="i-ri-folder-line size-4 group-data-panel-open/file-tree-row:hidden" />
-              <span className="i-ri-folder-open-line hidden size-4 text-text-secondary group-data-panel-open/file-tree-row:block" />
+              <span className="i-dify-ui-ri-folder-line size-4 group-data-panel-open/file-tree-row:hidden" />
+              <span className="i-dify-ui-ri-folder-open-line hidden size-4 text-text-secondary group-data-panel-open/file-tree-row:block" />
             </React.Fragment>
           ) : (
             <span className={cn('size-4', fileTreeIconClassNames[type])} />

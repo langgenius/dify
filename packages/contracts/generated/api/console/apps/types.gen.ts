@@ -1833,6 +1833,11 @@ export type WorkflowDraftVariableUpdatePayload = {
   value?: unknown | null
 }
 
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
+}
+
 export type PublishWorkflowPayload = {
   marked_comment?: string | null
   marked_name?: string | null
@@ -10804,6 +10809,7 @@ export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetData = {
 
 export type PutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: AppNotFoundError | ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 

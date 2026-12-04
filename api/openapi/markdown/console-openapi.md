@@ -6545,6 +6545,7 @@ Reset a workflow variable to its default value
 | 200 | Variable reset successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 204 | Variable reset (no content) |  |
 | 404 | Variable not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [SecretVariableResetUnsupportedError](#secretvariableresetunsupportederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/publish
@@ -6874,6 +6875,9 @@ Delete an API key for an app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Datasource credential created successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [DataSourceCredentialValidationFailedError](#datasourcecredentialvalidationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 429 | Too Many Requests | **application/json**: [DataSourceCredentialValidationRateLimitedError](#datasourcecredentialvalidationratelimitederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Bad Gateway | **application/json**: [DataSourceCredentialValidationUnavailableError](#datasourcecredentialvalidationunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /auth/plugin/datasource/{provider_id}/custom-client
@@ -6968,6 +6972,9 @@ Delete an API key for an app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | Datasource credential updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [DataSourceCredentialValidationFailedError](#datasourcecredentialvalidationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 429 | Too Many Requests | **application/json**: [DataSourceCredentialValidationRateLimitedError](#datasourcecredentialvalidationratelimitederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Bad Gateway | **application/json**: [DataSourceCredentialValidationUnavailableError](#datasourcecredentialvalidationunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}/update-name
@@ -14970,6 +14977,7 @@ Update account-level Step-by-step Tour state
 | 200 | Variable reset successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 204 | Variable reset (no content) |  |
 | 404 | Not Found | **application/json**: [PipelineNotFoundError](#pipelinenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [SecretVariableResetUnsupportedError](#secretvariableresetunsupportederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /rag/pipelines/{pipeline_id}/workflows/publish
@@ -16015,6 +16023,7 @@ Reset a draft workflow variable to its default value (snippet scope)
 | 200 | Variable reset successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 204 | Variable reset (no content) |  |
 | 404 | Variable not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [SecretVariableResetUnsupportedError](#secretvariableresetunsupportederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /snippets/{snippet_id}/workflows/publish
@@ -28375,6 +28384,30 @@ The data-source API-key authentication provider is temporarily unavailable.
 | ---- | ---- | ----------- | -------- |
 | DataSourceApiKeyAuthProviderUnavailableError |  | The data-source API-key authentication provider is temporarily unavailable. |  |
 
+#### DataSourceCredentialValidationFailedError
+
+Failed to validate credentials. Check the credentials and try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DataSourceCredentialValidationFailedError |  | Failed to validate credentials. Check the credentials and try again. |  |
+
+#### DataSourceCredentialValidationRateLimitedError
+
+The provider rate limited credential validation. Try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DataSourceCredentialValidationRateLimitedError |  | The provider rate limited credential validation. Try again later. |  |
+
+#### DataSourceCredentialValidationUnavailableError
+
+Credential validation is temporarily unavailable. Try again later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DataSourceCredentialValidationUnavailableError |  | Credential validation is temporarily unavailable. Try again later. |  |
+
 #### DataSourceIntegrateIconResponse
 
 | Name | Type | Description | Required |
@@ -28859,6 +28892,13 @@ Dataset query source
 | credentials | object | Plugin-defined credential parameters. The schema is declared by the datasource provider. | Yes |
 | name | string |  | No |
 
+#### DatasourceCredentialRejectionDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| provider_message | string |  | No |
+| request_id | string |  | No |
+
 #### DatasourceCredentialResponse
 
 | Name | Type | Description | Required |
@@ -28877,6 +28917,12 @@ Dataset query source
 | credential_id | string |  | Yes |
 | credentials | object | Plugin-defined credential parameters. The schema is declared by the datasource provider. | No |
 | name | string |  | No |
+
+#### DatasourceCredentialValidationDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| request_id | string |  | No |
 
 #### DatasourceCustomClientPayload
 
@@ -41460,6 +41506,14 @@ Widened run-status vocabulary (spec §2).
 | description | string |  | No |
 | title | string |  | No |
 | url | string |  | No |
+
+#### SecretVariableResetUnsupportedError
+
+This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| SecretVariableResetUnsupportedError |  | This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value. |  |
 
 #### SegmentAttachmentResponse
 
