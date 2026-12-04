@@ -154,7 +154,10 @@ class ProviderCrawlProgress:
 
 
 class WebsiteCrawlCredentialReader(Protocol):
-    """Reads a workspace's decrypted datasource credential. An empty mapping means none is configured."""
+    """Reads a workspace's decrypted datasource credential. An empty mapping means none is configured.
+
+    Raises ``ValueError`` with a user-facing message when a stored credential cannot be refreshed.
+    """
 
     def get_datasource_credentials(self, tenant_id: str, provider: str, plugin_id: str) -> Mapping[str, object]: ...
 

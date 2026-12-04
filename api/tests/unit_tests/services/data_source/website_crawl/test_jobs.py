@@ -11,6 +11,7 @@ from services.data_source.website_crawl.contracts import (
     WebsiteJobSelection,
 )
 from services.data_source.website_crawl.errors import (
+    WebsiteCrawlCredentialError,
     WebsiteCrawlInputError,
     WebsiteCrawlJobError,
     WebsiteCrawlProviderError,
@@ -54,6 +55,12 @@ class TestCredentialFor:
         assert credential == ProviderCredential(
             provider=WATERCRAWL, api_key=None, base_url=None, instance_id=WATERCRAWL.instance_id()
         )
+
+    def test_a_credential_that_cannot_be_refreshed_is_a_crawl_failure(self, world: CrawlWorld) -> None:
+        world.credentials.refresh_error = ValueError("Failed to refresh datasource credentials for provider firecrawl")
+
+        with pytest.raises(WebsiteCrawlCredentialError, match="Failed to refresh datasource credentials"):
+            world.jobs.credential_for(TENANT, FIRECRAWL)
 
 
 class TestResolveJobRef:

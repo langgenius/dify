@@ -29,5 +29,14 @@ def provider_failures() -> Generator[None]:
         yield
     except WebsiteCrawlError:
         raise
-    except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError) as error:
+    # ``InvalidURL`` and ``StreamError`` are httpx failures that do not derive from ``HTTPError``.
+    except (
+        httpx.HTTPError,
+        httpx.InvalidURL,
+        httpx.StreamError,
+        ValueError,
+        LookupError,
+        TypeError,
+        AttributeError,
+    ) as error:
         raise WebsiteCrawlProviderError(str(error)) from error

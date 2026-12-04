@@ -1,7 +1,8 @@
 """Use cases over existing crawl jobs: claiming them, validating stored sources, and reading their pages.
 
 Knowledge document creation, indexing, extraction, and website re-sync call these with an explicit
-workspace. Every method raises ``WebsiteCrawlError`` subtypes for expected failures.
+workspace. Expected failures are raised as ``WebsiteCrawlError`` subtypes: rule violations, an unreadable
+credential, and whatever the gateways and the job store report through their ports.
 """
 
 import datetime
@@ -34,7 +35,11 @@ from services.data_source.website_crawl.contracts import (
     WebsiteJobSelection,
     WebsitePageSource,
 )
-from services.data_source.website_crawl.errors import WebsiteCrawlInputError, WebsiteCrawlJobError
+from services.data_source.website_crawl.errors import (
+    WebsiteCrawlCredentialError,
+    WebsiteCrawlInputError,
+    WebsiteCrawlJobError,
+)
 
 
 @contextmanager
@@ -65,10 +70,16 @@ class WebsiteJobService:
         self._clock = clock
 
     def credential_for(self, tenant_id: str, provider: WebsiteCrawlProvider) -> ProviderCredential:
-        """Return the workspace's credential for a provider and the endpoint instance it points to."""
-        stored = self._credentials.get_datasource_credentials(
-            tenant_id=tenant_id, provider=provider.value, plugin_id=provider.plugin_id
-        )
+        """Return the workspace's credential for a provider and the endpoint instance it points to.
+
+        Raises ``WebsiteCrawlCredentialError`` when the stored credential cannot be read or refreshed.
+        """
+        try:
+            stored = self._credentials.get_datasource_credentials(
+                tenant_id=tenant_id, provider=provider.value, plugin_id=provider.plugin_id
+            )
+        except ValueError as error:
+            raise WebsiteCrawlCredentialError(str(error)) from error
         base_url = _optional_text(stored.get("base_url"))
         with domain_rules():
             instance_id = provider.instance_id(base_url)

@@ -193,6 +193,15 @@ class TestStartMarker:
     def test_started_at_is_none_without_a_marker(self, repository: WebsiteCrawlJobRepository) -> None:
         assert repository.started_at(_ref()) is None
 
+    def test_a_marker_that_holds_no_time_is_treated_as_missing(
+        self, repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache
+    ) -> None:
+        repository.mark_started(_ref(), started_at=CREATED_AT)
+        for key in cache.values:
+            cache.values[key] = b"not-a-time"
+
+        assert repository.started_at(_ref()) is None
+
     def test_cache_failures_never_raise(
         self, repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache
     ) -> None:
@@ -262,6 +271,8 @@ class TestRetainedResults:
         [
             (b'{"title": "A"}', "Invalid crawl cache data"),
             (b'["page"]', "Invalid Firecrawl crawl cache document"),
+            (b"{not json", "Invalid crawl cache data"),
+            (b"\xff\xfe", "Invalid crawl cache data"),
             (b'[{"title": 5, "source_url": "u"}]', "Invalid Firecrawl crawl cache field: title"),
             (b'[{"title": "A", "source_url": "u", "markdown": 5}]', "Invalid Firecrawl crawl cache field: markdown"),
         ],

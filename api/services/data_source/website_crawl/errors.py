@@ -13,6 +13,10 @@ class WebsiteCrawlInputError(WebsiteCrawlError):
     """The request names an unsupported provider or omits a required value."""
 
 
+class WebsiteCrawlCredentialError(WebsiteCrawlError):
+    """The workspace's provider credential could not be read or refreshed."""
+
+
 class WebsiteCrawlJobError(WebsiteCrawlError):
     """The job is unknown, malformed, not claimable by the workspace, or recorded on another endpoint."""
 

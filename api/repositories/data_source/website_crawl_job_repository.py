@@ -129,7 +129,11 @@ class WebsiteCrawlJobRepository:
             return None
         if not value:
             return None
-        return float(value.decode("utf-8") if isinstance(value, bytes) else str(value))
+        try:
+            return float(value.decode("utf-8") if isinstance(value, bytes) else str(value))
+        except ValueError:
+            logger.warning("Ignoring unreadable website crawl timer key=%s", marker_key)
+            return None
 
     def save_retained_results(self, ref: WebsiteJobRef, documents: Sequence[RetainedDocument]) -> None:
         if not documents:
@@ -149,7 +153,10 @@ class WebsiteCrawlJobRepository:
         stored = self._storage.load_once(key)
         if not stored:
             return ()
-        decoded = json.loads(stored.decode("utf-8"))
+        try:
+            decoded = json.loads(stored.decode("utf-8"))
+        except ValueError as error:
+            raise WebsiteCrawlStorageError("Invalid crawl cache data") from error
         if not isinstance(decoded, list):
             raise WebsiteCrawlStorageError("Invalid crawl cache data")
         return tuple(_retained_document(item) for item in decoded)

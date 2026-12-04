@@ -26,6 +26,7 @@ from services.data_source.website_crawl.contracts import (
     StartCrawlCommand,
 )
 from services.data_source.website_crawl.errors import (
+    WebsiteCrawlCredentialError,
     WebsiteCrawlInputError,
     WebsiteCrawlJobError,
     WebsiteCrawlProviderError,
@@ -148,6 +149,7 @@ class TestWebsiteCrawlApi:
         "error",
         [
             WebsiteCrawlInputError("URL is required"),
+            WebsiteCrawlCredentialError("Failed to refresh datasource credentials for provider firecrawl"),
             WebsiteCrawlJobError("Invalid crawl job ID"),
             WebsiteCrawlProviderError("Failed to crawl URL. Status code: 402"),
             WebsiteCrawlStorageError("Error saving crawl data: disk full"),

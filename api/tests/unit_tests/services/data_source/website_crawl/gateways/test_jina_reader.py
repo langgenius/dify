@@ -85,6 +85,10 @@ class TestStartCrawl:
         with pytest.raises(WebsiteCrawlProviderError, match="connection refused"):
             _gateway(handler).start_crawl(CREDENTIAL, "https://example.com", CrawlOptions())
 
+    def test_reports_a_url_the_http_client_cannot_send(self) -> None:
+        with pytest.raises(WebsiteCrawlProviderError, match="Invalid non-printable ASCII character in URL"):
+            _gateway(lambda _: _ok({})).start_crawl(CREDENTIAL, "https://example.com/\x00", CrawlOptions())
+
     def test_reports_a_malformed_payload(self) -> None:
         with pytest.raises(WebsiteCrawlProviderError):
             _gateway(lambda _: httpx.Response(200, text="<html>")).start_crawl(

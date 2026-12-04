@@ -111,9 +111,12 @@ class StoredCredentials:
 
     by_workspace: dict[tuple[str, str], Mapping[str, object]] = field(default_factory=dict)
     calls: list[tuple[str, str, str]] = field(default_factory=list)
+    refresh_error: ValueError | None = None
 
     def get_datasource_credentials(self, tenant_id: str, provider: str, plugin_id: str) -> Mapping[str, object]:
         self.calls.append((tenant_id, provider, plugin_id))
+        if self.refresh_error is not None:
+            raise self.refresh_error
         return self.by_workspace.get((tenant_id, provider), {})
 
 
