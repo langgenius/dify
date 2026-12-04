@@ -8,7 +8,7 @@ export type WebsiteCrawlPayload = {
   options: {
     [key: string]: unknown
   }
-  provider: 'firecrawl' | 'jinareader' | 'watercrawl'
+  provider: WebsiteCrawlProvider
   url: string
 }
 
@@ -37,6 +37,8 @@ export type WebsiteCrawlProgressResponse = {
   time_consuming?: string | number | null
   total: number
 }
+
+export type WebsiteCrawlProvider = 'firecrawl' | 'jinareader' | 'watercrawl'
 
 export type WebsiteCrawlStartedResponse = {
   job_id: string

@@ -42188,7 +42188,7 @@ Webhook trigger not found for this node.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | options | object |  | Yes |
-| provider | string, <br>**Available values:** "firecrawl", "jinareader", "watercrawl" | *Enum:* `"firecrawl"`, `"jinareader"`, `"watercrawl"` | Yes |
+| provider | [WebsiteCrawlProvider](#websitecrawlprovider) |  | Yes |
 | url | string |  | Yes |
 
 #### WebsiteCrawlProgressResponse
@@ -42201,6 +42201,14 @@ Webhook trigger not found for this node.
 | status | string |  | Yes |
 | time_consuming | string<br>number |  | No |
 | total | integer |  | Yes |
+
+#### WebsiteCrawlProvider
+
+A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WebsiteCrawlProvider | string | A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources. |  |
 
 #### WebsiteCrawlResponse
 
@@ -42221,7 +42229,7 @@ A remote crawl job or the immediately available single-page content.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| provider | string, <br>**Available values:** "firecrawl", "jinareader", "watercrawl" | *Enum:* `"firecrawl"`, `"jinareader"`, `"watercrawl"` | Yes |
+| provider | [WebsiteCrawlProvider](#websitecrawlprovider) |  | Yes |
 
 #### WebsiteInfo
 
