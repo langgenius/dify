@@ -1,6 +1,6 @@
 {
   "name": "@langgenius/dify-ui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Dify design system primitives, design tokens and Tailwind CSS v4 styles, built on Base UI.",
   "keywords": [
     "base-ui",
