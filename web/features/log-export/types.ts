@@ -22,7 +22,12 @@ export type LogExportLatestTask = Omit<LogExportTaskStatus, 'email_notification'
   expires_at?: string | null
 }
 
-export type LogExportSubmission<TInput> = { taskId: string; input: TInput }
+export type LogExportSubmission<TInput> = {
+  taskId: string
+  input: TInput
+  storageKey?: string
+  timezone?: string
+}
 
 export type LogExportCounts = {
   rows: number

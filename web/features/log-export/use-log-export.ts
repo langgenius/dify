@@ -1,6 +1,7 @@
 import type { ProcedureUtils } from '@orpc/tanstack-query'
-import type { MutationKey } from '@tanstack/react-query'
+import type { MutationKey, QueryKey } from '@tanstack/react-query'
 import type { RefObject } from 'react'
+import type { ZodType } from 'zod'
 import type { LogExportDownloadErrorCode } from './download-error'
 import type {
   LogExportCancellation,
@@ -17,6 +18,7 @@ import {
   keepPreviousData,
   useIsMutating,
   useMutation,
+  useQueryClient,
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -29,6 +31,11 @@ import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { isTransientHttpError } from '@/service/http-error'
 import { isLogExportDownloadErrorCode, LOG_EXPORT_DOWNLOAD_ERROR_PARAM } from './download-error'
+import {
+  logExportSubmissionStorageKey,
+  readLogExportSubmissionBody,
+  writeLogExportSubmission,
+} from './submission-storage'
 import { isLogExportActive, logExportDownloadHref } from './utils'
 
 const READY_EMAIL_WAIT_TIMEOUT_MS = 10_000
@@ -113,32 +120,90 @@ export function useLogExportFileUrl(kind: LogExportKind, appId: string) {
     logExportDownloadHref({ workspaceId: workspaceId || undefined, kind, appId, taskId })
 }
 
-export function useLogExportCreation<TInput, TTask extends LogExportTaskStatus, TError>(
-  post: Pick<ProcedureUtils<ConsoleClientContext, TInput, TTask, TError>, 'mutationOptions'>,
-  lastSubmissionRef: RefObject<LogExportSubmission<TInput> | null>,
+type LogExportCreateInput<TParams, TBody> = { params: TParams; body: TBody }
+
+export function useLogExportCreation<TParams, TBody, TTask extends LogExportTaskStatus, TError>(
+  post: Pick<
+    ProcedureUtils<ConsoleClientContext, LogExportCreateInput<TParams, TBody>, TTask, TError>,
+    'mutationOptions'
+  >,
+  lastSubmissionRef: RefObject<LogExportSubmission<LogExportCreateInput<TParams, TBody>> | null>,
+  {
+    kind,
+    targetId,
+    params,
+    bodySchema,
+    timezone,
+  }: {
+    kind: LogExportKind
+    targetId: string
+    params: TParams
+    bodySchema: ZodType<TBody>
+    timezone?: string
+  },
 ) {
-  const [progress, setProgress] = useState<{ task: LogExportTaskStatus; input?: TInput } | null>(
-    null,
-  )
+  type Submission = LogExportSubmission<LogExportCreateInput<TParams, TBody>>
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
+  const storageKey = logExportSubmissionStorageKey(workspaceId, kind, targetId)
+  const queryClient = useQueryClient()
+  const [progress, setProgress] = useState<{
+    task: LogExportTaskStatus
+    submission?: Submission
+  } | null>(null)
   const createMutation = useMutation(
     post.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: (task, input) => {
-        lastSubmissionRef.current = { taskId: task.task_id, input }
-        setProgress({ task, input })
+      onMutate: () => ({ storageKey, timezone }),
+      onSuccess: (task, input, scope) => {
+        const submission = { taskId: task.task_id, input, ...scope }
+        lastSubmissionRef.current = submission
+        if (submission.storageKey) {
+          writeLogExportSubmission(submission.storageKey, {
+            taskId: submission.taskId,
+            timezone: submission.timezone,
+            body: input.body,
+          })
+        }
+        setProgress({ task, submission })
       },
-      onError: () => setProgress(null),
     }),
   )
 
-  function retryForProgress(markSubmitted: (previousTaskId: string) => void) {
-    if (!progress || progress.input === undefined) return
-    const { task, input } = progress
+  function isCurrentScope(submission: Submission) {
+    return submission.storageKey === storageKey && submission.timezone === timezone
+  }
+
+  function retryForProgress(
+    markSubmitted: (previousTaskId: string) => void,
+    latestQueryKey: QueryKey,
+  ) {
+    if (!progress?.submission || !isCurrentScope(progress.submission)) return
+    const {
+      task,
+      submission: { input },
+    } = progress
     return {
       pending: createMutation.isPending,
+      error: createMutation.error,
       onRetry: () => {
+        const previousUpdateCount = queryClient.getQueryState(latestQueryKey)?.dataUpdateCount ?? 0
         markSubmitted(task.task_id)
-        createMutation.mutate(input)
+        createMutation.mutate(input, {
+          // The shared mutation policy has finished refreshing latest when this callback runs.
+          onError: () => {
+            const latest = queryClient.getQueryState<{ task: LogExportLatestTask | null }>(
+              latestQueryKey,
+            )
+            if (
+              latest?.status === 'success' &&
+              latest.dataUpdateCount > previousUpdateCount &&
+              latest.data?.task &&
+              latest.data.task.task_id !== task.task_id
+            ) {
+              setProgress(null)
+            }
+          },
+        })
       },
     }
   }
@@ -148,11 +213,19 @@ export function useLogExportCreation<TInput, TTask extends LogExportTaskStatus, 
     progressTask: progress?.task,
     retryForProgress,
     viewProgress: (task: LogExportTaskStatus) => {
-      const submission = lastSubmissionRef.current
-      setProgress({
-        task,
-        input: submission?.taskId === task.task_id ? submission.input : undefined,
-      })
+      const saved = lastSubmissionRef.current
+      if (saved?.taskId === task.task_id && isCurrentScope(saved)) {
+        setProgress({ task, submission: saved })
+        return
+      }
+      const body = storageKey
+        ? readLogExportSubmissionBody(storageKey, task.task_id, timezone, bodySchema)
+        : undefined
+      const submission =
+        body === undefined
+          ? undefined
+          : { taskId: task.task_id, input: { params, body }, storageKey, timezone }
+      setProgress({ task, submission })
     },
   }
 }

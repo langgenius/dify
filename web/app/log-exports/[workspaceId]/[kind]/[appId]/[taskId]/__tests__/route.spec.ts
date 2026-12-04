@@ -32,6 +32,10 @@ const cookie = 'access_token=access; refresh_token=refresh'
 
 const createRequest = (path = downloadPath, session = cookie) =>
   new Request(new URL(path, origin), { headers: { cookie: session } })
+const createAutomaticRequest = () =>
+  new Request(new URL(automaticDownloadPath, origin), {
+    headers: { cookie, 'Sec-Fetch-Dest': 'iframe' },
+  })
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -74,7 +78,7 @@ describe('log export download route', () => {
     })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream))
 
-    const response = await GET(createRequest(automaticDownloadPath), {
+    const response = await GET(createAutomaticRequest(), {
       params: Promise.resolve(params),
     })
 
@@ -82,6 +86,8 @@ describe('log export download route', () => {
     expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8')
     expect(response.headers.get('content-disposition')).toBe('attachment; filename="logs.csv"')
     expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'self'")
     expect(response.body).toBe(upstream.body)
     expect(await response.text()).toBe(csv)
   })
@@ -182,7 +188,7 @@ describe('log export download route', () => {
     async (status) => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status })))
 
-      const response = await GET(createRequest(automaticDownloadPath), {
+      const response = await GET(createAutomaticRequest(), {
         params: Promise.resolve(params),
       })
 
@@ -194,22 +200,22 @@ describe('log export download route', () => {
   )
 
   it.each([
-    { mode: 'manual', path: downloadPath, status: 502 },
-    { mode: 'automatic', path: automaticDownloadPath, status: 204 },
+    { mode: 'manual', request: createRequest, status: 502 },
+    { mode: 'automatic', request: createAutomaticRequest, status: 204 },
   ])(
     'returns $status when the $mode download request to the API fails',
-    async ({ path, status }) => {
+    async ({ request, status }) => {
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network down')))
 
-      const response = await GET(createRequest(path), { params: Promise.resolve(params) })
+      const response = await GET(request(), { params: Promise.resolve(params) })
 
       expect(response.status).toBe(status)
       expect(response.headers.get('cache-control')).toBe('no-store')
     },
   )
 
-  it('passes through a temporary storage redirect for an automatic download', async () => {
-    const location = 'https://storage.example/logs.csv?signature=signed'
+  it('loads signed storage in an isolated frame for an automatic download', async () => {
+    const location = 'https://storage.example/logs.csv?signature=signed&expires=20'
     vi.stubGlobal(
       'fetch',
       vi
@@ -217,12 +223,51 @@ describe('log export download route', () => {
         .mockResolvedValue(new Response(null, { status: 307, headers: { Location: location } })),
     )
 
+    const response = await GET(createAutomaticRequest(), {
+      params: Promise.resolve(params),
+    })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(response.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; frame-ancestors 'self'; frame-src https://storage.example",
+    )
+    expect(response.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(await response.text()).toMatch(
+      /<iframe[^>]*sandbox="allow-downloads"[^>]*src="https:\/\/storage\.example\/logs\.csv\?signature=signed&amp;expires=20"/,
+    )
+  })
+
+  it('rejects an unsupported storage redirect in an automatic frame', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(null, { status: 302, headers: { Location: 'data:text/html,test' } }),
+        ),
+    )
+
+    const response = await GET(createAutomaticRequest(), { params: Promise.resolve(params) })
+
+    expect(response.status).toBe(204)
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  it('does not start an automatic download from a top-level page request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
     const response = await GET(createRequest(automaticDownloadPath), {
       params: Promise.resolve(params),
     })
 
-    expect(response.status).toBe(307)
-    expect(response.headers.get('location')).toBe(location)
+    expect(response.status).toBe(204)
+    expect(response.headers.get('location')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('returns 502 when upstream 302 omits Location', async () => {

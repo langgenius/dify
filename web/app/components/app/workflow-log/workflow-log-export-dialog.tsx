@@ -8,6 +8,7 @@ import type {
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
+import { zWorkflowLogExportCreatePayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -33,6 +34,7 @@ import { toWorkflowLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.workflowLogExports
 const identityOptionsApi = consoleQuery.apps.byAppId.workflowAppLogs.identityOptions.get
+const bodySchema = zWorkflowLogExportCreatePayload.strict()
 
 type LastSubmission = LogExportSubmission<
   Parameters<typeof consoleClient.apps.byAppId.workflowLogExports.post>[0]
@@ -81,6 +83,7 @@ function WorkflowLogExportSession({
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
     lastSubmissionRef,
+    { kind: 'workflow', targetId: appId, params, bodySchema },
   )
   const query = toWorkflowLogFilters(
     { period, customRange, status, identities },
@@ -127,7 +130,10 @@ function WorkflowLogExportSession({
         initialTask={progressTask}
         fileUrl={fileUrlForTask(progressTask.task_id)}
         cancellation={cancellation}
-        retryExport={retryForProgress(markSubmitted)}
+        retryExport={retryForProgress(
+          markSubmitted,
+          exportsApi.latest.get.queryKey({ input: { params } }),
+        )}
       />
     )
   }

@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { describeRequestError } from '@/service/request-error-message'
@@ -30,7 +30,7 @@ import {
 } from './use-log-export'
 import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from './utils'
 
-type LogExportRetry = { pending: boolean; onRetry: () => void }
+type LogExportRetry = { pending: boolean; error: unknown; onRetry: () => void }
 
 export function LogExportProgress<TParams extends { task_id: string }, TError>({
   byTaskId,
@@ -64,6 +64,7 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
     }),
   )
   const downloadedTaskIdRef = useRef<string | null>(null)
+  const downloadFrameName = `log-export-${useId()}`
   const taskId = params.task_id
   const shouldDownload =
     open &&
@@ -74,8 +75,13 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   useEffect(() => {
     if (!shouldDownload || !fileUrl || downloadedTaskIdRef.current === taskId) return
     downloadedTaskIdRef.current = taskId
-    downloadUrl({ url: `${fileUrl}?${LOG_EXPORT_AUTO_DOWNLOAD_PARAM}=1` })
-  }, [shouldDownload, taskId, fileUrl])
+    downloadUrl({
+      url: `${fileUrl}?${LOG_EXPORT_AUTO_DOWNLOAD_PARAM}=1`,
+      target: downloadFrameName,
+      // noopener would open a new context instead of using the named frame.
+      rel: '',
+    })
+  }, [shouldDownload, taskId, fileUrl, downloadFrameName])
 
   const emailMutation = useMutation(byTaskId.put.mutationOptions({ meta: { errorToast: false } }))
   const emailNotification = useLogExportEmailNotification({
@@ -92,6 +98,7 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
       task={statusQuery.data}
       statusError={statusQuery.isError ? statusQuery.error : null}
       fileUrl={fileUrl}
+      downloadFrameName={downloadFrameName}
       emailNotification={emailNotification}
       cancellation={cancellation.forTask(params)}
       retryExport={retryExport}
@@ -107,6 +114,7 @@ function LogExportProgressContent({
   task,
   statusError,
   fileUrl,
+  downloadFrameName,
   emailNotification,
   cancellation,
   retryExport,
@@ -116,6 +124,7 @@ function LogExportProgressContent({
   task: LogExportTaskStatus | undefined
   statusError: unknown
   fileUrl?: string
+  downloadFrameName: string
   emailNotification?: LogExportEmailNotification
   cancellation: LogExportCancellation
   retryExport?: LogExportRetry
@@ -162,6 +171,11 @@ function LogExportProgressContent({
       t: tRequestErrors,
       fallback: t(($) => $['export.statusFailed'], { ns: 'appLog' }),
     })
+  } else if (failedExportRetry?.error != null) {
+    alertText = describeRequestError(failedExportRetry.error, {
+      t: tRequestErrors,
+      fallback: t(($) => $['export.failed'], { ns: 'appLog' }),
+    })
   } else if (failed) {
     alertText = t(($) => $['export.failed'], { ns: 'appLog' })
   } else if (showCancel && cancellation.error != null) {
@@ -178,12 +192,18 @@ function LogExportProgressContent({
 
   return (
     <>
+      <iframe
+        hidden
+        title={title}
+        name={downloadFrameName}
+        sandbox="allow-same-origin allow-downloads"
+      />
       <DialogHeader>
         <DialogTitle ref={titleRef} tabIndex={-1}>
           {title}
         </DialogTitle>
         <DialogDescription className="sr-only">{appName}</DialogDescription>
-        <DialogHeaderCloseButton aria-label={closeLabel} />
+        <DialogHeaderCloseButton aria-label={closeLabel} disabled={failedExportRetry?.pending} />
       </DialogHeader>
       <DialogBody className="space-y-3">
         {active || ready ? (
@@ -263,7 +283,12 @@ function LogExportProgressContent({
         )}
         <DialogClose
           render={
-            <Button type="button" variant={active ? 'primary' : 'secondary'} className="min-w-18" />
+            <Button
+              type="button"
+              variant={active ? 'primary' : 'secondary'}
+              disabled={failedExportRetry?.pending}
+              className="min-w-18"
+            />
           }
         >
           {closeLabel}

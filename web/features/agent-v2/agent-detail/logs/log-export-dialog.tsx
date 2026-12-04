@@ -4,6 +4,7 @@ import type { LastLogExportDetails, LogExportSubmission } from '@/features/log-e
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
+import { zAgentLogExportCreatePayload } from '@dify/contracts/api/console/agent/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -29,6 +30,7 @@ import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-
 
 const exportsApi = consoleQuery.agent.byAgentId.logExports
 const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
+const bodySchema = zAgentLogExportCreatePayload.strict()
 
 type LastSubmission = LogExportSubmission<
   Parameters<typeof consoleClient.agent.byAgentId.logExports.post>[0]
@@ -84,6 +86,7 @@ function AgentLogExportSession({
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
     lastSubmissionRef,
+    { kind: 'agent', targetId: agentId, params, bodySchema, timezone },
   )
   const query = toAgentLogQuery(selection, timezone, openedAt)
   const sourceOptions = sourcePicker.groups.flatMap((group) => group.sources ?? [])
@@ -127,7 +130,10 @@ function AgentLogExportSession({
         initialTask={progressTask}
         fileUrl={fileUrlForTask(progressTask.task_id)}
         cancellation={cancellation}
-        retryExport={retryForProgress(markSubmitted)}
+        retryExport={retryForProgress(
+          markSubmitted,
+          exportsApi.latest.get.queryKey({ input: { params } }),
+        )}
       />
     )
   }

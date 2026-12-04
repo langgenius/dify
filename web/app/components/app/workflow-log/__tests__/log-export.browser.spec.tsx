@@ -327,7 +327,14 @@ it('disables export when preview has zero matches and submits the selected filte
     .poll(() => vi.mocked(downloadUrl).mock.lastCall?.[0])
     .toEqual({
       url: `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}?auto_download=1`,
+      target: expect.any(String),
+      rel: '',
     })
+  const automaticTarget = vi.mocked(downloadUrl).mock.lastCall?.[0].target
+  const downloadFrame = Array.from(document.querySelectorAll('iframe')).find(
+    (frame) => frame.name === automaticTarget,
+  )
+  expect(downloadFrame?.hidden).toBe(true)
 })
 
 it('restores the completed export summary and download link when reopened', async () => {

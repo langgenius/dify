@@ -9,6 +9,7 @@ import type {
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
+import { zConversationLogExportCreatePayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -34,6 +35,7 @@ import { toLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.conversationLogExports
 const identityOptionsApi = consoleQuery.apps.byAppId.chatConversations.identityOptions.get
+const bodySchema = zConversationLogExportCreatePayload.strict()
 
 type LastSubmission = LogExportSubmission<
   Parameters<typeof consoleClient.apps.byAppId.conversationLogExports.post>[0]
@@ -84,6 +86,7 @@ function ConversationLogExportSession({
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
     lastSubmissionRef,
+    { kind: 'conversation', targetId: appId, params, bodySchema, timezone },
   )
   const query = toLogFilters(
     { period, customRange, annotation_status, identities, sort_by },
@@ -130,7 +133,10 @@ function ConversationLogExportSession({
         initialTask={progressTask}
         fileUrl={fileUrlForTask(progressTask.task_id)}
         cancellation={cancellation}
-        retryExport={retryForProgress(markSubmitted)}
+        retryExport={retryForProgress(
+          markSubmitted,
+          exportsApi.latest.get.queryKey({ input: { params } }),
+        )}
       />
     )
   }

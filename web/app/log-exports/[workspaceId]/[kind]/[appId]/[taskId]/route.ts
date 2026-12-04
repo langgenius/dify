@@ -7,6 +7,28 @@ import { basePath } from '@/utils/var'
 
 const noStore = { 'Cache-Control': 'no-store' }
 const authRetryParam = 'auth_retry'
+const framePolicy = "default-src 'none'; frame-ancestors 'self'"
+const frameHeaders = {
+  'Content-Security-Policy': framePolicy,
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'no-referrer',
+}
+
+function storageDownloadFrame(url: URL) {
+  const src = url.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+  return new Response(
+    `<!doctype html><iframe hidden sandbox="allow-downloads" src="${src}"></iframe>`,
+    {
+      headers: {
+        ...noStore,
+        ...frameHeaders,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': `${framePolicy}; frame-src ${url.origin}`,
+      },
+    },
+  )
+}
 
 function logsPagePath(
   kind: 'conversation' | 'workflow' | 'agent',
@@ -35,6 +57,7 @@ export async function GET(
   // A 204 response leaves the progress dialog open when an automatic download cannot start.
   const unavailable = (status: number) =>
     new Response(null, { status: automatic ? 204 : status, headers: noStore })
+  if (automatic && request.headers.get('sec-fetch-dest') !== 'iframe') return unavailable(400)
   const { workspaceId, kind, appId, taskId } = await params
   if (
     !isUuid(workspaceId) ||
@@ -95,10 +118,15 @@ export async function GET(
   }
 
   if (upstream.status >= 300 && upstream.status < 400) {
-    // The browser follows the signed storage URL directly.
     void upstream.body?.cancel().catch(() => {})
     const location = upstream.headers.get('Location')
     if (!location) return unavailable(502)
+    if (automatic) {
+      const storageUrl = URL.parse(location)
+      if (storageUrl?.protocol !== 'https:' && storageUrl?.protocol !== 'http:')
+        return unavailable(502)
+      return storageDownloadFrame(storageUrl)
+    }
     return new Response(null, {
       status: upstream.status,
       headers: { ...noStore, Location: location },
@@ -117,7 +145,7 @@ export async function GET(
     })
   }
 
-  const headers = new Headers(noStore)
+  const headers = new Headers(automatic ? { ...noStore, ...frameHeaders } : noStore)
   for (const name of ['Content-Type', 'Content-Disposition']) {
     const value = upstream.headers.get(name)
     if (value) headers.set(name, value)

@@ -13,9 +13,9 @@ vi.mock('@/env', () => ({
   env: mockEnv,
 }))
 
-const createRequest = (url: string) =>
+const createRequest = (url: string, headers?: HeadersInit) =>
   ({
-    headers: new Headers(),
+    headers: new Headers(headers),
     nextUrl: new URL(url),
   }) as Parameters<typeof proxy>[0]
 
@@ -27,6 +27,36 @@ afterEach(() => {
 })
 
 describe('proxy frame options', () => {
+  const downloadPath =
+    '/log-exports/cc92669f-d4ce-4799-8cc3-6ec9eed35c35/workflow/7e1a04c1-db70-4b2c-8339-a0059a999bc1/01929139-f338-7ee9-9a54-0f37d0271ab4'
+
+  it('allows the automatic download frame to provide its own frame policy', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const response = await proxy(
+      createRequest(`https://cloud.dify.ai${downloadPath}?auto_download=1`, {
+        'Sec-Fetch-Dest': 'iframe',
+      }),
+    )
+
+    expect(response.headers.get('x-frame-options')).toBeNull()
+    expect(response.headers.get('content-security-policy')).toBeNull()
+  })
+
+  it.each([
+    [downloadPath, 'iframe'],
+    [`${downloadPath}?auto_download=1`, 'document'],
+    [`${downloadPath}/other?auto_download=1`, 'iframe'],
+    ['/apps?auto_download=1', 'iframe'],
+  ])('keeps the frame policy on %s requested as %s', async (path, destination) => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const response = await proxy(
+      createRequest(`https://cloud.dify.ai${path}`, { 'Sec-Fetch-Dest': destination }),
+    )
+
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+    expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+  })
+
   it('should allow embedded share routes', () => {
     expect(canEmbedPath('/chatbot/token')).toBe(true)
     expect(canEmbedPath('/workflow/token')).toBe(true)

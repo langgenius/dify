@@ -66,6 +66,7 @@ let nextStatus: () => TaskOverride = () => ({ status: 'ready' })
 let downloadRequests: string[]
 
 beforeEach(() => {
+  sessionStorage.removeItem(`dify-log-export-submission:${TEST_WORKSPACE_ID}:conversation:${appId}`)
   downloadRequests = captureLogExportDownloads()
 })
 
@@ -294,7 +295,7 @@ it('lets the user retry when polling export progress fails', async () => {
   await expect.element(progressDownload).toBeVisible()
 })
 
-it('opens task progress after creating an export and resumes polling it when reopened', async () => {
+it('resumes progress after a page remount and retries with the original export request', async () => {
   previewRows = 300
   let current: TaskOverride = { status: 'processing', progress: null }
   nextStatus = () => current
@@ -323,18 +324,31 @@ it('opens task progress after creating an export and resumes polling it when reo
   await reopened.lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '75')
 
+  current = { status: 'failed' }
+  const retry = progressDialog.getByRole('button', { name: 'appLog.export.tryAgain' })
+  await expect.element(retry).toBeEnabled()
   current = { status: 'processing', progress: { stage: 'uploading', rows_written: 350 } }
+  await retry.click()
   await expect.element(progressDialog.getByText('appLog.export.progressUploading')).toBeVisible()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '99')
+  expect(post.mock.calls.map(([request]) => request)).toEqual([
+    post.mock.calls[0]?.[0],
+    post.mock.calls[0]?.[0],
+  ])
+  const retriedTaskId = byTaskId.get.mock.lastCall?.[0].params.task_id
+  expect(retriedTaskId).not.toBe(taskId)
 
   current = { ...current, status: 'ready' }
   await expect.element(progressDownload).toBeVisible()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '100')
   await expect
     .element(progressDownload)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`)
+    .toHaveAttribute(
+      'href',
+      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${retriedTaskId}`,
+    )
   expect(new Set(byTaskId.get.mock.calls.map(([{ params }]) => params.task_id))).toEqual(
-    new Set([taskId]),
+    new Set([taskId, retriedTaskId]),
   )
 })
 
