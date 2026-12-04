@@ -20,10 +20,14 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
 from extensions.storage.storage_type import StorageType
 from graphon.enums import BuiltinNodeTypes
+from graphon.nodes.llm.entities import LLMNodeData
+from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
+from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from models import Account, App, AppMode
 from models.account import Tenant
 from models.agent import (
@@ -1529,17 +1533,17 @@ class TestAppDslService:
         )
 
         monkeypatch.setattr(
-            app_dsl_service.LLMNodeData,
+            LLMNodeData,
             "model_validate",
             lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m1")),
         )
         monkeypatch.setattr(
-            app_dsl_service.QuestionClassifierNodeData,
+            QuestionClassifierNodeData,
             "model_validate",
             lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m2")),
         )
         monkeypatch.setattr(
-            app_dsl_service.ParameterExtractorNodeData,
+            ParameterExtractorNodeData,
             "model_validate",
             lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m3")),
         )
@@ -1556,7 +1560,7 @@ class TestAppDslService:
             )
 
         monkeypatch.setattr(
-            app_dsl_service.KnowledgeRetrievalNodeData,
+            KnowledgeRetrievalNodeData,
             "model_validate",
             kr_validate,
         )

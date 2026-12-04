@@ -1,19 +1,19 @@
-"""Business failures of knowledge pipeline DSL documents; the application slice translates them into its errors."""
+"""Failures of knowledge pipeline DSL documents. Each message is the text the importer is shown."""
 
 
-class PipelineDslDomainError(Exception):
-    """A DSL rule refused a document; the message states the rule."""
+class PipelineDslError(Exception):
+    """Base class of every expected failure of the pipeline DSL slice, in the domain and around it."""
 
 
-class InvalidPipelineDslError(PipelineDslDomainError):
-    """The document's envelope is not a knowledge pipeline DSL."""
+class InvalidPipelineDslError(PipelineDslError):
+    """The document is not valid YAML, or its envelope, version or declared dependencies are invalid."""
 
 
-class InvalidPipelineWorkflowError(PipelineDslDomainError):
-    """The document's workflow is missing, malformed, or has no Knowledge Index node."""
+class PipelineDslWorkflowError(PipelineDslError):
+    """The document's workflow, its variables or its Knowledge Index node cannot be used."""
 
 
-class ChunkStructureConflictError(PipelineDslDomainError):
+class ChunkStructureConflictError(PipelineDslError):
     """A published pipeline was given a document with another chunk structure."""
 
     def __init__(self) -> None:

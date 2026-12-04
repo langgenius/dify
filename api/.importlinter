@@ -138,7 +138,7 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.app_model_config
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
-    core.app.apps.pipeline.pipeline_generator -> services
+    core.app.apps.pipeline.pipeline_generator -> services.rag_pipeline.rag_pipeline_task_proxy
     core.app.apps.pipeline.pipeline_generator -> services.data_source.provider_service
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
     core.app.apps.workflow.app_generator -> controllers.console.app.workflow
@@ -2470,7 +2470,6 @@ source_modules =
     tasks
 forbidden_modules =
     domain.rag_pipeline.dsl
-    domain.rag_pipeline.dataset_reference
     domain.rag_pipeline.errors
 ignore_imports =
     services.rag_pipeline.dsl.** -> domain.rag_pipeline.**

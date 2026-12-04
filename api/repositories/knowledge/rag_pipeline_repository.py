@@ -5,7 +5,7 @@ import json
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.name_generator import generate_incremental_name
@@ -36,7 +36,6 @@ from services.rag_pipeline.dsl.errors import (
     PipelineDslWorkflowError,
     PipelineExportError,
     PipelineNotFoundError,
-    domain_rules,
 )
 
 
@@ -182,13 +181,7 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
             dataset = session.scalar(pipeline_dataset_query(workspace_id, pipeline.id))
             if dataset is None:
                 raise PipelineExportError("Missing dataset for rag pipeline")
-            workflow = session.scalar(
-                select(Workflow).where(
-                    Workflow.tenant_id == workspace_id,
-                    Workflow.app_id == pipeline.id,
-                    Workflow.version == Workflow.VERSION_DRAFT,
-                )
-            )
+            workflow = session.scalar(_draft_workflow_query(workspace_id, pipeline.id))
             if workflow is None:
                 raise PipelineExportError("Missing draft workflow configuration, please check.")
             return PipelineExportSource(
@@ -205,6 +198,14 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
                     },
                 ),
             )
+
+
+def _draft_workflow_query(workspace_id: str, pipeline_id: str) -> Select[tuple[Workflow]]:
+    return select(Workflow).where(
+        Workflow.tenant_id == workspace_id,
+        Workflow.app_id == pipeline_id,
+        Workflow.version == Workflow.VERSION_DRAFT,
+    )
 
 
 def _find_pipeline(session: Session, workspace_id: str, pipeline_id: str) -> Pipeline | None:
@@ -248,16 +249,7 @@ def _stage_draft_workflow(session: Session, pipeline: Pipeline, write: PipelineI
     environment_variables, conversation_variables = _build_variables(write.workflow)
     graph = json.dumps(write.workflow.graph)
     rag_pipeline_variables = list(write.workflow.rag_pipeline_variables)
-    workflow = session.scalar(
-        select(Workflow)
-        .where(
-            Workflow.tenant_id == pipeline.tenant_id,
-            Workflow.app_id == pipeline.id,
-            Workflow.version == Workflow.VERSION_DRAFT,
-        )
-        .limit(1)
-        .with_for_update()
-    )
+    workflow = session.scalar(_draft_workflow_query(pipeline.tenant_id, pipeline.id).limit(1).with_for_update())
     try:
         if workflow is None:
             previous_payloads: tuple[object, ...] = ()
@@ -337,12 +329,11 @@ def _stage_dataset(
         )
     else:
         if traits.enforces_published_chunk_structure:
-            with domain_rules():
-                require_chunk_structure_kept(
-                    published=pipeline.is_published,
-                    current=dataset.chunk_structure,
-                    incoming=settings.chunk_structure,
-                )
+            require_chunk_structure_kept(
+                published=pipeline.is_published,
+                current=dataset.chunk_structure,
+                incoming=settings.chunk_structure,
+            )
         if traits.overwrites_existing_dataset_settings:
             dataset.indexing_technique = IndexTechniqueType(settings.indexing_technique)
             dataset.retrieval_model = settings.retrieval_model

@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.db.session_factory import get_session_maker
-from core.file import remote_fetcher
 from extensions.ext_redis import RedisClientWrapper
 from repositories.knowledge.dataset_repository import SQLAlchemyRagPipelineDatasetUpdates
 from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
@@ -21,6 +20,7 @@ from services.rag_pipeline.dsl_adapters import (
     sync_pipeline_dataset_creator_access,
 )
 from services.rag_pipeline.rag_pipeline import RagPipelineService
+from services.workflow.dsl_import import fetch_yaml_url
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +45,7 @@ def build_pipeline_dsl_services(
             pending_imports=import_store,
             dependencies=dependencies,
             knowledge_index_settings=KnowledgeConfigurationSettingsReader(),
-            sources=RemoteDslSourceFetcher(make_request=remote_fetcher.make_request),
+            sources=RemoteDslSourceFetcher(fetch_yaml_url=fetch_yaml_url),
             grant_creator_access=sync_pipeline_dataset_creator_access,
         ),
         exporting=PipelineDslExportService(pipelines=pipelines, dependencies=dependencies),

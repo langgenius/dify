@@ -23,7 +23,7 @@ from libs.url_utils import github_blob_to_raw_url
 from machinery.context import RequestContext
 from models import AppMode, Workflow
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
-from services.entities.dsl_entities import ImportMode
+from services.entities.dsl_import_status import ImportMode
 from services.errors.app import DraftChangedError
 from services.workflow.graph_check import (
     GRAPH_MODES,

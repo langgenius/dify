@@ -10,13 +10,12 @@ from domain.rag_pipeline.dsl import (
     PipelineDsl,
     PipelineIcon,
     build_export_document,
-    pending_import_owned_by,
     require_chunk_structure_kept,
 )
 from domain.rag_pipeline.errors import (
     ChunkStructureConflictError,
     InvalidPipelineDslError,
-    InvalidPipelineWorkflowError,
+    PipelineDslWorkflowError,
 )
 
 
@@ -61,7 +60,7 @@ class TestEnvelope:
         assert dsl.dependencies == "text"
         with pytest.raises(InvalidPipelineDslError):
             dsl.metadata()
-        with pytest.raises(InvalidPipelineWorkflowError):
+        with pytest.raises(PipelineDslWorkflowError):
             dsl.require_workflow()
 
 
@@ -118,7 +117,7 @@ class TestWorkflow:
         ],
     )
     def test_a_malformed_workflow_is_refused(self, workflow: object, message: str) -> None:
-        with pytest.raises(InvalidPipelineWorkflowError) as error:
+        with pytest.raises(PipelineDslWorkflowError) as error:
             PipelineDsl.parse(_document(workflow=workflow)).require_workflow()
 
         assert str(error.value) == message
@@ -139,7 +138,9 @@ class TestWorkflow:
         given = copy.deepcopy(nodes)
         workflow = PipelineDsl.parse(_document(workflow={"graph": {"nodes": nodes}})).require_workflow()
 
-        restored = workflow.with_dataset_references({"ref-1": "dataset-1", "ref-2": "dataset-2"}.get)
+        known: dict[object, str] = {"ref-1": "dataset-1", "ref-2": "dataset-2"}
+
+        restored = workflow.with_dataset_references(known.get)
 
         assert restored.nodes[0]["data"]["dataset_ids"] == ["dataset-1", "dataset-2"]
         assert restored.nodes[1] == nodes[1]
@@ -163,7 +164,7 @@ class TestWorkflow:
     def test_a_workflow_without_a_knowledge_index_node_is_refused(self) -> None:
         workflow = PipelineDsl.parse(_document(workflow={"graph": {"nodes": [{"data": {"type": "llm"}}]}}))
 
-        with pytest.raises(InvalidPipelineWorkflowError) as error:
+        with pytest.raises(PipelineDslWorkflowError) as error:
             workflow.require_workflow().knowledge_index_nodes()
 
         assert str(error.value) == "DSL is not valid, please check the Knowledge Index node."
@@ -197,23 +198,6 @@ class TestImportRules:
     )
     def test_other_chunk_structures_are_accepted(self, published: bool, current: str, incoming: str) -> None:
         require_chunk_structure_kept(published=published, current=current, incoming=incoming)
-
-    @pytest.mark.parametrize(
-        ("workspace_id", "account_id", "owned"),
-        [("workspace-1", "account-1", True), ("workspace-2", "account-1", False), ("workspace-1", "account-2", False)],
-    )
-    def test_a_pending_import_belongs_to_its_importer_in_its_workspace(
-        self, workspace_id: str, account_id: str, owned: bool
-    ) -> None:
-        assert (
-            pending_import_owned_by(
-                owner_workspace_id="workspace-1",
-                owner_account_id="account-1",
-                workspace_id=workspace_id,
-                account_id=account_id,
-            )
-            is owned
-        )
 
 
 class TestExportDocument:

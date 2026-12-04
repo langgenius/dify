@@ -18,7 +18,7 @@ from typing import Any, Self
 from domain.rag_pipeline.errors import (
     ChunkStructureConflictError,
     InvalidPipelineDslError,
-    InvalidPipelineWorkflowError,
+    PipelineDslWorkflowError,
 )
 from graphon.enums import BuiltinNodeTypes
 
@@ -133,14 +133,14 @@ class PipelineWorkflowDsl:
     def knowledge_index_nodes(self) -> tuple[JsonMapping, ...]:
         """The data of every Knowledge Index node, in graph order.
 
-        Raises ``InvalidPipelineWorkflowError`` when the workflow has none, because the pipeline's
+        Raises ``PipelineDslWorkflowError`` when the workflow has none, because the pipeline's
         knowledge base is configured from it.
         """
         found = tuple(
             _node_data(node) for node in self.nodes if _node_data(node).get("type") == KNOWLEDGE_INDEX_NODE_TYPE
         )
         if not found:
-            raise InvalidPipelineWorkflowError("DSL is not valid, please check the Knowledge Index node.")
+            raise PipelineDslWorkflowError("DSL is not valid, please check the Knowledge Index node.")
         return found
 
     def _with_graph(self, graph: JsonMapping) -> Self:
@@ -224,18 +224,18 @@ class PipelineDsl:
     def require_workflow(self) -> PipelineWorkflowDsl:
         """Validate the workflow part.
 
-        Raises ``InvalidPipelineWorkflowError`` when the workflow is missing or not a mapping, when its
+        Raises ``PipelineDslWorkflowError`` when the workflow is missing or not a mapping, when its
         graph is not a mapping, or when its nodes or variable lists have the wrong shape.
         """
         workflow = self.workflow_source
         if not workflow or not isinstance(workflow, Mapping):
-            raise InvalidPipelineWorkflowError("Missing workflow data for rag pipeline")
+            raise PipelineDslWorkflowError("Missing workflow data for rag pipeline")
         graph = workflow.get("graph", {})
         if not isinstance(graph, Mapping):
-            raise InvalidPipelineWorkflowError("Workflow graph must be a mapping")
+            raise PipelineDslWorkflowError("Workflow graph must be a mapping")
         nodes = _list_of_mappings(graph.get("nodes", []), "workflow.graph.nodes")
         if not all(isinstance(node.get("data", {}), Mapping) for node in nodes):
-            raise InvalidPipelineWorkflowError("Invalid workflow.graph.nodes: node data must be a mapping")
+            raise PipelineDslWorkflowError("Invalid workflow.graph.nodes: node data must be a mapping")
         return PipelineWorkflowDsl(
             graph=graph,
             environment_variables=_list_of_mappings(
@@ -255,13 +255,6 @@ def require_chunk_structure_kept(*, published: bool, current: str | None, incomi
     """
     if published and current != incoming:
         raise ChunkStructureConflictError
-
-
-def pending_import_owned_by(
-    *, owner_workspace_id: str, owner_account_id: str, workspace_id: str, account_id: str
-) -> bool:
-    """Whether the caller is the account that started a pending import, in the workspace it started it in."""
-    return (owner_workspace_id, owner_account_id) == (workspace_id, account_id)
 
 
 def build_export_document(
@@ -360,12 +353,12 @@ def _optional_text(pipeline_data: JsonMapping, field: str) -> str | None:
 
 def _list(value: object, where: str) -> tuple[Any, ...]:
     if not isinstance(value, Sequence) or isinstance(value, str):
-        raise InvalidPipelineWorkflowError(f"Invalid {where}: must be a list")
+        raise PipelineDslWorkflowError(f"Invalid {where}: must be a list")
     return tuple(value)
 
 
 def _list_of_mappings(value: object, where: str) -> tuple[JsonMapping, ...]:
     items = _list(value, where)
     if not all(isinstance(item, Mapping) for item in items):
-        raise InvalidPipelineWorkflowError(f"Invalid {where}: every item must be a mapping")
+        raise PipelineDslWorkflowError(f"Invalid {where}: every item must be a mapping")
     return items

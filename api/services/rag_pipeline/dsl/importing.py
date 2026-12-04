@@ -12,13 +12,11 @@ Invariants:
 import logging
 import uuid
 from functools import partial
-from urllib.parse import urlparse
 
 import yaml
 
-from domain.rag_pipeline.dataset_reference import restore_dataset_reference
-from domain.rag_pipeline.dsl import PipelineDsl, pending_import_owned_by
-from libs.url_utils import github_blob_to_raw_url
+from domain.rag_pipeline.dsl import PipelineDsl
+from libs.dsl_dataset_reference import restore_dataset_reference
 from machinery.context import RequestContext
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
@@ -50,12 +48,9 @@ from services.rag_pipeline.dsl.errors import (
     PipelineDslError,
     PipelineDslSourceError,
     PipelineNotFoundError,
-    domain_rules,
 )
 
 logger = logging.getLogger(__name__)
-
-_YAML_SUFFIXES = (".yml", ".yaml")
 
 
 class PipelineDslImportService:
@@ -132,11 +127,10 @@ class PipelineDslImportService:
         """
         try:
             pending = self._pending_imports.load(import_id)
-            if pending is None or not pending_import_owned_by(
-                owner_workspace_id=pending.workspace_id,
-                owner_account_id=pending.account_id,
-                workspace_id=context.active_workspace_id,
-                account_id=context.account_id,
+            # Only the account that started the import, in the workspace it started it in, may confirm it.
+            if pending is None or (pending.workspace_id, pending.account_id) != (
+                context.active_workspace_id,
+                context.account_id,
             ):
                 raise PendingImportError("Import information expired or does not exist")
             dsl = _parse(pending.yaml_content)
@@ -171,25 +165,7 @@ class PipelineDslImportService:
             case ImportMode.YAML_URL:
                 if not command.yaml_url:
                     raise PipelineDslSourceError("yaml_url is required when import_mode is yaml-url")
-                return self._fetch(command.yaml_url)
-
-    def _fetch(self, url: str) -> str:
-        # A link to a YAML file on a GitHub page is read from the raw file it shows.
-        if urlparse(url).path.endswith(_YAML_SUFFIXES):
-            url = github_blob_to_raw_url(url)
-        try:
-            raw = self._sources.fetch(url.strip())
-        except PipelineDslSourceError as error:
-            raise PipelineDslSourceError(f"Error fetching YAML from URL: {error}") from error
-        if dsl_content_size(raw) > DSL_MAX_SIZE:
-            raise PipelineDslSourceError("File size exceeds the limit of 10MB")
-        try:
-            content = raw.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise PipelineDslSourceError(f"Error fetching YAML from URL: {error}") from error
-        if not content:
-            raise PipelineDslSourceError("Empty content from url")
-        return content
+                return self._sources.fetch(command.yaml_url)
 
     def _import_content(
         self,
@@ -245,14 +221,13 @@ class PipelineDslImportService:
         icon: PipelineIcon | None,
     ) -> PipelineImportWritten:
         """Validate the document's parts and write them. ``icon`` None uses the document's icon."""
-        with domain_rules():
-            metadata = dsl.metadata()
-            workflow = (
-                dsl.require_workflow()
-                .without_viewport()
-                .with_dataset_references(partial(_restore_reference, context.active_workspace_id))
-            )
-            knowledge_index_nodes = workflow.knowledge_index_nodes()
+        metadata = dsl.metadata()
+        workflow = (
+            dsl.require_workflow()
+            .without_viewport()
+            .with_dataset_references(partial(_restore_reference, context.active_workspace_id))
+        )
+        knowledge_index_nodes = workflow.knowledge_index_nodes()
         return self._pipelines.save_import(
             PipelineImportWrite(
                 workspace_id=context.active_workspace_id,
@@ -289,8 +264,7 @@ def _parse(content: str) -> PipelineDsl:
         document = yaml.safe_load(content)
     except yaml.YAMLError as error:
         raise InvalidPipelineDslError(f"Invalid YAML format: {error}") from error
-    with domain_rules():
-        return PipelineDsl.parse(document)
+    return PipelineDsl.parse(document)
 
 
 def _failed(import_id: str, error: PipelineDslError) -> ImportFailed:

@@ -11,7 +11,7 @@ Verification commands run from the repository root unless noted. "Targeted tests
 ## 1. Acceptance
 
 - [x] 1.1 Confirm no executable Gherkin applies: the delta spec has Markdown scenarios only. Verify: `grep -c '```gherkin' openspec/changes/refactor-pipeline-dsl-slice/specs/knowledge-pipeline-dsl/spec.md` returns 0.
-- [x] 1.2 Capture golden values from the current code before deleting it: the encrypted form of a dataset reference for a fixed workspace, the Redis key and JSON of a pending import and of a remembered dependency record, and the exported YAML of a fixture pipeline with and without secrets. Verify: the values are pinned as constants in `domain/rag_pipeline/test_dataset_reference.py`, `repositories/knowledge/test_pipeline_dsl_import_store.py` and `domain/rag_pipeline/test_dsl.py`.
+- [x] 1.2 Capture golden values from the current code before deleting it: the encrypted form of a dataset reference for a fixed workspace, the Redis key and JSON of a pending import and of a remembered dependency record, and the exported YAML of a fixture pipeline with and without secrets. Verify: the values are pinned as constants in `libs/test_dsl_dataset_reference.py`, `repositories/knowledge/test_pipeline_dsl_import_store.py` and `domain/rag_pipeline/test_dsl.py`.
 - [x] 1.3 Fill the scenario-to-test map at the bottom of this file as tests are added. Verify: every scenario in the delta spec has at least one entry.
 
 ## 2. Implementation and Verification
@@ -23,11 +23,11 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 ### Domain
 
-- [x] 2.3 Add `api/domain/rag_pipeline/{dsl,dataset_reference,errors}.py` as in design decision 2. Verify: targeted tests `domain/rag_pipeline/`, including the 1.2 golden values, the two-step validation, all five `ImportPhase` traits and the export rules; the `domain-boundary` contract passes.
+- [x] 2.3 Add `api/domain/rag_pipeline/{dsl,errors}.py` and `api/libs/dsl_dataset_reference.py` as in design decision 2. Verify: targeted tests `domain/rag_pipeline/`, including the 1.2 golden values, the two-step validation, all five `ImportPhase` traits and the export rules; the `domain-boundary` contract passes.
 
 ### Application slice
 
-- [x] 2.4 Add `services/rag_pipeline/dsl/contracts.py` (commands, the result union, port records, the seven ports) and `errors.py` (`PipelineDslError` subtypes, `domain_rules()`). Verify: `make type-check`.
+- [x] 2.4 Add `services/rag_pipeline/dsl/contracts.py` (commands, the result union, port records, the seven ports) and `errors.py` (the domain errors re-exported, plus the application errors). Verify: `make type-check`.
 - [x] 2.5 Add `importing.py` with `import_pipeline`, `confirm_import` and `create_dataset_from_dsl`. Verify: targeted tests `services/rag_pipeline/dsl/test_importing.py` with in-memory fakes: every failure of design decision 5 with its exact message, the order of checks, pending without workflow validation, effects only after save, a logged cache failure after save, and an unexpected exception that is not turned into `ImportFailed`.
 - [x] 2.6 Add `exporting.py` with `export` and `check_dependencies`. Verify: targeted tests `test_exporting.py`: with and without secrets, default icon, both export failures, unknown pipeline, nothing remembered.
 

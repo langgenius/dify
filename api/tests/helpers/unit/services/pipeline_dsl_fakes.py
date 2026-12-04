@@ -130,16 +130,16 @@ class PlainSettingsReader:
 
 @dataclass
 class StaticSources:
-    """Serves bodies by URL and records the URLs it was asked for."""
+    """Serves documents by URL and records the URLs it was asked for."""
 
-    bodies: dict[str, bytes] = field(default_factory=dict)
+    documents: dict[str, str] = field(default_factory=dict)
     requested: list[str] = field(default_factory=list)
 
-    def fetch(self, url: str) -> bytes:
+    def fetch(self, url: str) -> str:
         self.requested.append(url)
-        if url not in self.bodies:
-            raise PipelineDslSourceError("404 Not Found")
-        return self.bodies[url]
+        if url not in self.documents:
+            raise PipelineDslSourceError("Error fetching YAML from URL: 404 Not Found")
+        return self.documents[url]
 
 
 @dataclass

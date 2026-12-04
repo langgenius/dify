@@ -10,7 +10,7 @@ from graphon.variables import VariableBase
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
 from services.dsl_content import DSL_MAX_SIZE
-from services.entities.dsl_entities import ImportMode
+from services.entities.dsl_import_status import ImportMode
 from services.errors.app import DraftChangedError
 from services.workflow import dsl_import
 from services.workflow.dsl_import import (

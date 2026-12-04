@@ -11,6 +11,7 @@ from typing import Any, NewType, Protocol
 
 from domain.rag_pipeline.dsl import (
     CURRENT_PIPELINE_DSL_VERSION,
+    KNOWLEDGE_INDEX_NODE_TYPE,
     ImportPhase,
     PipelineIcon,
     PipelineMetadata,
@@ -22,6 +23,7 @@ from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 
 __all__ = [
     "CURRENT_PIPELINE_DSL_VERSION",
+    "KNOWLEDGE_INDEX_NODE_TYPE",
     "CreateDatasetFromDslCommand",
     "DeclaredDependencies",
     "DslSourceFetcher",
@@ -257,8 +259,12 @@ class KnowledgeIndexSettingsReader(Protocol):
 class DslSourceFetcher(Protocol):
     """Fetches a document from a link."""
 
-    def fetch(self, url: str) -> bytes:
-        """Return the response body. Raises ``PipelineDslSourceError`` when the link cannot be fetched."""
+    def fetch(self, url: str) -> str:
+        """Return the document's text.
+
+        Raises ``PipelineDslSourceError``, with the message the importer is shown, when the link cannot be
+        fetched or what it returns is too large, not UTF-8 text, or empty.
+        """
         ...
 
 

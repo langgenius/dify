@@ -11,6 +11,7 @@ from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -31,6 +32,119 @@ class TestAnalyzeToolDependency:
 
     def test_plugin_id_reference_is_preserved(self) -> None:
         assert DependenciesAnalysisService.analyze_tool_provider_reference("acme/search") == "acme/search"
+
+
+def _model(provider: str) -> dict[str, str]:
+    return {"provider": provider, "name": "model", "mode": "chat"}
+
+
+def _knowledge_retrieval(**retrieval: object) -> dict[str, object]:
+    return {
+        "type": "knowledge-retrieval",
+        "title": "Retrieval",
+        "query_variable_selector": ["start", "query"],
+        "dataset_ids": ["dataset-1"],
+        **retrieval,
+    }
+
+
+class TestExtractModelNodeDependencies:
+    @pytest.mark.parametrize(
+        ("node_data", "expected"),
+        [
+            pytest.param(
+                {
+                    "type": "llm",
+                    "title": "LLM",
+                    "model": _model("langgenius/openai/openai"),
+                    "prompt_template": [{"role": "system", "text": "x"}],
+                    "context": {"enabled": False, "variable_selector": []},
+                    "vision": {"enabled": False},
+                },
+                ["langgenius/openai"],
+                id="llm",
+            ),
+            pytest.param(
+                {
+                    "type": "question-classifier",
+                    "title": "Classifier",
+                    "query_variable_selector": ["start", "query"],
+                    "model": _model("langgenius/anthropic/anthropic"),
+                    "classes": [{"id": "1", "name": "a"}],
+                },
+                ["langgenius/anthropic"],
+                id="question-classifier",
+            ),
+            pytest.param(
+                {
+                    "type": "parameter-extractor",
+                    "title": "Extractor",
+                    "query": ["start", "query"],
+                    "model": _model("langgenius/gemini/google"),
+                    "reasoning_mode": "prompt",
+                    "parameters": [],
+                },
+                ["langgenius/gemini"],
+                id="parameter-extractor",
+            ),
+            pytest.param(
+                _knowledge_retrieval(
+                    retrieval_mode="multiple",
+                    multiple_retrieval_config={
+                        "top_k": 3,
+                        "reranking_mode": "reranking_model",
+                        "reranking_model": {"provider": "langgenius/jina/jina", "model": "rerank"},
+                    },
+                ),
+                ["langgenius/jina"],
+                id="retrieval-reranking-model",
+            ),
+            pytest.param(
+                _knowledge_retrieval(
+                    retrieval_mode="multiple",
+                    multiple_retrieval_config={
+                        "top_k": 3,
+                        "reranking_mode": "weighted_score",
+                        "weights": {
+                            "vector_setting": {
+                                "vector_weight": 0.7,
+                                "embedding_provider_name": "langgenius/cohere/cohere",
+                                "embedding_model_name": "embed",
+                            },
+                            "keyword_setting": {"keyword_weight": 0.3},
+                        },
+                    },
+                ),
+                ["langgenius/cohere"],
+                id="retrieval-weighted-score",
+            ),
+            pytest.param(
+                _knowledge_retrieval(
+                    retrieval_mode="multiple",
+                    multiple_retrieval_config={"top_k": 3, "reranking_mode": "reranking_model"},
+                ),
+                [],
+                id="retrieval-without-a-model",
+            ),
+            pytest.param(
+                _knowledge_retrieval(
+                    retrieval_mode="single",
+                    single_retrieval_config={"model": {**_model("langgenius/openai/openai"), "completion_params": {}}},
+                ),
+                ["langgenius/openai"],
+                id="retrieval-single",
+            ),
+            pytest.param({"type": "start"}, [], id="other-node"),
+        ],
+    )
+    def test_a_node_needs_the_plugins_of_the_models_it_uses(
+        self, node_data: dict[str, object], expected: list[str]
+    ) -> None:
+        assert DependenciesAnalysisService.extract_model_node_dependencies(node_data) == expected
+
+    def test_node_data_its_model_rejects_is_a_validation_error(self) -> None:
+        with pytest.raises(ValidationError):
+            DependenciesAnalysisService.extract_model_node_dependencies({"type": "llm"})
 
 
 class TestAnalyzeModelProviderDependency:

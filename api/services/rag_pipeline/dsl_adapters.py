@@ -2,39 +2,38 @@
 
 The use cases in ``services.rag_pipeline.dsl`` know nothing about the workflow kernel, the plugin runtime
 or HTTP. These adapters do, and translate every expected failure of those into the slice's errors.
+
+This module sits beside the ``dsl`` package, not inside it, because the package's import contract forbids
+``core`` and ``models``, which these adapters need.
 """
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
-import httpx
 from pydantic import ValidationError
 from werkzeug.exceptions import NotFound
 
-from core.helper.ssrf_proxy import MaxRetriesExceededError, ResponseLimitError
+from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.plugin.entities.plugin import PluginDependency
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.tools.errors import ToolSSRFError
+from core.rag.rerank.rerank_type import RerankMode
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     resolve_llm_model_config,
     should_resolve_llm_model_selector,
 )
 from core.workflow.nodes.datasource.entities import DatasourceNodeData
-from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
-from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
-from graphon.nodes.llm.entities import LLMNodeData, ModelConfig
-from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
-from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
+from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData
 from machinery.context import RequestContext
 from services.enterprise.rbac_service import try_sync_creator_access_policy_member_bindings
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.rag_pipeline.dsl.contracts import (
+    KNOWLEDGE_INDEX_NODE_TYPE,
     DeclaredDependencies,
     DslSourceFetcher,
     KnowledgeIndexSettingsReader,
@@ -49,34 +48,21 @@ from services.rag_pipeline.dsl.errors import (
     PipelineExportError,
 )
 from services.rbac.contracts import RBACResourceType
+from services.workflow.dsl_import import YamlUrlFetchError
 
 logger = logging.getLogger(__name__)
 
-_FETCH_TIMEOUT_SECONDS = (10, 10)
-_RERANKING_MODEL_MODE = "reranking_model"
-_WEIGHTED_SCORE_MODE = "weighted_score"
-_LOCAL_FILE_PROVIDER_TYPE = "local_file"
-
 
 class RemoteDslSourceFetcher(DslSourceFetcher):
-    """Fetches documents through the remote-file fetcher, which follows redirects and guards against SSRF."""
+    """Fetches documents as every DSL import does: redirects followed, SSRF guarded, GitHub pages read raw."""
 
-    def __init__(self, *, make_request: Callable[..., httpx.Response]) -> None:
-        self._make_request = make_request
+    def __init__(self, *, fetch_yaml_url: Callable[[str], str]) -> None:
+        self._fetch_yaml_url = fetch_yaml_url
 
-    def fetch(self, url: str) -> bytes:
+    def fetch(self, url: str) -> str:
         try:
-            response = self._make_request("GET", url, follow_redirects=True, timeout=_FETCH_TIMEOUT_SECONDS)
-            response.raise_for_status()
-            return response.content
-        except (
-            httpx.HTTPError,
-            httpx.InvalidURL,
-            httpx.StreamError,
-            MaxRetriesExceededError,
-            ResponseLimitError,
-            ToolSSRFError,
-        ) as error:
+            return self._fetch_yaml_url(url)
+        except YamlUrlFetchError as error:
             raise PipelineDslSourceError(str(error)) from error
 
 
@@ -200,21 +186,16 @@ def _typed_node_plugin_ids(
             ]
         case BuiltinNodeTypes.DATASOURCE:
             datasource = DatasourceNodeData.model_validate(node_data)
-            return [] if datasource.provider_type == _LOCAL_FILE_PROVIDER_TYPE else [datasource.plugin_id]
+            return [] if datasource.provider_type == DatasourceProviderType.LOCAL_FILE else [datasource.plugin_id]
         case BuiltinNodeTypes.LLM:
             model = _llm_environment_model(node_data, llm_environment_models)
-            llm = LLMNodeData.model_validate(node_data if model is None else {**node_data, "model": model})
-            return [_model_plugin_id(llm.model.provider)]
-        case BuiltinNodeTypes.QUESTION_CLASSIFIER:
-            return [_model_plugin_id(QuestionClassifierNodeData.model_validate(node_data).model.provider)]
-        case BuiltinNodeTypes.PARAMETER_EXTRACTOR:
-            return [_model_plugin_id(ParameterExtractorNodeData.model_validate(node_data).model.provider)]
-        case BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
-            return _knowledge_retrieval_plugin_ids(KnowledgeRetrievalNodeData.model_validate(node_data))
+            return DependenciesAnalysisService.extract_model_node_dependencies(
+                node_data if model is None else {**node_data, "model": model}
+            )
         case _ if node_type == KNOWLEDGE_INDEX_NODE_TYPE:
             return _knowledge_index_plugin_ids(KnowledgeConfiguration.model_validate(node_data))
         case _:
-            return []
+            return DependenciesAnalysisService.extract_model_node_dependencies(node_data)
 
 
 def _model_plugin_id(provider: str) -> str:
@@ -259,25 +240,10 @@ def _knowledge_index_plugin_ids(configuration: KnowledgeConfiguration) -> list[s
     )
     reranking = (
         [retrieval.reranking_model.reranking_provider_name]
-        if retrieval.reranking_mode == _RERANKING_MODEL_MODE
+        if retrieval.reranking_mode == RerankMode.RERANKING_MODEL
         and retrieval.reranking_enable
         and retrieval.reranking_model
         and retrieval.reranking_model.reranking_provider_name
         else []
     )
     return [_model_plugin_id(provider) for provider in (*embedding, *reranking)]
-
-
-def _knowledge_retrieval_plugin_ids(node: KnowledgeRetrievalNodeData) -> list[str]:
-    match node.retrieval_mode:
-        case "multiple" if node.multiple_retrieval_config:
-            config = node.multiple_retrieval_config
-            if config.reranking_mode == _RERANKING_MODEL_MODE and config.reranking_model:
-                return [_model_plugin_id(config.reranking_model.provider)]
-            if config.reranking_mode == _WEIGHTED_SCORE_MODE and config.weights:
-                return [_model_plugin_id(config.weights.vector_setting.embedding_provider_name)]
-            return []
-        case "single" if node.single_retrieval_config:
-            return [_model_plugin_id(node.single_retrieval_config.model.provider)]
-        case _:
-            return []

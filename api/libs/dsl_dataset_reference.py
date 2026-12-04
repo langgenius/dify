@@ -1,5 +1,7 @@
 """Workspace-bound form of the knowledge base references carried by an exported DSL.
 
+Shared by every DSL that exports knowledge base ids (apps and knowledge pipelines).
+
 Invariant: a reference exported by one workspace restores only in that workspace. The key and the IV are
 both derived from the workspace id, so the encoding is deterministic. Exported documents depend on the
 exact bytes, which is why the derivation, the cipher mode and the padding must not change.

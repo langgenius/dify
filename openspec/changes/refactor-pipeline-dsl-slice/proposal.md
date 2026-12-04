@@ -4,7 +4,7 @@
 
 Workspace editors move knowledge pipelines between workspaces as DSL files: they import a file or a link, confirm an import whose DSL version differs, check which plugins the imported pipeline still needs, and export a pipeline back to a file. That behavior is implemented by one large legacy service that works on a database session owned by its caller. The console endpoints own the transaction and the creator-access step, the service reads the caller from framework globals, and it reaches the database, the cache, remote hosts, and the plugin runtime directly. Every failure during an import, including programming faults and database errors, is reported as a failed import that carries the raw exception text.
 
-This change migrates the capability to the backend architecture standard (unified admission, framework-neutral application services, ports, one composition root, import-boundary contracts) without changing what callers observe on the normal paths. It is tracked as sheet row API-125 under langgenius/dify#39993 and is stacked on the API-127 change.
+This change migrates the capability to the backend architecture standard (unified admission, framework-neutral application services, ports, one composition root, import-boundary contracts) without changing what callers observe on the normal paths. It is tracked as sheet row API-125 under langgenius/dify#39993, in parallel with the API-127 change and based on `main`.
 
 There is no canonical spec for knowledge pipeline DSL yet. This change adds one that records the behavior the refactor must preserve, plus the narrow behavior corrections below.
 

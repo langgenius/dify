@@ -3,12 +3,9 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-import httpx
 import pytest
 
-from core.helper.ssrf_proxy import MaxRetriesExceededError, ResponseTooLargeError
 from core.plugin.entities.plugin import PluginDependency
-from core.tools.errors import ToolSSRFError
 from services.rag_pipeline.dsl.contracts import WorkflowDependencySource
 from services.rag_pipeline.dsl.errors import (
     InvalidPipelineDslError,
@@ -21,6 +18,7 @@ from services.rag_pipeline.dsl_adapters import (
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
 )
+from services.workflow.dsl_import import YamlUrlFetchError
 
 MARKETPLACE_DEPENDENCY = {
     "type": "marketplace",
@@ -50,52 +48,33 @@ KNOWLEDGE_INDEX_NODE = {
 
 
 class TestRemoteDslSourceFetcher:
-    def test_fetches_with_redirects_and_a_bounded_timeout(self) -> None:
-        calls: list[tuple[str, str, dict[str, object]]] = []
+    def test_returns_the_fetched_document(self) -> None:
+        requested: list[str] = []
 
-        def make_request(method: str, url: str, **kwargs: object) -> httpx.Response:
-            calls.append((method, url, kwargs))
-            return httpx.Response(200, request=httpx.Request(method, url), content=b"version: 0.1.0")
+        def fetch_yaml_url(url: str) -> str:
+            requested.append(url)
+            return "version: 0.1.0"
 
-        body = RemoteDslSourceFetcher(make_request=make_request).fetch("https://example.com/flow.yml")
+        document = RemoteDslSourceFetcher(fetch_yaml_url=fetch_yaml_url).fetch("https://example.com/flow.yml")
 
-        assert body == b"version: 0.1.0"
-        assert calls == [("GET", "https://example.com/flow.yml", {"follow_redirects": True, "timeout": (10, 10)})]
+        assert document == "version: 0.1.0"
+        assert requested == ["https://example.com/flow.yml"]
 
-    def test_an_error_status_is_a_source_error(self) -> None:
-        def make_request(method: str, url: str, **_kwargs: object) -> httpx.Response:
-            return httpx.Response(404, request=httpx.Request(method, url))
-
-        with pytest.raises(PipelineDslSourceError, match="404 Not Found"):
-            RemoteDslSourceFetcher(make_request=make_request).fetch("https://example.com/missing")
-
-    @pytest.mark.parametrize(
-        "failure",
-        [
-            httpx.ConnectError("connection refused"),
-            httpx.InvalidURL("Invalid port"),
-            httpx.StreamError("stream closed"),
-            MaxRetriesExceededError("Reached maximum retries (3) for URL x"),
-            ResponseTooLargeError("response too large"),
-            ToolSSRFError("blocked by SSRF protection"),
-        ],
-        ids=lambda failure: type(failure).__name__,
-    )
-    def test_every_expected_fetch_failure_is_a_source_error(self, failure: Exception) -> None:
-        def make_request(_method: str, _url: str, **_kwargs: object) -> httpx.Response:
-            raise failure
+    def test_a_refused_fetch_is_a_source_error_with_the_same_message(self) -> None:
+        def fetch_yaml_url(_url: str) -> str:
+            raise YamlUrlFetchError("Empty content from url")
 
         with pytest.raises(PipelineDslSourceError) as error:
-            RemoteDslSourceFetcher(make_request=make_request).fetch("https://example.com/flow.yml")
+            RemoteDslSourceFetcher(fetch_yaml_url=fetch_yaml_url).fetch("https://example.com/empty")
 
-        assert str(error.value) == str(failure)
+        assert str(error.value) == "Empty content from url"
 
-    def test_an_unexpected_failure_is_not_translated(self) -> None:
-        def make_request(_method: str, _url: str, **_kwargs: object) -> httpx.Response:
+    def test_any_other_failure_is_not_translated(self) -> None:
+        def fetch_yaml_url(_url: str) -> str:
             raise RuntimeError("bug")
 
         with pytest.raises(RuntimeError, match="bug"):
-            RemoteDslSourceFetcher(make_request=make_request).fetch("https://example.com/flow.yml")
+            RemoteDslSourceFetcher(fetch_yaml_url=fetch_yaml_url).fetch("https://example.com/flow.yml")
 
 
 class TestKnowledgeConfigurationSettingsReader:

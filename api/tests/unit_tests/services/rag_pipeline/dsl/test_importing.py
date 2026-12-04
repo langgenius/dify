@@ -172,9 +172,7 @@ class TestDirectImport:
         assert slice_.dependencies.remembered == {}
 
     def test_a_failed_write_remembers_nothing(self, slice_: Slice) -> None:
-        slice_.pipelines.save_error = ChunkStructureConflictError(
-            "Chunk structure is not compatible with the published pipeline"
-        )
+        slice_.pipelines.save_error = ChunkStructureConflictError()
 
         result = slice_.import_content(_dsl(extra="dependencies:\n  - type: marketplace\n"))
 
@@ -280,72 +278,29 @@ class TestRefusedDocuments:
 
 
 class TestImportFromLink:
-    @pytest.mark.parametrize(
-        ("url", "download_url"),
-        [
-            ("https://example.com/download", "https://example.com/download"),
-            (" https://example.com/padded ", "https://example.com/padded"),
-            (
-                "https://github.com/org/repo/blob/main/templates/blob/flow.yaml?source=/blob/file",
-                "https://raw.githubusercontent.com/org/repo/main/templates/blob/flow.yaml?source=/blob/file",
-            ),
-            (
-                "https://github.com/blob/repo/blob/main/flow.yml",
-                "https://raw.githubusercontent.com/blob/repo/main/flow.yml",
-            ),
-            (
-                "https://github.com/org/repo/raw/main/templates/blob/flow.yaml",
-                "https://github.com/org/repo/raw/main/templates/blob/flow.yaml",
-            ),
-            (
-                "https://github.com/user-attachments/files/123/flow.yaml",
-                "https://github.com/user-attachments/files/123/flow.yaml",
-            ),
-        ],
-    )
-    def test_a_github_file_page_is_read_from_its_raw_file(self, slice_: Slice, url: str, download_url: str) -> None:
-        slice_.sources.bodies[download_url] = _dsl().encode()
+    def test_the_document_at_the_link_is_imported(self, slice_: Slice) -> None:
+        slice_.sources.documents["https://example.com/flow.yml"] = _dsl()
 
-        result = slice_.import_url(url)
+        result = slice_.import_url("https://example.com/flow.yml")
 
-        assert slice_.sources.requested == [download_url]
+        assert slice_.sources.requested == ["https://example.com/flow.yml"]
         assert isinstance(result, ImportCompleted)
 
     @pytest.mark.parametrize(
-        ("url", "body", "error"),
+        ("url", "error"),
         [
-            pytest.param(None, None, "yaml_url is required when import_mode is yaml-url", id="no-url"),
-            pytest.param("", None, "yaml_url is required when import_mode is yaml-url", id="empty-url"),
+            pytest.param(None, "yaml_url is required when import_mode is yaml-url", id="no-url"),
+            pytest.param("", "yaml_url is required when import_mode is yaml-url", id="empty-url"),
             pytest.param(
-                "https://example.com/missing", None, "Error fetching YAML from URL: 404 Not Found", id="fetch-failed"
+                "https://example.com/missing", "Error fetching YAML from URL: 404 Not Found", id="fetch-failed"
             ),
-            pytest.param(
-                "https://example.com/big",
-                b"x" * (DSL_MAX_SIZE + 1),
-                "File size exceeds the limit of 10MB",
-                id="too-large",
-            ),
-            pytest.param("https://example.com/empty", b"", "Empty content from url", id="empty"),
         ],
     )
-    def test_a_link_that_yields_no_document_fails(
-        self, slice_: Slice, url: str | None, body: bytes | None, error: str
-    ) -> None:
-        if url and body is not None:
-            slice_.sources.bodies[url] = body
-
+    def test_a_link_that_yields_no_document_fails(self, slice_: Slice, url: str | None, error: str) -> None:
         result = slice_.import_url(url)
 
         assert result == ImportFailed(import_id=result.import_id, error=error)
         slice_.assert_nothing_written()
-
-    def test_a_body_that_is_not_utf8_fails_as_a_fetch_error(self, slice_: Slice) -> None:
-        slice_.sources.bodies["https://example.com/binary"] = b"\xff\xfe"
-
-        result = slice_.import_url("https://example.com/binary")
-
-        assert isinstance(result, ImportFailed)
-        assert result.error.startswith("Error fetching YAML from URL: 'utf-8' codec can't decode")
 
 
 class TestPendingImport:
@@ -377,7 +332,7 @@ class TestPendingImport:
         assert slice_.pending_imports.held[result.import_id].target_pipeline_id == TARGET_ID
 
     def test_a_link_is_held_as_the_text_it_returned(self, slice_: Slice) -> None:
-        slice_.sources.bodies["https://example.com/new"] = _dsl(version="0.2.0").encode()
+        slice_.sources.documents["https://example.com/new"] = _dsl(version="0.2.0")
 
         result = slice_.import_url("https://example.com/new")
 

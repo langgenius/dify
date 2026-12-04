@@ -2,7 +2,7 @@
 
 import pytest
 
-from domain.rag_pipeline.dataset_reference import export_dataset_reference, restore_dataset_reference
+from libs.dsl_dataset_reference import export_dataset_reference, restore_dataset_reference
 
 WORKSPACE_ID = "11111111-1111-1111-1111-111111111111"
 DATASET_ID = "22222222-2222-2222-2222-222222222222"

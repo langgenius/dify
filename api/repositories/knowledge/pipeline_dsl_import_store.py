@@ -46,6 +46,8 @@ class _StoredDependencies(BaseModel):
     pipeline_id: str | None
 
 
+# The ``app_`` prefixes are what the pipeline import has always written. Pipeline and app records never
+# share a key, so the two services only happen to use the same prefix; it is kept for records already held.
 def _pending_import_key(import_id: str) -> str:
     return f"app_import_info:{import_id}"
 
