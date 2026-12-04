@@ -16,7 +16,6 @@ import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SearchIndexDotjsonRouteImport } from './routes/search-index[.]json'
-import { Route as SpaShellRouteImport } from './routes/spa-shell'
 import { Route as SectionIndexRouteImport } from './routes/$section/index'
 import { Route as SectionSlugRouteImport } from './routes/$section/$slug'
 import { Route as SectionChar123slugChar125DotmdRouteImport } from './routes/$section/{$slug}[.]md'
@@ -57,11 +56,6 @@ const SearchIndexDotjsonRoute = SearchIndexDotjsonRouteImport.update({
   path: '/search-index.json',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SpaShellRoute = SpaShellRouteImport.update({
-  id: '/spa-shell',
-  path: '/spa-shell',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SectionIndexRoute = SectionIndexRouteImport.update({
   id: '/$section/',
   path: '/$section/',
@@ -92,7 +86,6 @@ export interface FileRoutesByFullPath {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/search-index.json': typeof SearchIndexDotjsonRoute
-  '/spa-shell': typeof SpaShellRoute
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
   '/internal/ui': typeof InternalUiRoute
@@ -106,7 +99,6 @@ export interface FileRoutesByTo {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/search-index.json': typeof SearchIndexDotjsonRoute
-  '/spa-shell': typeof SpaShellRoute
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
   '/internal/ui': typeof InternalUiRoute
@@ -121,7 +113,6 @@ export interface FileRoutesById {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/search-index.json': typeof SearchIndexDotjsonRoute
-  '/spa-shell': typeof SpaShellRoute
   '/$section/$slug': typeof SectionSlugRoute
   '/$section/{$slug}.md': typeof SectionChar123slugChar125DotmdRoute
   '/internal/ui': typeof InternalUiRoute
@@ -137,7 +128,6 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/search-index.json'
-    | '/spa-shell'
     | '/$section/$slug'
     | '/$section/{$slug}.md'
     | '/internal/ui'
@@ -151,7 +141,6 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/search-index.json'
-    | '/spa-shell'
     | '/$section/$slug'
     | '/$section/{$slug}.md'
     | '/internal/ui'
@@ -165,7 +154,6 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/search-index.json'
-    | '/spa-shell'
     | '/$section/$slug'
     | '/$section/{$slug}.md'
     | '/internal/ui'
@@ -180,7 +168,6 @@ export interface RootRouteChildren {
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SearchIndexDotjsonRoute: typeof SearchIndexDotjsonRoute
-  SpaShellRoute: typeof SpaShellRoute
   SectionSlugRoute: typeof SectionSlugRoute
   SectionChar123slugChar125DotmdRoute: typeof SectionChar123slugChar125DotmdRoute
   InternalUiRoute: typeof InternalUiRoute
@@ -238,13 +225,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SearchIndexDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/spa-shell': {
-      id: '/spa-shell'
-      path: '/spa-shell'
-      fullPath: '/spa-shell'
-      preLoaderRoute: typeof SpaShellRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/$section/': {
       id: '/$section/'
       path: '/$section'
@@ -284,7 +264,6 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsDottxtRoute: LlmsDottxtRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SearchIndexDotjsonRoute: SearchIndexDotjsonRoute,
-  SpaShellRoute: SpaShellRoute,
   SectionSlugRoute: SectionSlugRoute,
   SectionChar123slugChar125DotmdRoute: SectionChar123slugChar125DotmdRoute,
   InternalUiRoute: InternalUiRoute,

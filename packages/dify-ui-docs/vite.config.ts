@@ -16,8 +16,6 @@ import { siteUrl } from './src/site/seo'
 
 const contentDir = path.resolve(import.meta.dirname, 'content')
 
-const spaShellPath = '/spa-shell'
-
 const contentSource = readContentSource(contentDir)
 const paths = createPaths(createNavigation(contentSource))
 const indexablePaths = new Set(contentSource.getPages().map((page) => page.url))
@@ -39,8 +37,6 @@ const pages = [
     sitemap: { exclude: true },
   })),
 ]
-
-const prerendered = new Set([...pages.map((page) => page.path), spaShellPath])
 
 function createMdxPlugin() {
   return fumadocsMdx({
@@ -79,11 +75,6 @@ export default defineConfig({
         autoStaticPathsDiscovery: false,
         autoSubfolderIndex: false,
         failOnError: true,
-        filter: (page) => prerendered.has(page.path),
-      },
-      spa: {
-        enabled: true,
-        maskPath: spaShellPath,
       },
       sitemap: {
         enabled: true,
