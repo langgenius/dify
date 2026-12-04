@@ -225,18 +225,13 @@ class RecordingDatasetCrawlCleanup:
         self.on_cleanup(tenant_id, dataset_id)
 
 
-@dataclass(frozen=True)
-class WorkerCrawlServices:
-    retention: RecordingDatasetCrawlCleanup
-
-
-def worker_crawl_services(
+def worker_crawl_retention(
     on_cleanup: Callable[[str, str], object] = lambda tenant_id, dataset_id: None,
-) -> Callable[..., WorkerCrawlServices]:
+) -> Callable[..., RecordingDatasetCrawlCleanup]:
     """Return a replacement for the worker composition function that records dataset cleanups."""
-    services = WorkerCrawlServices(retention=RecordingDatasetCrawlCleanup(on_cleanup=on_cleanup))
+    retention = RecordingDatasetCrawlCleanup(on_cleanup=on_cleanup)
 
-    def build(*, database_client: object) -> WorkerCrawlServices:
-        return services
+    def build(*, database_client: object) -> RecordingDatasetCrawlCleanup:
+        return retention
 
     return build

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
-from extensions.application_services.data_sources import build_website_crawl_services_for_worker
+from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
 from extensions.ext_storage import storage
 from models import WorkflowType
 from models.dataset import (
@@ -350,9 +350,9 @@ def clean_dataset_task(
     )
 
     try:
-        build_website_crawl_services_for_worker(
-            database_client=session_factory.get_session_maker()
-        ).retention.cleanup_dataset(tenant_id, dataset_id)
+        build_website_crawl_retention_for_worker(database_client=session_factory.get_session_maker()).cleanup_dataset(
+            tenant_id, dataset_id
+        )
         if not index_cleanup_done:
             if indexing_technique:
                 with session_factory.create_session() as session:

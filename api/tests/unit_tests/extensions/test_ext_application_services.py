@@ -26,6 +26,7 @@ from core.tools.tool_file_manager import ToolFileManager
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions import ext_application_services
 from extensions.application_services.app import AppServices
+from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.tracing import application_tracing_hooks, create_trace_scope_for_app
@@ -1138,6 +1139,17 @@ def test_build_application_services_wires_website_crawl(
     website_sources = services.knowledge.indexing_estimates._websites
     assert isinstance(website_sources, WebsiteSourceAdapter)
     assert website_sources._jobs is jobs
+
+
+def test_worker_crawl_retention_wires_only_the_job_repository_and_the_document_query(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    retention = build_website_crawl_retention_for_worker(database_client=sqlite_session_factory)
+
+    assert isinstance(retention, WebsiteCrawlRetentionService)
+    assert isinstance(retention._jobs, WebsiteCrawlJobRepository)
+    assert isinstance(retention._references, SQLAlchemyDocumentRepository)
+    assert retention._references._session_factory is sqlite_session_factory
 
 
 def test_build_application_services_wires_data_source_api_key_auth(

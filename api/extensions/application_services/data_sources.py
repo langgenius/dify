@@ -180,7 +180,7 @@ def build_website_crawl_services(
             adaptive_crawl_client=get_pooled_http_client("website:adaptivecrawl", _build_jina_http_client),
         ),
     }
-    job_store = WebsiteCrawlJobRepository(storage=storage, cache=redis_client)
+    job_store = _website_crawl_job_repository()
     jobs = WebsiteJobService(
         credentials=credentials,
         gateways=gateways,
@@ -205,6 +205,18 @@ def build_website_crawl_services_for_worker(*, database_client: sessionmaker[Ses
         ),
         documents=SQLAlchemyDocumentRepository(session_factory=database_client),
     )
+
+
+def build_website_crawl_retention_for_worker(*, database_client: sessionmaker[Session]) -> WebsiteCrawlRetentionService:
+    """Wire crawl record cleanup alone, for a worker that never talks to a crawl provider."""
+    return WebsiteCrawlRetentionService(
+        jobs=_website_crawl_job_repository(),
+        references=SQLAlchemyDocumentRepository(session_factory=database_client),
+    )
+
+
+def _website_crawl_job_repository() -> WebsiteCrawlJobRepository:
+    return WebsiteCrawlJobRepository(storage=storage, cache=redis_client)
 
 
 def _build_jina_http_client() -> httpx.Client:
