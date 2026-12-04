@@ -39,14 +39,17 @@ export function Pagination({ labels, ...props }: PaginationProps) {
 /* oxlint-disable no-barrel-files/no-barrel-files -- Keep this localized pagination and its unchanged parts/types in one component entry. */
 export {
   PaginationContent,
-  PaginationEllipsis,
   PaginationNavigation,
   PaginationNext,
-  PaginationPage,
   PaginationPageJump,
   PaginationPageList,
   PaginationPageSize,
   PaginationPrevious,
+} from '@langgenius/dify-ui/pagination'
+/** @public */
+export {
+  PaginationEllipsis,
+  PaginationPage,
   PaginationSkeleton,
 } from '@langgenius/dify-ui/pagination'
 /** @public */
