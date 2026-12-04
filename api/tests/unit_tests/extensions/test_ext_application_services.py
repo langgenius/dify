@@ -26,6 +26,7 @@ from core.tools.tool_file_manager import ToolFileManager
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions import ext_application_services
 from extensions.application_services.app import AppServices
+from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.tracing import application_tracing_hooks, create_trace_scope_for_app
@@ -59,10 +60,12 @@ from repositories.app.workflow_comment_repository import WorkflowCommentReposito
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
+from repositories.data_source.website_crawl_job_repository import WebsiteCrawlJobRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
+from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
@@ -121,6 +124,14 @@ from services.data_source.binding_application_service import DataSourceBindingAp
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.data_source.notion_import_adapters import PluginNotionSourceGateway
 from services.data_source.notion_import_application_service import NotionImportApplicationService
+from services.data_source.website_crawl.contracts import WebsiteCrawlProvider
+from services.data_source.website_crawl.crawling import WebsiteCrawlService
+from services.data_source.website_crawl.gateways.credentials import DatasourceCredentialGateway
+from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
+from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
+from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
+from services.data_source.website_crawl.jobs import WebsiteJobService
+from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError, EnterpriseServiceError
 from services.file_service import FileService
@@ -151,7 +162,7 @@ from services.knowledge.documents.application import DatasetDocumentApplicationS
 from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalKnowledgeApplicationService
 from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
-from services.knowledge.indexing.adapters.sources import NotionSourceResolver
+from services.knowledge.indexing.adapters.sources import NotionSourceResolver, WebsiteSourceAdapter
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
 from services.knowledge.segments.application import DatasetSegmentApplicationService
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
@@ -1090,6 +1101,55 @@ def test_build_application_services_wires_account_activation(
     assert isinstance(activation._membership_cache, BillingWorkspaceMembershipCache)
     assert activation._membership_cache._enabled is billing_enabled
     assert isinstance(activation._member_access_sync, RBACWorkspaceMemberAccessSync)
+
+
+def test_build_application_services_wires_website_crawl(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        initialization_password="",
+        redis=_redis(),
+    )
+
+    crawling = services.data_sources.website_crawl
+    jobs = services.data_sources.website_jobs
+    assert isinstance(crawling, WebsiteCrawlService)
+    assert isinstance(jobs, WebsiteJobService)
+    assert crawling._jobs is jobs
+    credentials = jobs._credentials
+    assert isinstance(credentials, DatasourceCredentialGateway)
+    assert credentials._datasource_credentials is services.data_sources.providers
+    job_store = crawling._job_store
+    assert isinstance(job_store, WebsiteCrawlJobRepository)
+    assert jobs._jobs is job_store
+    retention = crawling._retention
+    assert isinstance(retention, WebsiteCrawlRetentionService)
+    assert retention._jobs is job_store
+    assert isinstance(retention._references, SQLAlchemyDocumentRepository)
+    assert retention._references._session_factory is sqlite_session_factory
+    gateways = crawling._gateways
+    assert jobs._gateways is gateways
+    assert {provider: type(gateway) for provider, gateway in gateways.items()} == {
+        WebsiteCrawlProvider.FIRECRAWL: FirecrawlGateway,
+        WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway,
+        WebsiteCrawlProvider.JINA_READER: JinaReaderGateway,
+    }
+    website_sources = services.knowledge.indexing_estimates._websites
+    assert isinstance(website_sources, WebsiteSourceAdapter)
+    assert website_sources._jobs is jobs
+
+
+def test_worker_crawl_retention_wires_only_the_job_repository_and_the_document_query(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    retention = build_website_crawl_retention_for_worker(database_client=sqlite_session_factory)
+
+    assert isinstance(retention, WebsiteCrawlRetentionService)
+    assert isinstance(retention._jobs, WebsiteCrawlJobRepository)
+    assert isinstance(retention._references, SQLAlchemyDocumentRepository)
+    assert retention._references._session_factory is sqlite_session_factory
 
 
 def test_build_application_services_wires_data_source_api_key_auth(

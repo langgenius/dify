@@ -9,7 +9,7 @@ from machinery.context import RequestContext
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_gateway import DatasourceCredentialNotFoundError
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.entities.website import WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteJobSelection
 from services.extraction.contracts import DatasourceType, ExtractSetting, UploadFileExtractionInput
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccess, DatasetAccessDeniedError
 from services.knowledge.entities.indexing_estimate import (

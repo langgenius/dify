@@ -13,6 +13,7 @@ from repositories.data_source.credential_repository import SQLAlchemyDatasourceC
 from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
     SQLAlchemyKnowledgeFSControlSpaceRepository,
 )
+from services.data_source.website_crawl.contracts import WebsiteCrawlProvider
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlImportPayload,
     KnowledgeFSDeferredSyncPolicyPayload,
@@ -35,11 +36,6 @@ from services.knowledge_fs.product_remote import (
 )
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 
-_LEGACY_WEBSITE_PLUGIN_IDS = {
-    "firecrawl": "langgenius/firecrawl_datasource",
-    "jinareader": "langgenius/jina_datasource",
-    "watercrawl": "watercrawl/watercrawl_datasource",
-}
 _PAGE_SIZE = 200
 
 logger = logging.getLogger(__name__)
@@ -73,10 +69,18 @@ class KnowledgeFSInitialSourceNotReadyError(RuntimeError):
         self.workflow_id = workflow_id
 
 
+def _crawl_provider_plugin_id(provider: str) -> str | None:
+    """Return the datasource plugin of a known crawl provider, for payloads that name no plugin."""
+    try:
+        return WebsiteCrawlProvider(provider).traits.plugin_id
+    except ValueError:
+        return None
+
+
 def _binding(payload: KnowledgeFSInitialSourcePayload) -> _DatasourceBinding:
     if isinstance(payload, KnowledgeFSInitialWebsiteSourcePayload):
         normalized_provider = "".join(character for character in payload.provider.lower() if character.isalnum())
-        plugin_id = payload.plugin_id or _LEGACY_WEBSITE_PLUGIN_IDS.get(normalized_provider)
+        plugin_id = payload.plugin_id or _crawl_provider_plugin_id(normalized_provider)
         if plugin_id is None:
             raise RuntimeError("Website datasource plugin binding is required")
         return _DatasourceBinding(

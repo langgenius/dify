@@ -64,6 +64,7 @@ from repositories.knowledge.metadata_repository import (
 )
 from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from repositories.knowledge.summary_repository import get_documents_summary_index_status
+from services.data_source.website_crawl.contracts import StoredWebsiteSource
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.document_sync import SyncDocumentRecord
 from services.knowledge.documents.contracts import (
@@ -855,6 +856,34 @@ class SQLAlchemyDocumentRepository:
         session_factory: sessionmaker[Session],
     ) -> None:
         self._session_factory = session_factory
+
+    def list_website_source_refs(
+        self,
+        tenant_id: str,
+        *,
+        dataset_id: str | None = None,
+        excluding_dataset_id: str | None = None,
+    ) -> frozenset[StoredWebsiteSource]:
+        """Return the distinct crawl jobs referenced by a workspace's website documents.
+
+        Scoped to ``tenant_id``, and optionally to one dataset or to every dataset but one. Documents whose
+        stored source does not name a job are skipped. Rows are streamed, so memory holds one entry per
+        referenced job rather than one per document.
+        """
+        statement = select(Document.data_source_info).where(
+            Document.tenant_id == tenant_id,
+            Document.data_source_type == DataSourceType.WEBSITE_CRAWL,
+        )
+        if dataset_id is not None:
+            statement = statement.where(Document.dataset_id == dataset_id)
+        if excluding_dataset_id is not None:
+            statement = statement.where(Document.dataset_id != excluding_dataset_id)
+        with self._session_factory() as session:
+            return frozenset(
+                source
+                for info in session.scalars(statement.execution_options(yield_per=500))
+                if (source := _stored_website_source(info)) is not None
+            )
 
     def get_hit_testing_document_filter(self, ref: DatasetRef, conditions: dict[str, object]) -> list[str]:
         """Resolve manual metadata filters only within the active owned document set."""
@@ -1871,3 +1900,14 @@ class SQLAlchemyDocumentRepository:
             if isinstance(page_id, str) and page_id:
                 page_ids.add(page_id)
         return frozenset(page_ids)
+
+
+def _stored_website_source(data_source_info: str | None) -> StoredWebsiteSource | None:
+    """Parse a document's stored source, or return None when it does not name a crawl job."""
+    if not data_source_info:
+        return None
+    try:
+        decoded = json.loads(data_source_info)
+    except ValueError:
+        return None
+    return StoredWebsiteSource.parse(decoded)

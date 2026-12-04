@@ -190,6 +190,10 @@ class DatasourceCredentialRefreshError(DatasourceCredentialError):
         super().__init__(f"Failed to refresh datasource credential: {credential_id}")
 
 
+class DatasourceCredentialUnavailableError(ValueError):
+    """A stored datasource credential could not be resolved or refreshed. The message is user-facing."""
+
+
 class ActorAwareDatasourceCredentialGateway:
     def __init__(
         self,

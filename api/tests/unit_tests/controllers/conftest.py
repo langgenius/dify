@@ -76,7 +76,6 @@ def datasource_application_dependencies(monkeypatch: pytest.MonkeyPatch) -> None
     for name in (
         "controllers.console.datasets.rag_pipeline.rag_pipeline_workflow",
         "controllers.console.datasets.rag_pipeline.datasource_content_preview",
-        "controllers.console.datasets.website",
     ):
         module = sys.modules.get(name)
         if module is not None:

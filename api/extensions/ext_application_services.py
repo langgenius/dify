@@ -724,6 +724,7 @@ def build_application_services(
         actor_credentials=datasource_credentials.actor,
         stored_credentials=datasource_credentials.stored,
         providers=datasource_credentials.providers,
+        website_jobs=data_sources.website_jobs,
         redis=redis,
         tags=tags,
         rbac_members=rbac.members,

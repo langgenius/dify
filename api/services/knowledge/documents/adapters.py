@@ -36,7 +36,8 @@ from services.data_source.credential_gateway import (
     DatasourceCredentialError,
     DatasourceCredentialNotFoundError,
 )
-from services.data_source.entities.website import WebsiteJobRef, WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteJobRef, WebsiteJobSelection
+from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.base import NoPermissionError
 from services.errors.file import FileTooLargeError, UnsupportedFileTypeError
@@ -208,13 +209,16 @@ class DocumentSourceAuthorizationAdapter(DocumentSourceAuthorization):
         if website is None or source is None or source.website_source is None:
             raise ValueError("No website info list found.")
         website_source = source.website_source
-        job_ref = self._website_jobs.resolve_job_ref(
-            tenant_id=context.active_workspace_id,
-            selection=WebsiteJobSelection(
-                provider=website.provider,
-                job_id=website.job_id,
-            ),
-        )
+        try:
+            job_ref = self._website_jobs.resolve_job_ref(
+                tenant_id=context.active_workspace_id,
+                selection=WebsiteJobSelection(
+                    provider=website.provider,
+                    job_id=website.job_id,
+                ),
+            )
+        except WebsiteCrawlError as error:
+            raise ValueError(str(error)) from error
         if job_ref.tenant_id != context.active_workspace_id:
             raise ValueError("Website source tenant does not match the current workspace")
         return replace(
@@ -232,10 +236,13 @@ class DocumentSourceAuthorizationAdapter(DocumentSourceAuthorization):
         )
 
     def validate_stored_website(self, context: RequestContext, source_info: Mapping[str, object]) -> None:
-        job_ref = self._website_jobs.validate_stored_source(
-            tenant_id=context.active_workspace_id,
-            source_info=source_info,
-        )
+        try:
+            job_ref = self._website_jobs.validate_stored_source(
+                tenant_id=context.active_workspace_id,
+                source_info=source_info,
+            )
+        except WebsiteCrawlError as error:
+            raise ValueError(str(error)) from error
         if job_ref.tenant_id != context.active_workspace_id:
             raise ValueError("Website source tenant does not match the current workspace")
 
