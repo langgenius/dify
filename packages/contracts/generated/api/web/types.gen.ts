@@ -491,6 +491,11 @@ export type CurrentPasswordIncorrectError = ErrorResponse & {
 
 export type DeploymentEdition = 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
 
+export type DeploymentSuspendedError = ErrorResponse & {
+  code: 'deployment_suspended'
+  status: 403
+}
+
 export type EmailAlreadyInUseError = ErrorResponse & {
   code: 'email_already_in_use'
   status: 400
@@ -1326,6 +1331,11 @@ export type SelectInputConfig = {
   type?: 'select'
 }
 
+export type ServiceUnavailableError = ErrorResponse & {
+  code: 'service_unavailable'
+  status: 503
+}
+
 export type ShallowJsonValue =
   | string
   | number
@@ -1951,7 +1961,6 @@ export type WebSystemFeatureResponse = {
   branding: BrandingModel
   console_web_url: string
   deployment_edition: DeploymentEdition
-  enable_app_deploy: boolean
   enable_change_email: boolean
   enable_creators_platform: boolean
   enable_email_code_login: boolean
@@ -2331,6 +2340,7 @@ export type PostChatMessagesErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: EndUserLoginRequiredError | ErrorResponse
+  403: DeploymentSuspendedError | ErrorResponse
   404: ConnectionNotFoundError | ErrorResponse
   409:
     | ConnectionConflictError
@@ -2341,7 +2351,11 @@ export type PostChatMessagesErrors = {
     | ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
-  503: ConnectionCredentialsUnavailableError | CredentialCheckUnavailableError | ErrorResponse
+  503:
+    | ConnectionCredentialsUnavailableError
+    | CredentialCheckUnavailableError
+    | ServiceUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2397,8 +2411,10 @@ export type PostCompletionMessagesErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
+  403: DeploymentSuspendedError | ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -3835,9 +3851,10 @@ export type GetMessagesByMessageIdMoreLikeThisErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: AppMoreLikeThisDisabledError | ErrorResponse
+  403: AppMoreLikeThisDisabledError | DeploymentSuspendedError | ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -4333,7 +4350,7 @@ export type PostWorkflowsRunErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: EndUserLoginRequiredError | ErrorResponse
-  403: TriggerWorkflowServiceModeUnavailableError | ErrorResponse
+  403: DeploymentSuspendedError | TriggerWorkflowServiceModeUnavailableError | ErrorResponse
   404: ConnectionNotFoundError | ErrorResponse
   409:
     | ConnectionConflictError
@@ -4344,7 +4361,11 @@ export type PostWorkflowsRunErrors = {
     | ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
-  503: ConnectionCredentialsUnavailableError | CredentialCheckUnavailableError | ErrorResponse
+  503:
+    | ConnectionCredentialsUnavailableError
+    | CredentialCheckUnavailableError
+    | ServiceUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 

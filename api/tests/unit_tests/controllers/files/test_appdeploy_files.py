@@ -823,10 +823,9 @@ def test_produced_rejects_a_grant_for_an_unknown_app(app: Flask, file_gateway: F
 
 
 def test_produced_rejects_blocked_extension_before_storing(
-    app: Flask, end_user: EndUser, file_gateway: FileGrantFileGateway, config_overrides: Callable[..., None]
+    app: Flask, end_user: EndUser, file_gateway: FileGrantFileGateway
 ) -> None:
     del end_user
-    config_overrides(inner_UPLOAD_FILE_EXTENSION_BLACKLIST="exe")
 
     with (
         patch.object(file_gateway._tool_files, "create_file_by_raw") as create_file,

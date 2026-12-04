@@ -21,6 +21,7 @@ import {
   zDatasetConcurrentUpdateError,
   zDatasetNameDuplicateError,
   zDatasetNotInitializedError,
+  zDeploymentSuspendedError,
   zEndUserNotFoundError,
   zFileAccessDeniedError,
   zFileExtensionBlockedError,
@@ -55,6 +56,7 @@ import {
   zProviderNotSupportSpeechToTextError,
   zProviderQuotaExceededError,
   zRateLimitError,
+  zServiceUnavailableError,
   zSpeechToTextDisabledError,
   zTooManyFilesError,
   zTriggerWorkflowServiceModeUnavailableError,
@@ -827,11 +829,13 @@ export const post5 = oc
     agent_not_published: { status: 400, data: zAgentNotPublishedError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_chat_app: { status: 400, data: zNotChatAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     rate_limit_error: { status: 429, data: zRateLimitError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
     workflow_version_execution_not_allowed: {
       status: 403,
       data: zWorkflowVersionExecutionNotAllowedError,
@@ -895,9 +899,11 @@ export const post7 = oc
   .errors({
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
   })
 
 export const completionMessages = {
@@ -5254,11 +5260,13 @@ export const post61 = oc
   .output(zPostWorkflowsRunResponse)
   .errors({
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_workflow_app: { status: 400, data: zNotWorkflowAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     rate_limit_error: { status: 429, data: zRateLimitError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
     trigger_workflow_service_mode_unavailable: {
       status: 403,
       data: zTriggerWorkflowServiceModeUnavailableError,
@@ -5331,11 +5339,13 @@ export const post63 = oc
   .output(zPostWorkflowsByWorkflowIdRunResponse)
   .errors({
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_workflow_app: { status: 400, data: zNotWorkflowAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     rate_limit_error: { status: 429, data: zRateLimitError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
     trigger_workflow_service_mode_unavailable: {
       status: 403,
       data: zTriggerWorkflowServiceModeUnavailableError,

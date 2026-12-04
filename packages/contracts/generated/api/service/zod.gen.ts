@@ -1116,6 +1116,18 @@ export const zDatasetNotInitializedError = zErrorResponse.and(
 )
 
 /**
+ * DeploymentSuspendedError
+ *
+ * The app has been suspended.
+ */
+export const zDeploymentSuspendedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('deployment_suspended'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * EndUserNotFoundError
  *
  * End user not found.
@@ -4918,6 +4930,18 @@ export const zProcessRule = z.object({
   mode: zProcessRuleMode,
   rules: zRule.nullish(),
 })
+
+/**
+ * ServiceUnavailableError
+ *
+ * App suspension status could not be verified. Please try again later.
+ */
+export const zServiceUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('service_unavailable'),
+    status: z.literal(503),
+  }),
+)
 
 /**
  * SimpleAccountResponse

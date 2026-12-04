@@ -47,7 +47,10 @@ def test_prepare_replay_submit_and_expire(
     monkeypatch.setattr(dify_config, "INNER_API", True)
     monkeypatch.setattr(dify_config, "INNER_API_KEY", "hitl-contract-key")
     monkeypatch.setattr(dify_config, "SECRET_KEY", "upload-contract-signing-key-long-enough")
-    file_grants = _build_file_grant_service(database_client=sqlite_session_factory)
+    repository = FileGrantRepository(session_factory=sqlite_session_factory)
+    file_grants = _build_file_grant_service(
+        repository=repository, files=build_file_service(session_factory=sqlite_session_factory)
+    )
     monkeypatch.setattr(
         "controllers.inner_api.app.human_input.application_services", lambda: SimpleNamespace(file_grants=file_grants)
     )
@@ -101,7 +104,6 @@ def test_prepare_replay_submit_and_expire(
     payload["file_owner_is_anonymous"] = False
     response = client.post(base + ":prepare", json=payload, headers=headers)
     assert response.status_code == 200, response.json
-    repository = FileGrantRepository(session_factory=sqlite_session_factory)
     assert (
         repository.get_subject(
             tenant_id=tenant.id, app_id=app.id, session_id=FileGrantService.session_id_for_subject(subject)

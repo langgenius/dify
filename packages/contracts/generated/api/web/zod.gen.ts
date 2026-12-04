@@ -900,6 +900,18 @@ export const zCurrentPasswordIncorrectError = zErrorResponse.and(
 )
 
 /**
+ * DeploymentSuspendedError
+ *
+ * The app has been suspended.
+ */
+export const zDeploymentSuspendedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('deployment_suspended'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * EmailAlreadyInUseError
  *
  * A user with this email already exists.
@@ -2078,6 +2090,18 @@ export const zSavedMessageListQuery = z.object({
   limit: z.int().gte(1).lte(100).optional().default(20),
 })
 
+/**
+ * ServiceUnavailableError
+ *
+ * App suspension status could not be verified. Please try again later.
+ */
+export const zServiceUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('service_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
 export const zShallowJsonValue = z
   .union([
     z.string(),
@@ -3054,7 +3078,6 @@ export const zWebSystemFeatureResponse = z.object({
   }),
   console_web_url: z.string(),
   deployment_edition: zDeploymentEdition,
-  enable_app_deploy: z.boolean().default(false),
   enable_change_email: z.boolean().default(true),
   enable_creators_platform: z.boolean().default(false),
   enable_email_code_login: z.boolean().default(false),

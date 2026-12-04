@@ -242,11 +242,20 @@ describe('AccessPoint', () => {
     expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
   })
 
-  it('hides environment tabs for app types without multi-environment support', () => {
+  it('shows Built-in suspension without environment tabs for a chat app', async () => {
     appMode = 'chat'
+    appPermissionKeys = [AppACLPermission.ViewLayout]
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input)
+      expect(new URL(url).pathname).toBe(
+        '/console/api/enterprise/app-deploy/apps/app-1/built-in/suspension',
+      )
+      return Response.json({ suspension: { suspended: true } })
+    })
 
     renderAccessPoint()
 
+    expect(await screen.findByText('This environment is paused')).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'common.appMenus.accessPoint' })).toBeInTheDocument()

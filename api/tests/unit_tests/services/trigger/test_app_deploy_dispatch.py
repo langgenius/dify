@@ -172,11 +172,12 @@ def test_relative_path_preserves_helm_base_and_explicit_timeout(monkeypatch, pay
 
     transport = httpx.MockTransport(handle)
     monkeypatch.setattr(service.EnterpriseRequest, "base_url", base)
-    monkeypatch.setattr(service.EnterpriseRequest, "_build_mounts", lambda: {"http://": transport})
-    if endpoint == "results":
-        assert tasks.submit_deployed_trigger_result.run(payload) is None
-    else:
-        assert service.enterprise_request(f"/app-deploy/triggers/plugin/{endpoint}", payload) == {"data": []}
+    with httpx.Client(transport=transport) as client:
+        monkeypatch.setattr(service.EnterpriseRequest, "_get_client", lambda: client)
+        if endpoint == "results":
+            assert tasks.submit_deployed_trigger_result.run(payload) is None
+        else:
+            assert service.enterprise_request(f"/app-deploy/triggers/plugin/{endpoint}", payload) == {"data": []}
     assert str(requests[0].url) == f"{base}/app-deploy/triggers/plugin/{endpoint}"
     assert requests[0].extensions["timeout"] == {"connect": 30.0, "read": 30.0, "write": 30.0, "pool": 30.0}
 

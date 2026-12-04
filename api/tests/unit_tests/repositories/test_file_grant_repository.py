@@ -8,7 +8,7 @@ from libs.datetime_utils import naive_utc_now
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser, UploadFile
 from models.tools import ToolFile
-from repositories.file_grant_repository import FileGrantRepository
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.entities.file_grant_entities import (
     FileContentRecord,
     FileGrantContext,

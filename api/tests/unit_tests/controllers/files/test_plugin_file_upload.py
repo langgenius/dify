@@ -22,8 +22,8 @@ from enums import DeploymentEdition
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.tools import ToolFile
-from repositories.file_grant_repository import FileGrantRepository
-from repositories.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
+from repositories.file.file_grant_repository import FileGrantRepository
+from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
 from services.file_grant_service import FileGrantService

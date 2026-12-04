@@ -22,6 +22,7 @@ from models.engine import db
 from models.enums import EndUserType
 from models.model import App, AppAnnotationSetting, AppMCPServer, AppModelConfig, EndUser, IconType
 from models.workflow import Workflow, WorkflowType
+from services.errors.app import AppDeploymentSuspensionCheckError
 from tests.helpers.unit.model_factories import make_end_user
 
 
@@ -811,12 +812,31 @@ class TestForwardedMCPIdentity:
         return app.test_client()
 
     @pytest.fixture(autouse=True)
-    def enterprise_edition(self, config_overrides):
+    def enterprise_edition(self, config_overrides, monkeypatch):
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        monkeypatch.setattr(module, "ensure_built_in_not_suspended", MagicMock())
 
     @pytest.fixture
     def headers(self):
         return {module.FORWARDED_IDENTITY_HEADER: "id.token.jwt"}
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_tool_call_rechecks_suspension_and_preserves_jsonrpc_error(self, application_services, client):
+        url = "/mcp/server/server-1/mcp"
+        assert "result" in client.post(url, json=_initialize_payload()).get_json()
+        payload = _tools_call_payload()
+        application_services.return_value.app_generation.generate.side_effect = AppDeploymentSuspensionCheckError(
+            "enterprise down"
+        )
+
+        response = client.post(url, json=payload)
+
+        assert response.status_code == 503
+        assert response.get_json() == {
+            "jsonrpc": "2.0",
+            "id": payload["id"],
+            "error": {"code": module.mcp_types.INTERNAL_ERROR, "message": "enterprise down"},
+        }
 
     @patch("extensions.ext_application_services.application_services")
     def test_runs_as_verified_user(self, application_services, client, headers):

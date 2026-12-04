@@ -91,6 +91,9 @@ class MCPAppApi(Resource):
     @mcp_ns.response(202, "MCP notification accepted")
     @mcp_ns.response(400, "Invalid MCP request or parameters", mcp_ns.models[MCPJSONRPCErrorResponse.__name__])
     @mcp_ns.response(404, "Server or app not found", mcp_ns.models[MCPJSONRPCErrorResponse.__name__])
+    @mcp_ns.response(
+        503, "Suspension status unavailable (empty for notifications)", mcp_ns.models[MCPJSONRPCErrorResponse.__name__]
+    )
     def post(self, server_code: str):
         """Handle MCP requests for a specific server.
 

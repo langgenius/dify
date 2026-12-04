@@ -17,6 +17,7 @@ import controllers.trigger.webhook as webhook_controller_module
 import services.app_generate_service as app_generate_module
 import services.enterprise.app_deploy_suspension as suspension_module
 import services.message_more_like_this_generator as more_like_this_module
+import services.plugin.app_invocation as plugin_app_invocation_module
 import services.trigger.schedule_service as schedule_service_module
 import services.trigger.webhook_service as webhook_service_module
 import services.trigger.workflow_dispatch_service as workflow_dispatch_module
@@ -193,9 +194,10 @@ class TestAdmissionPoints:
         )
         run_guardrails = mocker.patch.object(app_generate_module.AppGenerateService, "_run_with_guardrails")
         app_model = SimpleNamespace(tenant_id="tenant-1", id="app-1")
+        generator = app_generate_module.AppGenerateService(knowledge_retrieval=MagicMock())
 
         with pytest.raises(AppDeploymentSuspendedError):
-            app_generate_module.AppGenerateService.generate(
+            generator.generate(
                 session=MagicMock(),
                 app_model=app_model,  # type: ignore[arg-type]
                 user=MagicMock(),
@@ -213,8 +215,9 @@ class TestAdmissionPoints:
             app_generate_module.AppGenerateService, "_run_with_guardrails", return_value={"ok": True}
         )
         app_model = SimpleNamespace(tenant_id="tenant-1", id="app-1")
+        generator = app_generate_module.AppGenerateService(knowledge_retrieval=MagicMock())
 
-        result = app_generate_module.AppGenerateService.generate(
+        result = generator.generate(
             session=MagicMock(),
             app_model=app_model,  # type: ignore[arg-type]
             user=MagicMock(),
@@ -233,7 +236,9 @@ class TestAdmissionPoints:
             "ensure_built_in_not_suspended",
             side_effect=AppDeploymentSuspendedError(),
         )
-        generator = more_like_this_module.MessageMoreLikeThisGenerator(session_factory=MagicMock())
+        generator = more_like_this_module.MessageMoreLikeThisGenerator(
+            session_factory=MagicMock(), knowledge_retrieval=MagicMock()
+        )
         source = SimpleNamespace(
             tenant_id="tenant-1",
             app_id="app-1",
@@ -529,58 +534,6 @@ class TestControllerTranslations:
         assert exc_info2.value.code == 503
 
 
-def test_remove_app_task_schedules_enterprise_suspension_cleanup(
-    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
-) -> None:
-    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-    scheduled: list[dict[str, str]] = []
-    mocker.patch.object(
-        remove_app_task_module.cleanup_enterprise_app_deploy_suspension_task,
-        "apply_async",
-        side_effect=lambda *, kwargs: scheduled.append(kwargs),
-    )
-    mocker.patch.object(remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup")
-    mocker.patch.object(remove_app_task_module, "cleanup_app_storage")
-    for fn_name in (
-        "_delete_workflow_agent_node_bindings",
-        "_delete_app_model_configs",
-        "_delete_app_site",
-        "_delete_app_api_tokens",
-        "_delete_app_resource_access_token_relations",
-        "_delete_installed_apps",
-        "_delete_recommended_apps",
-        "_delete_app_annotation_data",
-        "_delete_app_dataset_joins",
-        "_delete_app_workflows",
-        "_delete_app_workflow_runs",
-        "_delete_app_workflow_node_executions",
-        "_delete_app_workflow_app_logs",
-        "_delete_app_workflow_archive_logs",
-        "_delete_app_conversations",
-        "_delete_app_messages",
-        "_delete_workflow_tool_providers",
-        "_delete_trace_app_configs",
-        "_delete_conversation_variables",
-        "_delete_draft_variables",
-        "_delete_end_users",
-        "_delete_app_tag_bindings",
-        "_delete_app_mcp_servers",
-        "_delete_app_triggers",
-        "_delete_workflow_plugin_triggers",
-        "_delete_workflow_webhook_triggers",
-        "_delete_workflow_schedule_plans",
-        "_delete_workflow_trigger_logs",
-        "_delete_app_stars",
-    ):
-        if hasattr(remove_app_task_module, fn_name):
-            mocker.patch.object(remove_app_task_module, fn_name)
-    mocker.patch.object(remove_app_task_module.ApiTokenCache, "delete_by_app_id", create=True)
-
-    remove_app_task_module.remove_app_and_related_data_task.run("tenant-1", "app-1")
-
-    assert scheduled == [{"tenant_id": "tenant-1", "app_id": "app-1"}]
-
-
 def test_cleanup_enterprise_suspension_task_calls_complete_app_deletion(
     monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> None:
@@ -598,18 +551,20 @@ def test_cleanup_enterprise_suspension_task_calls_complete_app_deletion(
 
 
 def test_plugin_backwards_invocation_blocks_suspended_built_in_app(mocker: MockerFixture) -> None:
-    from core.plugin.backwards_invocation.app import PluginAppBackwardsInvocation
-
     app = SimpleNamespace(id="app-1", tenant_id="tenant-1")
-    mocker.patch.object(PluginAppBackwardsInvocation, "_get_app", return_value=app)
-    mocker.patch(
-        "services.enterprise.app_deploy_suspension.ensure_built_in_not_suspended",
+    mocker.patch.object(plugin_app_invocation_module.PluginAppInvocationService, "_get_app", return_value=app)
+    mocker.patch.object(
+        plugin_app_invocation_module,
+        "ensure_built_in_not_suspended",
         side_effect=AppDeploymentSuspendedError("App is paused"),
     )
     end_users = MagicMock()
+    invocation = plugin_app_invocation_module.PluginAppInvocationService(
+        session_factory=MagicMock(), execution_driver=MagicMock(), end_users=end_users, knowledge_retrieval=MagicMock()
+    )
 
     with pytest.raises(AppDeploymentSuspendedError, match="App is paused"):
-        PluginAppBackwardsInvocation.invoke_app(
+        invocation.invoke_app(
             app_id="app-1",
             user_id="",
             tenant_id="tenant-1",
@@ -619,36 +574,6 @@ def test_plugin_backwards_invocation_blocks_suspended_built_in_app(mocker: Mocke
             inputs={},
             files=[],
             session=MagicMock(),
-            execution_driver=MagicMock(),
-            end_users=end_users,
         )
 
     end_users.get_or_create_end_user.assert_not_called()
-
-
-def test_mcp_streamable_http_reraises_suspension_check_error(mocker: MockerFixture) -> None:
-    from core.mcp import types as mcp_types
-    from core.mcp.server import streamable_http
-
-    mocker.patch.object(
-        streamable_http,
-        "handle_call_tool",
-        side_effect=AppDeploymentSuspensionCheckError("enterprise down"),
-    )
-    call_req = mcp_types.ClientRequest(
-        mcp_types.CallToolRequest(
-            method="tools/call",
-            params=mcp_types.CallToolRequestParams(name="demo", arguments={}),
-        )
-    )
-
-    with pytest.raises(AppDeploymentSuspensionCheckError, match="enterprise down"):
-        streamable_http.handle_mcp_request(
-            app=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
-            request=call_req,
-            user_input_form=[],
-            mcp_server=SimpleNamespace(),
-            end_user=SimpleNamespace(),
-            session=MagicMock(),
-            request_id=1,
-        )

@@ -80,7 +80,7 @@ export function BuiltInAccessPoints({
   )
   const actions = useAccessPointActions(appId, canManageAccessPoint)
   const isEnterprise = systemFeatures.deployment_edition === 'ENTERPRISE'
-  const suspensionQueryEnabled = showEnvironmentTabs || isEnterprise
+  const suspensionQueryEnabled = showEnvironmentTabs || (isEnterprise && canViewLayout)
   const paused = useEnvironmentSuspended(appId, BUILT_IN_ENVIRONMENT_ID, {
     enabled: suspensionQueryEnabled,
     preferListQuery: showEnvironmentTabs,

@@ -928,6 +928,11 @@ export type DatasourcePluginsQuery = {
   is_published?: boolean
 }
 
+export type DeploymentSuspendedError = ErrorResponse & {
+  code: 'deployment_suspended'
+  status: 403
+}
+
 export type DocumentAndBatchResponse = {
   batch: string
   document: DocumentResponse
@@ -4216,6 +4221,11 @@ export type SelectInputConfig = {
   type?: 'select'
 }
 
+export type ServiceUnavailableError = ErrorResponse & {
+  code: 'service_unavailable'
+  status: 503
+}
+
 export type SimpleAccountResponse = {
   email: string
   id: string
@@ -5016,10 +5026,11 @@ export type PostChatMessagesErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: WorkflowVersionExecutionNotAllowedError | ErrorResponse
+  403: DeploymentSuspendedError | WorkflowVersionExecutionNotAllowedError | ErrorResponse
   404: ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -5073,9 +5084,10 @@ export type PostCompletionMessagesErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403: DeploymentSuspendedError | ErrorResponse
   429: ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9448,9 +9460,10 @@ export type PostWorkflowsRunErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: TriggerWorkflowServiceModeUnavailableError | ErrorResponse
+  403: DeploymentSuspendedError | TriggerWorkflowServiceModeUnavailableError | ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9534,12 +9547,14 @@ export type PostWorkflowsByWorkflowIdRunErrors = {
     | ErrorResponse
   401: ErrorResponse
   403:
+    | DeploymentSuspendedError
     | TriggerWorkflowServiceModeUnavailableError
     | WorkflowVersionExecutionNotAllowedError
     | ErrorResponse
   404: ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 

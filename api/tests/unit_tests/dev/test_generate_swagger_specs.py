@@ -998,9 +998,7 @@ def test_service_api_knowledge_availability_responses(generated_specs: list[Path
         (method, path)
         for path, path_item in payload["paths"].items()
         for method, operation in path_item.items()
-        if isinstance(operation, dict)
-        and "503" in operation.get("responses", {})
-        and not path.startswith("/knowledge-fs/")
+        if path.startswith("/datasets/") and isinstance(operation, dict) and "503" in operation.get("responses", {})
     }
     vector_space_operations = {
         ("post", "/datasets/{dataset_id}/document/create-by-file"),

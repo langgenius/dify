@@ -506,7 +506,7 @@ class TestPluginUploadFileRequestApi:
         user = EndUser(id="e01811bf-e0fb-4906-8043-9bba57d68d09", tenant_id=tenant.id, type=EndUserType.APP_DEPLOY)
         payload = RequestRequestUploadFile(filename="test.pdf", mimetype="application/pdf")
 
-        raw_post = _extract_raw_post(PluginUploadFileRequestApi)
+        raw_post = inspect.unwrap(PluginUploadFileRequestApi.post)
         result = raw_post(api_instance, user_model=user, tenant_model=tenant, payload=payload)
         url = urlsplit(result["data"]["url"])
         query = parse_qs(url.query)

@@ -159,6 +159,11 @@ export type NotChatAppError = ErrorResponse & {
   status: 400
 }
 
+export type DeploymentSuspendedError = ErrorResponse & {
+  code: 'deployment_suspended'
+  status: 403
+}
+
 export type ConnectionNotFoundError = ErrorResponse & {
   code: 'connection_not_found'
   status: 404
@@ -187,6 +192,11 @@ export type RateLimitError = ErrorResponse & {
 
 export type CredentialCheckUnavailableError = ErrorResponse & {
   code: 'credential_check_unavailable'
+  status: 503
+}
+
+export type ServiceUnavailableError = ErrorResponse & {
+  code: 'service_unavailable'
   status: 503
 }
 
@@ -1304,7 +1314,7 @@ export type PostInstalledAppsByInstalledAppIdChatMessagesErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: AccessDeniedError | ErrorResponse
+  403: AccessDeniedError | DeploymentSuspendedError | ErrorResponse
   404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
   409:
     | ConnectionConflictError
@@ -1312,7 +1322,11 @@ export type PostInstalledAppsByInstalledAppIdChatMessagesErrors = {
     | ConnectionRevisionChangedError
     | ErrorResponse
   429: RateLimitError | ErrorResponse
-  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
+  503:
+    | CredentialCheckUnavailableError
+    | ServiceUnavailableError
+    | WebAppAccessUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1374,9 +1388,9 @@ export type PostInstalledAppsByInstalledAppIdCompletionMessagesErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: AccessDeniedError | ErrorResponse
+  403: AccessDeniedError | DeploymentSuspendedError | ErrorResponse
   404: InstalledAppNotFoundError | ErrorResponse
-  503: WebAppAccessUnavailableError | ErrorResponse
+  503: ServiceUnavailableError | WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1801,9 +1815,9 @@ export type GetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: AccessDeniedError | AppMoreLikeThisDisabledError | ErrorResponse
+  403: AccessDeniedError | AppMoreLikeThisDisabledError | DeploymentSuspendedError | ErrorResponse
   404: InstalledAppNotFoundError | MessageNotFoundError | ErrorResponse
-  503: WebAppAccessUnavailableError | ErrorResponse
+  503: ServiceUnavailableError | WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2047,7 +2061,7 @@ export type PostInstalledAppsByInstalledAppIdWorkflowsRunErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: AccessDeniedError | ErrorResponse
+  403: AccessDeniedError | DeploymentSuspendedError | ErrorResponse
   404: ConnectionNotFoundError | InstalledAppNotFoundError | ErrorResponse
   409:
     | ConnectionConflictError
@@ -2055,7 +2069,11 @@ export type PostInstalledAppsByInstalledAppIdWorkflowsRunErrors = {
     | ConnectionRevisionChangedError
     | ErrorResponse
   429: RateLimitError | ErrorResponse
-  503: CredentialCheckUnavailableError | WebAppAccessUnavailableError | ErrorResponse
+  503:
+    | CredentialCheckUnavailableError
+    | ServiceUnavailableError
+    | WebAppAccessUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 

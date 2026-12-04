@@ -295,6 +295,18 @@ export const zNotChatAppError = zErrorResponse.and(
 )
 
 /**
+ * DeploymentSuspendedError
+ *
+ * The app has been suspended.
+ */
+export const zDeploymentSuspendedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('deployment_suspended'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * ConnectionNotFoundError
  *
  * Connection not found.
@@ -350,6 +362,18 @@ export const zRateLimitError = zErrorResponse.and(
 export const zCredentialCheckUnavailableError = zErrorResponse.and(
   z.object({
     code: z.literal('credential_check_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
+ * ServiceUnavailableError
+ *
+ * App suspension status could not be verified. Please try again later.
+ */
+export const zServiceUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('service_unavailable'),
     status: z.literal(503),
   }),
 )

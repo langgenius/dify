@@ -31,6 +31,7 @@ import {
   zConversationNotFoundError,
   zCredentialCheckUnavailableError,
   zCurrentPasswordIncorrectError,
+  zDeploymentSuspendedError,
   zEmailAlreadyInUseError,
   zEmailChangeLimitError,
   zEmailChangeRateLimitExceededError,
@@ -81,6 +82,7 @@ import {
   zRemoteFileUnavailableError,
   zRemoteFileUrlBlockedError,
   zRepeatPasswordNotMatchError,
+  zServiceUnavailableError,
   zSpeechToTextDisabledError,
   zTooManyFilesError,
   zTriggerWorkflowServiceModeUnavailableError,
@@ -578,6 +580,7 @@ export const post9 = oc
     connection_required: { status: 400, data: zConnectionRequiredError },
     connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
     credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     end_user_busy: { status: 409, data: zEndUserBusyError },
     end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -585,6 +588,7 @@ export const post9 = oc
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     rate_limit_error: { status: 429, data: zRateLimitError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
     webapp_resources_changed: { status: 409, data: zWebappResourcesChangedError },
   })
 
@@ -634,10 +638,12 @@ export const post11 = oc
   .errors({
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_completion_app: { status: 400, data: zNotCompletionAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
   })
 
 export const completionMessages = {
@@ -2083,10 +2089,12 @@ export const get18 = oc
     app_more_like_this_disabled: { status: 403, data: zAppMoreLikeThisDisabledError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_completion_app: { status: 400, data: zNotCompletionAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
   })
 
 export const moreLikeThis = {
@@ -2657,6 +2665,7 @@ export const post42 = oc
     connection_required: { status: 400, data: zConnectionRequiredError },
     connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
     credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
     end_user_busy: { status: 409, data: zEndUserBusyError },
     end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -2664,6 +2673,7 @@ export const post42 = oc
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     rate_limit_error: { status: 429, data: zRateLimitError },
+    service_unavailable: { status: 503, data: zServiceUnavailableError },
     trigger_workflow_service_mode_unavailable: {
       status: 403,
       data: zTriggerWorkflowServiceModeUnavailableError,
