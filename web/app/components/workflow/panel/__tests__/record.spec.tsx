@@ -95,8 +95,7 @@ describe('Record', () => {
 
       expect(screen.getByText(/^Test Run/)).toBeInTheDocument()
       const run = screen.getByTestId('run')
-      if (appId) expect(run).toHaveAttribute('data-app-id', appId)
-      else expect(run).not.toHaveAttribute('data-app-id')
+      expect(run.getAttribute('data-app-id')).toBe(appId ?? null)
       expect(run).toHaveAttribute('data-run-owner', owner)
       expect(run).toHaveAttribute('data-run-id', 'run-1')
     },

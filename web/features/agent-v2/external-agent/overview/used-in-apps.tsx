@@ -68,7 +68,7 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
             <li key={app.app_id}>
               <Link
                 href={`/app/${encodeURIComponent(app.app_id)}/overview`}
-                className="flex items-center gap-2.5 px-4 py-3 hover:bg-background-default-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+                className="flex items-center gap-2.5 px-4 py-3 hover:bg-background-default-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <AppIcon
                   size="small"

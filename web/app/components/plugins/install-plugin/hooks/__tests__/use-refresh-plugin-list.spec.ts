@@ -190,10 +190,9 @@ describe('plugin installation refresh', () => {
       for (const key of toolKeys)
         expect(client.getQueryState(key)?.isInvalidated).toBe(category === PluginCategoryEnum.tool)
       expect(client.getQueryState(otherRecommendedKey)?.isInvalidated).toBe(false)
-      if (category === PluginCategoryEnum.datasource) {
-        expect(client.getQueryState(datasourceKey)?.isInvalidated).toBe(true)
-        expect(client.getQueryState(dataSourceAuthKey)?.isInvalidated).toBe(true)
-      }
+      expect(client.getQueryState(dataSourceAuthKey)?.isInvalidated).toBe(
+        category === PluginCategoryEnum.datasource,
+      )
       expect(client.getQueryState(triggerPluginsKey)?.isInvalidated).toBe(
         category === PluginCategoryEnum.trigger,
       )
@@ -223,18 +222,19 @@ describe('plugin installation refresh', () => {
     for (const key of strategyKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(all)
     expect(client.getQueryState(unrelatedKey)?.isInvalidated).toBe(false)
     expect(client.getQueryState(datasourceKey)?.isInvalidated).toBe(all)
-    if (all) {
-      expect(client.getQueryState(installedListKey)?.isInvalidated).toBe(true)
-      for (const key of Object.values(installedCategoryKeys))
-        expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-      for (const key of Object.values(installedIdsKeys))
-        expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-      expect(client.getQueryState(builtInProviderToolsKey)?.isInvalidated).toBe(true)
-      for (const key of toolKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-      expect(client.getQueryState(datasourceKey)?.isInvalidated).toBe(true)
-      expect(client.getQueryState(dataSourceAuthKey)?.isInvalidated).toBe(true)
-      expect(client.getQueryState(triggerPluginsKey)?.isInvalidated).toBe(true)
-    }
+    expect(client.getQueryState(installedListKey)?.isInvalidated).toBe(all)
+    for (const [category, key] of Object.entries(installedCategoryKeys))
+      expect(client.getQueryState(key)?.isInvalidated).toBe(
+        all || category === PluginCategoryEnum.model,
+      )
+    for (const [category, key] of Object.entries(installedIdsKeys))
+      expect(client.getQueryState(key)?.isInvalidated).toBe(
+        all || category === PluginCategoryEnum.model,
+      )
+    expect(client.getQueryState(builtInProviderToolsKey)?.isInvalidated).toBe(all)
+    for (const key of toolKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(all)
+    expect(client.getQueryState(dataSourceAuthKey)?.isInvalidated).toBe(all)
+    expect(client.getQueryState(triggerPluginsKey)?.isInvalidated).toBe(all)
   })
 
   it('does not load model lists on mount', () => {

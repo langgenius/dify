@@ -23,7 +23,7 @@ const UserInput = ({ variables = [], initialExpanded = true }: UserInputProps) =
     >
       <button
         type="button"
-        className={`flex h-4.5 w-full items-center px-2 pt-4 text-start text-[13px] font-semibold focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden ${!expanded ? 'text-text-accent-secondary' : 'text-text-secondary'} `}
+        className={`flex h-4.5 w-full items-center px-2 pt-4 text-start text-[13px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid ${!expanded ? 'text-text-accent-secondary' : 'text-text-secondary'} `}
         onClick={() => setExpanded(!expanded)}
       >
         <RiArrowDownSLine

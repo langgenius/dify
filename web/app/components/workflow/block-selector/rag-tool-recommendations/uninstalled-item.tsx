@@ -45,7 +45,7 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
           <Button
             variant="ghost"
             size="small"
-            className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:ring-inset"
+            className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
             onClick={showInstallModal}
           >
             {t(($) => $.installAction, { ns: 'plugin' })}

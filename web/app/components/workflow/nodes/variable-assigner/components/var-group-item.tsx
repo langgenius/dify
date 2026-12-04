@@ -124,7 +124,7 @@ const VarGroupItem: FC<Props> = ({
                 ) : (
                   <button
                     type="button"
-                    className="flex h-6 cursor-text items-center rounded-lg border-0 bg-transparent px-1 system-sm-semibold text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="flex h-6 cursor-text items-center rounded-lg border-0 bg-transparent px-1 system-sm-semibold text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     onClick={() => setIsEditGroupName(true)}
                   >
                     {payload.group_name}
@@ -151,7 +151,7 @@ const VarGroupItem: FC<Props> = ({
               <button
                 type="button"
                 aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                className="ms-0.5 hidden rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="ms-0.5 hidden rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={onRemove}
               >
                 <RiDeleteBinLine className="size-4" />

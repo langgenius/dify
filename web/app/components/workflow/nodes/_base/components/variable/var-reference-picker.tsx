@@ -3,10 +3,7 @@
 import type { FC } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { HoverPopup } from './var-reference-picker.trigger'
-import type {
-  CredentialFormSchemaSelect,
-  FormOption,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type {
@@ -19,7 +16,7 @@ import type {
 } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useMutation } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -34,9 +31,11 @@ import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { useStore as useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { consoleQuery } from '@/service/console'
 import {
-  pluginDynamicOptionsMutationOptions,
-  pluginDynamicTreeOptionsMutationOptions,
+  dynamicParameterQuery,
+  selectDynamicOptions,
+  selectDynamicTreeOptions,
 } from '@/service/plugin-list-queries'
 import { useWorkflowVariables } from '../../../../hooks/use-workflow-variables'
 import useAvailableVarList from '../../hooks/use-available-var-list'
@@ -338,100 +337,64 @@ const VarReferencePicker: FC<Props> = ({
 
   const isPluginDynamicSelectSchema = schema?.type === FormTypeEnum.dynamicSelect
   const isPluginDynamicTreeSelectSchema = schema?.type === FormTypeEnum.dynamicTreeSelect
-  const isPluginLazyDynamicSchema = isPluginDynamicSelectSchema || isPluginDynamicTreeSelectSchema
-
-  const [dynamicOptions, setDynamicOptions] = useState<FormOption[] | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const dynamicOptionsLazyResetKey = useMemo(() => {
-    const v = (schema as CredentialFormSchemaSelect)?.variable ?? ''
-    return `${currentTool?.name ?? ''}|${currentProvider?.name ?? ''}|${v}`
-  }, [schema, currentTool?.name, currentProvider?.name])
-  const [dynamicOptionsLazyKeyTracker, setDynamicOptionsLazyKeyTracker] = useState(
-    dynamicOptionsLazyResetKey,
-  )
-  if (isPluginLazyDynamicSchema && dynamicOptionsLazyResetKey !== dynamicOptionsLazyKeyTracker) {
-    setDynamicOptionsLazyKeyTracker(dynamicOptionsLazyResetKey)
-    setDynamicOptions(null)
-  }
+  const isPluginDynamicSchema = isPluginDynamicSelectSchema || isPluginDynamicTreeSelectSchema
+  const [isConstantFieldOpen, setIsConstantFieldOpen] = useState(false)
+  const needsSelectedLabels = Boolean(isConstant && value.length)
   const providerCredentialId =
-    currentProvider && 'credential_id' in currentProvider
-      ? currentProvider.credential_id
+    currentProvider && 'credential_id' in currentProvider ? currentProvider.credential_id : undefined
+  const parameter = (schema as CredentialFormSchemaSelect | undefined)?.variable
+  const query =
+    isPluginDynamicSchema &&
+    currentProvider?.plugin_id &&
+    currentProvider.name &&
+    currentTool?.name &&
+    parameter
+      ? dynamicParameterQuery({
+          plugin_id: currentProvider.plugin_id,
+          provider: currentProvider.name,
+          action: currentTool.name,
+          parameter,
+          credential_id: providerCredentialId,
+          parameter_values: dynamicSelectParameterValues,
+        })
       : undefined
-  const { mutateAsync: fetchDynamicOptions } = useMutation(
-    pluginDynamicOptionsMutationOptions({
-      plugin_id: currentProvider?.plugin_id || '',
-      provider: currentProvider?.name || '',
-      action: currentTool?.name || '',
-      parameter: (schema as CredentialFormSchemaSelect)?.variable || '',
-      provider_type: 'tool',
-      credential_id: providerCredentialId,
-      parameter_values: dynamicSelectParameterValues,
+  // Existing selections need their labels before the dropdown opens.
+  const enabled = !dynamicSelectLazy || needsSelectedLabels || isConstantFieldOpen
+  const flatOptions = useQuery(
+    consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get.queryOptions({
+      input:
+        isPluginDynamicSelectSchema && query
+          ? { query: { ...query, provider_type: 'tool' } }
+          : skipToken,
+      enabled,
+      staleTime: dynamicSelectLazy ? 0 : undefined,
+      select: selectDynamicOptions,
     }),
   )
-  const { mutateAsync: fetchDynamicTreeOptions } = useMutation(
-    pluginDynamicTreeOptionsMutationOptions({
-      plugin_id: currentProvider?.plugin_id || '',
-      provider: currentProvider?.name || '',
-      action: currentTool?.name || '',
-      parameter: (schema as CredentialFormSchemaSelect)?.variable || '',
-      credential_id: providerCredentialId,
-      parameter_values: dynamicSelectParameterValues,
+  const treeOptions = useQuery(
+    consoleQuery.workspaces.current.plugin.parameters.dynamicTreeOptions.get.queryOptions({
+      input: isPluginDynamicTreeSelectSchema && query ? { query } : skipToken,
+      enabled,
+      staleTime: dynamicSelectLazy ? 0 : undefined,
+      select: selectDynamicTreeOptions,
     }),
   )
+  const activeOptions = isPluginDynamicTreeSelectSchema ? treeOptions : flatOptions
+  const { data: dynamicOptions, isLoading, refetch } = activeOptions
 
-  const handleFetchPluginDynamicFormOptions = useCallback(async () => {
-    if (!isPluginLazyDynamicSchema || !currentTool || !currentProvider) return
-    setIsLoading(true)
-    try {
-      if (isPluginDynamicSelectSchema) {
-        const data = await fetchDynamicOptions()
-        setDynamicOptions(data?.options || [])
-      } else if (isPluginDynamicTreeSelectSchema) {
-        const data = await fetchDynamicTreeOptions()
-        setDynamicOptions(data?.options || [])
-      }
-    } finally {
-      setIsLoading(false)
-    }
-  }, [
-    isPluginLazyDynamicSchema,
-    isPluginDynamicSelectSchema,
-    isPluginDynamicTreeSelectSchema,
-    currentTool,
-    currentProvider,
-    fetchDynamicOptions,
-    fetchDynamicTreeOptions,
-  ])
-
-  useEffect(() => {
-    if (!isPluginLazyDynamicSchema || !currentTool || !currentProvider) return
-    void handleFetchPluginDynamicFormOptions()
-  }, [isPluginLazyDynamicSchema, currentTool, currentProvider, handleFetchPluginDynamicFormOptions])
-
-  const handlePluginDynamicConstantOpen = useCallback(
-    (open: boolean) => {
-      if (
-        !open ||
-        !dynamicSelectLazy ||
-        !isPluginLazyDynamicSchema ||
-        !currentTool ||
-        !currentProvider
-      )
-        return
-      void handleFetchPluginDynamicFormOptions()
-    },
-    [
-      dynamicSelectLazy,
-      isPluginLazyDynamicSchema,
-      currentTool,
-      currentProvider,
-      handleFetchPluginDynamicFormOptions,
-    ],
-  )
+  const handlePluginDynamicConstantOpen = (open: boolean) => {
+    setIsConstantFieldOpen(open)
+    if (open && query && needsSelectedLabels) void refetch({ cancelRefetch: false })
+  }
 
   const schemaWithDynamicSelect = useMemo(() => {
-    if (!isPluginLazyDynamicSchema)
-      return getDynamicSelectSchema({ dynamicOptions, isLoading, schema, value })
+    if (!isPluginDynamicTreeSelectSchema)
+      return getDynamicSelectSchema({
+        dynamicOptions: dynamicOptions ?? null,
+        isLoading,
+        schema,
+        value,
+      })
 
     if (dynamicOptions) {
       return {
@@ -475,7 +438,7 @@ const VarReferencePicker: FC<Props> = ({
       ...schema,
       options: (schema as CredentialFormSchemaSelect).options ?? [],
     }
-  }, [schema, isPluginLazyDynamicSchema, dynamicOptions, isLoading, value])
+  }, [schema, isPluginDynamicTreeSelectSchema, dynamicOptions, isLoading, value])
 
   const variableCategory = useMemo(
     () => getVariableCategory({ isChatVar, isEnv, isGlobal, isLoopVar, isRagVar }),
@@ -514,7 +477,7 @@ const VarReferencePicker: FC<Props> = ({
             isFocus={isFocus}
             isInTable={isInTable}
             isJustShowValue={isJustShowValue}
-            isLoading={isLoading}
+            isLoading={isLoading && (!isConstantFieldOpen || isPluginDynamicTreeSelectSchema)}
             isShowAPart={isShowAPart}
             isShowNodeName={shouldShowNodeName}
             isSupportConstantValue={isSupportConstantValue}
@@ -543,7 +506,7 @@ const VarReferencePicker: FC<Props> = ({
             varName={varName}
             variableCategory={variableCategory}
             onConstantFieldOpenChange={
-              dynamicSelectLazy && isPluginLazyDynamicSchema
+              dynamicSelectLazy && isPluginDynamicSchema
                 ? handlePluginDynamicConstantOpen
                 : undefined
             }

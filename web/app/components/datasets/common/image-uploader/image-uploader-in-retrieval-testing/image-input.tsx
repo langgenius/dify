@@ -1,7 +1,7 @@
+import { FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDropTrigger } from '@/app/components/base/file-drop'
 import { useImageUploadConfig } from '../hooks/use-upload'
 import { useFileStoreWithSelector } from '../store'
 
@@ -22,7 +22,7 @@ const ImageUploader = () => {
                   size: fileUploadConfig.imageFileSizeLimit,
                   batchCount: fileUploadConfig.imageFileBatchLimit,
                 })}
-                className="group flex items-center gap-x-2 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="group flex items-center gap-x-2 text-start"
               />
             }
           >

@@ -124,7 +124,7 @@ const calendarClassNames = {
   [UI.Week]: 'flex h-8 gap-0.5',
   [UI.Day]: 'flex size-8 items-center justify-center p-0 text-center',
   [UI.DayButton]:
-    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-state-accent-solid disabled:cursor-default',
+    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium outline-offset-0 outline-state-accent-solid hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid disabled:cursor-default',
   [SelectionState.selected]:
     '[&>button]:bg-components-button-primary-bg [&>button]:text-components-button-primary-text [&>button]:hover:bg-components-button-primary-bg forced-colors:[&>button]:outline forced-colors:[&>button]:outline-[Highlight]',
   [DayFlag.outside]:

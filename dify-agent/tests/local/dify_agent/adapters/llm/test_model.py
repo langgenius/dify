@@ -18,6 +18,7 @@ from opentelemetry.trace import StatusCode
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior, UserError
 from pydantic_ai.messages import (
+    CompactionPart,
     InstructionPart,
     ImageUrl,
     ModelMessage,
@@ -637,6 +638,7 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                         tool_call_id="tool-1",
                     ),
                     RetryPromptPart(content="try again", tool_name="lookup", tool_call_id="tool-1"),
+                    CompactionPart(content="Earlier turns established the city."),
                 ]
             ),
             ModelResponse(
@@ -704,7 +706,11 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["prompt_messages"][1]["content"], "hello")
             self.assertEqual(data["prompt_messages"][2]["role"], "tool")
             self.assertEqual(data["prompt_messages"][3]["role"], "tool")
-            self.assertEqual(data["prompt_messages"][4]["role"], "assistant")
+            summary = data["prompt_messages"][4]
+            self.assertEqual(summary["role"], "user")
+            self.assertIn("<pyai:conversation_summary>", summary["content"])
+            self.assertIn("Earlier turns established the city.", summary["content"])
+            self.assertEqual(data["prompt_messages"][5]["role"], "assistant")
             return build_stream_response(
                 LLMResultChunk(
                     model="demo-model",
@@ -1313,6 +1319,38 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(requests[1][2]["tool_call_id"], "call-1")
                 self.assertEqual(requests[1][2]["content"], "result for first")
+
+    async def test_agent_runs_tool_when_its_name_arrives_in_a_later_chunk(self) -> None:
+        requests: list[list[dict[str, object]]] = []
+        queries: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content)["target"]["prompt_messages"])
+            if len(requests) == 1:
+                return build_stream_response(
+                    _tool_chunk(_tool_call("", "", call_id="call-1")),
+                    _tool_chunk(
+                        _tool_call("lookup", '{"query":"hello"}', call_id="call-1"), finish_reason="tool_calls"
+                    ),
+                )
+            return build_stream_response(*single_text_chunk("done"))
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = self.make_provider(http_client=client)
+            agent = Agent(DifyLLMAdapterModel("demo-model", provider, model_provider="ollama"))
+
+            @agent.tool_plain
+            async def lookup(query: str) -> str:
+                queries.append(query)
+                return f"result for {query}"
+
+            result = await agent.run("look up hello")
+
+        self.assertEqual(queries, ["hello"])
+        self.assertEqual(len(requests), 2)
+        tool_results = [(m["tool_call_id"], m["content"]) for m in requests[1] if m["role"] == "tool"]
+        self.assertEqual(tool_results, [("call-1", "result for hello")])
+        self.assertEqual(result.output, "done")
 
     async def test_request_maps_tool_call_only_assistant_history_to_empty_string_content(self) -> None:
         messages = [

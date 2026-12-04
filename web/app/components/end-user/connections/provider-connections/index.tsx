@@ -80,7 +80,7 @@ export default function ProviderConnections({ provider, connections, onRemove }:
   return (
     <>
       <div className="overflow-x-auto rounded-xl border border-components-panel-border bg-components-panel-bg shadow-xs">
-        <table className="w-full min-w-180 table-fixed border-collapse has-[caption:focus-visible]:inset-ring-2 has-[caption:focus-visible]:inset-ring-state-accent-solid">
+        <table className="w-full min-w-180 table-fixed border-collapse has-[caption:focus-visible]:outline-2 has-[caption:focus-visible]:-outline-offset-2 has-[caption:focus-visible]:outline-state-accent-solid has-[caption:focus-visible]:outline-solid">
           <caption ref={captionRef} tabIndex={-1} className="sr-only">
             {name}
           </caption>

@@ -197,7 +197,6 @@ export function SkillFileTree({
     () => canEdit && !readonly && renameRequested,
   )
   useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Consume the URL navigation flag after the loaded detail initializes its local editor.
     if (renameRequested) void setRenameRequested(null)
   }, [renameRequested, setRenameRequested])
   const [selectedPaths, setSelectedPaths] = useState<string[]>([])
@@ -342,6 +341,8 @@ export function SkillFileTree({
   ) => {
     if (!detail || fileMutation.isPending) return
 
+    // Save the open file's edits before its path changes; the save is queued ahead of the rename.
+    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft?.()
     void runSkillDraftMutation(draftMutationCoordinator, (expectedUpdatedAt) =>
       fileMutation.mutateAsync({
         params: {
@@ -792,6 +793,8 @@ export function SkillFileTree({
       let lastTargetPath = ''
       let latestDetail = detail
       const movedTargetPaths: string[] = []
+      // Save the open file's edits before its path changes; the save is queued ahead of the moves.
+      draftMutationCoordinator.flushPendingDraft?.()
       for (const sourcePath of movablePaths) {
         const targetPath = joinSkillPath(targetDirectory, getPathBaseName(sourcePath))
         if (sourcePath === targetPath) continue
@@ -1135,7 +1138,7 @@ export function SkillFileTree({
                 <button
                   type="button"
                   aria-label={t(($) => $['skillManagement.detail.expandSidebar'])}
-                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={() => onCollapsedChange(false)}
                 >
                   <span
@@ -1277,7 +1280,7 @@ export function SkillFileTree({
                   <button
                     type="button"
                     aria-label={t(($) => $['skillManagement.detail.collapseSidebar'])}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     onClick={() => {
                       if (collapsed) {
                         setSidebarFloating(false)

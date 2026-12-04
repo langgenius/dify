@@ -14,6 +14,7 @@ import {
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
@@ -21,7 +22,7 @@ import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useSkillPermissions } from '../permissions'
 import { SkillBuilderPanel } from './builder/panel'
-import { deriveSkillDetailFromDraftFiles } from './draft'
+import { deriveSkillDetailFromDraftFiles, haveSameDraftFiles } from './draft'
 import { SkillFileEditor } from './files/editor'
 import { isDirectory } from './files/file-format'
 import { SkillFileTree } from './files/tree'
@@ -52,6 +53,13 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   const draftMutationCoordinator = useMemo<SkillDraftMutationCoordinator>(
     () => ({
       latestDetail: undefined,
+      // A file write returns the whole draft, which becomes the detail the page shows. A tag or
+      // name write returns the skill without its files; its PATCH policy merges it into the
+      // cached detail and refetches it, so the page goes back to the cache.
+      onMutationResult: (nextDetail) =>
+        setDraftDetailOverride(
+          nextDetail.files ? deriveSkillDetailFromDraftFiles(nextDetail) : undefined,
+        ),
       queue: Promise.resolve(),
       skillId,
     }),
@@ -106,7 +114,11 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
   } else if (
     draftDetailOverride &&
     queriedDetail &&
-    queriedDetail.updated_at > draftDetailOverride.updated_at
+    // Writes in the same second share an `updated_at`, so a query at that timestamp replaces the
+    // pinned draft only once it holds the same files; its tags and name are then current.
+    (queriedDetail.updated_at > draftDetailOverride.updated_at ||
+      (queriedDetail.updated_at === draftDetailOverride.updated_at &&
+        haveSameDraftFiles(queriedDetail, draftDetailOverride)))
   ) {
     effectiveDraftDetailOverride = undefined
     setDraftDetailOverride(undefined)
@@ -258,12 +270,9 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
           <p className="system-sm-regular text-text-tertiary">
             {t(($) => $['skillManagement.detail.loadFailed'])}
           </p>
-          <Link
-            href="/skills"
-            className="rounded-md system-sm-medium text-text-accent outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-          >
+          <TextLink render={<Link href="/skills" />} className="system-sm-medium">
             {t(($) => $['skillManagement.detail.back'])}
-          </Link>
+          </TextLink>
         </div>
       </div>
     )

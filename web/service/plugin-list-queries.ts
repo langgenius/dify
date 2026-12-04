@@ -72,7 +72,7 @@ type PluginDynamicParameterInput = {
   parameter_values?: Record<string, unknown>
 }
 
-const dynamicParameterQuery = ({
+export const dynamicParameterQuery = ({
   credential_id,
   parameter_values,
   ...query
@@ -84,6 +84,9 @@ const dynamicParameterQuery = ({
     : {}),
 })
 
+export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toDynamicOption)
+
 export function pluginDynamicOptionsMutationOptions({
   provider_type = 'tool',
   ...input
@@ -92,7 +95,7 @@ export function pluginDynamicOptionsMutationOptions({
     mutationFn: () =>
       consoleClient.workspaces.current.plugin.parameters.dynamicOptions
         .get({ query: { ...dynamicParameterQuery(input), provider_type } })
-        .then(({ options }) => ({ options: options.map(toDynamicOption) })),
+        .then(({ options }) => ({ options: selectDynamicOptions({ options }) })),
   })
 }
 
@@ -101,12 +104,15 @@ const toTreeFormOption = (option: PluginParameterOption): FormOption => ({
   children: option.children?.map(toTreeFormOption),
 })
 
+export const selectDynamicTreeOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toTreeFormOption)
+
 export function pluginDynamicTreeOptionsMutationOptions(input: PluginDynamicParameterInput) {
   return mutationOptions({
     mutationFn: () =>
       consoleClient.workspaces.current.plugin.parameters.dynamicTreeOptions
         .get({ query: dynamicParameterQuery(input) })
-        .then(({ options }) => ({ options: options.map(toTreeFormOption) })),
+        .then(({ options }) => ({ options: selectDynamicTreeOptions({ options }) })),
   })
 }
 

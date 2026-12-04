@@ -60,8 +60,8 @@ const SegmentList = ({
       : GeneralListSkeleton
   }, [docForm, parentMode])
 
-  // Loading skeleton
-  if (isLoading) return <Skeleton />
+  // Loading skeleton; an empty result kept from the previous search says nothing about the next one
+  if (isLoading || (isPlaceholderData && items.length === 0)) return <Skeleton />
   // Search result is empty
   if (items.length === 0) {
     return (

@@ -282,8 +282,8 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
             name: 'common.operation.sure',
           }),
         )
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       }
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       await waitFor(() =>
         expect(service.remove).toHaveBeenCalledWith({
           params: { ...params, policy_id: 'default' },

@@ -417,7 +417,10 @@ def test_page_leave_revokes_input_and_output_links_before_physical_cleanup(urls:
     "boundary", ["actor", "tenant", "agent", "page", "generation", "released", "expired", "membership"]
 )
 def test_issuance_and_download_recheck_scope_without_arbitrary_file_id_authority(urls: FileURLs, boundary: str) -> None:
-    """Reject issuance outside a valid input scope and recheck revoked leases on delivery."""
+    """Change one boundary of a live input and verify that access is denied.
+
+    Lease expiry is relative to the fixture clock shared by issuance and download.
+    """
     lease = urls.input()
     link = input_link(urls, lease)
     context, agent, page, generation = urls.context, urls.agent_id, "page", 1
@@ -438,7 +441,7 @@ def test_issuance_and_download_recheck_scope_without_arbitrary_file_id_authority
             if boundary == "released":
                 row.released_at = datetime.now(UTC).replace(tzinfo=None)
             elif boundary == "expired":
-                row.expires_at = urls.clock[0].replace(tzinfo=None) - timedelta(seconds=1)
+                row.expires_at = (urls.clock[0] - timedelta(seconds=1)).replace(tzinfo=None)
             else:
                 membership = session.scalars(
                     select(TenantAccountJoin).where(
@@ -507,7 +510,7 @@ def test_output_access_cannot_sign_another_invocation_or_an_arbitrary_owned_file
 
 
 def test_expired_output_remains_metadata_without_usable_url_and_cannot_refresh(urls: FileURLs) -> None:
-    """Keep expired output metadata while denying delivery and URL refresh."""
+    """Expire a live output against the fixture clock and verify metadata-only access."""
     invocation, file = urls.output()
     file_id = file["upload_file_id"]
     assert isinstance(file_id, str)
@@ -525,7 +528,7 @@ def test_expired_output_remains_metadata_without_usable_url_and_cannot_refresh(u
                 ExternalAgentFileLease.invocation_id == invocation, ExternalAgentFileLease.purpose == "output"
             )
         ).one()
-        lease.expires_at = urls.clock[0].replace(tzinfo=None) - timedelta(seconds=1)
+        lease.expires_at = (urls.clock[0] - timedelta(seconds=1)).replace(tzinfo=None)
     assert urls.read(before)[0] == 404
     projected = urls.access.project_outputs(
         urls.context, agent_id=urls.agent_id, invocation_id=invocation, outputs={"report": file}
