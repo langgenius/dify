@@ -10,7 +10,7 @@ export function PasswordFieldHeroDemo() {
     <Field name="password" className="w-full max-w-80">
       <FieldLabel>Password</FieldLabel>
       <PasswordField>
-        <PasswordFieldInput autoComplete="current-password" />
+        <PasswordFieldInput autoComplete="current-password" placeholder="Case-sensitive" />
         <PasswordFieldToggle aria-label="Show password" />
       </PasswordField>
     </Field>

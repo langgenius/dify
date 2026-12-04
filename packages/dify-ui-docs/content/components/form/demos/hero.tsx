@@ -24,7 +24,12 @@ export function FormHeroDemo() {
     >
       <Field name="appName">
         <FieldLabel>App name</FieldLabel>
-        <Input required defaultValue="Customer support bot" autoComplete="off" />
+        <Input
+          required
+          defaultValue="Customer support bot"
+          placeholder="e.g. Research agent"
+          autoComplete="off"
+        />
         <FieldError match="valueMissing">Enter an app name.</FieldError>
       </Field>
       <Field name="description">
@@ -32,6 +37,7 @@ export function FormHeroDemo() {
         <Textarea
           rows={2}
           defaultValue="Answers billing and plan questions from the help center."
+          placeholder="Summarizes support tickets and suggests replies."
         />
         <FieldDescription>Optional summary visible to workspace members.</FieldDescription>
       </Field>

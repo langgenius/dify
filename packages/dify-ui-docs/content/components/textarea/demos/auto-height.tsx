@@ -11,6 +11,7 @@ export function TextareaAutoHeightDemo() {
     <Field name="systemPrompt" className="w-full max-w-80">
       <FieldLabel>System prompt</FieldLabel>
       <Textarea
+        placeholder="You are an assistant for workspace admins…"
         value={prompt}
         onValueChange={setPrompt}
         maxLength={500}

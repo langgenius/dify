@@ -27,7 +27,7 @@ export function InputToolbarSearchDemo() {
           <Input
             type="search"
             aria-label="Search apps"
-            placeholder="Search…"
+            placeholder="e.g. Agent"
             value={query}
             onValueChange={setQuery}
             autoCapitalize="none"

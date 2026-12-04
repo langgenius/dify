@@ -23,7 +23,7 @@ export function NumberFieldStepsDemo() {
         format={{ maximumFractionDigits: 2 }}
       >
         <NumberFieldGroup>
-          <NumberFieldInput />
+          <NumberFieldInput placeholder="e.g. 0.7" />
           <NumberFieldControls>
             <NumberFieldIncrement />
             <NumberFieldDecrement />

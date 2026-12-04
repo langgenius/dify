@@ -46,7 +46,7 @@ export function MenuFilterDemo() {
               aria-hidden
               className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
             />
-            <MenuInput aria-label="Search blocks" placeholder="Search blocks" />
+            <MenuInput aria-label="Search blocks" placeholder="e.g. Knowledge retrieval" />
             <MenuClear />
           </MenuInputGroup>
           <MenuEmpty>No blocks match</MenuEmpty>

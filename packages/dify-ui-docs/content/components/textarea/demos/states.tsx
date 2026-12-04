@@ -10,16 +10,27 @@ export function TextareaStatesDemo() {
     <div className="grid w-full max-w-80 gap-3">
       <Field name="openingStatement" invalid={invalidOpening}>
         <FieldLabel>Opening statement</FieldLabel>
-        <Textarea value={openingStatement} onValueChange={setOpeningStatement} />
+        <Textarea
+          placeholder="Hi! How can I help you with Dify today?"
+          value={openingStatement}
+          onValueChange={setOpeningStatement}
+        />
         {invalidOpening && <FieldError match>Use at least 20 characters.</FieldError>}
       </Field>
       <Field name="generatedSummary">
         <FieldLabel>Generated summary</FieldLabel>
-        <Textarea readOnly defaultValue="Generated from the published workflow configuration." />
+        <Textarea
+          readOnly
+          defaultValue="Generated from the published workflow configuration."
+          placeholder="Summarizes documents using a knowledge base."
+        />
       </Field>
       <Field name="lockedInstructions" disabled>
         <FieldLabel>Instructions</FieldLabel>
-        <Textarea defaultValue="Instructions are managed by the workspace owner." />
+        <Textarea
+          defaultValue="Instructions are managed by the workspace owner."
+          placeholder="Answer using the retrieved context."
+        />
       </Field>
     </div>
   )

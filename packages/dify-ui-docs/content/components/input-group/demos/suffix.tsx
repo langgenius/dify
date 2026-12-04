@@ -8,6 +8,7 @@ export function InputGroupSuffixDemo() {
       <InputGroup>
         <InputGroupInput
           defaultValue="refund-policy"
+          placeholder="product-faq"
           autoCapitalize="none"
           autoComplete="off"
           autoCorrect="off"

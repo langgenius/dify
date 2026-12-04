@@ -45,7 +45,7 @@ export function ComboboxHeroDemo() {
       <FieldLabel>Knowledge base</FieldLabel>
       <Combobox items={knowledgeBases}>
         <ComboboxInputGroup>
-          <ComboboxInput placeholder="Search knowledge bases…" />
+          <ComboboxInput placeholder="e.g. Product documentation" />
           <ComboboxClear />
           <ComboboxInputTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
         </ComboboxInputGroup>

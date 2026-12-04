@@ -31,7 +31,7 @@ function WorkspaceNameConfirmation() {
           </FieldLabel>
           <Input
             autoComplete="off"
-            placeholder="Enter workspace name"
+            placeholder="Case-sensitive"
             spellCheck={false}
             value={value}
             onValueChange={setValue}

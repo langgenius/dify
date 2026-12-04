@@ -25,6 +25,7 @@ export function InputGroupValidationDemo() {
         <InputGroup>
           <InputGroupInput
             required
+            placeholder="support-bot"
             pattern="[a-z0-9\-]+"
             autoCapitalize="none"
             autoComplete="off"

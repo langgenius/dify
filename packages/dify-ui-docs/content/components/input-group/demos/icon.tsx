@@ -22,7 +22,7 @@ export function InputGroupIconDemo() {
           <InputGroupInput
             type="search"
             aria-label="Search knowledge bases"
-            placeholder="Search knowledge bases…"
+            placeholder="e.g. Product FAQ"
             value={query}
             onValueChange={setQuery}
             autoCapitalize="none"

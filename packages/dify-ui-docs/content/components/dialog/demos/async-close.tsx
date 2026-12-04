@@ -101,7 +101,7 @@ export function DialogAsyncCloseDemo() {
           <DialogBody className="flex flex-col gap-3">
             <Field name="name" disabled={isPending}>
               <FieldLabel>App name</FieldLabel>
-              <Input required defaultValue={appName} />
+              <Input required defaultValue={appName} placeholder="e.g. Research agent" />
               <FieldError match="valueMissing">Enter an app name.</FieldError>
             </Field>
             {error && (

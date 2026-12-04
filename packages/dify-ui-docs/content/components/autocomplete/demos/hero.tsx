@@ -39,7 +39,7 @@ export function AutocompleteHeroDemo() {
       <FieldLabel>App tag</FieldLabel>
       <Autocomplete items={tags} openOnInputClick>
         <AutocompleteInputGroup>
-          <AutocompleteInput placeholder="Search or create a tag…" />
+          <AutocompleteInput placeholder="e.g. customer-support" />
           <AutocompleteClear />
           <AutocompleteTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
         </AutocompleteInputGroup>

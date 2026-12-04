@@ -5,7 +5,7 @@ export function TextareaHeroDemo() {
   return (
     <Field name="knowledgeDescription" className="w-full max-w-80">
       <FieldLabel>Description</FieldLabel>
-      <Textarea defaultValue="Product FAQs and troubleshooting guides for the support team." />
+      <Textarea placeholder="Product FAQs and troubleshooting guides for the support team." />
       <FieldDescription>Helps the agent decide when to search it.</FieldDescription>
     </Field>
   )

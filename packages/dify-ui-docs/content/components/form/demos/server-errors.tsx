@@ -71,6 +71,7 @@ export function FormServerErrorsDemo() {
           type="url"
           required
           defaultValue="https://api.openai.com/v1"
+          placeholder="https://api.example.com/v1"
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"
@@ -85,6 +86,7 @@ export function FormServerErrorsDemo() {
         <FieldLabel>API key</FieldLabel>
         <Input
           defaultValue="openai-key-2291"
+          placeholder="sk-…"
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"

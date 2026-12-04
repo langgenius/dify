@@ -20,7 +20,7 @@ export function NumberFieldStatesDemo() {
         <FieldLabel>Score threshold</FieldLabel>
         <NumberField value={threshold} onValueChange={setThreshold} min={0} max={100} smallStep={1}>
           <NumberFieldGroup>
-            <NumberFieldInput />
+            <NumberFieldInput placeholder="e.g. 80" />
             <NumberFieldUnit>%</NumberFieldUnit>
             <NumberFieldControls>
               <NumberFieldIncrement />

@@ -63,7 +63,7 @@ export function PasswordFieldFormDemo() {
       >
         <FieldLabel>Current password</FieldLabel>
         <PasswordField>
-          <PasswordFieldInput autoComplete="current-password" />
+          <PasswordFieldInput autoComplete="current-password" placeholder="Case-sensitive" />
           <PasswordFieldToggle aria-label="Show current password" />
         </PasswordField>
         <FieldError />
@@ -71,7 +71,12 @@ export function PasswordFieldFormDemo() {
       <Field name="newPassword">
         <FieldLabel>New password</FieldLabel>
         <PasswordField>
-          <PasswordFieldInput autoComplete="new-password" required minLength={8} />
+          <PasswordFieldInput
+            autoComplete="new-password"
+            required
+            minLength={8}
+            placeholder="At least 8 characters"
+          />
           <PasswordFieldToggle aria-label="Show new password" />
         </PasswordField>
         <FieldDescription>At least 8 characters.</FieldDescription>

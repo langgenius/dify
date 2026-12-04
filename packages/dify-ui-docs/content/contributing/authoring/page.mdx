@@ -57,6 +57,8 @@ Document every prop the package declares, or whose upstream default it changes, 
 
 ## Documentation demos
 
+Give every visible text-entry control a placeholder that hints at the expected format or offers a Dify-specific example, even when it starts with a value; never repeat or stand in for the label. The hero demo of a text-entry component shows its empty state with the placeholder visible unless an initial value is essential to what it demonstrates. Omit placeholders only for hidden inputs, controls whose disabled empty state is intentional, and number fields where a hint adds nothing.
+
 Keep the hero demo focused on the primitive itself and the minimum context needed to operate it, so readers reach the component immediately and most of the source code shows its own anatomy. Do not wrap a standalone control in a decorative card or synthetic header bar.
 
 Add surrounding layout or sibling controls only when removing them would leave the primitive unintelligible or untriggerable, clarify why it is chosen over a neighboring primitive, or break the API contract being demonstrated. Carry realism through domain vocabulary and data rather than extra chrome; the preview stage already provides a bordered surface, so multi-row contexts use borderless lists instead of nested cards.

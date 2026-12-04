@@ -20,6 +20,7 @@ export function FieldExternalInvalidDemo() {
     <Field name="apiKey" invalid={errorMessage !== null} className="w-full max-w-96">
       <FieldLabel>App API key</FieldLabel>
       <Input
+        placeholder="app-…"
         value={apiKey}
         onValueChange={setApiKey}
         autoComplete="off"

@@ -75,10 +75,7 @@ export function ComboboxMultipleChipsDemo() {
                       <ComboboxChipRemove aria-label={`Remove ${member.label}`} />
                     </ComboboxChip>
                   ))}
-                  <ComboboxInput
-                    placeholder={selectedMembers.length > 0 ? 'Add reviewer…' : 'Search reviewers…'}
-                    className="min-w-24 py-0.5"
-                  />
+                  <ComboboxInput placeholder="e.g. Nora Park" className="min-w-24 py-0.5" />
                 </ComboboxChips>
               )
             }}

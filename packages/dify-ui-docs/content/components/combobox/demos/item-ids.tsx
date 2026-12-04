@@ -92,7 +92,7 @@ export function ComboboxItemIdsDemo() {
                   aria-hidden="true"
                   className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
                 />
-                <ComboboxInput aria-label="Search apps" placeholder="Search apps…" />
+                <ComboboxInput aria-label="Search apps" placeholder="e.g. Invoice extractor" />
               </ComboboxInputGroup>
               <ComboboxEmpty>No app matches.</ComboboxEmpty>
               <ComboboxList<App>>

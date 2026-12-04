@@ -21,6 +21,7 @@ export function FieldCustomValidationDemo() {
       <FieldLabel>Variable name</FieldLabel>
       <Input
         defaultValue="user_query"
+        placeholder="document_text"
         autoComplete="off"
         autoCapitalize="none"
         autoCorrect="off"

@@ -21,7 +21,7 @@ export function NumberFieldSizesDemo() {
         </div>
         <NumberField defaultValue={30} min={1} max={600} smallStep={1}>
           <NumberFieldGroup>
-            <NumberFieldInput />
+            <NumberFieldInput placeholder="e.g. 30" />
             <NumberFieldUnit>seconds</NumberFieldUnit>
             <NumberFieldControls>
               <NumberFieldIncrement />
@@ -40,7 +40,7 @@ export function NumberFieldSizesDemo() {
         </div>
         <NumberField defaultValue={512} min={1} max={4096} step={32} smallStep={32}>
           <NumberFieldGroup size="large">
-            <NumberFieldInput size="large" />
+            <NumberFieldInput size="large" placeholder="e.g. 512" />
             <NumberFieldUnit size="large">tokens</NumberFieldUnit>
             <NumberFieldControls>
               <NumberFieldIncrement size="large" />

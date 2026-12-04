@@ -25,6 +25,7 @@ export function InputStatesDemo() {
         <FieldLabel>Repository URL</FieldLabel>
         <Input
           type="url"
+          placeholder="https://github.com/langgenius/dify"
           value={repositoryUrl}
           onValueChange={setRepositoryUrl}
           autoCapitalize="none"
@@ -36,11 +37,15 @@ export function InputStatesDemo() {
       </Field>
       <Field name="apiEndpoint">
         <FieldLabel>API endpoint</FieldLabel>
-        <Input readOnly defaultValue="https://api.dify.ai/v1" />
+        <Input
+          readOnly
+          defaultValue="https://api.dify.ai/v1"
+          placeholder="https://api.example.com/v1"
+        />
       </Field>
       <Field name="workspaceOwner" disabled>
         <FieldLabel>Workspace owner</FieldLabel>
-        <Input defaultValue="owner@example.com" />
+        <Input defaultValue="owner@example.com" placeholder="name@company.com" />
       </Field>
     </div>
   )

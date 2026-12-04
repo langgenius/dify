@@ -11,7 +11,12 @@ export function PasswordFieldStatesDemo() {
       <Field name="temporaryPassword">
         <FieldLabel>Temporary password</FieldLabel>
         <PasswordField>
-          <PasswordFieldInput autoComplete="new-password" defaultValue="vX7q-2mLp-9tRw" readOnly />
+          <PasswordFieldInput
+            autoComplete="new-password"
+            defaultValue="vX7q-2mLp-9tRw"
+            placeholder="Letters, digits and symbols"
+            readOnly
+          />
           <PasswordFieldToggle aria-label="Show temporary password" />
         </PasswordField>
         <FieldDescription>Share it with the new member. It expires in 24 hours.</FieldDescription>

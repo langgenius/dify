@@ -6,7 +6,7 @@ export function InputGroupDisabledDemo() {
     <Field name="workspaceSlug" disabled className="w-full max-w-80">
       <FieldLabel>Workspace domain</FieldLabel>
       <InputGroup>
-        <InputGroupInput defaultValue="acme-corp" />
+        <InputGroupInput defaultValue="acme-corp" placeholder="my-workspace" />
         <InputGroupAddon align="inline-end">.dify.app</InputGroupAddon>
       </InputGroup>
       <FieldDescription>Contact a workspace owner to change the domain.</FieldDescription>

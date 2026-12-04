@@ -33,7 +33,11 @@ export function InputGroupActionsDemo() {
       <Field name="apiEndpoint">
         <FieldLabel>API endpoint</FieldLabel>
         <InputGroup>
-          <InputGroupInput defaultValue={endpoint} readOnly />
+          <InputGroupInput
+            defaultValue={endpoint}
+            placeholder="https://api.example.com/v1"
+            readOnly
+          />
           <InputGroupAddon align="inline-end">
             <Button size="small" variant="secondary" onClick={() => void handleCopy()}>
               <span className="inline-grid place-items-center">
@@ -68,6 +72,7 @@ export function InputGroupActionsDemo() {
         <FieldLabel>Output variable</FieldLabel>
         <InputGroup>
           <InputGroupInput
+            placeholder="answer_text"
             value={variableName}
             onValueChange={setVariableName}
             autoCapitalize="none"

@@ -107,7 +107,7 @@ export function ComboboxGroupsDemo() {
       <FieldLabel>Workflow tool</FieldLabel>
       <Combobox items={toolGroups}>
         <ComboboxInputGroup>
-          <ComboboxInput placeholder="Search workflow tools…" />
+          <ComboboxInput placeholder="e.g. Web search" />
           <ComboboxClear />
           <ComboboxInputTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
         </ComboboxInputGroup>

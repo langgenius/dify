@@ -11,6 +11,7 @@ export function FieldsetSectionDemo() {
         <Input
           required
           defaultValue="proxy.internal.example.com"
+          placeholder="proxy.example.com"
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"
@@ -31,7 +32,7 @@ export function FieldsetSectionDemo() {
         }}
       >
         <FieldLabel>Port</FieldLabel>
-        <Input inputMode="numeric" defaultValue="3128" autoComplete="off" />
+        <Input inputMode="numeric" defaultValue="3128" placeholder="e.g. 8080" autoComplete="off" />
         <FieldError />
       </Field>
     </Fieldset>

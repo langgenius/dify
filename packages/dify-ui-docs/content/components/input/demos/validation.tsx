@@ -42,6 +42,7 @@ export function InputValidationDemo() {
         <FieldLabel>Notification email</FieldLabel>
         <Input
           type="email"
+          placeholder="name@company.com"
           autoCapitalize="none"
           autoComplete="email"
           autoCorrect="off"
