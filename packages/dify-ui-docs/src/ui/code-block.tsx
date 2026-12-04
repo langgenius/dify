@@ -143,7 +143,7 @@ function CodeBlock({ title, 'data-lines': _lines, ...props }: CodeBlockProps) {
             <CodeBlockCopyButton />
           </CodeBlockHeader>
         ) : (
-          <CodeBlockCopyButton className="absolute end-2.5 top-3 z-10 bg-background-section transition-opacity duration-150 motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-focus-within/code:opacity-100 pointer-fine:group-hover/code:opacity-100 pointer-fine:data-copied:opacity-100 pointer-fine:data-popup-open:opacity-100" />
+          <CodeBlockCopyButton className="absolute end-2.5 top-3 z-10 bg-background-default transition-opacity duration-150 hover:bg-background-default-hover active:bg-background-default-dimmed motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-focus-within/code:opacity-100 pointer-fine:group-hover/code:opacity-100 pointer-fine:data-copied:opacity-100 pointer-fine:data-popup-open:opacity-100" />
         )}
         <CodeBlockPre {...props} label={label ?? 'Code'} />
       </figure>

@@ -193,7 +193,7 @@ function tokenCount(view: ColorGroupView) {
 
 function ColorSections({ view }: { view: ColorGroupView }) {
   return view.sections.map((section) => (
-    <section key={section.title ?? ''} className="flex flex-col">
+    <section key={section.title ?? ''} className="flex min-w-0 flex-col">
       {section.title && <SectionHeading>{section.title}</SectionHeading>}
       {section.kind === 'scale' ? (
         <ColorScaleTable section={section} surfaces={view.surfaces} />
@@ -270,7 +270,7 @@ function ColorTokens({ view }: { view: ColorGroupView }) {
   if (target === 'markdown') return colorGroupMarkdown(view)
   if (view.group === 'product')
     return (
-      <div data-block="" className="flex flex-col gap-3">
+      <div data-block="" className="flex min-w-0 flex-col gap-3">
         <p>{view.description}</p>
         <UsageLine usage={view.usage} />
         <Collapsible className="border-y border-divider-subtle">
@@ -288,7 +288,7 @@ function ColorTokens({ view }: { view: ColorGroupView }) {
       </div>
     )
   return (
-    <div data-block="" className="flex flex-col gap-3">
+    <div data-block="" className="flex min-w-0 flex-col gap-3">
       <UsageLine usage={view.usage} />
       {view.group === 'components' ? (
         <ComponentSections view={view} />
@@ -304,7 +304,7 @@ function ColorPalette({ tokens }: { tokens: PaletteToken[] }) {
   if (target === 'search') return null
   if (target === 'markdown') return paletteMarkdown(tokens)
   return (
-    <div data-block="" className="flex flex-col gap-3">
+    <div data-block="" className="flex min-w-0 flex-col gap-3">
       <UsageLine usage={['bg-{token}', 'text-{token}', 'border-{token}']} />
       <Table>
         <TableHead>

@@ -104,17 +104,12 @@ function DemoCode({ file, expanded }: DemoCodeProps) {
         inert={collapsed}
         className={cn(
           'h-auto overflow-visible transition-none data-ending-style:h-auto data-starting-style:h-auto',
-          collapsed && 'max-h-[calc(7*1.7*0.875rem+1.5rem)] overflow-hidden',
+          collapsed &&
+            'max-h-[calc(7*1.7*0.875rem+1.5rem)] overflow-hidden mask-[linear-gradient(to_bottom,black_calc(100%-5rem),transparent)]',
         )}
       >
         <BareCodeContext value={bareCode}>{file.code}</BareCodeContext>
       </CollapsiblePanel>
-      {collapsed && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-b from-transparent to-background-section"
-        />
-      )}
       {collapsible && (
         <div
           className={cn(

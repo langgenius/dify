@@ -46,7 +46,10 @@ function Table({ className, children, ...props }: TableProps) {
       <div
         ref={wrapperRef}
         data-table=""
-        className={cn('max-w-full overflow-x-auto', insetFocusRingClassName)}
+        className={cn(
+          'relative max-w-full min-w-0 overflow-x-auto overscroll-x-contain',
+          insetFocusRingClassName,
+        )}
         {...(region && {
           role: 'region',
           tabIndex: 0,
