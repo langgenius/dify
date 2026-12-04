@@ -168,8 +168,8 @@ const toKnowledgeRetrievalFormState = (config?: AgentSoulConfig): AgentKnowledge
         knowledgeSet.retrieval.mode === 'single' ? RETRIEVE_TYPE.oneWay : RETRIEVE_TYPE.multiWay,
       multipleRetrievalConfig: toMultipleRetrievalFormState(knowledgeSet.retrieval),
       singleRetrievalConfig: toSingleRetrievalFormState(knowledgeSet.retrieval),
-      metadataFilterMode: (knowledgeSet.metadata_filtering?.mode ??
-        MetadataFilteringModeEnum.disabled) as MetadataFilteringModeEnum,
+      metadataFilterMode:
+        knowledgeSet.metadata_filtering?.mode ?? MetadataFilteringModeEnum.disabled,
       // The API sends null when no conditions are saved; form defaults only replace undefined.
       metadataFilteringConditions: (knowledgeSet.metadata_filtering?.conditions ?? undefined) as
         | MetadataFilteringConditions

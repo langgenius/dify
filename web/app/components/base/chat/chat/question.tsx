@@ -8,11 +8,12 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { CssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
-import { useChatContext } from './context'
+import { useChatContextSelector } from './context'
+import { areMessagePropsEqual } from './utils'
 
 type QuestionProps = {
   item: ChatItem
@@ -35,15 +36,20 @@ const Question: FC<QuestionProps> = ({
 
   const { content, message_files } = item
 
-  const { onRegenerate } = useChatContext()
+  const onRegenerate = useChatContextSelector((value) => value.onRegenerate)
   const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 
   const [isEditing, setIsEditing] = useState(false)
   const [editedContent, setEditedContent] = useState(content)
   const [contentWidth, setContentWidth] = useState(0)
   const contentRef = useRef<HTMLDivElement>(null)
+  const editInputRef = useRef<HTMLTextAreaElement>(null)
   const isComposingRef = useRef(false)
   const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (isEditing) editInputRef.current?.focus()
+  }, [isEditing])
 
   const handleEdit = useCallback(() => {
     setIsEditing(true)
@@ -193,10 +199,10 @@ const Question: FC<QuestionProps> = ({
             <div className="flex flex-col gap-4">
               <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pe-1">
                 <Textarea
+                  ref={editInputRef}
                   className={cn(
                     'w-full resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden',
                   )}
-                  autoFocus
                   minRows={1}
                   value={editedContent}
                   onChange={(e) => setEditedContent(e.target.value)}
@@ -243,4 +249,4 @@ const Question: FC<QuestionProps> = ({
   )
 }
 
-export default memo(Question)
+export default memo(Question, areMessagePropsEqual)

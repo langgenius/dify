@@ -11,7 +11,7 @@ import { useAvailableBlocks } from './hooks/use-available-blocks'
 import { useEdgeAccessibleLabel } from './hooks/use-edge-accessible-label'
 import { useNodesInteractions } from './hooks/use-nodes-interactions'
 import { NodeRunningStatus } from './types'
-import { getEdgeColor } from './utils'
+import { getEdgeColor } from './utils/edge'
 
 const CustomEdge = ({
   id,

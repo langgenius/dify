@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Exercise command sources through the real compiler and adapters. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,7 +10,6 @@ import loader from '../dist/tooling/loader.js'
 import { inspectSource, resolveDocument } from '../dist/tooling/source.js'
 import { openapi } from '../dist/tooling/vite.js'
 import { rpcProcess } from './rpc.mjs'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
 const compiler = join(root, 'node_modules/typescript/bin/tsc')

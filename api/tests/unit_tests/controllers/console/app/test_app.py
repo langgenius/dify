@@ -162,6 +162,24 @@ def _make_request_context() -> RequestContext:
     )
 
 
+@dataclass
+class _CompletionGenerationFake:
+    result: dict[str, str] | None = None
+    error: Exception | None = None
+
+    def generate(self, **_kwargs: object) -> dict[str, str]:
+        if self.error is not None:
+            raise self.error
+        if self.result is None:
+            raise AssertionError("the test must configure a completion result or error")
+        return self.result
+
+
+@dataclass(frozen=True)
+class _CompletionServices:
+    app_generation: _CompletionGenerationFake
+
+
 class TestAppApisCases:
     @staticmethod
     @pytest.fixture
@@ -194,11 +212,11 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-
+            generation = _CompletionGenerationFake(result={"text": "ok"})
             monkeypatch.setattr(
-                completion_module.AppGenerateService,
-                "generate",
-                lambda **_kwargs: {"text": "ok"},
+                completion_module,
+                "application_services",
+                lambda: _CompletionServices(app_generation=generation),
             )
             monkeypatch.setattr(
                 completion_module.helper,
@@ -225,13 +243,13 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-
+            generation = _CompletionGenerationFake(
+                error=completion_module.services.errors.conversation.ConversationNotExistsError()
+            )
             monkeypatch.setattr(
-                completion_module.AppGenerateService,
-                "generate",
-                lambda **_kwargs: (_ for _ in ()).throw(
-                    completion_module.services.errors.conversation.ConversationNotExistsError()
-                ),
+                completion_module,
+                "application_services",
+                lambda: _CompletionServices(app_generation=generation),
             )
 
             with (
@@ -252,11 +270,11 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-
+            generation = _CompletionGenerationFake(error=completion_module.ProviderTokenNotInitError("x"))
             monkeypatch.setattr(
-                completion_module.AppGenerateService,
-                "generate",
-                lambda **_kwargs: (_ for _ in ()).throw(completion_module.ProviderTokenNotInitError("x")),
+                completion_module,
+                "application_services",
+                lambda: _CompletionServices(app_generation=generation),
             )
 
             with (
@@ -277,11 +295,11 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-
+            generation = _CompletionGenerationFake(error=completion_module.QuotaExceededError())
             monkeypatch.setattr(
-                completion_module.AppGenerateService,
-                "generate",
-                lambda **_kwargs: (_ for _ in ()).throw(completion_module.QuotaExceededError()),
+                completion_module,
+                "application_services",
+                lambda: _CompletionServices(app_generation=generation),
             )
 
             with (
@@ -524,8 +542,12 @@ class TestAppApisCases:
             context = RequestContext("request-1", None, USER_ID, _APP_APIS_TENANT_ID)
             app_model = _make_app("app-1")
 
-            with database_app.test_request_context("/?page=1&limit=20"):
-                result = method(api, WorkflowAppLogQuery(page=1, limit=20), context, app_model=app_model)
+            first_id = "b6a88710-e7b2-4e19-8162-cd7432c1102c"
+            second_id = "bc53aff8-b9ab-4492-a754-eca9ba1bd8a9"
+            with database_app.test_request_context(
+                f"/?page=1&limit=20&end_user_ids={first_id}&end_user_ids={second_id}"
+            ):
+                result = method(api, context, app_model=app_model)
 
             assert result == {"page": 1, "limit": 20, "total": 0, "has_more": False, "data": []}
             workflow_app_logs.list_logs.assert_called_once_with(
@@ -540,6 +562,8 @@ class TestAppApisCases:
                 detail=False,
                 created_by_end_user_session_id=None,
                 created_by_account=None,
+                end_user_ids=(first_id, second_id),
+                account_ids=(),
             )
 
     class TestWorkflowDraftVariableEndpoints:

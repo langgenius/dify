@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, create_autospec, patch
 
 import pytest
 from sqlalchemy import event
@@ -43,6 +43,7 @@ from graphon.nodes.tool.exc import ToolParameterError
 from graphon.runtime import VariablePool
 from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 
 
@@ -425,6 +426,7 @@ def test_get_tool_runtime_builtin_with_credentials_decrypts_and_forks(
     runtime = tool.fork_tool_runtime.call_args.kwargs["runtime"]
     assert runtime.credentials == {"api_key": "secret"}
     assert runtime.credential_type == CredentialType.API_KEY
+    assert runtime.credential_id == builtin_provider.id
 
 
 @patch("services.credentials.tool_runtime_adapters.create_provider_encrypter")
@@ -510,6 +512,7 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
 
     assert result == "runtime-tool"
     tool_database.session.expire_all()
+    assert tool.fork_tool_runtime.call_args.kwargs["runtime"].credential_id == provider_id
     persisted = tool_database.session.get(BuiltinToolProvider, provider_id)
     assert persisted is not None
     assert persisted.expires_at == refreshed.expires_at
@@ -662,6 +665,7 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
             identity=ToolIdentity(author="test", name="wf", label=I18nObject(en_US="Workflow"), provider=provider_id),
         ),
         runtime=ToolRuntime(tenant_id=tenant_id),
+        knowledge_retrieval=None,
     )
     workflow_controller = WorkflowToolProviderController(
         entity=ToolProviderEntity(
@@ -680,11 +684,13 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
         "core.tools.tool_manager.ToolTransformService.workflow_provider_to_controller",
         return_value=workflow_controller,
     ):
+        knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
         runtime_tool = ToolManager.get_tool_runtime(
             provider_type=ToolProviderType.WORKFLOW,
             provider_id=provider_id,
             tool_name="wf",
             tenant_id=tenant_id,
+            knowledge_retrieval=knowledge_retrieval,
         )
     assert isinstance(runtime_tool, WorkflowTool)
     assert runtime_tool is not workflow_tool
@@ -696,6 +702,8 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
         tool_invoke_from=ToolInvokeFrom.AGENT,
     )
     assert runtime_tool.execution_driver is None
+    assert runtime_tool._knowledge_retrieval is knowledge_retrieval
+    assert "knowledge_retrieval" not in ToolRuntime.model_fields
 
 
 def test_get_tool_runtime_plugin_path():
@@ -787,6 +795,7 @@ def test_get_agent_runtime_apply_runtime_parameters():
         tool_invoke_from=ToolInvokeFrom.AGENT,
         credential_id=None,
         execution_driver=None,
+        knowledge_retrieval=None,
     )
 
 
@@ -808,6 +817,7 @@ def test_get_workflow_runtime_apply_runtime_parameters():
     )
     tool_runtime2 = SimpleNamespace(runtime=ToolRuntime(tenant_id="tenant-1", runtime_parameters={}))
     tool_runtime2.get_merged_runtime_parameters = Mock(return_value=[parameter])
+    knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
     with patch.object(ToolManager, "get_tool_runtime", return_value=tool_runtime2) as mock_get_tool_runtime:
         with patch.object(ToolManager, "_convert_tool_parameters_type", return_value={"query": "workflow"}):
             manager = Mock()
@@ -821,6 +831,7 @@ def test_get_workflow_runtime_apply_runtime_parameters():
                     user_id="user-1",
                     invoke_from=InvokeFrom.DEBUGGER,
                     variable_pool=None,
+                    knowledge_retrieval=knowledge_retrieval,
                 )
 
     assert workflow_result is tool_runtime2
@@ -835,6 +846,7 @@ def test_get_workflow_runtime_apply_runtime_parameters():
         tool_invoke_from=ToolInvokeFrom.WORKFLOW,
         credential_id=None,
         execution_driver=None,
+        knowledge_retrieval=knowledge_retrieval,
     )
 
 
@@ -876,6 +888,7 @@ def test_get_tool_runtime_from_plugin_only_uses_form_parameters():
 
     tool_entity = SimpleNamespace(runtime=ToolRuntime(tenant_id="tenant-1", runtime_parameters={}))
     tool_entity.get_merged_runtime_parameters = Mock(return_value=[form_param, llm_param])
+    knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
     with patch.object(ToolManager, "get_tool_runtime", return_value=tool_entity) as mock_get_tool_runtime:
         result = ToolManager.get_tool_runtime_from_plugin(
@@ -885,6 +898,7 @@ def test_get_tool_runtime_from_plugin_only_uses_form_parameters():
             tool_name="search",
             tool_parameters={"q": "hello", "llm": "ignore"},
             user_id="user-1",
+            knowledge_retrieval=knowledge_retrieval,
         )
 
     assert result is tool_entity
@@ -899,6 +913,7 @@ def test_get_tool_runtime_from_plugin_only_uses_form_parameters():
         tool_invoke_from=ToolInvokeFrom.PLUGIN,
         credential_id=None,
         execution_driver=None,
+        knowledge_retrieval=knowledge_retrieval,
     )
 
 

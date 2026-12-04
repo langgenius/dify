@@ -1,6 +1,6 @@
 import { useEventListener } from 'ahooks'
 import { useReactFlow } from 'reactflow'
-import { useWorkflowStore } from './store'
+import { useWorkflowStore } from './store/workflow'
 
 const CommentManager = () => {
   const workflowStore = useWorkflowStore()

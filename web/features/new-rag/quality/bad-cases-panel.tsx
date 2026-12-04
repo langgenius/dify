@@ -13,6 +13,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeRetrievalTestPath } from '../routes'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
@@ -27,12 +28,12 @@ import { QualityRowMenuTrigger } from './quality-row-menu-trigger'
 
 // A rejected update may still have dismissed the case; the caller confirmed it did.
 const refreshBadCases = (queryClient: QueryClient, knowledgeSpaceId: string) =>
-  queryClient.invalidateQueries({
-    queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
+  invalidateQueryKeys(queryClient, [
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
       input: { params: { control_space_id: knowledgeSpaceId } },
       type: 'infinite',
     }),
-  })
+  ])
 
 function BadCaseReason({
   question,
@@ -284,7 +285,7 @@ function BadCaseRow({
 
   return (
     <tr className="h-12 border-t border-divider-subtle">
-      <th scope="row" className="truncate pe-3 text-start system-sm-medium text-text-primary">
+      <th scope="row" className="truncate pe-3 system-sm-medium text-text-primary">
         {item.question}
       </th>
       <td className="pe-3">
@@ -404,7 +405,7 @@ export function BadCasesPanel() {
         <div className="mt-2.5 w-full overflow-x-auto pt-3">
           <table
             aria-label={t(($) => $['qualityPage.badCasesTab'], { ns: 'knowledgeQuality' })}
-            className="w-full min-w-202 table-fixed border-collapse text-start"
+            className="w-full min-w-202 table-fixed border-collapse"
           >
             <colgroup>
               <col />
@@ -415,16 +416,16 @@ export function BadCasesPanel() {
             </colgroup>
             <thead>
               <tr className="h-9 text-[11px] leading-4 font-medium text-text-tertiary">
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.reason'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.updated'], { ns: 'knowledgeQuality' })}
                 </th>
                 <td />

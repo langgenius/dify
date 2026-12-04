@@ -28,7 +28,7 @@ export function ContinueWork({ apps, className }: ContinueWorkProps) {
         </h2>
         <Link
           href="/apps"
-          className="-my-1 -me-1 flex min-h-6 shrink-0 touch-manipulation items-center gap-1 rounded-md p-1 system-xs-medium text-text-tertiary outline-hidden transition-colors hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid motion-reduce:transition-none"
+          className="-my-1 -me-1 flex min-h-6 shrink-0 touch-manipulation items-center gap-1 rounded-md p-1 system-xs-medium text-text-tertiary outline-hidden transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid motion-reduce:transition-none"
         >
           {t(($) => $['continueWork.exploreStudio'], { ns: 'explore' })}
           <span

@@ -173,14 +173,17 @@ const FormInputItem: FC<Props> = ({
       ? isTriggerOptionsLoading || isLoadingToolsOptions
       : isLoadingToolsOptions
 
+  const hasCurrentTool = Boolean(currentTool)
+  const hasCurrentProvider = Boolean(currentProvider)
+
   // Fetch dynamic options for tools only (triggers use hook directly)
   useEffect(() => {
     const fetchPanelDynamicOptions = async () => {
       if (
         !staticSchema &&
         isDynamicSelect &&
-        currentTool &&
-        currentProvider &&
+        hasCurrentTool &&
+        hasCurrentProvider &&
         providerType === PluginCategoryEnum.tool
       ) {
         setIsLoadingToolsOptions(true)
@@ -200,6 +203,8 @@ const FormInputItem: FC<Props> = ({
   }, [
     staticSchema,
     isDynamicSelect,
+    hasCurrentTool,
+    hasCurrentProvider,
     currentTool?.name,
     currentProvider?.name,
     variable,

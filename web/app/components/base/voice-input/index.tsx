@@ -203,22 +203,22 @@ function VoiceInput({
 
   return (
     <div ref={ref} className={cn(s.wrapper, 'absolute inset-0 rounded-xl')}>
-      <div className="absolute inset-[1.5px] flex items-center overflow-hidden rounded-[10.5px] bg-primary-25 py-3.5 ps-[14.5px] pe-[6.5px]">
+      <div className="absolute inset-[1.5px] flex items-center overflow-hidden rounded-[10.5px] bg-util-colors-blue-brand-blue-brand-50 py-3.5 ps-[14.5px] pe-[6.5px] dark:bg-components-panel-bg">
         <canvas ref={canvasRef} className="absolute inset-s-0 bottom-0 h-4 w-full" />
         {(isStarting || isConverting) && (
           <div
-            className="me-2 i-ri-loader-2-line size-4 animate-spin text-primary-700"
+            className="me-2 i-ri-loader-2-line size-4 animate-spin text-text-accent"
             aria-hidden="true"
           />
         )}
         <div className="grow">
           {isStarting && (
-            <div className="text-sm text-gray-500" role="status">
+            <div className="text-sm text-text-tertiary" role="status">
               {t(($) => $['voiceInput.starting'], { ns: 'common' })}
             </div>
           )}
           {isRecording && (
-            <div className="text-sm text-gray-500">
+            <div className="text-sm text-text-tertiary">
               {t(($) => $['voiceInput.speaking'], { ns: 'common' })}
             </div>
           )}
@@ -231,21 +231,21 @@ function VoiceInput({
         {isRecording && (
           <button
             type="button"
-            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-primary-100 focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-state-accent-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             aria-label={t(($) => $['voiceInput.stop'], { ns: 'common' })}
             onClick={handleStopRecorder}
           >
-            <span className="i-ri-stop-circle-line size-5 text-primary-600" aria-hidden="true" />
+            <span className="i-ri-stop-circle-line size-5 text-text-accent" aria-hidden="true" />
           </button>
         )}
         {(isStarting || isConverting) && (
           <button
             type="button"
-            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-gray-200 focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             aria-label={t(($) => $['operation.cancel'], { ns: 'common' })}
             onClick={handleCancel}
           >
-            <span className="i-ri-close-line size-4 text-gray-500" aria-hidden="true" />
+            <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
           </button>
         )}
         <div

@@ -121,7 +121,15 @@ function NodeActionsMenuContent(props: NodeActionsContentProps) {
       >
         {hasRunGroup && (
           <MenuGroup>
-            {model.canRun && <MenuItem onClick={model.handleRun}>{singleRunActionLabel}</MenuItem>}
+            {model.canRun && (
+              <MenuItem
+                disabled={!!model.singleRunDisabledReason}
+                aria-description={model.singleRunDisabledReason}
+                onClick={model.handleRun}
+              >
+                {singleRunActionLabel}
+              </MenuItem>
+            )}
             {model.canChangeBlock && (
               <Popover modal="trap-focus">
                 <MenuItem
@@ -130,7 +138,8 @@ function NodeActionsMenuContent(props: NodeActionsContentProps) {
                   render={
                     <PopoverTrigger
                       nativeButton={false}
-                      className="focus-visible:ring-0"
+                      // oxlint-disable-next-line shadcn/no-restyle -- The enclosing MenuItem owns the keyboard focus highlight.
+                      className="focus-visible:outline-none"
                       render={<div />}
                     />
                   }

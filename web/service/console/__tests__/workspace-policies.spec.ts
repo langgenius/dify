@@ -27,7 +27,7 @@ describe('workspace mutation cache policies', () => {
     seed(queryClient, [featuresKey, educationKey])
 
     await consoleQuery.account.education.post.mutationOptions().onSuccess!(
-      { message: 'failed' } as never,
+      { message: 'failed' },
       variables,
       undefined,
       context(),
@@ -35,7 +35,7 @@ describe('workspace mutation cache policies', () => {
     expect(isInvalidated(queryClient, educationKey)).toBe(false)
 
     await consoleQuery.account.education.post.mutationOptions().onSuccess!(
-      { message: 'success' } as never,
+      { message: 'success' },
       variables,
       undefined,
       context(),
@@ -156,7 +156,7 @@ describe('workspace mutation cache policies', () => {
     } as never
 
     await workspace.defaultModel.post.mutationOptions().onSuccess!(
-      { result: 'failed' } as never,
+      { result: 'failed' },
       variables,
       undefined,
       context(),
@@ -164,7 +164,7 @@ describe('workspace mutation cache policies', () => {
     expect(isInvalidated(queryClient, llmKey)).toBe(false)
 
     await workspace.defaultModel.post.mutationOptions().onSuccess!(
-      { result: 'success' } as never,
+      { result: 'success' },
       variables,
       undefined,
       context(),
@@ -180,13 +180,13 @@ describe('workspace mutation cache policies', () => {
 
     await options.onSuccess!(
       { group: { id: 'g-2' } } as never,
-      { body: { name: 'New', description: '', allowed_cidrs: [] } } as never,
+      { body: { name: 'New', description: '', allowed_cidrs: [] } },
       undefined,
       context(),
     )
     await options.onSuccess!(
       { group: { id: 'g-2' } } as never,
-      { body: { name: 'New', description: '', allowed_cidrs: [] } } as never,
+      { body: { name: 'New', description: '', allowed_cidrs: [] } },
       undefined,
       context(),
     )
@@ -232,7 +232,7 @@ describe('workspace mutation cache policies', () => {
       const options = consoleQuery.apps.byAppId.networkAccessGroup.put.mutationOptions()
 
       await options.onError!(
-        new ORPCError('BAD_REQUEST', { status: 400 }) as never,
+        new ORPCError<'BAD_REQUEST', unknown>('BAD_REQUEST', { status: 400 }),
         variables,
         undefined,
         context(),
@@ -240,7 +240,15 @@ describe('workspace mutation cache policies', () => {
       expect(isInvalidated(queryClient, bindingKey)).toBe(false)
 
       await options.onError!(
-        new ORPCError('network_access_version_conflict', { status: 409, defined: true }) as never,
+        new ORPCError('network_access_version_conflict', {
+          status: 409,
+          defined: true,
+          data: {
+            code: 'network_access_version_conflict',
+            message: 'conflict',
+            status: 409,
+          },
+        }),
         variables,
         undefined,
         context(),

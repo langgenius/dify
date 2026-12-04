@@ -45,6 +45,7 @@ CACHED_APP = Flask(__name__)
 pytest_plugins = (
     "tests.helpers.unit.audio_runtime_fixtures",
     "tests.helpers.unit.agent_runtime_fixtures",
+    "tests.helpers.unit.log_export_fixtures",
     "tests.helpers.unit.model_provider_fixtures",
 )
 
@@ -95,6 +96,19 @@ def redis_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[ext_redis
         wrapper = ext_redis.RedisClientWrapper()
         wrapper.initialize(client)
         yield wrapper, commands
+
+
+@pytest.fixture
+def hosted_moderation_quota(
+    redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
+) -> MagicMock:
+    """Run hosted RPM admission through the real Redis wrapper; accept requests unless the test denies them."""
+    from extensions.application_services import moderation
+
+    redis, commands = redis_transport
+    monkeypatch.setattr(moderation, "redis_client", redis)
+    commands.return_value = 0
+    return commands
 
 
 @pytest.fixture
@@ -344,6 +358,23 @@ def account_domain(
     monkeypatch.setattr(gateways, "generate_key_pair", lambda _workspace_id: "public-key")
     monkeypatch.setattr(gateways, "tenant_was_created", Signal())
     return build_account_domain(sqlite_session_factory)
+
+
+@pytest.fixture
+def application_service_graph(
+    sqlite_session_factory: sessionmaker[Session], redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock]
+) -> ApplicationServices:
+    """Build the real composition root with SQLite and a network-free Redis transport."""
+    from configs import dify_config
+    from extensions.ext_application_services import build_application_services
+
+    redis, _ = redis_transport
+    return build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis,
+    )
 
 
 @pytest.fixture

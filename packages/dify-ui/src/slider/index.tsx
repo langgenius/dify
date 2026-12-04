@@ -12,6 +12,12 @@ type SliderChangeEventDetails = BaseSlider.Root.ChangeEventDetails
 type SliderCommitEventReason = BaseSlider.Root.CommitEventReason
 type SliderCommitEventDetails = BaseSlider.Root.CommitEventDetails
 
+/**
+ * Groups all parts of a single-value or range slider.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Slider](https://base-ui.com/react/components/slider)
+ */
 function Slider<Value extends SliderRootValue = SliderRootValue>({
   className,
   ...props
@@ -105,7 +111,7 @@ function SliderThumb({ className, ...props }: SliderThumbProps) {
           'border-components-slider-knob-border bg-components-slider-knob shadow-sm',
           'transition-[background-color,border-color,box-shadow,opacity] motion-reduce:transition-none',
           'hover:bg-components-slider-knob-hover',
-          'has-focus-visible:ring-2 has-focus-visible:ring-state-accent-solid has-focus-visible:ring-offset-0',
+          'outline-offset-0 outline-state-accent-solid has-focus-visible:outline-2 has-focus-visible:outline-solid',
           'active:shadow-md group-data-dragging/slider:has-focus:shadow-md',
           'data-disabled:border-components-slider-knob-border data-disabled:bg-components-slider-knob-disabled data-disabled:shadow-none',
           resolveClassName(className, state),

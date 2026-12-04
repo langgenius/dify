@@ -14,22 +14,23 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { RiArrowRightUpLine, RiPlayCircleLine, RiTerminalBoxLine } from '@remixicon/react'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import PremiumBadge from '@/app/components/base/premium-badge'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useChecklistBeforePublish } from '@/app/components/workflow/hooks/use-checklist'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import {
@@ -64,13 +65,14 @@ export function Popup({
   isPublishingAsCustomizedPipeline = false,
   onShowPublishAsKnowledgePipelineModal,
 }: PopupProps) {
+  const formatForDisplay = useFormatForDisplay()
   const popupRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['billing', 'common', 'datasetPipeline', 'pipeline', 'workflow'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
   const publishedAt = useStore((s) => s.publishedAt)
   const draftUpdatedAt = useStore((s) => s.draftUpdatedAt)
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
@@ -148,10 +150,10 @@ export function Popup({
                       ns="datasetPipeline"
                       components={{
                         CustomLink: (
-                          <Link
-                            className="system-xs-medium text-text-accent"
-                            href={`/datasets/${datasetId}/documents`}
-                          ></Link>
+                          <TextLink
+                            className="system-xs-medium"
+                            render={<Link href={`/datasets/${datasetId}/documents`} />}
+                          />
                         ),
                       }}
                     />
@@ -236,7 +238,7 @@ export function Popup({
         ) : (
           <div className="flex items-center system-sm-medium text-text-secondary">
             {t(($) => $['common.autoSaved'], { ns: 'workflow' })} ·
-            {Boolean(draftUpdatedAt) && formatTimeFromNow(draftUpdatedAt!)}
+            {Boolean(draftUpdatedAt) && formatTimeFromNow(draftUpdatedAt)}
           </div>
         )}
         <Button

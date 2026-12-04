@@ -115,7 +115,7 @@ export default function AccountPage() {
           {systemFeatures.enable_change_email && (
             <button
               type="button"
-              className="cursor-pointer rounded-lg bg-components-button-tertiary-bg px-3 py-2 system-sm-medium text-components-button-tertiary-text"
+              className="rounded-lg bg-components-button-tertiary-bg px-3 py-2 system-sm-medium text-components-button-tertiary-text"
               onClick={() => setShowUpdateEmail(true)}
             >
               {t(($) => $['operation.change'], { ns: 'common' })}
@@ -163,16 +163,16 @@ export default function AccountPage() {
           </Button>
         )}
       </div>
-      {showDeleteAccountModal && (
-        <DeleteAccount
-          onCancel={() => setShowDeleteAccountModal(false)}
-          onConfirm={() => setShowDeleteAccountModal(false)}
-        />
-      )}
-      {/* Use conditional JSX instead of a mounted controlled Dialog so closing destroys the email-change form session. */}
-      {showUpdateEmail ? (
-        <EmailChangeModal onClose={() => setShowUpdateEmail(false)} email={userProfile.email} />
-      ) : null}
+      <DeleteAccount
+        open={showDeleteAccountModal}
+        onCancel={() => setShowDeleteAccountModal(false)}
+        onConfirm={() => setShowDeleteAccountModal(false)}
+      />
+      <EmailChangeModal
+        open={showUpdateEmail}
+        onClose={() => setShowUpdateEmail(false)}
+        email={userProfile.email}
+      />
     </>
   )
 }

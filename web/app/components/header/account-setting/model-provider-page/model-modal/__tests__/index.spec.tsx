@@ -140,30 +140,41 @@ it('validates the model name as well as credentials before adding a custom model
     }),
   )
 })
-it.each(['openai', 'langgenius/openai/openai', 'langgenius/azure_openai/azure_openai'])(
-  'limits Responses API guidance to official OpenAI providers: %s',
+async function renderProtocolModal(provider: string) {
+  renderModal({
+    provider: createCredentialProvider({
+      provider,
+      provider_credential_schema: {
+        credential_form_schemas: [
+          {
+            name: 'api_protocol',
+            variable: 'api_protocol',
+            label: { en_US: 'Protocol', zh_Hans: 'Protocol' },
+            type: FormTypeEnum.select,
+            required: false,
+            show_on: [],
+            options: [],
+          },
+        ],
+      },
+    }),
+  })
+  await screen.findByRole('button', { name: 'common.operation.save' })
+}
+
+it.each(['openai', 'langgenius/openai/openai'])(
+  'shows Responses API guidance for official OpenAI provider %s',
   async (provider) => {
-    renderModal({
-      provider: createCredentialProvider({
-        provider,
-        provider_credential_schema: {
-          credential_form_schemas: [
-            {
-              name: 'api_protocol',
-              variable: 'api_protocol',
-              label: { en_US: 'Protocol', zh_Hans: 'Protocol' },
-              type: FormTypeEnum.select,
-              required: false,
-              show_on: [],
-              options: [],
-            },
-          ],
-        },
-      }),
-    })
-    await screen.findByRole('button', { name: 'common.operation.save' })
-    const tip = screen.queryByText('modelProvider.modelProvider.auth.openAIResponsesAPITip')
-    if (provider.includes('azure_openai')) expect(tip).not.toBeInTheDocument()
-    else expect(tip).toBeInTheDocument()
+    await renderProtocolModal(provider)
+    expect(
+      screen.getByText('modelProvider.modelProvider.auth.openAIResponsesAPITip'),
+    ).toBeInTheDocument()
   },
 )
+
+it('hides Responses API guidance for Azure OpenAI providers', async () => {
+  await renderProtocolModal('langgenius/azure_openai/azure_openai')
+  expect(
+    screen.queryByText('modelProvider.modelProvider.auth.openAIResponsesAPITip'),
+  ).not.toBeInTheDocument()
+})

@@ -1,6 +1,9 @@
+import type { PaginationProps } from '../index'
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Pagination,
   PaginationContent,
@@ -11,7 +14,6 @@ import {
   PaginationPageList,
   PaginationPageSize,
   PaginationPrevious,
-  PaginationRoot,
   PaginationSkeleton,
 } from '../index'
 
@@ -29,6 +31,8 @@ async function renderPagination({
   onPageSizeChange = vi.fn(),
   siblingCount,
   boundaryCount,
+  labels,
+  showPageSize = true,
 }: {
   page?: number
   totalPages?: number
@@ -37,15 +41,18 @@ async function renderPagination({
   onPageSizeChange?: (pageSize: number) => void
   siblingCount?: number
   boundaryCount?: number
+  labels?: PaginationProps['labels']
+  showPageSize?: boolean
 } = {}) {
   const screen = await render(
     <div className="w-236">
-      <PaginationRoot
+      <Pagination
         page={page}
         totalPages={totalPages}
         onPageChange={onPageChange}
         siblingCount={siblingCount}
         boundaryCount={boundaryCount}
+        labels={labels}
         data-testid="pagination"
       >
         <PaginationContent data-testid="content">
@@ -55,13 +62,15 @@ async function renderPagination({
             <PaginationNext />
           </PaginationNavigation>
           <PaginationPageList data-testid="pages" />
-          <PaginationPageSize
-            value={pageSize}
-            options={[10, 25, 50]}
-            onValueChange={onPageSizeChange}
-          />
+          {showPageSize && (
+            <PaginationPageSize
+              value={pageSize}
+              options={[10, 25, 50]}
+              onValueChange={onPageSizeChange}
+            />
+          )}
         </PaginationContent>
-      </PaginationRoot>
+      </Pagination>
     </div>,
   )
 
@@ -89,6 +98,9 @@ describe('Pagination primitive', () => {
       .element(screen.getByRole('button', { name: 'Page 2, current page' }))
       .not.toHaveAttribute('aria-pressed')
     await expect.element(screen.getByText('…')).toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('radiogroup', { name: 'Items per page' }))
+      .toBeInTheDocument()
   })
 
   it('uses one-based page changes for previous, next, and page buttons', async () => {
@@ -154,12 +166,30 @@ describe('Pagination primitive', () => {
       .toHaveAttribute('aria-current', 'page')
   })
 
-  it('treats a non-finite page count as an empty pagination state', async () => {
+  it.each([
+    ['zero', 0],
+    ['negative', -3],
+    ['non-finite', Number.NaN],
+  ])('renders nothing when totalPages is %s', async (_name, totalPages) => {
+    const renderNav = vi.fn(() => <nav />)
+    const renderPageList = vi.fn(() => <ol />)
+
     const screen = await render(
-      <Pagination page={1} totalPages={Number.NaN} onPageChange={vi.fn()} />,
+      <Pagination page={1} totalPages={totalPages} onPageChange={vi.fn()} render={renderNav}>
+        <PaginationContent>
+          <PaginationNavigation>
+            <PaginationPrevious />
+            <PaginationPageJump />
+            <PaginationNext />
+          </PaginationNavigation>
+          <PaginationPageList render={renderPageList} />
+        </PaginationContent>
+      </Pagination>,
     )
 
     expect(screen.container.querySelector('nav')).not.toBeInTheDocument()
+    expect(renderNav).not.toHaveBeenCalled()
+    expect(renderPageList).not.toHaveBeenCalled()
   })
 
   it('switches the page summary into a selected labelled number field', async () => {
@@ -224,9 +254,9 @@ describe('Pagination primitive', () => {
     const onClick = vi.fn()
     const screen = await render(
       <React.Fragment>
-        <PaginationRoot page={2} totalPages={200} onPageChange={onPageChange}>
+        <Pagination page={2} totalPages={200} onPageChange={onPageChange}>
           <PaginationPageJump />
-        </PaginationRoot>
+        </Pagination>
         <button type="button" onClick={onClick}>
           Outside action
         </button>
@@ -283,97 +313,73 @@ describe('Pagination primitive', () => {
     expect(onPageSizeChange).toHaveBeenCalledWith(50)
   })
 
-  it('renders the complete pagination bar with optional page size controls', async () => {
-    const onPageSizeChange = vi.fn()
+  it('applies localized root labels across composed controls and lets parts override them', async () => {
     const screen = await render(
       <Pagination
         page={2}
-        totalPages={10}
+        totalPages={5}
         onPageChange={vi.fn()}
-        pageSize={{
-          value: 25,
-          options: [10, 25, 50],
-          onValueChange: onPageSizeChange,
+        labels={{
+          previous: 'Prev',
+          next: 'Forward',
+          editPageNumber: (page, totalPages) => `${page}/${totalPages}: Change page`,
+          pageNumberInput: 'Jump to page',
+          perPage: 'Rows per page',
+          goToPage: (page) => `Open page ${page}`,
+          currentPage: (page) => `Current page ${page}`,
         }}
-      />,
+      >
+        <PaginationContent>
+          <PaginationNavigation>
+            <PaginationPrevious aria-label="Older items" />
+            <PaginationPageJump />
+            <PaginationNext />
+          </PaginationNavigation>
+          <PaginationPageList />
+          <PaginationPageSize value={25} options={[10, 25, 50]} onValueChange={vi.fn()} />
+        </PaginationContent>
+      </Pagination>,
     )
 
+    await expect.element(screen.getByRole('button', { name: 'Older items' })).toBeInTheDocument()
+    await expect.element(screen.getByRole('button', { name: 'Forward' })).toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: '2/10: Edit page number' }))
+      .element(screen.getByRole('button', { name: '2/5: Change page' }))
       .toBeInTheDocument()
+    await expect.element(screen.getByRole('button', { name: 'Current page 2' })).toBeInTheDocument()
+    await expect.element(screen.getByRole('button', { name: 'Open page 3' })).toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('radiogroup', { name: 'Rows per page' }))
+      .toBeInTheDocument()
+    await expect.element(screen.getByText('Rows per page')).toBeInTheDocument()
+
+    await screen.getByRole('button', { name: '2/5: Change page' }).click()
+    await expect.element(screen.getByRole('textbox', { name: 'Jump to page' })).toBeInTheDocument()
+  })
+
+  it('supports PaginationPageSize outside Pagination with default labels', async () => {
+    const onValueChange = vi.fn()
+    const screen = await render(
+      <PaginationPageSize value={25} options={[10, 25, 50]} onValueChange={onValueChange} />,
+    )
+
     await expect
       .element(screen.getByRole('radiogroup', { name: 'Items per page' }))
       .toBeInTheDocument()
-  })
-
-  it('uses a localized action label for editing the page number', async () => {
-    const screen = await render(
-      <Pagination
-        page={2}
-        totalPages={10}
-        onPageChange={vi.fn()}
-        labels={{
-          editPageNumber: (page, totalPages) => `${page}/${totalPages}: Change page`,
-        }}
-      />,
-    )
-
-    await expect
-      .element(screen.getByRole('button', { name: '2/10: Change page' }))
-      .toBeInTheDocument()
-  })
-
-  it('keeps facade page numbers centered when page size controls are omitted', async () => {
-    const screen = await render(<Pagination page={2} totalPages={10} onPageChange={vi.fn()} />)
-
-    await expect.element(screen.getByRole('navigation', { name: 'Pagination' })).toBeInTheDocument()
-  })
-
-  it('does not expose invalid page controls when there are no pages', async () => {
-    const screen = await render(<Pagination page={1} totalPages={0} onPageChange={vi.fn()} />)
-
-    expect(screen.container.querySelector('nav[aria-label="Pagination"]')).not.toBeInTheDocument()
-    expect(
-      screen.container.querySelector('button[aria-label*="current page 1 of 0"]'),
-    ).not.toBeInTheDocument()
-  })
-
-  it('omits compound page jump and page list content for empty pagination state', async () => {
-    const { screen } = await renderPagination({ page: 1, totalPages: 0 })
-
-    await expect.element(screen.getByRole('navigation', { name: 'Pagination' })).toBeInTheDocument()
-    expect(
-      screen.container.querySelector('button[aria-label*="current page 1 of 0"]'),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.container.querySelector('button[aria-label="Previous page"]'),
-    ).not.toBeInTheDocument()
-    expect(screen.container.querySelector('button[aria-label="Next page"]')).not.toBeInTheDocument()
-    expect(screen.container.querySelector('ol')).not.toBeInTheDocument()
-  })
-
-  it('does not invoke a custom page list renderer when there are no pages', async () => {
-    const renderPageList = vi.fn(() => <ol />)
-
-    await render(
-      <PaginationRoot page={1} totalPages={0} onPageChange={vi.fn()}>
-        <PaginationPageList render={renderPageList} />
-      </PaginationRoot>,
-    )
-
-    expect(renderPageList).not.toHaveBeenCalled()
+    await screen.getByRole('radio', { name: '50' }).click()
+    expect(onValueChange).toHaveBeenCalledWith(50)
   })
 
   it('allows custom page rendering while keeping the shared context', async () => {
     const onPageChange = vi.fn()
     const screen = await render(
-      <PaginationRoot page={3} totalPages={5} onPageChange={onPageChange}>
+      <Pagination page={3} totalPages={5} onPageChange={onPageChange}>
         <ol>
           <li>
             <PaginationPage page={4}>Four</PaginationPage>
           </li>
         </ol>
-      </PaginationRoot>,
+      </Pagination>,
     )
 
     await screen.getByRole('button', { name: 'Go to page 4' }).click()
@@ -391,9 +397,9 @@ describe('Pagination primitive', () => {
 it('keeps the public page-jump ref usable after editing and focus restoration', async () => {
   const ref = React.createRef<HTMLButtonElement>()
   const screen = await render(
-    <PaginationRoot page={2} totalPages={10} onPageChange={() => {}}>
+    <Pagination page={2} totalPages={10} onPageChange={() => {}}>
       <PaginationPageJump ref={ref} />
-    </PaginationRoot>,
+    </Pagination>,
   )
 
   expect(ref.current).toBe(screen.getByRole('button').element())
@@ -405,4 +411,97 @@ it('keeps the public page-jump ref usable after editing and focus restoration', 
   await userEvent.keyboard('{Escape}')
   await expect.element(screen.getByRole('button')).toHaveFocus()
   expect(ref.current).toBe(screen.getByRole('button').element())
+})
+
+function ControlledPagination() {
+  const [page, setPage] = React.useState(2)
+  const [pageSize, setPageSize] = React.useState(25)
+
+  return (
+    <Pagination page={page} totalPages={200} aria-label="Pagination" onPageChange={setPage}>
+      <PaginationContent>
+        <PaginationNavigation>
+          <PaginationPrevious />
+          <PaginationPageJump />
+          <PaginationNext />
+        </PaginationNavigation>
+        <PaginationPageList />
+        <PaginationPageSize value={pageSize} options={[10, 25, 50]} onValueChange={setPageSize} />
+      </PaginationContent>
+    </Pagination>
+  )
+}
+
+it('updates controlled page and page-size state through composed Pagination parts', async () => {
+  const screen = await render(<ControlledPagination />)
+
+  await expect
+    .element(screen.getByRole('button', { name: '2/200: Edit page number' }))
+    .toBeVisible()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+  await expect
+    .element(screen.getByRole('button', { name: '3/200: Edit page number' }))
+    .toBeVisible()
+
+  await userEvent.click(screen.getByRole('radio', { name: '50' }))
+  await expect
+    .element(screen.getByRole('radio', { name: '50' }))
+    .toHaveAttribute('aria-checked', 'true')
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across start, middle, end ranges and skeleton in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="flex w-236 max-w-full flex-col gap-4">
+        <Pagination
+          page={2}
+          totalPages={200}
+          aria-label="Pagination near the start"
+          onPageChange={() => {}}
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+            <PaginationPageSize value={25} options={[10, 25, 50]} onValueChange={() => {}} />
+          </PaginationContent>
+        </Pagination>
+        <Pagination
+          page={100}
+          totalPages={200}
+          aria-label="Pagination in the middle"
+          onPageChange={() => {}}
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
+        <Pagination
+          page={199}
+          totalPages={200}
+          aria-label="Pagination near the end"
+          onPageChange={() => {}}
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
+        <PaginationSkeleton />
+      </div>
+    ))
+  })
 })

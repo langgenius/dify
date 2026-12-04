@@ -15,6 +15,8 @@ from dify_agent.runtime_backend.errors import SharedWorkspaceUnsupportedError
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.agent_backend import factory as agent_backend_factory
+from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.node_execution import WorkflowNodeExecution
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
@@ -23,6 +25,7 @@ from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentWorkspaceStore,
     resolve_workflow_agent_workspace_owner_scope,
 )
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from models.agent import (
     AgentConfigVersionKind,
@@ -32,7 +35,7 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
-from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, IconType
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
@@ -42,8 +45,8 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.agent.sandbox_contracts import AgentSandboxBindingNotFoundError
-from services.agent.workspace_service import AgentWorkspaceNotFoundError, AgentWorkspaceService
 from services.app_service import AppService
+from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_account, make_conversation, make_message
 
 
@@ -153,7 +156,7 @@ def _install_backend_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
         binding_ref="backend-binding-1",
         workspace_ref="workspace-1-ref",
     )
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(agent_backend_factory, "create_workspace_client", lambda: nullcontext(client))
     return client
 
 
@@ -175,7 +178,7 @@ class _WorkspaceAllocationRecorder:
 def _record_workspace_allocations(monkeypatch: pytest.MonkeyPatch) -> _WorkspaceAllocationRecorder:
     """Replace only the backend allocation boundary; preserve the real database lifecycle."""
     recorder = _WorkspaceAllocationRecorder()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(recorder))
+    monkeypatch.setattr(agent_backend_factory, "create_workspace_client", lambda: nullcontext(recorder))
     return recorder
 
 
@@ -440,7 +443,7 @@ def test_parallel_branch_first_allocations_can_overlap_without_sharing_resources
             return result
 
     allocations = InterleavingAllocations()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(allocations))
+    monkeypatch.setattr(agent_backend_factory, "create_workspace_client", lambda: nullcontext(allocations))
 
     first = store.load_or_create_node_execution_session(first_scope, home_snapshot_id=None)
 
@@ -736,7 +739,7 @@ def test_workflow_tool_calls_allocate_distinct_agent_workspaces(
         )
 
     client.create_execution_binding_sync.side_effect = allocate
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(agent_backend_factory, "create_workspace_client", lambda: nullcontext(client))
     store.load_or_create_node_execution_session(scopes[0], home_snapshot_id=None)
     if not overlap:
         store.load_or_create_node_execution_session(scopes[1], home_snapshot_id=None)
@@ -929,6 +932,7 @@ def test_node_completion_preserves_workspace_binding_and_sandbox_access(
         make_account(),
         scope.app_id,
         WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=build_file_service(session_factory=sqlite_session_factory),
     )
     execution = WorkflowNodeExecution(
         id=scope.node_execution_id,

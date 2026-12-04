@@ -10,6 +10,7 @@ import { memo, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import Badge from '@/app/components/base/badge'
+import { TextLink } from '@/app/components/base/text-link'
 import useWorkflowNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { isTriggerWorkflow } from '@/app/components/workflow/utils/workflow-entry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -74,9 +75,10 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
       >
         <div className="w-90 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
           <div className="p-1">
-            <div
+            <button
+              type="button"
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
+                'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 webAppDeliveryInfo.disabled &&
                   'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
@@ -124,10 +126,11 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               )}
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
+                'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 (emailDeliveryInfo.added || humanInputEmailDeliveryEnabled === undefined) &&
                   'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
@@ -173,7 +176,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   {t(($) => $[`${i18nPrefix}.deliveryMethod.added`], { ns: 'workflowHumanInput' })}
                 </div>
               )}
-            </div>
+            </button>
             {/* Slack */}
             <div
               className={cn(
@@ -301,11 +304,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   i18nKey={($) => $[`${i18nPrefix}.deliveryMethod.contactTip2`]}
                   ns="workflowHumanInput"
                   components={{
-                    email: (
-                      <a href="mailto:support@dify.ai" className="text-text-accent-light-mode-only">
-                        support@dify.ai
-                      </a>
-                    ),
+                    email: <TextLink href="mailto:support@dify.ai">support@dify.ai</TextLink>,
                   }}
                 />
               </div>

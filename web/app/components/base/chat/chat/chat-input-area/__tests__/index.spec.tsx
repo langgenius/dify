@@ -5,9 +5,10 @@ import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-l
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { FeaturesProvider } from '@/app/components/base/features/context'
+import { uploadPublicFile } from '@/app/components/base/file-uploader/public-upload'
 import { transcribeAudio } from '@/app/components/base/voice-input/api'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
-import { InputVarType } from '@/app/components/workflow/types'
+import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
@@ -46,14 +47,20 @@ vi.mock('@/app/components/base/voice-input/recorder', () => ({
 
 vi.mock('@/app/components/base/voice-input/api', () => ({ transcribeAudio: vi.fn() }))
 
+// boundary: the public WebApp upload request.
+vi.mock('@/app/components/base/file-uploader/public-upload', () => ({
+  uploadPublicFile: vi.fn(),
+}))
+
 const { initialFiles, mockNotify } = vi.hoisted(() => ({
   initialFiles: { value: [] as FileEntity[] },
   mockNotify: vi.fn(),
 }))
 
 // Seed the real store at the provider boundary; preserve its subscription and reset behavior.
-vi.mock('@/app/components/base/file-uploader/store', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/app/components/base/file-uploader/store')>()
+vi.mock('@/app/components/base/file-uploader/provider', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/app/components/base/file-uploader/provider')>()
   return {
     ...actual,
     FileContextProvider: ({ children }: { children: React.ReactNode }) => (
@@ -135,8 +142,8 @@ const makeFile = (overrides: Partial<FileEntity> = {}): FileEntity =>
 // Helpers
 // ---------------------------------------------------------------------------
 const getTextarea = () =>
-  (screen.queryByPlaceholderText(/inputPlaceholder/i) ||
-    screen.queryByPlaceholderText(/inputDisabledPlaceholder/i)) as HTMLTextAreaElement | null
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputPlaceholder/i) ||
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputDisabledPlaceholder/i)
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -248,6 +255,82 @@ describe('ChatInputArea', () => {
 
   // -------------------------------------------------------------------------
   describe('User Interaction', () => {
+    it('disables the entire composer while preserving its draft and attachment actions for reactivation', async () => {
+      const user = userEvent.setup()
+      const onSend = vi.fn()
+      initialFiles.value = [
+        makeFile({ supportFileType: SupportUploadFileTypes.image, progress: -1 }),
+        makeFile({
+          id: 'report',
+          name: 'report.pdf',
+          type: 'application/pdf',
+          supportFileType: SupportUploadFileTypes.document,
+        }),
+      ]
+      const props = {
+        visionConfig: mockVisionConfig,
+        speechToTextConfig: { enabled: true },
+        speechToTextTarget,
+        onSend,
+      }
+      const { rerender } = render(<ChatInputArea {...props} />)
+      await user.type(getTextarea()!, 'Keep this draft')
+
+      rerender(
+        <ChatInputArea
+          {...props}
+          disabled
+          customPlaceholder="Sign in and connect services to get started"
+        />,
+      )
+
+      const textarea = screen.getByRole('textbox')
+      expect(textarea).toBeDisabled()
+      expect(textarea).toHaveValue('Keep this draft')
+      expect(textarea).toHaveAttribute('placeholder', 'Sign in and connect services to get started')
+      for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled()
+      await user.click(screen.getByRole('button', { name: 'common.voiceInput.start' }))
+      await user.click(screen.getByRole('button', { name: 'common.operation.send' }))
+      expect(onSend).not.toHaveBeenCalled()
+      expect(startVoiceRecorder).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      rerender(<ChatInputArea {...props} />)
+      expect(textarea).toBeEnabled()
+      expect(textarea).toHaveValue('Keep this draft')
+      for (const button of screen.getAllByRole('button')) expect(button).toBeEnabled()
+    })
+
+    it('keeps upload and voice available when only sending is unavailable for an empty query', () => {
+      render(
+        <ChatInputArea visionConfig={mockVisionConfig} speechToTextTarget={speechToTextTarget} />,
+      )
+
+      expect(screen.getByRole('button', { name: 'common.operation.send' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'common.voiceInput.start' })).toBeEnabled()
+      expect(
+        screen.getByRole('button', { name: 'common.fileUploader.uploadFromComputer' }),
+      ).toBeEnabled()
+    })
+
+    it('cancels active voice input when disabled without restarting it when editing becomes available again', async () => {
+      const user = userEvent.setup()
+      const props = { visionConfig: mockVisionConfig, speechToTextTarget }
+      const { rerender } = render(<ChatInputArea {...props} />)
+      await user.click(screen.getByRole('button', { name: 'common.voiceInput.start' }))
+      await screen.findByRole('button', { name: 'common.voiceInput.stop' })
+
+      rerender(<ChatInputArea {...props} disabled />)
+      await waitFor(() => expect(recorderCancel).toHaveBeenCalledOnce())
+      expect(
+        screen.queryByRole('button', { name: 'common.voiceInput.stop' }),
+      ).not.toBeInTheDocument()
+
+      rerender(<ChatInputArea {...props} />)
+      expect(screen.getByRole('button', { name: 'common.voiceInput.start' })).toBeEnabled()
+      expect(startVoiceRecorder).toHaveBeenCalledOnce()
+    })
+
     it('should clear the textarea after a message is sent', async () => {
       const user = userEvent.setup({ delay: null })
       const onSend = vi.fn()
@@ -313,6 +396,97 @@ describe('ChatInputArea', () => {
       await user.paste('Pasted text')
 
       expect(textarea).toHaveValue('Pasted text')
+    })
+
+    it('validates a file dropped on the input like a picked file', () => {
+      render(<ChatInputArea visionConfig={mockVisionConfig} />)
+      const file = new File(['x'], 'notes.exe', { type: 'application/x-msdownload' })
+
+      fireEvent.drop(getTextarea()!, { dataTransfer: { types: ['Files'], files: [file] } })
+
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'common.fileUploader.fileExtensionNotSupport application/x-msdownload',
+      })
+    })
+
+    it('keeps the input interactive while ignoring file drops when upload is disabled', () => {
+      render(<ChatInputArea visionConfig={{ enabled: false }} />)
+      const textarea = getTextarea()!
+      const files = [
+        new File(['a'], 'a.png', { type: 'image/png' }),
+        new File(['b'], 'b.png', { type: 'image/png' }),
+      ]
+
+      expect(textarea).toBeEnabled()
+      fireEvent.dragEnter(textarea, { dataTransfer: { types: ['Files'], files } })
+      expect(textarea.closest('[data-dragging]')).toBeNull()
+
+      fireEvent.drop(textarea, { dataTransfer: { types: ['Files'], files } })
+      expect(mockNotify).not.toHaveBeenCalled()
+    })
+
+    describe('Dropping files against the attachment limit', () => {
+      const imageConfig: FileUpload = {
+        ...mockVisionConfig,
+        allowed_file_types: [SupportUploadFileTypes.image],
+      }
+      const image = (name: string) => new File([name], name, { type: 'image/png' })
+      const dropFiles = (files: File[]) =>
+        fireEvent.drop(getTextarea()!, { dataTransfer: { types: ['Files'], files } })
+
+      beforeEach(() => {
+        vi.mocked(uploadPublicFile).mockReturnValue(new Promise(() => {}))
+      })
+
+      it('rejects a multi-file drop with a count error when no limit is configured', () => {
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: undefined }} />)
+
+        dropFiles([image('a.png'), image('b.png')])
+
+        expect(mockNotify).toHaveBeenCalledWith({
+          type: 'error',
+          message: 'datasetCreation.stepOne.uploader.validation.count',
+        })
+        expect(uploadPublicFile).not.toHaveBeenCalled()
+      })
+
+      it('uploads only as many dropped files as the remaining attachment slots', async () => {
+        initialFiles.value = [
+          makeFile({ id: 'first', name: 'first.png' }),
+          makeFile({ id: 'second', name: 'second.png' }),
+        ]
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: 3 }} />)
+        const dropped = [image('a.png'), image('b.png')]
+
+        dropFiles(dropped)
+
+        await waitFor(() => expect(uploadPublicFile).toHaveBeenCalled())
+        expect(uploadPublicFile).toHaveBeenCalledTimes(1)
+        expect(uploadPublicFile).toHaveBeenCalledWith(dropped[0], expect.any(Function))
+      })
+
+      it('ignores drops while the attachments are full and accepts one once a slot frees', async () => {
+        const user = userEvent.setup()
+        initialFiles.value = [makeFile({ id: 'only', name: 'only.png' })]
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: 1 }} />)
+        const textarea = getTextarea()!
+        const ignored = image('ignored.png')
+        const accepted = image('accepted.png')
+
+        fireEvent.dragEnter(textarea, { dataTransfer: { types: ['Files'], files: [ignored] } })
+        expect(textarea.closest('[data-dragging]')).toBeNull()
+        dropFiles([ignored])
+
+        await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
+        dropFiles([accepted])
+
+        await waitFor(() =>
+          expect(uploadPublicFile).toHaveBeenCalledWith(accepted, expect.any(Function)),
+        )
+        expect(uploadPublicFile).toHaveBeenCalledTimes(1)
+        expect(mockNotify).not.toHaveBeenCalled()
+      })
     })
   })
 

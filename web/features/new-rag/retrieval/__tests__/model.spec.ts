@@ -188,7 +188,7 @@ describe('retrieval test model', () => {
           query: 'Research question',
           stage: 'retrieving',
           updated_at: 1_800_000_010,
-        } as KnowledgeFsResearchTaskResponse,
+        },
       ],
     )
 

@@ -138,6 +138,17 @@ export const freshnessPolicies: ConsolePolicies = {
   },
   datasets: {
     byDatasetId: {
+      documents: {
+        byDocumentId: {
+          segments: {
+            get: {
+              // Reopening a document must revalidate chunks changed in the background (such as an
+              // import that finishes after leaving) while keeping staleTime for mounted paging.
+              queryOptions: { refetchOnMount: 'always' },
+            },
+          },
+        },
+      },
       useCheck: {
         get: {
           queryOptions: { staleTime: 0 },

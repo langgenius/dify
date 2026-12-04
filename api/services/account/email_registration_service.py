@@ -1,16 +1,21 @@
 """Application service for the account email-registration use case."""
 
+import logging
+from dataclasses import dataclass
 from typing import Protocol
 
-from constants.languages import get_valid_language, languages
+from constants.languages import get_valid_language
 from services.account_errors import (
     AccountEmailAlreadyInUseError,
     AccountEmailDomainSuspendedError,
     AccountEmailFrozenError,
+    AccountNormalizedEmailAlreadyInUseError,
     EmailRegistrationPasswordMismatchError,
+    EmailRegistrationSeatsLimitError,
     EmailRegistrationSendIPLimitedError,
     EmailRegistrationSendRateLimitError,
     EmailRegistrationVerificationLimitError,
+    EmailRegistrationWorkspaceLimitError,
     InvalidEmailRegistrationAddressError,
     InvalidEmailRegistrationCodeError,
     InvalidEmailRegistrationTokenError,
@@ -22,6 +27,15 @@ from services.entities.account_entities import (
     AccountEmailRegistrationVerification,
     AccountSessionTokens,
 )
+from services.errors.base import PersistenceCommitOutcomeUnknownError
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class EmailRegistrationTokenClaim:
+    token_data: AccountEmailRegistrationToken
+    claim_id: str
 
 
 class EmailRegistrationTokenGateway(Protocol):
@@ -30,6 +44,12 @@ class EmailRegistrationTokenGateway(Protocol):
     def issue(self, token_data: AccountEmailRegistrationToken) -> str: ...
 
     def revoke(self, token: str) -> None: ...
+
+    def claim(self, token: str) -> EmailRegistrationTokenClaim | None: ...
+
+    def consume(self, token: str, claim_id: str) -> None: ...
+
+    def release(self, token: str, claim_id: str) -> None: ...
 
 
 class EmailRegistrationCodeGenerator(Protocol):
@@ -110,6 +130,7 @@ class AccountEmailRegistrationService:
         requested_email: str,
         requested_language: str | None,
     ) -> str:
+        """Issue a registration challenge using the request's mail locale hint or English when omitted."""
         if self._security.is_ip_limited(remote_ip):
             raise EmailRegistrationSendIPLimitedError
 
@@ -120,7 +141,7 @@ class AccountEmailRegistrationService:
         if self._send_limits.is_limited(delivery_email):
             raise EmailRegistrationSendRateLimitError(self._send_limits.retry_after_minutes)
 
-        language = requested_language if requested_language is not None and requested_language in languages else "en-US"
+        language = requested_language if requested_language is not None else "en-US"
         code = self._codes.generate()
         token = self._tokens.issue(AccountEmailRegistrationToken(email=delivery_email, code=code))
         if account is None:
@@ -179,25 +200,63 @@ class AccountEmailRegistrationService:
         if new_password != password_confirm:
             raise EmailRegistrationPasswordMismatchError
 
-        token_data = self._tokens.get(token)
-        if token_data is None or token_data.phase != AccountEmailRegistrationPhase.REGISTER:
+        claim = self._tokens.claim(token)
+        if claim is None:
             raise InvalidEmailRegistrationTokenError
-        self._tokens.revoke(token)
+        token_data = claim.token_data
+        if token_data.phase != AccountEmailRegistrationPhase.REGISTER:
+            self._release_registration_claim(token, claim.claim_id)
+            raise InvalidEmailRegistrationTokenError
 
-        normalized_email = token_data.email.lower()
-        if self._accounts.find_by_email(token_data.email) is not None:
+        try:
+            normalized_email = token_data.email.lower()
+            existing_account = self._accounts.find_by_email(token_data.email)
+            interface_language = get_valid_language(language)
+        except BaseException:
+            # No persistence command has been issued, so this claim is safe to retry.
+            self._release_registration_claim(token, claim.claim_id)
+            raise
+        if existing_account is not None:
+            self._tokens.consume(token, claim.claim_id)
             raise AccountEmailAlreadyInUseError
 
-        account_id = self._registration.create(
-            email=normalized_email,
-            password=password_confirm,
-            interface_language=get_valid_language(language),
-            timezone=timezone,
-            ip_address=remote_ip,
-        )
+        try:
+            account_id = self._registration.create(
+                email=normalized_email,
+                password=password_confirm,
+                interface_language=interface_language,
+                timezone=timezone,
+                ip_address=remote_ip,
+            )
+        except (
+            AccountEmailDomainSuspendedError,
+            AccountEmailFrozenError,
+            AccountNormalizedEmailAlreadyInUseError,
+            EmailRegistrationSeatsLimitError,
+            EmailRegistrationWorkspaceLimitError,
+        ):
+            # These policy failures happen before account/workspace persistence begins.
+            self._release_registration_claim(token, claim.claim_id)
+            raise
+        except PersistenceCommitOutcomeUnknownError:
+            # The aggregate may already exist. Preserve the claim until the
+            # verified token expires so a retry cannot duplicate persistence.
+            raise
+        except BaseException:
+            # The aggregate repository guarantees that all non-ambiguous
+            # failures were rolled back, so the verified token remains safe to retry.
+            self._release_registration_claim(token, claim.claim_id)
+            raise
+        self._tokens.consume(token, claim.claim_id)
         tokens = self._registration.login(account_id, ip_address=remote_ip)
         self._security.reset_login_failures(normalized_email)
         return tokens
+
+    def _release_registration_claim(self, token: str, claim_id: str) -> None:
+        try:
+            self._tokens.release(token, claim_id)
+        except Exception:
+            logger.exception("Failed to release email registration token claim")
 
     def _ensure_email_allowed(self, email: str) -> None:
         freeze_type = self._account_policy.get_freeze_type(email)

@@ -4,13 +4,7 @@ import type { CSSProperties } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
 import * as React from 'react'
-
-export const NodeStatusEnum = {
-  warning: 'warning',
-  error: 'error',
-} as const
-
-export type NodeStatusEnum = (typeof NodeStatusEnum)[keyof typeof NodeStatusEnum]
+import { NodeStatusEnum } from './types'
 
 const nodeStatusVariants = cva('flex items-center gap-1 rounded-md px-2 py-1 system-xs-medium', {
   variants: {

@@ -21,9 +21,15 @@ import { InputVarType } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import ChatWrapper from '../chat-wrapper'
+import { useTestConnections } from '../../test-connections/use-test-connections'
+import ChatWrapperContent from '../chat-wrapper'
 import ConversationVariableModal from '../conversation-variable-modal'
 import UserInput from '../user-input'
+
+function ChatWrapper(props: Omit<ComponentProps<typeof ChatWrapperContent>, 'connections'>) {
+  const connections = useTestConnections()
+  return <ChatWrapperContent {...props} connections={connections} />
+}
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 const handleRun = vi.fn<HandleRun>()
@@ -72,7 +78,13 @@ vi.mock('@/app/components/base/chat/chat', () => ({
       {suggestedQuestions?.map((question) => (
         <p key={question}>{question}</p>
       ))}
-      <button type="button" disabled={inputDisabled} onClick={() => onSend?.('hello', [])}>
+      <button
+        type="button"
+        disabled={inputDisabled}
+        onClick={() => {
+          void onSend?.('hello', [])
+        }}
+      >
         send-chat
       </button>
       <button type="button" onClick={() => onRegenerate?.(chatList.at(-1)!)}>

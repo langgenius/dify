@@ -16,18 +16,6 @@ export function documentRenameFilter(datasetId: string, documentId: string): Mut
   }
 }
 
-// apis for documents in a dataset
-
-type CommonDocReq = {
-  datasetId: string
-  documentId: string
-}
-
-export type DocumentDownloadZipRequest = {
-  datasetId: string
-  documentIds: string[]
-}
-
 export type SortType = 'created_at' | 'hit_count' | '-created_at' | '-hit_count'
 
 export const updateDatasetSetting = ({
@@ -56,36 +44,6 @@ export const fetchExternalAPI = ({ apiTemplateId }: { apiTemplateId: string }) =
 
 export const createExternalKnowledgeBase = ({ body }: { body: CreateKnowledgeBaseReq }) => {
   return consoleClient.datasets.external.post({ body })
-}
-
-export const fetchIndexingStatus = ({ datasetId, documentId }: CommonDocReq) => {
-  return consoleClient.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get({
-    params: { dataset_id: datasetId, document_id: documentId },
-  })
-}
-
-export const pauseDocIndexing = ({ datasetId, documentId }: CommonDocReq) => {
-  return consoleClient.datasets.byDatasetId.documents.byDocumentId.processing.pause.patch({
-    params: { dataset_id: datasetId, document_id: documentId },
-  })
-}
-
-export const resumeDocIndexing = ({ datasetId, documentId }: CommonDocReq) => {
-  return consoleClient.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch({
-    params: { dataset_id: datasetId, document_id: documentId },
-  })
-}
-
-// Not migrated to the console contract: the endpoint streams a zip file, which the
-// JSON-based console client cannot return as a Blob.
-export const downloadDocumentsZip = ({
-  datasetId,
-  documentIds,
-}: DocumentDownloadZipRequest): Promise<Blob> => {
-  return consoleClient.datasets.byDatasetId.documents.downloadZip.post({
-    params: { dataset_id: datasetId },
-    body: { document_ids: documentIds },
-  })
 }
 
 type WebsiteCrawlProvider = 'firecrawl' | 'jinareader' | 'watercrawl'

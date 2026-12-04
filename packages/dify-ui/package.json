@@ -113,6 +113,10 @@
       "types": "./src/fieldset/index.tsx",
       "import": "./src/fieldset/index.tsx"
     },
+    "./file-drop": {
+      "types": "./src/file-drop/index.tsx",
+      "import": "./src/file-drop/index.tsx"
+    },
     "./file-tree": {
       "types": "./src/file-tree/index.tsx",
       "import": "./src/file-tree/index.tsx"
@@ -227,10 +231,9 @@
     }
   },
   "scripts": {
-    "storybook": "storybook dev -p 6006",
-    "storybook:build": "storybook build",
     "test": "vp test --project unit",
-    "test:storybook": "vp test --project storybook --run",
+    "test:visual": "vp test run --project visual --passWithNoTests",
+    "test:visual:update": "vp test run --project visual --update --passWithNoTests",
     "test:watch": "vp test --project unit --watch",
     "type-check": "tsrs --noEmit"
   },
@@ -243,29 +246,21 @@
   },
   "devDependencies": {
     "@base-ui/react": "catalog:",
-    "@chromatic-com/storybook": "catalog:",
     "@dify/tsconfig": "workspace:*",
     "@egoist/tailwindcss-icons": "catalog:",
+    "@fontsource-variable/inter": "catalog:",
     "@iconify-json/ri": "catalog:",
-    "@storybook/addon-a11y": "catalog:",
-    "@storybook/addon-docs": "catalog:",
-    "@storybook/addon-links": "catalog:",
-    "@storybook/addon-themes": "catalog:",
-    "@storybook/addon-vitest": "catalog:",
-    "@storybook/react-vite": "catalog:",
     "@tailwindcss/vite": "catalog:",
-    "@tanstack/react-hotkeys": "catalog:",
-    "@tanstack/react-virtual": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "axe-core": "catalog:",
     "class-variance-authority": "catalog:",
     "playwright": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "storybook": "catalog:",
     "tailwindcss": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
