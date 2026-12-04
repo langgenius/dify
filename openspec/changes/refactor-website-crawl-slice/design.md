@@ -156,6 +156,18 @@ Test paths mirror production paths (`api/README.md#testing`). There is no `Magic
 
 Executable Gherkin is not used, because the end-to-end runner cannot provision provider accounts (see proposal). Each spec scenario maps to at least one named backend test, recorded in `tasks.md`.
 
+### 10. Data structures
+
+Reviewed in `data-structures-review.md` and approved. Wire schemas, stored JSON, and storage keys do not change.
+
+- Deleted: `WebsiteCrawlApiRequest`, `WebsiteCrawlStatusApiRequest`, `ScrapeRequest`, `CrawlStatusDict`, `CrawlStatusPageDict`, `MapResponse`, `SearchResponse`, `WebsiteCrawlDataSourceInfo`, and the duplicate provider enum in the cleanup service.
+- Frozen records in `contracts.py`: `StartCrawlCommand`, `CrawlOptions` (include and exclude paths parsed once into tuples), `ProviderCredential`, `ProviderCrawlStart`, `ProviderCrawlProgress`, `ProviderPage(title, description, source_url, content)`, `CrawledPage`, `CrawlStarted`, `PageCrawled`, `CrawlProgress`, `WebsiteJobSelection`.
+- `ProviderPage` is normalized by each gateway, so `extraction/processor.py` drops its per-provider key switch. The extracted document text and metadata are unchanged.
+- Domain values: `WebsiteCrawlProvider`, `WebsiteJobRef` (frozen dataclass, same field names), `StoredWebsiteSource(provider, job_id, provider_instance_id | None)`, and `ClaimDecision`. `StoredWebsiteSource` keeps the lenient stored job-ID check (no `/`, `\`, NUL) that cleanup uses today. The strict format applies to claims.
+- `WebsiteCrawlReceipt` keeps its exact JSON shape and becomes the repository's private storage schema.
+- The Pydantic response schemas `CrawledPage` and `ScrapedPage` move to the controller under the same names, so the generated schema is identical. The service returns the frozen `CrawledPage` record and passes a Jina single page through as a mapping.
+- Provider wire TypedDicts become private to their gateway.
+
 ## Risks / Trade-offs
 
 - **Large diff (about 2,500 lines, mostly moved).** Mitigation: commits are ordered domain → repository and gateways → use cases → consumers → controller → deletions, so each step can be reviewed and tests pass at every commit.

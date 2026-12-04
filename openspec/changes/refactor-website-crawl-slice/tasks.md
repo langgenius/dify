@@ -25,7 +25,7 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 ### Application slice
 
-- [ ] 2.5 Add `contracts.py` (records and the four ports) and `errors.py`; fold in `entities/website.py`. Verify: `make type-check`.
+- [ ] 2.5 Add `contracts.py` (frozen records from design decision 10 and the four ports) and `errors.py`; fold in `entities/website.py`. Verify: `make type-check`.
 - [ ] 2.6 Add `jobs.py` (`resolve_job_ref`, `resolve_stored_job_ref`, `validate_stored_source`, `read_crawled_page`, `scrape_page`). Verify: targeted tests `services/data_source/website_crawl/test_jobs.py` with in-memory fakes, covering every ownership, endpoint-changed, and legacy-source scenario.
 - [ ] 2.7 Add `retention.py` (`cleanup_expired_receipts`, `cleanup_dataset`), replacing `services/dataset_storage_cleanup_service.py`. Verify: targeted tests `test_retention.py`: referenced jobs kept, legacy refs kept, other tenants and instances untouched, storage failure propagates for dataset cleanup and is swallowed for receipt cleanup.
 - [ ] 2.8 Add `crawling.py` (`start_crawl`, `get_crawl_status`). Verify: targeted tests `test_crawling.py`: job handle, Jina single page with no job recorded, empty URL or options messages, provider failure records nothing, completed Firecrawl results retained, elapsed time formats per provider.
@@ -33,11 +33,11 @@ Verification commands run from the repository root unless noted. "Targeted tests
 ### Composition and consumers
 
 - [ ] 2.9 Add `build_website_crawl_services` in `extensions/application_services/data_sources.py`; expose `website_crawl` and `website_jobs`; delete `build_website_service` and `DataSourceServices.website`; pass `website_jobs` into `knowledge.py`. Verify: targeted tests `extensions/test_ext_application_services.py`.
-- [ ] 2.10 Move consumers to the slice and translate `WebsiteCrawlError` at each boundary: `knowledge/indexing/adapters/{sources,estimate,execution}.py`, `knowledge/documents/adapters.py`, `extraction/processor.py`, `tasks/sync_website_document_indexing_task.py`, `tasks/clean_dataset_task.py`. Reuse the provider enum in `knowledge_fs/initial_source_import.py` and `provider_service.py`. Verify: targeted tests for each touched module; messages asserted unchanged.
+- [ ] 2.10 Move consumers to the slice and translate `WebsiteCrawlError` at each boundary: `knowledge/indexing/adapters/{sources,estimate,execution}.py`, `knowledge/documents/adapters.py`, `extraction/processor.py`, `tasks/sync_website_document_indexing_task.py`, `tasks/clean_dataset_task.py`. Drop the per-provider key switch in `extraction/processor.py` in favor of `ProviderPage`. Reuse the provider enum in `knowledge_fs/initial_source_import.py` and `provider_service.py`. Verify: targeted tests for each touched module; messages asserted unchanged.
 
 ### Transport
 
-- [ ] 2.11 Rewrite `controllers/console/datasets/website.py`: `@console_account_admission()`, payload → `StartCrawlCommand`, one use case per handler, catch only `WebsiteCrawlError`; rename the HTTP error to `WebsiteCrawlRequestError` (code `crawl_failed`, 500); document validation failures as 422 and drop the duplicate `provider` param doc. Verify: targeted controller tests `controllers/console/datasets/test_website.py`: admission injects the workspace, each slice error maps to `crawl_failed` with its message, an unexpected exception is not mapped, and an invalid provider returns 422.
+- [ ] 2.11 Rewrite `controllers/console/datasets/website.py`: `@console_account_admission()`, payload → `StartCrawlCommand`, one use case per handler, catch only `WebsiteCrawlError`; move the `CrawledPage` and `ScrapedPage` response schemas into the controller under the same names; rename the HTTP error to `WebsiteCrawlRequestError` (code `crawl_failed`, 500); document validation failures as 422 and drop the duplicate `provider` param doc. Verify: targeted controller tests `controllers/console/datasets/test_website.py`: admission injects the workspace, each slice error maps to `crawl_failed` with its message, an unexpected exception is not mapped, and an invalid provider returns 422.
 - [ ] 2.12 Remove `controllers.console.datasets.website` from the `SimpleNamespace` stub in `tests/unit_tests/controllers/conftest.py`. Verify: controller test suite passes.
 
 ### Deletion and boundaries
