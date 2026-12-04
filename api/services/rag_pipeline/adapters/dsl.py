@@ -49,12 +49,12 @@ class ConsolePipelineDsl:
         self,
         context: RequestContext,
         *,
-        pipeline_id: str | None,
-        dataset_id: str | None,
+        pipeline_id: str | None = None,
+        dataset_id: str | None = None,
         mode: str,
         yaml_content: str | None,
-        yaml_url: str | None,
-        name: str | None,
+        yaml_url: str | None = None,
+        name: str | None = None,
         template_icon: IconInfo | None = None,
     ) -> RagPipelineImportInfo:
         """Import the admitted target, checking its binding again when writing the workflow."""

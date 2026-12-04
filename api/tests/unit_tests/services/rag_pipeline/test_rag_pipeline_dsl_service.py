@@ -42,6 +42,8 @@ from tests.helpers.unit.model_factories import make_account, make_dataset, make_
 
 @pytest.fixture
 def service(sqlite_session: Session) -> RagPipelineDslService:
+    sqlite_session.add(make_tenant(tenant_id="tenant-1"))
+    sqlite_session.commit()
     return RagPipelineDslService(session=sqlite_session)
 
 
@@ -726,13 +728,13 @@ def test_create_or_update_pipeline_flushes_caller_transaction_and_updates_existi
         "rag_pipeline": {"name": "New", "description": "description"},
         "workflow": {"graph": {"nodes": [], "edges": []}},
     }
-    created = service._create_or_update_pipeline(pipeline=None, data=data, account=_account())
+    created, _ = service._create_or_update_pipeline(pipeline=None, data=data, account=_account())
     assert created in sqlite_session
     assert created.workflow_id is not None
     assert sqlite_session.in_transaction()
     sqlite_session.commit()
 
-    updated = service._create_or_update_pipeline(
+    updated, _ = service._create_or_update_pipeline(
         pipeline=created,
         data={
             "rag_pipeline": {"name": "Updated", "description": "changed"},
@@ -756,7 +758,7 @@ def test_create_or_update_pipeline_removes_imported_workflow_viewport(
         "viewport": {"x": 100, "y": 200, "zoom": 1.5},
     }
 
-    pipeline = service._create_or_update_pipeline(
+    pipeline, _ = service._create_or_update_pipeline(
         pipeline=None,
         data={
             "rag_pipeline": {"name": "Pipeline"},

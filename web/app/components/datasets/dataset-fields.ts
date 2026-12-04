@@ -30,9 +30,10 @@ const APP_ICON_TYPES = { image: 'image', emoji: 'emoji', link: 'link' } satisfie
 
 /** The dataset icon, when one was chosen. */
 export const toIconInfo = (iconInfo: DatasetIconInfoResponse | undefined): IconInfo | undefined => {
-  if (!iconInfo?.icon || !isOneOf(APP_ICON_TYPES, iconInfo.icon_type)) return undefined
+  if (!iconInfo || !isOneOf(APP_ICON_TYPES, iconInfo.icon_type)) return undefined
+  if (!iconInfo.icon && !(iconInfo.icon_type === 'image' && iconInfo.icon_url)) return undefined
   return {
-    icon: iconInfo.icon,
+    icon: iconInfo.icon ?? '',
     icon_type: iconInfo.icon_type,
     icon_background: iconInfo.icon_background ?? undefined,
     icon_url: iconInfo.icon_url ?? undefined,

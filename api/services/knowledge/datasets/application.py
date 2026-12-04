@@ -25,7 +25,6 @@ from services.knowledge.datasets.contracts import (
     DatasetVisibility,
     PreparedRagPipelineDatasetSettings,
     PreparedRagPipelineDatasetUpdate,
-    RagPipelineDatasetCreateMutation,
     RagPipelineDatasetSettings,
 )
 from services.knowledge.datasets.retrieval import retrieval_methods
@@ -57,7 +56,6 @@ class DatasetOperations(Protocol):
     def embedding_models(self, workspace_id: str) -> set[str]: ...
     def get_dataset(self, context: RequestContext, ref: DatasetRef) -> DatasetDetailRecord: ...
     def initialize_creator_access(self, context: RequestContext, dataset_id: str) -> None: ...
-    def next_rag_pipeline_dataset_name(self, tenant_id: str) -> str: ...
     def is_in_use(self, ref: DatasetRef) -> bool: ...
     def queries(self, ref: DatasetRef, *, page: int, limit: int) -> dict[str, Any]: ...
     def related_apps(self, ref: DatasetRef) -> dict[str, Any]: ...
@@ -69,7 +67,6 @@ class DatasetOperations(Protocol):
 
 class DatasetMutationStore(Protocol):
     def create_dataset(self, mutation: DatasetCreateMutation) -> str: ...
-    def create_rag_pipeline_dataset(self, mutation: RagPipelineDatasetCreateMutation) -> str: ...
     def get_update_snapshot(self, ref: DatasetRef, /) -> DatasetUpdateSnapshot | None: ...
     def get_permission_change_snapshot(
         self, ref: DatasetRef, /, *, actor_id: str
@@ -414,35 +411,6 @@ class DatasetApplicationService:
         if context.resource_dataset_ids is not None:
             raise DatasetAccessDeniedError()
         self._operations.initialize_creator_access(context, dataset_id)
-
-    def create_rag_pipeline_dataset(
-        self,
-        context: RequestContext,
-        *,
-        values: Mapping[str, Any],
-    ) -> DatasetDetailRecord:
-        if context.resource_dataset_ids is not None:
-            raise DatasetAccessDeniedError()
-        name = _non_empty_string(values.get("name")) or self._operations.next_rag_pipeline_dataset_name(
-            context.active_workspace_id
-        )
-        permission = str(values.get("permission") or ("all_team_members" if self._rbac_enabled else "only_me"))
-        member_ids = _partial_member_ids(values.get("partial_member_list"))
-        try:
-            dataset_id = self._mutations.create_rag_pipeline_dataset(
-                RagPipelineDatasetCreateMutation(
-                    tenant_id=context.active_workspace_id,
-                    actor_id=context.account_id,
-                    name=name,
-                    description=str(values.get("description") or ""),
-                    permission=permission,
-                    icon_info=_mapping(values.get("icon_info")) or {},
-                    partial_member_ids=member_ids,
-                )
-            )
-        except DatasetNameConflictError as error:
-            raise DatasetNameDuplicateError(str(error)) from error
-        return self.finish_created_dataset(context, dataset_id)
 
     def update_dataset(
         self,

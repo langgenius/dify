@@ -5,8 +5,9 @@ import logging
 import time
 import uuid
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -19,7 +20,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.file import remote_fetcher
-from core.helper.name_generator import generate_incremental_name
 from core.plugin.entities.plugin import PluginDependency
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.workflow.llm_environment_variable import (
@@ -40,11 +40,13 @@ from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeDat
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from graphon.nodes.tool.entities import ToolNodeData
 from libs.url_utils import github_blob_to_raw_url
+from libs.uuid_utils import uuid_value
 from models import Account
 from models.dataset import Dataset, Pipeline
 from models.enums import DatasetRuntimeMode
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.dataset_read_repository import get_or_create_dataset_collection_binding
+from repositories.knowledge.dataset_repository import next_pipeline_dataset_name
 from repositories.knowledge.pipeline_query_repository import (
     get_pipeline_dataset,
     lock_pipeline_for_write,
@@ -58,7 +60,9 @@ from services.entities.knowledge_entities.rag_pipeline_entities import (
     IconInfo,
     KnowledgeConfiguration,
     RagPipelineImportInfo,
+    default_pipeline_dataset_icon,
 )
+from services.errors.file import UploadFileReferenceNotFoundError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.rag_pipeline.pipeline_template.shared_dsl import ParameterTypes, remove_workflow_credentials
 
@@ -106,7 +110,6 @@ class RagPipelineDslService:
         pipeline_id: str | None = None,
         expected_dataset_id: str | None = None,
         confirmation_id: str | None = None,
-        dataset: Dataset | None = None,
         dataset_name: str | None = None,
         icon_info: IconInfo | None = None,
     ) -> RagPipelineImportInfo:
@@ -208,6 +211,7 @@ class RagPipelineDslService:
 
             # If app_id is provided, check if it exists
             pipeline = None
+            dataset = None
             if pipeline_id:
                 stmt = select(Pipeline).where(
                     Pipeline.id == pipeline_id,
@@ -256,12 +260,41 @@ class RagPipelineDslService:
             if dependencies:
                 check_dependencies_pending_data = [PluginDependency.model_validate(d) for d in dependencies]
 
+            # Reserve a new dataset's name before the workflow takes any file or draft locks.
+            new_dataset_name = None
+            new_dataset_icon: dict[str, Any] = {}
+            icon_upload_id = None
+            if pipeline is not None and expected_dataset_id is None:
+                dataset = get_pipeline_dataset(pipeline, session=self._session)
+                if dataset is not None:
+                    expected_dataset_id = dataset.id
+            if expected_dataset_id is None:
+                tenant_id = account.current_tenant_id
+                if tenant_id is None:
+                    raise ValueError("Current tenant is not set")
+                new_dataset_name = next_pipeline_dataset_name(
+                    self._session, tenant_id, dataset_name or pipeline_data.get("name") or "Untitled"
+                )
+
+                new_dataset_icon = (
+                    icon_info.model_dump()
+                    if icon_info is not None
+                    else {key: pipeline_data.get(key) for key in ("icon_type", "icon", "icon_background", "icon_url")}
+                )
+                if new_dataset_icon.get("icon_type") == "image":
+                    raw_id = new_dataset_icon.get("icon")
+                    if isinstance(raw_id, str) and raw_id:
+                        # Portable templates may label an embedded cover with a catalog-specific ID.
+                        with suppress(ValueError):
+                            icon_upload_id = uuid_value(raw_id)
+
             # Create or update pipeline
-            pipeline = self._create_or_update_pipeline(
+            pipeline, locked_files = self._create_or_update_pipeline(
                 pipeline=pipeline,
                 data=data,
                 account=account,
                 expected_dataset_id=expected_dataset_id,
+                icon_upload_id=icon_upload_id,
             )
             if pipeline_id:
                 dataset = (
@@ -285,23 +318,14 @@ class RagPipelineDslService:
             else:
                 for knowledge_configuration in configurations:
                     if not dataset:
-                        names = self._session.scalars(
-                            select(Dataset.name).where(Dataset.tenant_id == account.current_tenant_id)
-                        ).all()
-                        generate_name = generate_incremental_name(names, dataset_name or pipeline.name or "Untitled")
-                        metadata = data["rag_pipeline"]
-                        icon = (
-                            icon_info.model_dump()
-                            if icon_info
-                            else {
-                                key: metadata.get(key) for key in ("icon_type", "icon", "icon_background", "icon_url")
-                            }
-                        )
+                        assert new_dataset_name is not None
                         dataset = Dataset(
-                            tenant_id=cast(str, account.current_tenant_id),
-                            name=generate_name,
+                            tenant_id=pipeline.tenant_id,
+                            name=new_dataset_name,
                             description=pipeline.description,
-                            icon_info=icon,
+                            icon_info=self._dataset_icon(
+                                new_dataset_icon, icon_upload_id, locked_files, selected=icon_info is not None
+                            ),
                             indexing_technique=IndexTechniqueType(knowledge_configuration.indexing_technique),
                             created_by=account.id,
                             maintainer=account.id,
@@ -366,6 +390,22 @@ class RagPipelineDslService:
                 status=ImportStatus.FAILED,
                 error=str(e),
             )
+
+    @staticmethod
+    def _dataset_icon(
+        icon: dict[str, Any], upload_id: str | None, locked: set[str], *, selected: bool
+    ) -> dict[str, Any]:
+        if icon.get("icon_type") != "image":
+            return icon
+        if upload_id and upload_id in locked:
+            return {**icon, "icon": upload_id}
+        url = icon.get("icon_url")
+        if isinstance(url, str) and url.startswith("data:image/"):
+            return {**icon, "icon": ""}
+        if selected:
+            raise UploadFileReferenceNotFoundError([str(icon.get("icon") or "")])
+        # DSL files can outlive the source installation's upload.
+        return default_pipeline_dataset_icon().model_dump()
 
     def confirm_import(
         self, *, import_id: str, account: Account, authorize_target: Callable[[str | None, bool], str | None]
@@ -455,7 +495,8 @@ class RagPipelineDslService:
         data: dict[str, Any],
         account: Account,
         expected_dataset_id: str | None = None,
-    ) -> Pipeline:
+        icon_upload_id: str | None = None,
+    ) -> tuple[Pipeline, set[str]]:
         """Create a new app or update an existing one."""
         if not account.current_tenant_id:
             raise ValueError("Tenant id is required")
@@ -557,16 +598,17 @@ class RagPipelineDslService:
             workflow.environment_variables = environment_variables
             workflow.conversation_variables = conversation_variables
             workflow.rag_pipeline_variables = rag_pipeline_variables_list
-        lock_new_workflow_upload_file_references(
+        locked_files = lock_new_workflow_upload_file_references(
             self._session,
             tenant_id=pipeline.tenant_id,
             previous_payloads=previous_upload_file_payloads,
             current_payloads=(workflow.graph, workflow._conversation_variables),
+            optional_upload_file_ids=(icon_upload_id,) if icon_upload_id else (),
         )
         # Keep transaction ownership with the caller while materializing IDs and constraint checks before returning.
         self._session.flush()
 
-        return pipeline
+        return pipeline, locked_files
 
     @classmethod
     def export_workflow(

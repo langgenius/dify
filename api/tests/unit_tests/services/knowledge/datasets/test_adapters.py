@@ -212,7 +212,6 @@ def operations(
     monkeypatch: pytest.MonkeyPatch,
     application_tags: TagApplicationService,
     rbac_domain: RBACDomain,
-    mutations: SQLAlchemyDatasetRepository,
 ) -> SQLAlchemyDatasetOperations:
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
     with sqlite_session_factory.begin() as session:
@@ -234,7 +233,6 @@ def operations(
         tags=application_tags,
         app_queries=ConsoleAppRepository(session_factory=sqlite_session_factory),
         members=rbac_domain.rbac.members,
-        datasets=mutations,
     )
 
 
@@ -1077,44 +1075,6 @@ def test_high_quality_create_resolves_embedding_and_validates_reranking(
         assert row.embedding_model_provider == "langgenius/embedding/embedding"
         assert row.embedding_model == "embedding"
         assert row.is_multimodal is True
-
-
-def test_rag_pipeline_create_generates_incremental_name_and_initializes_creator_access(
-    service: DatasetApplicationService,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    with sqlite_session_factory.begin() as session:
-        session.add(dataset(id="untitled", name="Untitled 1"))
-
-    with (
-        patch.object(rbac_service.RBACService.DatasetAccess, "replace_whitelist") as replace_whitelist,
-        patch.object(rbac_service, "sync_creator_access_policy_member_bindings") as sync_creator,
-    ):
-        result = service.create_rag_pipeline_dataset(
-            CONTEXT,
-            values={
-                "name": None,
-                "description": "Pipeline dataset",
-                "permission": "partial_members",
-                "icon_info": {"icon": "📘", "icon_type": "emoji"},
-                "partial_member_list": ["member"],
-            },
-        )
-
-    assert result["name"] == "Untitled 2"
-    replace_whitelist.assert_called_once()
-    sync_creator.assert_called_once()
-    with sqlite_session_factory() as session:
-        row = session.get(Dataset, result["id"])
-        assert row is not None
-        assert row.pipeline_id is not None
-        assert row.permission == DatasetPermissionEnum.PARTIAL_TEAM
-        assert (
-            session.scalar(select(DatasetPermission.account_id).where(DatasetPermission.dataset_id == row.id))
-            == "member"
-        )
 
 
 def test_update_model_provider_calls_run_after_snapshot_session_is_released(

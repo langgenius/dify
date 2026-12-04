@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any, Protocol, Self
 from uuid import UUID
 
@@ -8,20 +7,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency
 from core.tools.entities.tool_entities import EmojiIconDict, WorkflowToolParameterConfiguration
+from enums import dsl
 from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
 
-
-class ImportMode(StrEnum):
-    YAML_CONTENT = "yaml-content"
-    YAML_URL = "yaml-url"
-
-
-class ImportStatus(StrEnum):
-    COMPLETED = "completed"
-    COMPLETED_WITH_WARNINGS = "completed-with-warnings"
-    PENDING = "pending"
-    FAILED = "failed"
+# Shared by app and pipeline importers. Keep the existing import path for app consumers.
+ImportMode = dsl.ImportMode
+ImportStatus = dsl.ImportStatus
 
 
 class AppImportParams(BaseModel):

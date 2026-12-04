@@ -22,6 +22,7 @@ from controllers.console.wraps import validate_request
 from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.dataset_fields import RagPipelineImportResponse
 from libs.helper import dump_response
 from libs.uuid_utils import UUIDStr
 from machinery.context import RequestContext
@@ -44,16 +45,6 @@ class RagPipelineImportPayload(BaseModel):
 
 class IncludeSecretQuery(BaseModel):
     include_secret: str = Field(default="false", description="Whether to include secret values in the exported DSL")
-
-
-class RagPipelineImportResponse(ResponseModel):
-    id: str
-    status: ImportStatus
-    pipeline_id: str | None = None
-    dataset_id: str | None = None
-    current_dsl_version: str
-    imported_dsl_version: str
-    error: str = ""
 
 
 class RagPipelineImportCheckDependenciesResponse(ResponseModel):

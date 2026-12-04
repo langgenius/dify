@@ -230,7 +230,6 @@ def build_knowledge_services(
     )
     dataset_operations = SQLAlchemyDatasetOperations(
         session_factory=database_client,
-        datasets=datasets,
         tags=tags,
         app_queries=ConsoleAppRepository(session_factory=database_client),
         members=rbac_members,
@@ -319,6 +318,7 @@ def build_knowledge_services(
             retrieval,
             partial(website_sources.read_page, website_service=website_jobs),
             dataset_application.finish_created_dataset,
+            rbac_members.dataset_permission_keys,
         ),
         upgrades=KnowledgeUpgradeApplicationService(
             session_factory=database_client,

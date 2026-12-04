@@ -2413,3 +2413,17 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 allow_indirect_imports = True
+
+[importlinter:contract:rag-dataset-creation]
+name = RAG pipeline dataset creation and its contracts are independent of persistence and HTTP
+type = forbidden
+source_modules =
+    services.rag_pipeline.datasets
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug

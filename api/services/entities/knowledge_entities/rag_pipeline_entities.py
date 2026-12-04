@@ -3,7 +3,7 @@ from typing import Literal, NamedTuple
 from pydantic import BaseModel, Field, field_validator
 
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from services.entities.dsl_entities import ImportStatus
+from enums.dsl import ImportStatus
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
 
@@ -46,6 +46,10 @@ class IconInfo(BaseModel):
     icon_background: str | None = None
     icon_type: str | None = None
     icon_url: str | None = None
+
+
+def default_pipeline_dataset_icon() -> IconInfo:
+    return IconInfo(icon="📙", icon_background="#FFF4ED", icon_type="emoji")
 
 
 class PipelineTemplateInfoEntity(BaseModel):

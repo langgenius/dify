@@ -29,6 +29,7 @@ from services.data_source.credential_gateway import ActorAwareDatasourceCredenti
 from services.file_service import FileService
 from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.datasets.application import DatasetModelConfigurationGateway
+from services.knowledge.entities.datasets import DatasetDetailRecord
 from services.knowledge.indexing.contracts import StoredSource
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.adapters.dsl import ConsolePipelineDsl
@@ -40,6 +41,7 @@ from services.rag_pipeline.adapters.marketplace import (
 )
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.adapters.templates import PluginParameterDeclarations, prepare_template, read_template
+from services.rag_pipeline.datasets import PipelineDatasetCreation
 from services.rag_pipeline.pipeline_template.application import PipelineTemplates
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
@@ -71,6 +73,7 @@ def build_pipeline_node_engine(
 @dataclass(frozen=True, slots=True)
 class ConsolePipelineServices:
     templates: PipelineTemplates
+    datasets: PipelineDatasetCreation
     dsl: ConsolePipelineDsl
     workflows: PipelineWorkflows
     runs: PipelineRuns
@@ -89,7 +92,8 @@ def build_console_pipeline_services(
     files: FileService,
     retrieval: KnowledgeRetriever,
     read_page: Callable[[StoredSource], str],
-    finish_created_dataset: Callable[[RequestContext, str], object],
+    finish_created_dataset: Callable[[RequestContext, str], DatasetDetailRecord],
+    permission_keys: Callable[[RequestContext, str], list[str]],
 ) -> ConsolePipelineServices:
     """Construct the console slice once, sharing workflow storage and dataset policies."""
     credentials = SQLAlchemyDatasourceCredentialRepository(session_factory=sessions)
@@ -107,13 +111,15 @@ def build_console_pipeline_services(
         PluginToolManager().fetch_tool_provider,
         PluginAgentClient().fetch_agent_strategy_provider,
     )
+    dsl = ConsolePipelineDsl(sessions, redis, finish_created_dataset, parameters.for_workspace)
     return ConsolePipelineServices(
+        datasets=PipelineDatasetCreation(datasets, dsl, finish_created_dataset, permission_keys),
         templates=PipelineTemplates(
             partial(read_template, sessions=sessions, parameters=parameters),
             partial(prepare_template, sessions=sessions, parameters=parameters),
             partial(store_pipeline_template, sessions=sessions),
         ),
-        dsl=ConsolePipelineDsl(sessions, redis, finish_created_dataset, parameters.for_workspace),
+        dsl=dsl,
         workflows=PipelineWorkflows(
             PipelineWorkflowVersionRepository(sessions, datasets),
             datasets,
