@@ -221,5 +221,4 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
   )
 }
 
-export { MobileNav, mobileNavHandle }
-export type { MobileNavProps }
+export { MobileNav }

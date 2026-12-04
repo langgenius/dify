@@ -105,4 +105,4 @@ function CopyButton({ text, 'aria-label': ariaLabel, className }: CopyButtonProp
   )
 }
 
-export { CopyButton, CopyToastProvider, showCopyToast, writeClipboard }
+export { CopyButton, CopyToastProvider }

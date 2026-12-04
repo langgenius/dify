@@ -56,13 +56,4 @@ type RenderedComponentProps = FoundationComponentProps & {
 
 export { authoredComponents, foundationBlocks }
 
-export type {
-  ApiFunctionProps,
-  ApiPartProps,
-  ApiReferenceProps,
-  CalloutProps,
-  DemoProps,
-  FoundationComponentProps,
-  KeyboardKeysProps,
-  RenderedComponentProps,
-}
+export type { DemoProps, RenderedComponentProps }

@@ -59,5 +59,3 @@ function editUrl(entry: Pick<NavigationEntry, 'section' | 'slug'>) {
 }
 
 export { adjacentEntries, editUrl, entryLocation, githubTree, isExternalHref, resolveDocHref }
-
-export type { DocLocation }

@@ -538,4 +538,4 @@ function ApiReference({
   return <React.Fragment>{children}</React.Fragment>
 }
 
-export { ApiFunction, ApiPart, ApiReference, propAnchor }
+export { ApiFunction, ApiPart, ApiReference }

@@ -112,4 +112,4 @@ function apiReferenceToMarkdown(parts: ApiPart[], functions: ApiFunction[] = [])
   return [...parts.map(apiPartToMarkdown), ...functions.map(apiFunctionToMarkdown)].join('\n\n')
 }
 
-export { apiFunctionToMarkdown, apiReferenceToMarkdown }
+export { apiReferenceToMarkdown }

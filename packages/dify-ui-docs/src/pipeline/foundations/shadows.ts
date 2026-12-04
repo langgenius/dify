@@ -57,4 +57,4 @@ function readShadowGroup(sources: FoundationSources, group: ShadowGroupId) {
 
 export { readShadowGroup, readShadows, shadowGroupIds }
 
-export type { ShadowGroupId, ShadowToken }
+export type { ShadowToken }

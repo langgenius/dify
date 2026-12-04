@@ -187,5 +187,5 @@ function TocLink({ id, nested = false, children }: TocLinkProps) {
   )
 }
 
-export { Toc, TocItem, TocLink, TocList, TocTitle }
+export { Toc }
 export type { TocEntry }

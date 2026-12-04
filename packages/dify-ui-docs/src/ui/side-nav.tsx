@@ -7,7 +7,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import * as React from 'react'
 import { insetFocusRingClassName } from './focus'
 
@@ -33,7 +33,7 @@ type SideNavProps = Omit<React.ComponentProps<'nav'>, 'aria-label'> & {
 
 function SideNav({ className, children, ...props }: SideNavProps) {
   const viewportRef = React.useRef<HTMLDivElement>(null)
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const pathname = useLocation({ select: (location) => location.pathname })
 
   React.useEffect(() => {
     revealCurrent(viewportRef.current, `a[href="${CSS.escape(pathname)}"]`)

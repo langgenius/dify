@@ -74,4 +74,3 @@ function CalloutBody({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 export { Callout, CalloutBody, CalloutTitle }
-export type { CalloutType }

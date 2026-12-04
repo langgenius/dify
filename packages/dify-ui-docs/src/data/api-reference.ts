@@ -82,7 +82,6 @@ export type {
   ApiAttribute,
   ApiFunction,
   ApiFunctionView,
-  ApiInheritedProps,
   ApiPart,
   ApiPartView,
   ApiProp,

@@ -154,7 +154,6 @@ function CodeBlock({ title, 'data-lines': _lines, ...props }: CodeBlockProps) {
 export {
   BareCodeContext,
   CodeBlock,
-  CodeBlockCopyButton,
   CodeBlockHeader,
   CodeBlockPre,
   CodeBlockTitle,

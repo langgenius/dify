@@ -101,22 +101,6 @@ function baseUiPartUrl(part: BaseUiPart) {
   return slug && page?.partSlugs.has(slug) ? `${url}#${slug}` : url
 }
 
-const baseUiComponents = fs
-  .readdirSync(baseUiRoot, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && /^[a-z][a-z-]*$/.test(entry.name))
-  .map((entry) => pascalCase(entry.name))
-
-const baseUiPartReference = new RegExp(
-  `\\b(${baseUiComponents.join('|')})\\.(Root|[A-Z][A-Za-z]*)\\b`,
-  'g',
-)
-
-function toDifyNames(text: string) {
-  return text.replace(baseUiPartReference, (_, component: string, part: string) =>
-    part === 'Root' ? component : `${component}${part}`,
-  )
-}
-
 function readDeclaration(part: BaseUiPart, suffix: string) {
   const file = findEntry(part.directory, `${part.name}${suffix}.d.ts`.toLowerCase())
   return file ? fs.readFileSync(path.join(part.directory, file), 'utf8') : null
@@ -181,14 +165,11 @@ function readBaseUiDescription(part: BaseUiPart) {
 export {
   baseUiPartLabel,
   baseUiPartUrl,
-  headingSlug,
   parseConstants,
-  parseStateAttributes,
   readBaseUiCssVariables,
   readBaseUiDataAttributes,
   readBaseUiDescription,
   resolveBaseUiPart,
-  toDifyNames,
 }
 
 export type { BaseUiConstant, BaseUiPart }

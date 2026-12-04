@@ -69,4 +69,4 @@ function contrastRatio(foreground: string, background: string) {
   return Math.floor(ratio * 100) / 100
 }
 
-export { contrastRatio, isTranslucent, parseColor }
+export { contrastRatio, isTranslucent }

@@ -796,5 +796,3 @@ async function extractApiReference(module: string, registered: ModuleAttributes 
 }
 
 export { extractApiReference, inspectApiReference }
-
-export type { ApiInspection }

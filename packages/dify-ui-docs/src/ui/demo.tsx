@@ -217,5 +217,5 @@ function DemoSource({ files }: DemoSourceProps) {
   )
 }
 
-export { Demo, DemoCode, DemoPreview, DemoSource }
+export { Demo, DemoPreview, DemoSource }
 export type { DemoSourceFile }

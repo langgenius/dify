@@ -294,7 +294,6 @@ function readPalette(sources: FoundationSources): PaletteToken[] {
 export { colorGroupIds, readColorGroup, readColorGroups, readPalette }
 
 export type {
-  ColorGroupId,
   ColorGroupView,
   ColorScaleSection,
   ColorSection,

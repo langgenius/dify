@@ -60,4 +60,4 @@ function readUtilities(source: string): UtilityRule[] {
 
 export { readThemeBlock, readThemeSelector, readUtilities }
 
-export type { CustomProperty, UtilityRule }
+export type { CustomProperty }

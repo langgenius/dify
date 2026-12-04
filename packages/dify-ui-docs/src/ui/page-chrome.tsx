@@ -154,4 +154,4 @@ function PageNav({ entry }: { entry: NavigationEntry }) {
   )
 }
 
-export { PageActions, PageNav, PageNavLink }
+export { PageActions, PageNav }

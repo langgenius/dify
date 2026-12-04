@@ -95,4 +95,4 @@ function readExtraThemeKeys(sources: FoundationSources): ThemeKey[] {
 
 export { readExtraThemeKeys, readTypeGroup, readTypeScale, typeGroupIds }
 
-export type { ThemeKey, TypeGroupId, TypeStyle }
+export type { ThemeKey, TypeStyle }

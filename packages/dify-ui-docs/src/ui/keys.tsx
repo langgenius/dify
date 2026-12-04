@@ -43,4 +43,4 @@ function KeyboardKeys({ combos }: { combos: string[][] }) {
   )
 }
 
-export { Key, KeyboardKeys }
+export { KeyboardKeys }

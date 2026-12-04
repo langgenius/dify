@@ -126,4 +126,4 @@ async function highlightApiPart(part: ApiPart): Promise<ApiPartView> {
   }
 }
 
-export { highlightApiFunction, highlightApiPart, highlightType }
+export { highlightApiFunction, highlightApiPart }
