@@ -1,31 +1,23 @@
+import path from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
-import { compareNavigation } from '../navigation-check'
+import { checkNavigation, compareMetaEntries } from '../navigation-check'
 
-const button = {
-  section: 'components',
-  sectionTitle: 'Components',
-  slug: 'button',
-  title: 'Button',
-} as const
-
-describe('compareNavigation', () => {
-  it('accepts navigation and content that match one to one', () => {
-    expect(compareNavigation([button], [{ key: 'components/button', title: 'Button' }])).toEqual([])
+describe('navigation metadata', () => {
+  it('accepts matching entries regardless of filesystem order', () => {
+    expect(compareMetaEntries('meta.json', ['button', 'alert'], ['alert', 'button'])).toEqual([])
   })
 
-  it('reports pages missing on either side and mismatched titles', () => {
+  it('reports missing, orphaned and duplicate entries', () => {
     expect(
-      compareNavigation(
-        [button, { ...button, slug: 'dialog', title: 'Dialog' }],
-        [
-          { key: 'components/button', title: 'Buttons' },
-          { key: 'components/select', title: 'Select' },
-        ],
-      ),
+      compareMetaEntries('meta.json', ['button', 'button', 'dialog'], ['button', 'select']),
     ).toEqual([
-      'content/components/button/page.mdx has the title "Buttons", navigation says "Button"',
-      'Navigation lists components/dialog, but content/components/dialog/page.mdx does not exist',
-      'content/components/select/page.mdx is not listed in src/site/navigation.ts',
+      'meta.json lists button more than once',
+      'meta.json lists missing dialog',
+      'meta.json does not list select',
     ])
+  })
+
+  it('covers all documentation pages', () => {
+    expect(checkNavigation(path.resolve(import.meta.dirname, '../../../content'))).toEqual([])
   })
 })

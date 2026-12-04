@@ -6,21 +6,24 @@ import { rehypeCodeFromHighlighter } from 'fumadocs-core/mdx-plugins/rehype-code
 import { fumadocsMdx } from 'fumadocs-mdx/vite'
 import { defineConfig } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
+import { readContentSource } from './src/pipeline/content-source'
 import { docsHighlighter } from './src/pipeline/highlighter'
 import { remarkDocs } from './src/pipeline/remark-docs'
 import { docsChecks } from './src/pipeline/vite-plugin'
-import { navigationEntries } from './src/site/navigation'
-import { pagePath, prerenderPaths } from './src/site/paths'
+import { createNavigation } from './src/site/navigation-model'
+import { createPaths } from './src/site/paths'
 import { siteUrl } from './src/site/seo'
 
 const contentDir = path.resolve(import.meta.dirname, 'content')
 
 const spaShellPath = '/spa-shell'
 
-const indexablePaths = new Set(navigationEntries.map((entry) => pagePath(entry)))
+const contentSource = readContentSource(contentDir)
+const paths = createPaths(createNavigation(contentSource))
+const indexablePaths = new Set(contentSource.getPages().map((page) => page.url))
 
 const pages = [
-  ...prerenderPaths().map((page) => ({
+  ...paths.prerenderPaths().map((page) => ({
     path: page,
     prerender: { crawlLinks: false },
     ...(indexablePaths.has(page) ? {} : { sitemap: { exclude: true } }),
@@ -39,6 +42,25 @@ const pages = [
 
 const prerendered = new Set([...pages.map((page) => page.path), spaShellPath])
 
+function createMdxPlugin() {
+  return fumadocsMdx({
+    macro: {
+      include: ['src/collections/source.ts'],
+    },
+    globalOptions: {
+      mdxOptions: {
+        rehypeCodeOptions: false,
+        remarkImageOptions: false,
+        remarkPlugins: (plugins) => [[remarkDocs, { contentDir, paths }], ...plugins],
+        rehypePlugins: (plugins) => [
+          [rehypeCodeFromHighlighter, docsHighlighter, { icon: false }],
+          ...plugins,
+        ],
+      },
+    },
+  })
+}
+
 export default defineConfig({
   define: {
     'import.meta.env.VITE_SITE_URL': JSON.stringify(siteUrl),
@@ -48,22 +70,7 @@ export default defineConfig({
   },
   plugins: [
     docsChecks(),
-    fumadocsMdx({
-      macro: {
-        include: ['src/collections/source.ts'],
-      },
-      globalOptions: {
-        mdxOptions: {
-          rehypeCodeOptions: false,
-          remarkImageOptions: false,
-          remarkPlugins: (plugins) => [[remarkDocs, { contentDir }], ...plugins],
-          rehypePlugins: (plugins) => [
-            [rehypeCodeFromHighlighter, docsHighlighter, { icon: false }],
-            ...plugins,
-          ],
-        },
-      },
-    }),
+    createMdxPlugin(),
     tailwindcss(),
     tanstackStart({
       pages,
@@ -95,7 +102,7 @@ export default defineConfig({
       },
       {
         extends: false,
-        plugins: [tailwindcss(), react()],
+        plugins: [createMdxPlugin(), tailwindcss(), react()],
         resolve: {
           tsconfigPaths: true,
           dedupe: ['react', 'react-dom'],

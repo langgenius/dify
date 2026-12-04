@@ -25,7 +25,7 @@ describe('public export documentation', () => {
     const manifest = JSON.parse(
       readFileSync(path.join(docsDir, '../dify-ui/package.json'), 'utf8'),
     ) as { exports: Record<string, unknown> }
-    const files = globSync('**/page.mdx', { cwd: path.join(docsDir, 'content') })
+    const files = globSync('**/index.mdx', { cwd: path.join(docsDir, 'content') })
     const modules = files.flatMap((file) => {
       const source = readFileSync(path.join(docsDir, 'content', file), 'utf8')
       return Array.from(
@@ -40,7 +40,7 @@ describe('public export documentation', () => {
       .map((file) => file.split('/')[1]!)
     expect(coverageProblems(exports, apiPages)).toEqual([])
     expect(
-      readFileSync(path.join(docsDir, 'content/get-started/installation/page.mdx'), 'utf8'),
+      readFileSync(path.join(docsDir, 'content/get-started/installation/index.mdx'), 'utf8'),
     ).toContain('@langgenius/dify-ui/styles.css')
     expect(exports).toContain('./styles.css')
   })

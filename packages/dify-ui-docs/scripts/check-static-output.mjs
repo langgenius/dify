@@ -6,8 +6,8 @@ const root = path.resolve(import.meta.dirname, '..')
 const content = path.join(root, 'content')
 const dist = path.join(root, 'dist/client')
 const read = (file) => readFileSync(path.join(dist, file), 'utf8')
-const pages = globSync('*/**/page.mdx', { cwd: content }).map((file) =>
-  file.replace(/\/page\.mdx$/, ''),
+const pages = globSync('*/**/index.mdx', { cwd: content }).map((file) =>
+  file.replace(/\/index\.mdx$/, ''),
 )
 assert.ok(pages.length > 0, 'No documentation pages found')
 const sections = new Set(pages.map((page) => page.split('/')[0]))

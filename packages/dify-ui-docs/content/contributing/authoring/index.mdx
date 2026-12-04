@@ -55,6 +55,10 @@ Preserve upstream `className` and `style` callbacks. Resolve `className` with th
 
 Document every prop the package declares, or whose upstream default it changes, with a short statement and an `@default` that matches the runtime value. Keep upstream documentation for passthrough props by deriving their types with `Pick` or a direct alias instead of copying text. Write only what stays true while the API is unchanged.
 
+## Documentation pages
+
+Place each page at `content/<section>/<slug>/index.mdx`. Set its title and description in frontmatter and list its slug in the section’s `meta.json` in sidebar order. The root `content/meta.json` determines section order. Use absolute site paths for links.
+
 ## Documentation demos
 
 Give every visible text-entry control a placeholder that hints at the expected format or offers a Dify-specific example, even when it starts with a value; never repeat or stand in for the label. Start free-text examples with "e.g."; show formatted values such as URLs and email addresses as the pattern itself. The hero demo of a text-entry component shows its empty state with the placeholder visible unless an initial value is essential to what it demonstrates. Omit placeholders only for hidden inputs, controls whose disabled empty state is intentional, and number fields where a hint adds nothing.

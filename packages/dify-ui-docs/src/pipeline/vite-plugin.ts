@@ -1,7 +1,6 @@
 import type { Plugin } from 'vite'
 import path from 'node:path'
-import { navigationEntries } from '../site/navigation'
-import { compareNavigation, readContentPages } from './navigation-check'
+import { checkNavigation } from './navigation-check'
 
 function docsChecks(): Plugin {
   let isServe = false
@@ -12,10 +11,7 @@ function docsChecks(): Plugin {
       isServe = config.command === 'serve'
     },
     buildStart() {
-      const problems = compareNavigation(
-        navigationEntries,
-        readContentPages(path.resolve('content')),
-      )
+      const problems = checkNavigation(path.resolve('content'))
       if (problems.length === 0) return
       const message = `[navigation]\n${problems.join('\n')}`
       if (isServe) this.warn(message)

@@ -54,4 +54,4 @@ names. This guide records how those contracts apply to Web pages.
 [MainNavLayout]: ../app/components/main-nav/layout.tsx
 [W3C landmark guide]: https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions
 [Web testing policy]: test.md
-[naming contract]: ../../packages/dify-ui-docs/content/guides/accessible-names/page.mdx
+[naming contract]: ../../packages/dify-ui-docs/content/guides/accessible-names/index.mdx

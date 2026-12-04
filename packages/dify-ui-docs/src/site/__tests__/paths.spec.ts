@@ -1,8 +1,45 @@
+import path from 'node:path'
+import { loader } from 'fumadocs-core/source'
 import { describe, expect, it } from 'vite-plus/test'
-import { navigationEntries, sectionFirstEntries } from '../navigation'
-import { isKnownInternalHref, markdownHref, prerenderPaths, sectionPath } from '../paths'
+import { readContentSource } from '../../pipeline/content-source'
+import { createNavigation } from '../navigation-model'
+import { createPaths, sectionPath } from '../paths'
+
+const source = readContentSource(path.resolve(import.meta.dirname, '../../../content'))
+const navigation = createNavigation(source)
+const { navigationEntries, sectionFirstEntries } = navigation
+const { isKnownInternalHref, markdownHref, prerenderPaths } = createPaths(navigation)
 
 describe('site paths', () => {
+  it('includes every loader page exactly once in the navigation tree', () => {
+    expect(navigationEntries.map((entry) => `/${entry.section}/${entry.slug}`).sort()).toEqual(
+      source
+        .getPages()
+        .map((page) => page.url)
+        .sort(),
+    )
+  })
+
+  it('follows meta ordering and frontmatter titles rather than file names', () => {
+    const content = loader({
+      baseUrl: '/',
+      source: {
+        files: [
+          { type: 'meta', path: 'meta.json', data: { pages: ['guide'] } },
+          { type: 'meta', path: 'guide/meta.json', data: { title: 'Guide', pages: ['z', 'a'] } },
+          { type: 'page', path: 'guide/a/index.mdx', data: { title: 'Alpha' } },
+          { type: 'page', path: 'guide/z/index.mdx', data: { title: 'Renamed' } },
+        ],
+      },
+    })
+    const result = createNavigation(content)
+    expect(result.navigationEntries).toEqual([
+      { section: 'guide', sectionTitle: 'Guide', slug: 'z', title: 'Renamed' },
+      { section: 'guide', sectionTitle: 'Guide', slug: 'a', title: 'Alpha' },
+    ])
+    expect(result.defaultEntry).toBe(result.navigationEntries[0])
+  })
+
   it('prerenders redirects, every page, its Markdown twin and the site files', () => {
     const paths = prerenderPaths()
     for (const entry of navigationEntries) {

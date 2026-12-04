@@ -1,50 +1,50 @@
-import type { NavigationEntry } from '../site/navigation'
-import fs from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { pageKey } from '../site/navigation'
+import { z } from 'zod'
 
-type ContentPage = {
-  key: string
-  title: string | null
-}
+const metaSchema = z.object({ pages: z.array(z.string()) })
 
-function readContentPages(contentDir: string): ContentPage[] {
-  return fs
-    .readdirSync(contentDir, { withFileTypes: true })
-    .filter((section) => section.isDirectory())
-    .flatMap((section) =>
-      fs
-        .readdirSync(path.join(contentDir, section.name), { withFileTypes: true })
-        .filter((page) => page.isDirectory())
-        .flatMap((page) => {
-          const file = path.join(contentDir, section.name, page.name, 'page.mdx')
-          if (!fs.existsSync(file)) return []
-          const title =
-            /^title:[ \t]*(\S.*)$/m.exec(fs.readFileSync(file, 'utf8'))?.[1]?.trim() ?? null
-          return [{ key: pageKey(section.name, page.name), title }]
-        }),
-    )
-}
-
-function compareNavigation(entries: readonly NavigationEntry[], pages: readonly ContentPage[]) {
+function compareMetaEntries(metaPath: string, entries: string[], actual: string[]) {
   const problems: string[] = []
-  const byKey = new Map(pages.map((page) => [page.key, page]))
-  const navigationKeys = new Set<string>()
+  const seen = new Set<string>()
   for (const entry of entries) {
-    const key = pageKey(entry.section, entry.slug)
-    navigationKeys.add(key)
-    const page = byKey.get(key)
-    if (!page) problems.push(`Navigation lists ${key}, but content/${key}/page.mdx does not exist`)
-    else if (page.title !== entry.title)
-      problems.push(
-        `content/${key}/page.mdx has the title "${page.title}", navigation says "${entry.title}"`,
-      )
+    if (seen.has(entry)) problems.push(`${metaPath} lists ${entry} more than once`)
+    if (!actual.includes(entry)) problems.push(`${metaPath} lists missing ${entry}`)
+    seen.add(entry)
   }
-  for (const page of pages) {
-    if (!navigationKeys.has(page.key))
-      problems.push(`content/${page.key}/page.mdx is not listed in src/site/navigation.ts`)
+  for (const entry of actual) {
+    if (!seen.has(entry)) problems.push(`${metaPath} does not list ${entry}`)
   }
   return problems
 }
 
-export { compareNavigation, readContentPages }
+function checkNavigation(contentDir: string) {
+  const pages = globSync('**/index.mdx', { cwd: contentDir })
+  const sections = new Map<string, string[]>()
+  const problems: string[] = []
+  for (const file of pages) {
+    const [section, slug, name] = file.split('/')
+    if (!section || !slug || name !== 'index.mdx' || file.split('/').length !== 3) {
+      problems.push(`Invalid documentation page: ${file}`)
+      continue
+    }
+    const entries = sections.get(section) ?? []
+    entries.push(slug)
+    sections.set(section, entries)
+  }
+  const checkMeta = (metaPath: string, actual: string[]) => {
+    try {
+      const { pages } = metaSchema.parse(
+        JSON.parse(readFileSync(path.join(contentDir, metaPath), 'utf8')),
+      )
+      problems.push(...compareMetaEntries(metaPath, pages, actual))
+    } catch (error) {
+      problems.push(`${metaPath}: ${String(error)}`)
+    }
+  }
+  checkMeta('meta.json', [...sections.keys()])
+  for (const [section, entries] of sections) checkMeta(`${section}/meta.json`, entries)
+  return problems
+}
+
+export { checkNavigation, compareMetaEntries }

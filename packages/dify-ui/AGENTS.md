@@ -33,7 +33,7 @@ examples and component contracts.
 - Package test ownership and setup: [Testing and development]
 
 Component documentation is written on the component's page in the documentation site,
-`packages/dify-ui-docs/content/components/<slug>/page.mdx`, not in a README beside the component.
+`packages/dify-ui-docs/content/components/<slug>/index.mdx`, not in a README beside the component.
 The page holds the Dify-specific contract that types, JSDoc, and upstream documentation do not
 express.
 
@@ -41,15 +41,15 @@ When a public part, prop, or export changes, update its types/JSDoc, affected do
 attributes and examples in the same change. Add or remove the corresponding page and navigation
 metadata when an export is added or removed; run the docs tests and production build.
 
-[Accessible names]: ../dify-ui-docs/content/guides/accessible-names/page.mdx
-[Button contract]: ../dify-ui-docs/content/components/button/page.mdx
-[Forms]: ../dify-ui-docs/content/guides/forms/page.mdx
-[Icon Button contract]: ../dify-ui-docs/content/components/icon-button/page.mdx
-[Input Group contract]: ../dify-ui-docs/content/components/input-group/page.mdx
-[Overlays]: ../dify-ui-docs/content/guides/overlays/page.mdx
-[Public API authoring]: ../dify-ui-docs/content/contributing/authoring/page.mdx
-[Selection]: ../dify-ui-docs/content/guides/selection/page.mdx
-[Styling]: ../dify-ui-docs/content/guides/styling/page.mdx
-[Testing and development]: ../dify-ui-docs/content/contributing/testing/page.mdx
+[Accessible names]: ../dify-ui-docs/content/guides/accessible-names/index.mdx
+[Button contract]: ../dify-ui-docs/content/components/button/index.mdx
+[Forms]: ../dify-ui-docs/content/guides/forms/index.mdx
+[Icon Button contract]: ../dify-ui-docs/content/components/icon-button/index.mdx
+[Input Group contract]: ../dify-ui-docs/content/components/input-group/index.mdx
+[Overlays]: ../dify-ui-docs/content/guides/overlays/index.mdx
+[Public API authoring]: ../dify-ui-docs/content/contributing/authoring/index.mdx
+[Selection]: ../dify-ui-docs/content/guides/selection/index.mdx
+[Styling]: ../dify-ui-docs/content/guides/styling/index.mdx
+[Testing and development]: ../dify-ui-docs/content/contributing/testing/index.mdx
 [documentation content]: ../dify-ui-docs/content
 [package index]: README.md

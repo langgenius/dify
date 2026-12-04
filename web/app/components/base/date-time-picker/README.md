@@ -55,6 +55,6 @@ There are no legacy picker imports, forwarding entrypoints or old-prop adapters.
 existing business storage/display calculations; it is not passed into Dify UI, whose values are
 civil strings, wall-time strings or Date instants. Do not add a second conversion inside the roots.
 
-[Dify UI picker contract]: ../../../../../packages/dify-ui-docs/content/components/date-time-picker/page.mdx
+[Dify UI picker contract]: ../../../../../packages/dify-ui-docs/content/components/date-time-picker/index.mdx
 [Monitoring date range]: ../../app/monitoring/date-range-picker.tsx
 [Tool date parameters]: ../../tools/parameters/tool-date-picker.tsx

@@ -56,5 +56,5 @@ Many existing calls predate these rules and are migrated in batches. Do not copy
 [CopyFeedback]: ../app/components/base/copy-feedback/index.tsx
 [`describeRequestError`]: ../service/request-error-message.ts
 [`useRequestErrorMessage`]: ../service/use-request-error-message.ts
-[form contract]: ../../packages/dify-ui-docs/content/guides/forms/page.mdx
+[form contract]: ../../packages/dify-ui-docs/content/guides/forms/index.mdx
 [query error toasts]: ../app/query-error-toast.ts

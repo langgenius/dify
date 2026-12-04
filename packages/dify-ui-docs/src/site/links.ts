@@ -6,6 +6,7 @@ import {
   navigationEntries,
   pageKey,
 } from './navigation'
+import { contentPath } from './paths'
 
 type DocLocation = {
   to: '/$section/$slug'
@@ -54,7 +55,7 @@ function adjacentEntries(entry: Pick<NavigationEntry, 'section' | 'slug'>) {
 }
 
 function editUrl(entry: Pick<NavigationEntry, 'section' | 'slug'>) {
-  return `${githubContent}/${pageKey(entry.section, entry.slug)}/page.mdx`
+  return `${githubContent}/${contentPath(entry)}`
 }
 
 export { adjacentEntries, editUrl, entryLocation, githubTree, isExternalHref, resolveDocHref }

@@ -8,13 +8,13 @@ import type {
 } from 'mdast-util-mdx'
 import type { VFile } from 'vfile'
 import type { ApiFunctionView, ApiPartView } from '../data/api-reference'
+import type { createPaths } from '../site/paths'
 import type { JsonValue } from './estree'
 import fs from 'node:fs'
 import path from 'node:path'
 import { replaceSource } from 'fumadocs-core/mdx-plugins/stringifier'
 import { visit } from 'unist-util-visit'
 import { authoredComponents, foundationBlocks } from '../mdx/contract'
-import { isKnownInternalHref, markdownHref } from '../site/paths'
 import { loadModuleAttributes } from './api/dify-attributes'
 import { inspectApiReference } from './api/extract'
 import { constDeclarationProgram, expressionProgram, valueToEstree } from './estree'
@@ -26,6 +26,7 @@ type JsxElement = MdxJsxFlowElement | MdxJsxTextElement
 
 type RemarkDocsOptions = {
   contentDir: string
+  paths: ReturnType<typeof createPaths>
 }
 
 const componentTemplate = ['Usage guidelines', 'Anatomy', 'Examples', 'Keyboard', 'API reference']
@@ -260,13 +261,17 @@ function renderApiReference(
   }
 }
 
-function isInternalTarget(contentDir: string, href: string) {
+function isInternalTarget(
+  contentDir: string,
+  href: string,
+  isKnownInternalHref: (href: string) => boolean,
+) {
   if (isKnownInternalHref(href)) return true
   const [pathname = ''] = href.split('#')
   const match = /^\/([a-z0-9-]+)\/([a-z0-9-]+)(?:\.md)?$/.exec(pathname)
   return (
     match !== null &&
-    fs.existsSync(path.join(contentDir, match[1] ?? '', match[2] ?? '', 'page.mdx'))
+    fs.existsSync(path.join(contentDir, match[1] ?? '', match[2] ?? '', 'index.mdx'))
   )
 }
 
@@ -363,7 +368,7 @@ function renderKeyboardSection(tree: Root) {
   }
 }
 
-function rewriteMarkdownLinks(tree: Root, file: VFile) {
+function rewriteMarkdownLinks(tree: Root, file: VFile, markdownHref: (href: string) => string) {
   visit(tree, 'link', (node: Link) => {
     const href = markdownHref(node.url)
     if (href === node.url) return
@@ -371,12 +376,12 @@ function rewriteMarkdownLinks(tree: Root, file: VFile) {
   })
 }
 
-function remarkDocs({ contentDir }: RemarkDocsOptions) {
+function remarkDocs({ contentDir, paths }: RemarkDocsOptions) {
   return async function transform(tree: Root, file: VFile) {
     const relative = path.relative(contentDir, file.path).split(path.sep)
     const [section, slug, fileName] = relative
-    if (relative.length !== 3 || fileName !== 'page.mdx' || !section || !slug)
-      file.fail('Content pages live at content/<section>/<slug>/page.mdx')
+    if (relative.length !== 3 || fileName !== 'index.mdx' || !section || !slug)
+      file.fail('Content pages live at content/<section>/<slug>/index.mdx')
 
     const demoImports = new Set<string>()
 
@@ -390,7 +395,7 @@ function remarkDocs({ contentDir }: RemarkDocsOptions) {
       if (
         node.type === 'link' &&
         node.url.startsWith('/') &&
-        !isInternalTarget(contentDir, node.url)
+        !isInternalTarget(contentDir, node.url, paths.isKnownInternalHref)
       )
         reportProblem(file, `Broken internal link ${node.url}`, node)
       if (node.type === 'link' && /^\.\.?\//.test(node.url))
@@ -466,7 +471,7 @@ function remarkDocs({ contentDir }: RemarkDocsOptions) {
     }
     renderAlerts(tree)
     renderKeyboardSection(tree)
-    rewriteMarkdownLinks(tree, file)
+    rewriteMarkdownLinks(tree, file, paths.markdownHref)
     tree.children.unshift(...declarations)
   }
 }

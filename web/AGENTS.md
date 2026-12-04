@@ -36,17 +36,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-[Accessible names]: ../packages/dify-ui-docs/content/guides/accessible-names/page.mdx
-[Button contract]: ../packages/dify-ui-docs/content/components/button/page.mdx
+[Accessible names]: ../packages/dify-ui-docs/content/guides/accessible-names/index.mdx
+[Button contract]: ../packages/dify-ui-docs/content/components/button/index.mdx
 [Cache updates after writes]: service/console/README.md#cache-updates-after-writes
 [Console cache policies]: service/console/README.md#policy-ownership
-[Dify UI overlay contract]: ../packages/dify-ui-docs/content/guides/overlays/page.mdx
+[Dify UI overlay contract]: ../packages/dify-ui-docs/content/guides/overlays/index.mdx
 [Dify UI package index]: ../packages/dify-ui/README.md
-[IconButton contract]: ../packages/dify-ui-docs/content/components/icon-button/page.mdx
-[Input Group contract]: ../packages/dify-ui-docs/content/components/input-group/page.mdx
+[IconButton contract]: ../packages/dify-ui-docs/content/components/icon-button/index.mdx
+[Input Group contract]: ../packages/dify-ui-docs/content/components/input-group/index.mdx
 [Keyboard commands]: docs/hotkeys.md
 [Page landmarks]: docs/landmarks.md
 [Responsive layout]: docs/responsive-layout.md
 [Toasts]: docs/toasts.md
 [Truncated Text Disclosure]: docs/truncated-text-disclosure.md
-[form contract]: ../packages/dify-ui-docs/content/guides/forms/page.mdx
+[form contract]: ../packages/dify-ui-docs/content/guides/forms/index.mdx
