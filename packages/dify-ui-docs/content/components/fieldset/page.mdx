@@ -16,7 +16,7 @@ import { FieldsetSectionDemo } from './demos/section'
 
 - Use `Fieldset` when one question is answered by several controls: a checkbox or radio group, a multi-thumb slider, or a section of related inputs. A single control uses [`Field`](/components/field) alone.
 - Name the group with `FieldsetLegend`, and keep a label on every control in it. For checkbox and radio options, wrap each option in a `FieldItem` with its own `FieldLabel`.
-- Render the group primitive through `render`, as in `render={<CheckboxGroup />}`, so the group element carries the legend name. Pass `value`, `defaultValue`, `disabled` and change handlers to the group primitive; `Fieldset` owns the semantics, not the state.
+- Render the group primitive through `render`, as in `render={<CheckboxGroup />}`, so the group element carries the legend name. Pass `value`, `defaultValue` and change handlers to the group primitive; set `disabled` on the outer `Field` to disable the whole grouped field and its labels, or on a `FieldItem` to disable one option.
 - Every `Radio` belongs to a `RadioGroup`. Do not render a standalone `Radio`.
 - Wrap a checkbox or radio group in a `Field` with a `name` when the group is one form value. The `Field` submits the selected values and carries the group's `validate` and `FieldError`; see [Form](/components/form) for the flow.
 
@@ -64,7 +64,7 @@ A plain `Fieldset` groups separate fields under one legend. Each input keeps its
 
 ### Disabled group
 
-Disable the options through the group primitive. A `FieldDescription` in the outer `Field` explains why and describes every option.
+Set `disabled` on the outer `Field` so the group, its options and their labels all enter the disabled state. A `FieldDescription` in the outer `Field` explains why and describes every option.
 
 <Demo preview={<FieldsetDisabledDemo />}>
   <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>

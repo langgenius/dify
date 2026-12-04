@@ -1,4 +1,3 @@
-import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -10,21 +9,39 @@ type CredentialValues = {
   apiKey: string
 }
 
-async function saveCredentials(values: CredentialValues) {
-  await new Promise((resolve) => setTimeout(resolve, 800))
-  if (!values.apiKey.startsWith('sk-')) return { code: 'invalid_api_key' as const }
-  return { code: 'ok' as const }
+function saveCredentials(values: CredentialValues, signal: AbortSignal) {
+  return new Promise<{ code: 'invalid_api_key' | 'ok' }>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (!values.apiKey.startsWith('sk-')) resolve({ code: 'invalid_api_key' })
+      else resolve({ code: 'ok' })
+    }, 800)
+
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        reject(new DOMException('Aborted', 'AbortError'))
+      },
+      { once: true },
+    )
+  })
 }
 
 export function FormServerErrorsDemo() {
   const [errors, setErrors] = React.useState<Record<string, string>>({})
-  const [status, setStatus] = React.useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  const [status, setStatus] = React.useState<'idle' | 'saving' | 'saved'>('idle')
+  const controllerRef = React.useRef<AbortController | null>(null)
+
+  React.useEffect(() => () => controllerRef.current?.abort(), [])
 
   async function submit(values: CredentialValues) {
     if (status === 'saving') return
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
     setStatus('saving')
     try {
-      const result = await saveCredentials(values)
+      const result = await saveCredentials(values, controller.signal)
       if (result.code === 'invalid_api_key') {
         setErrors({ apiKey: 'OpenAI rejected this key. Check that it is active.' })
         setStatus('idle')
@@ -32,15 +49,16 @@ export function FormServerErrorsDemo() {
       }
       setErrors({})
       setStatus('saved')
-    } catch {
-      setStatus('failed')
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      setStatus('idle')
     }
   }
 
   return (
     <Form<CredentialValues>
       aria-label="OpenAI credentials"
-      className="grid w-full max-w-96 gap-5 rounded-xl border border-divider-subtle bg-components-panel-bg p-5"
+      className="grid w-full max-w-96 gap-4"
       errors={errors}
       onChange={() => {
         if (status === 'saved') setStatus('idle')
@@ -59,7 +77,9 @@ export function FormServerErrorsDemo() {
           spellCheck={false}
         />
         <FieldError match="valueMissing">Enter the API base URL.</FieldError>
-        <FieldError match="typeMismatch">Enter a full URL, starting with https://.</FieldError>
+        <FieldError match="typeMismatch">
+          Enter a valid URL, such as https://api.openai.com/v1.
+        </FieldError>
       </Field>
       <Field name="apiKey" validate={(value) => (value ? null : 'Enter an API key.')}>
         <FieldLabel>API key</FieldLabel>
@@ -73,13 +93,8 @@ export function FormServerErrorsDemo() {
         <FieldDescription>Keys start with sk-.</FieldDescription>
         <FieldError />
       </Field>
-      {status === 'failed' && (
-        <Alert type="error">
-          <AlertDescription>Could not save the credentials. Try again.</AlertDescription>
-        </Alert>
-      )}
-      <div className="flex items-center justify-between gap-3 border-t border-divider-subtle pt-4">
-        <span role="status" className="system-xs-regular text-text-success">
+      <div className="flex items-center justify-between gap-3">
+        <span role="status" className="min-w-0 truncate system-xs-regular text-text-success">
           {status === 'saved' ? 'Credentials saved' : ''}
         </span>
         <Button type="submit" variant="primary" loading={status === 'saving'}>

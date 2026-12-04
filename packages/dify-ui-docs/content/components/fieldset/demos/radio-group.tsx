@@ -22,22 +22,20 @@ const retrievalModes = [
 
 export function FieldsetRadioGroupDemo() {
   return (
-    <div className="w-full max-w-96 rounded-xl border border-divider-subtle bg-components-panel-bg p-5">
-      <Field name="retrievalMode">
-        <Fieldset
-          render={<RadioGroup defaultValue="hybrid" />}
-          className="flex-col items-stretch gap-3"
-        >
-          <FieldsetLegend className="pb-0.5">Retrieval setting</FieldsetLegend>
-          {retrievalModes.map((mode) => (
-            <FieldItem key={mode.value} className="grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5">
-              <Radio value={mode.value} className="mt-0.5" />
-              <FieldLabel>{mode.label}</FieldLabel>
-              <FieldDescription className="col-start-2">{mode.description}</FieldDescription>
-            </FieldItem>
-          ))}
-        </Fieldset>
-      </Field>
-    </div>
+    <Field name="retrievalMode" className="w-full max-w-96">
+      <Fieldset
+        render={<RadioGroup defaultValue="hybrid" />}
+        className="flex-col items-stretch gap-3"
+      >
+        <FieldsetLegend className="pb-0.5">Retrieval setting</FieldsetLegend>
+        {retrievalModes.map((mode) => (
+          <FieldItem key={mode.value} className="grid-cols-[auto_1fr] gap-x-2.5 gap-y-0">
+            <Radio value={mode.value} className="mt-1" />
+            <FieldLabel>{mode.label}</FieldLabel>
+            <FieldDescription className="col-start-2">{mode.description}</FieldDescription>
+          </FieldItem>
+        ))}
+      </Fieldset>
+    </Field>
   )
 }

@@ -11,46 +11,47 @@ type AppSettingsValues = {
 }
 
 export function FormHeroDemo() {
-  const [savedName, setSavedName] = React.useState('Customer support bot')
-  const headingId = React.useId()
+  const [saved, setSaved] = React.useState<AppSettingsValues | null>(null)
 
   return (
     <Form<AppSettingsValues>
-      aria-labelledby={headingId}
-      className="w-full max-w-96 overflow-hidden rounded-xl border border-divider-subtle bg-components-panel-bg"
-      onFormSubmit={(values) => setSavedName(values.appName)}
+      aria-label="App settings"
+      className="grid w-full max-w-96 gap-4"
+      onChange={() => {
+        if (saved) setSaved(null)
+      }}
+      onFormSubmit={(values) => setSaved(values)}
     >
-      <div className="border-b border-divider-subtle px-5 py-3.5">
-        <p id={headingId} className="system-md-semibold text-text-primary">
-          App settings
-        </p>
-        <p className="mt-0.5 system-xs-regular text-text-tertiary">
-          Shown in the studio list and published web app header.
-        </p>
-      </div>
-      <div className="grid gap-4 p-5">
-        <Field name="appName">
-          <FieldLabel>App name</FieldLabel>
-          <Input required defaultValue={savedName} autoComplete="off" />
-          <FieldError match="valueMissing">Enter an app name.</FieldError>
-        </Field>
-        <Field name="description">
-          <FieldLabel>Description</FieldLabel>
-          <Textarea
-            rows={2}
-            defaultValue="Answers billing and plan questions from the help center."
-          />
-          <FieldDescription>Optional summary visible to workspace members.</FieldDescription>
-        </Field>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider-subtle bg-background-section px-5 py-3">
-        <span role="status" className="min-w-0 truncate system-xs-regular text-text-tertiary">
-          Saved as {savedName}
-        </span>
+      <Field name="appName">
+        <FieldLabel>App name</FieldLabel>
+        <Input required defaultValue="Customer support bot" autoComplete="off" />
+        <FieldError match="valueMissing">Enter an app name.</FieldError>
+      </Field>
+      <Field name="description">
+        <FieldLabel>Description</FieldLabel>
+        <Textarea
+          rows={2}
+          defaultValue="Answers billing and plan questions from the help center."
+        />
+        <FieldDescription>Optional summary visible to workspace members.</FieldDescription>
+      </Field>
+      <div className="flex justify-end">
         <Button type="submit" variant="primary">
           Save changes
         </Button>
       </div>
+      <p
+        role="status"
+        className={
+          saved ? 'min-w-0 system-xs-regular wrap-break-word text-text-tertiary' : 'sr-only'
+        }
+      >
+        {saved
+          ? saved.description.trim()
+            ? `Saved ${saved.appName} — ${saved.description.trim()}`
+            : `Saved ${saved.appName}`
+          : ''}
+      </p>
     </Form>
   )
 }

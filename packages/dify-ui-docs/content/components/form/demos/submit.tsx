@@ -1,4 +1,3 @@
-import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -25,42 +24,16 @@ const scopes = [
   { label: 'Manage knowledge', value: 'datasets:write' },
 ]
 
-async function createApiKey(values: ApiKeyValues) {
-  await new Promise((resolve) => setTimeout(resolve, 1000))
-  if (values.scopes.includes('datasets:write')) return { code: 'scope_forbidden' as const }
-  return { code: 'ok' as const }
-}
-
 export function FormSubmitDemo() {
-  const [errors, setErrors] = React.useState<Record<string, string>>({})
-  const [status, setStatus] = React.useState<'idle' | 'creating' | 'failed'>('idle')
-  const [created, setCreated] = React.useState<ApiKeyValues>()
-
-  async function submit(values: ApiKeyValues) {
-    if (status === 'creating') return
-    setStatus('creating')
-    try {
-      const result = await createApiKey(values)
-      if (result.code === 'scope_forbidden') {
-        setErrors({ scopes: 'Only workspace admins can grant Manage knowledge.' })
-        setStatus('idle')
-        return
-      }
-      setErrors({})
-      setStatus('idle')
-      setCreated(values)
-    } catch {
-      setStatus('failed')
-    }
-  }
+  const [submitted, setSubmitted] = React.useState<ApiKeyValues>()
 
   return (
     <div className="grid w-full max-w-96 gap-4">
       <Form<ApiKeyValues>
         aria-label="Create API key"
-        className="grid gap-5 rounded-xl border border-divider-subtle bg-components-panel-bg p-5"
-        errors={errors}
-        onFormSubmit={(values) => void submit(values)}
+        className="grid gap-4"
+        onSubmitCapture={() => setSubmitted(undefined)}
+        onFormSubmit={(values) => setSubmitted(values)}
       >
         <Field name="name">
           <FieldLabel>Key name</FieldLabel>
@@ -74,7 +47,7 @@ export function FormSubmitDemo() {
             Array.isArray(value) && value.length > 0 ? null : 'Choose at least one scope.'
           }
         >
-          <Fieldset render={<CheckboxGroup defaultValue={[]} />} className="grid gap-2.5">
+          <Fieldset render={<CheckboxGroup defaultValue={[]} />} className="grid gap-1.5">
             <FieldsetLegend>Scopes</FieldsetLegend>
             {scopes.map((scope) => (
               <FieldItem key={scope.value}>
@@ -87,20 +60,15 @@ export function FormSubmitDemo() {
           </Fieldset>
           <FieldError />
         </Field>
-        {status === 'failed' && (
-          <Alert type="error">
-            <AlertDescription>Could not create the key. Try again.</AlertDescription>
-          </Alert>
-        )}
-        <div className="flex justify-end border-t border-divider-subtle pt-4">
-          <Button type="submit" variant="primary" loading={status === 'creating'}>
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary">
             Create key
           </Button>
         </div>
       </Form>
-      {created && (
-        <output className="rounded-xl border border-divider-subtle bg-background-section p-3.5 font-mono system-xs-regular text-text-secondary">
-          {JSON.stringify(created, null, 2)}
+      {submitted && (
+        <output className="rounded-lg bg-background-section p-3 font-mono system-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
+          {JSON.stringify(submitted, null, 2)}
         </output>
       )}
     </div>
