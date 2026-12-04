@@ -2260,6 +2260,7 @@ export const zHumanInputRequiredResponseData = z.object({
   form_token: z.string().nullish(),
   form_version: z.enum(['1', '2']).optional().default('1'),
   inputs: z.array(zFormInputConfig).optional(),
+  node_execution_id: z.string().nullish(),
   node_id: z.string(),
   node_title: z.string(),
   resolved_default_values: z.record(z.string(), z.unknown()).optional(),
