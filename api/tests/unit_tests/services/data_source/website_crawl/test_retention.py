@@ -6,6 +6,7 @@ import pytest
 
 from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
+from services.data_source.website_crawl.contracts import CrawledPage
 from tests.unit_tests.services.data_source.website_crawl.conftest import NOW, TENANT, CrawlWorld
 
 FIRECRAWL = WebsiteCrawlProvider.FIRECRAWL
@@ -13,13 +14,13 @@ WATERCRAWL = WebsiteCrawlProvider.WATERCRAWL
 INSTANCE = FIRECRAWL.instance_id()
 SELF_HOSTED = "http://fc.internal:3002"
 EXPIRED = NOW - datetime.timedelta(hours=48, seconds=1)
-DOCUMENTS = ({"title": "A", "source_url": "https://example.com/a", "markdown": "# A"},)
+PAGES = (CrawledPage(title="A", description=None, source_url="https://example.com/a", markdown="# A"),)
 
 
 def _record(world: CrawlWorld, ref: WebsiteJobRef, *, created_at: datetime.datetime = EXPIRED) -> WebsiteJobRef:
     world.job_store.save_receipt(ref, created_at=created_at)
     if ref.provider.retains_completed_results:
-        world.job_store.save_retained_results(ref, DOCUMENTS)
+        world.job_store.save_retained_results(ref, PAGES)
     return ref
 
 
@@ -45,7 +46,7 @@ class TestCleanupExpiredReceipts:
         assert deleted == 1
         assert not _has_records(world, expired)
         assert world.job_store.find_evidence(recent) is JobEvidence.RECEIPT
-        assert world.job_store.load_retained_results(recent) == DOCUMENTS
+        assert world.job_store.load_retained_results(recent) == PAGES
 
     def test_keeps_a_job_a_document_still_references(self, world: CrawlWorld) -> None:
         referenced = _record(world, world.ref(FIRECRAWL, "referenced"))

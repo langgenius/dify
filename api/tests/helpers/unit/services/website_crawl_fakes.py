@@ -13,11 +13,11 @@ import httpx
 from domain.website_crawl.job_ref import StoredWebsiteSource
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.website_crawl.contracts import (
+    CrawledPage,
     CrawlOptions,
     ProviderCrawlProgress,
     ProviderCrawlStart,
     ProviderCredential,
-    ProviderPage,
 )
 from services.data_source.website_crawl.errors import WebsiteCrawlInputError
 
@@ -128,10 +128,10 @@ class ScriptedGateway:
     progress: ProviderCrawlProgress | Exception = field(
         default_factory=lambda: ProviderCrawlProgress(status="active", total=0, current=0, pages=())
     )
-    scraped: ProviderPage | Exception = field(
-        default_factory=lambda: ProviderPage(title=None, description=None, source_url=None, content="")
+    scraped: CrawledPage | Exception = field(
+        default_factory=lambda: CrawledPage(title=None, description=None, source_url=None, markdown="")
     )
-    pages: dict[tuple[str, str], ProviderPage] = field(default_factory=dict)
+    pages: dict[tuple[str, str], CrawledPage] = field(default_factory=dict)
     verify_error: Exception | None = None
     start_calls: list[tuple[ProviderCredential, str, CrawlOptions]] = field(default_factory=list)
     progress_calls: list[tuple[ProviderCredential, str]] = field(default_factory=list)
@@ -151,7 +151,7 @@ class ScriptedGateway:
             raise self.progress
         return self.progress
 
-    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> ProviderPage:
+    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage:
         self.scrape_calls.append((credential, url, only_main_content))
         if isinstance(self.scraped, Exception):
             raise self.scraped
@@ -162,7 +162,7 @@ class ScriptedGateway:
         if self.verify_error is not None:
             raise self.verify_error
 
-    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> ProviderPage | None:
+    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
         self.read_page_calls.append((credential, job_id, url))
         return self.pages.get((job_id, url))
 

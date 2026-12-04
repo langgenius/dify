@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
-from services.data_source.website_crawl.contracts import RetainedDocument
+from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlStorageError
 
 logger = logging.getLogger(__name__)
@@ -96,9 +96,9 @@ class WebsiteCrawlJobRepository:
             logger.warning("Failed to read website crawl timer key=%s", marker_key, exc_info=True)
             has_marker = False
         if has_marker:
-            return JobEvidence.START_MARKER
+            return JobEvidence.UNRECEIPTED_RECORD
         if ref.provider.retains_completed_results and self._storage.exists(_retained_results_key(ref)):
-            return JobEvidence.RETAINED_RESULTS
+            return JobEvidence.UNRECEIPTED_RECORD
         return None
 
     def save_receipt(self, ref: WebsiteJobRef, *, created_at: datetime.datetime) -> None:
@@ -135,18 +135,18 @@ class WebsiteCrawlJobRepository:
             logger.warning("Ignoring unreadable website crawl timer key=%s", marker_key)
             return None
 
-    def save_retained_results(self, ref: WebsiteJobRef, documents: Sequence[RetainedDocument]) -> None:
-        if not documents:
+    def save_retained_results(self, ref: WebsiteJobRef, pages: Sequence[CrawledPage]) -> None:
+        if not pages:
             return
         key = _retained_results_key(ref)
         try:
             if self._storage.exists(key):
                 self._storage.delete(key)
-            self._storage.save(key, json.dumps([dict(document) for document in documents]).encode("utf-8"))
+            self._storage.save(key, json.dumps([_stored_page(page) for page in pages]).encode("utf-8"))
         except Exception as error:
             raise WebsiteCrawlStorageError(f"Error saving crawl data: {error}") from error
 
-    def load_retained_results(self, ref: WebsiteJobRef) -> tuple[RetainedDocument, ...] | None:
+    def load_retained_results(self, ref: WebsiteJobRef) -> tuple[CrawledPage, ...] | None:
         key = _retained_results_key(ref)
         if not self._storage.exists(key):
             return None
@@ -159,7 +159,7 @@ class WebsiteCrawlJobRepository:
             raise WebsiteCrawlStorageError("Invalid crawl cache data") from error
         if not isinstance(decoded, list):
             raise WebsiteCrawlStorageError("Invalid crawl cache data")
-        return tuple(_retained_document(item) for item in decoded)
+        return tuple(_retained_page(item) for item in decoded)
 
     def claim_cleanup_turn(self, *, tenant_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str) -> bool:
         _validate_owner_scope(tenant_id=tenant_id, provider_instance_id=provider_instance_id)
@@ -245,11 +245,20 @@ class WebsiteCrawlJobRepository:
         return True
 
 
-def _retained_document(value: object) -> RetainedDocument:
-    """Validate one stored document without trusting decoded JSON types.
+def _stored_page(page: CrawledPage) -> dict[str, str | None]:
+    """The stored form of one page. Field names and order are a persisted format."""
+    return {
+        "title": page.title,
+        "description": page.description,
+        "source_url": page.source_url,
+        "markdown": page.markdown,
+    }
 
-    Returns a fresh document that keeps the stored document's sparseness: ``description`` and ``markdown``
-    are present only when they were stored.
+
+def _retained_page(value: object) -> CrawledPage:
+    """Validate one stored page without trusting decoded JSON types.
+
+    Earlier releases stored some pages without ``markdown``; such a page reads as empty, not as missing.
     """
     if not isinstance(value, dict):
         raise WebsiteCrawlStorageError("Invalid Firecrawl crawl cache document")
@@ -260,15 +269,12 @@ def _retained_document(value: object) -> RetainedDocument:
             raise WebsiteCrawlStorageError(f"Invalid Firecrawl crawl cache field: {field}")
         return field_value
 
-    document: dict[str, str | None] = {
-        "title": optional_string("title"),
-        "source_url": optional_string("source_url"),
-    }
-    if "description" in value:
-        document["description"] = optional_string("description")
-    if "markdown" in value:
-        document["markdown"] = optional_string("markdown")
-    return document
+    return CrawledPage(
+        title=optional_string("title"),
+        description=optional_string("description"),
+        source_url=optional_string("source_url"),
+        markdown=optional_string("markdown") if "markdown" in value else "",
+    )
 
 
 def _job_prefix(ref: WebsiteJobRef) -> str:

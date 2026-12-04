@@ -10,7 +10,6 @@ from services.data_source.website_crawl.contracts import (
     ProviderCrawlProgress,
     ProviderCrawlStart,
     ProviderCredential,
-    ProviderPage,
 )
 from services.data_source.website_crawl.errors import WebsiteCrawlInputError, WebsiteCrawlProviderError
 from services.data_source.website_crawl.gateways.http import provider_failures
@@ -74,7 +73,7 @@ class JinaReaderGateway:
                 elapsed_seconds=data.get("duration", 0) / 1000,
             )
 
-    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> ProviderPage | None:
+    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
         with provider_failures():
             if not job_id:
                 return _page(_response_data(self._read(credential, url), expected_job_id=""))
@@ -87,7 +86,7 @@ class JinaReaderGateway:
                     return _page(dict(item.get("data", {})))
             return None
 
-    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> ProviderPage:
+    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage:
         raise WebsiteCrawlInputError("Invalid provider")
 
     def verify_job(self, credential: ProviderCredential, job_id: str) -> None:
@@ -133,10 +132,10 @@ def _response_data(response: httpx.Response, *, expected_job_id: str) -> dict[st
     return data
 
 
-def _page(data: dict[str, Any]) -> ProviderPage:
-    return ProviderPage(
+def _page(data: dict[str, Any]) -> CrawledPage:
+    return CrawledPage(
         title=data.get("title"),
         description=data.get("description"),
         source_url=data.get("url"),
-        content=data.get("content", ""),
+        markdown=data.get("content", ""),
     )

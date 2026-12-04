@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from domain.website_crawl.provider import WebsiteCrawlProvider
-from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential, ProviderPage
+from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlProviderError
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
 from tests.helpers.unit.services.website_crawl_fakes import MockTransportHttp
@@ -173,7 +173,6 @@ class TestGetProgress:
 
         assert (progress.status, progress.total, progress.current) == ("scraping", 4, 1)
         assert progress.pages == ()
-        assert progress.retained_documents == ()
         assert progress.elapsed_seconds is None
 
     def test_collects_every_page_of_a_completed_job(self) -> None:
@@ -203,10 +202,6 @@ class TestGetProgress:
         assert progress.pages == (
             CrawledPage(title="A", description="Description", source_url="https://example.com/a", markdown="# Body"),
             CrawledPage(title="B", description="Description", source_url="https://example.com/b", markdown="# Body"),
-        )
-        assert progress.retained_documents == (
-            {"title": "A", "description": "Description", "source_url": "https://example.com/a", "markdown": "# Body"},
-            {"title": "B", "description": "Description", "source_url": "https://example.com/b", "markdown": "# Body"},
         )
 
     def test_stops_following_links_once_the_reported_total_is_reached(self) -> None:
@@ -271,8 +266,8 @@ class TestScrape:
 
         page = _gateway(handler).scrape(_credential(), "https://example.com/a", only_main_content=True)
 
-        assert page == ProviderPage(
-            title="A", description="Description", source_url="https://example.com/a", content="# Body"
+        assert page == CrawledPage(
+            title="A", description="Description", source_url="https://example.com/a", markdown="# Body"
         )
         assert bodies == [
             {"url": "https://example.com/a", "formats": ["markdown"], "onlyMainContent": True, "timeout": 30000}

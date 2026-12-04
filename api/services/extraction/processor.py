@@ -26,7 +26,7 @@ from core.rag.extractor.word_extractor import WordExtractor
 from core.rag.models.document import Document
 from domain.website_crawl.job_ref import WebsiteJobRef
 from extensions.ext_storage import storage
-from services.data_source.website_crawl.contracts import ProviderPage
+from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.extraction.contracts import DatasourceType, ExtractionResult, ExtractSetting, ImageWriter
 
@@ -40,9 +40,9 @@ USER_AGENT = (
 class WebsitePageReader(Protocol):
     """Reads the pages of a website source through the provider instance the source was recorded on."""
 
-    def read_crawled_page(self, job_ref: WebsiteJobRef, url: str, *, use_job: bool = True) -> ProviderPage | None: ...
+    def read_crawled_page(self, job_ref: WebsiteJobRef, url: str, *, use_job: bool = True) -> CrawledPage | None: ...
 
-    def scrape_page(self, job_ref: WebsiteJobRef, url: str, *, only_main_content: bool) -> ProviderPage: ...
+    def scrape_page(self, job_ref: WebsiteJobRef, url: str, *, only_main_content: bool) -> CrawledPage: ...
 
 
 class ExtractProcessor:
@@ -225,12 +225,12 @@ class ExtractProcessor:
                 raise ValueError(str(error)) from error
             if page is None:
                 return ExtractionResult(documents=[])
-            if page.content is None:
+            if page.markdown is None:
                 raise ValueError("Website page has no content")
             return ExtractionResult(
                 documents=[
                     Document(
-                        page_content=page.content,
+                        page_content=page.markdown,
                         metadata={
                             "source_url": page.source_url,
                             "description": page.description,

@@ -30,7 +30,6 @@ FIRECRAWL = WebsiteCrawlProvider.FIRECRAWL
 WATERCRAWL = WebsiteCrawlProvider.WATERCRAWL
 JINA = WebsiteCrawlProvider.JINA_READER
 PAGE = CrawledPage(title="A", description="d", source_url="https://example.com/a", markdown="# A")
-DOCUMENT = {"title": "A", "description": "d", "source_url": "https://example.com/a", "markdown": "# A"}
 
 
 def _command(provider: WebsiteCrawlProvider = FIRECRAWL, **options: object) -> StartCrawlCommand:
@@ -245,7 +244,7 @@ class TestGetCrawlStatus:
         self._start(world, context, FIRECRAWL, "job-1")
         world.clock.advance(seconds=12.345)
         world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(
-            status="completed", total=1, current=1, pages=(PAGE,), retained_documents=(DOCUMENT,)
+            status="completed", total=1, current=1, pages=(PAGE,)
         )
 
         progress = world.crawling.get_crawl_status(context, provider=FIRECRAWL, job_id="job-1")
@@ -253,7 +252,7 @@ class TestGetCrawlStatus:
         assert progress == CrawlProgress(
             status="completed", job_id="job-1", total=1, current=1, data=(PAGE,), time_consuming="12.35"
         )
-        assert world.job_store.load_retained_results(world.ref(FIRECRAWL, "job-1")) == (DOCUMENT,)
+        assert world.job_store.load_retained_results(world.ref(FIRECRAWL, "job-1")) == (PAGE,)
 
     def test_completed_firecrawl_job_without_a_start_marker_reports_no_duration(
         self, world: CrawlWorld, context: RequestContext
@@ -261,7 +260,7 @@ class TestGetCrawlStatus:
         self._start(world, context, FIRECRAWL, "job-1")
         world.cache.values.clear()
         world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(
-            status="completed", total=1, current=1, pages=(PAGE,), retained_documents=(DOCUMENT,)
+            status="completed", total=1, current=1, pages=(PAGE,)
         )
 
         progress = world.crawling.get_crawl_status(context, provider=FIRECRAWL, job_id="job-1")
@@ -289,7 +288,7 @@ class TestGetCrawlStatus:
     ) -> None:
         self._start(world, context, FIRECRAWL, "job-1")
         world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(
-            status="completed", total=1, current=1, pages=(PAGE,), retained_documents=(DOCUMENT,)
+            status="completed", total=1, current=1, pages=(PAGE,)
         )
         world.storage.fail_on["save"] = OSError("disk full")
 

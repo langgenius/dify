@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from domain.website_crawl.provider import WebsiteCrawlProvider
-from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential, ProviderPage
+from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlProviderError
 from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
 from tests.helpers.unit.services.website_crawl_fakes import MockTransportHttp
@@ -155,7 +155,6 @@ class TestGetProgress:
         assert (progress.status, progress.total, progress.current) == (status, 7, 2)
         assert progress.pages == ()
         assert progress.elapsed_seconds == 0
-        assert progress.retained_documents == ()
 
     def test_a_finished_job_reports_every_result_page_and_its_duration(self) -> None:
         result_pages: list[int] = []
@@ -224,8 +223,8 @@ class TestReadPage:
 
         page = _gateway(handler).read_page(_credential(), "job-1", "https://example.com/a")
 
-        assert page == ProviderPage(
-            title="A", description="Description", source_url="https://example.com/a", content="# Body"
+        assert page == CrawledPage(
+            title="A", description="Description", source_url="https://example.com/a", markdown="# Body"
         )
         assert queries == [{"url": "https://example.com/a", "prefetched": "true", "page": "1", "page_size": "100"}]
 
@@ -263,8 +262,8 @@ class TestScrape:
 
         page = _gateway(self._handler(stream)).scrape(_credential(), "https://example.com/a", only_main_content=False)
 
-        assert page == ProviderPage(
-            title="A", description="Description", source_url="https://example.com/a", content="# Body"
+        assert page == CrawledPage(
+            title="A", description="Description", source_url="https://example.com/a", markdown="# Body"
         )
 
     def test_a_stream_without_a_result_is_a_failure(self) -> None:

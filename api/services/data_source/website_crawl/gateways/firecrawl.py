@@ -14,10 +14,12 @@ from services.data_source.website_crawl.contracts import (
     ProviderCrawlProgress,
     ProviderCrawlStart,
     ProviderCredential,
-    ProviderPage,
-    RetainedDocument,
 )
-from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlProviderError
+from services.data_source.website_crawl.errors import (
+    WebsiteCrawlInputError,
+    WebsiteCrawlJobError,
+    WebsiteCrawlProviderError,
+)
 from services.data_source.website_crawl.gateways.http import SsrfSafeHttp, provider_failures
 
 # Bound connect/read so a stalled Firecrawl endpoint fails fast instead of pinning a worker.
@@ -69,41 +71,30 @@ class FirecrawlGateway:
             if response.status_code != 200:
                 _raise_rejection(response, "check crawl status")
             payload = response.json()
-            documents: list[RetainedDocument] = []
+            pages: tuple[CrawledPage, ...] = ()
             if payload.get("status") == "completed":
                 # Normalize to avoid None bypassing the zero-guard when the API returns null.
                 if (payload.get("total") or 0) <= 0:
                     raise WebsiteCrawlProviderError("Failed to check crawl status. Error: No page found")
-                documents = self._collect_all_pages(payload, credential)
+                pages = self._collect_all_pages(payload, credential)
             return ProviderCrawlProgress(
                 status=payload.get("status"),
                 total=payload.get("total") or 0,
                 current=payload.get("completed") or 0,
-                pages=tuple(
-                    CrawledPage(
-                        title=document["title"],
-                        description=document.get("description"),
-                        source_url=document["source_url"],
-                        markdown=document.get("markdown"),
-                    )
-                    for document in documents
-                ),
-                retained_documents=tuple(documents),
+                pages=pages,
             )
 
-    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> ProviderPage:
+    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
+        # Firecrawl pages are read from the retained results of a completed job, never on request.
+        raise WebsiteCrawlInputError("Invalid provider")
+
+    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage:
         request = {"url": url, "formats": ["markdown"], "onlyMainContent": only_main_content, "timeout": 30000}
         with provider_failures():
             base_url = _base_url(credential)
             response = self._post(f"{base_url}/v2/scrape", request, credential)
             if response.status_code == 200:
-                document = _document(response.json()["data"])
-                return ProviderPage(
-                    title=document["title"],
-                    description=document["description"],
-                    source_url=document["source_url"],
-                    content=document["markdown"],
-                )
+                return _page(response.json()["data"])
             if response.status_code in {402, 409, 500, 429, 408}:
                 _raise_rejection(response, "scrape URL")
             raise WebsiteCrawlProviderError(f"Failed to scrape URL. Status code: {response.status_code}")
@@ -112,20 +103,20 @@ class FirecrawlGateway:
         if self.get_progress(credential, job_id).status not in _CLAIMABLE_STATUSES:
             raise WebsiteCrawlJobError("Invalid crawl status response")
 
-    def _collect_all_pages(self, first_page: dict[str, Any], credential: ProviderCredential) -> list[RetainedDocument]:
+    def _collect_all_pages(self, first_page: dict[str, Any], credential: ProviderCredential) -> tuple[CrawledPage, ...]:
         """Collect every result page by following pagination links.
 
         Any failed page request fails the whole read, so partial data never contradicts the reported total.
         Pages processed are capped at ``total`` to stop a server that keeps returning a ``next`` link.
         """
         total: int = first_page.get("total") or 0
-        documents: list[RetainedDocument] = []
+        pages: list[CrawledPage] = []
         current_page = first_page
         pages_processed = 0
         while True:
             for item in current_page.get("data", []):
                 if isinstance(item, dict) and "metadata" in item and "markdown" in item:
-                    documents.append(_document(item))
+                    pages.append(_page(item))
             next_url: str | None = current_page.get("next")
             pages_processed += 1
             if not next_url or pages_processed >= total:
@@ -134,7 +125,7 @@ class FirecrawlGateway:
             if response.status_code != 200:
                 _raise_rejection(response, "fetch next crawl page")
             current_page = response.json()
-        return documents
+        return tuple(pages)
 
     def _post(self, url: str, data: dict[str, Any], credential: ProviderCredential) -> httpx.Response:
         return self._with_retries(
@@ -172,13 +163,13 @@ def _headers(credential: ProviderCredential) -> dict[str, str]:
     return {"Content-Type": "application/json", "Authorization": f"Bearer {credential.api_key}"}
 
 
-def _document(item: dict[str, Any]) -> dict[str, str | None]:
-    return {
-        "title": item.get("metadata", {}).get("title"),
-        "description": item.get("metadata", {}).get("description"),
-        "source_url": item.get("metadata", {}).get("sourceURL"),
-        "markdown": item.get("markdown"),
-    }
+def _page(item: dict[str, Any]) -> CrawledPage:
+    return CrawledPage(
+        title=item.get("metadata", {}).get("title"),
+        description=item.get("metadata", {}).get("description"),
+        source_url=item.get("metadata", {}).get("sourceURL"),
+        markdown=item.get("markdown"),
+    )
 
 
 def _raise_rejection(response: httpx.Response, action: str) -> None:

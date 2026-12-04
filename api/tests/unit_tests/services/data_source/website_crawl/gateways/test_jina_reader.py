@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from domain.website_crawl.provider import WebsiteCrawlProvider
-from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential, ProviderPage
+from services.data_source.website_crawl.contracts import CrawledPage, CrawlOptions, ProviderCredential
 from services.data_source.website_crawl.errors import WebsiteCrawlInputError, WebsiteCrawlProviderError
 from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
 
@@ -185,7 +185,7 @@ class TestReadPage:
 
         page = _gateway(handler).read_page(CREDENTIAL, "", "https://example.com/a")
 
-        assert page == ProviderPage(title="T", description="D", source_url="https://example.com/a", content="# Body")
+        assert page == CrawledPage(title="T", description="D", source_url="https://example.com/a", markdown="# Body")
 
     def test_returns_the_jobs_copy_of_the_page(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -203,8 +203,8 @@ class TestReadPage:
 
         gateway = _gateway(handler)
 
-        assert gateway.read_page(CREDENTIAL, "task-1", "https://example.com/b") == ProviderPage(
-            title="B", description="Description", source_url="https://example.com/b", content="# Body"
+        assert gateway.read_page(CREDENTIAL, "task-1", "https://example.com/b") == CrawledPage(
+            title="B", description="Description", source_url="https://example.com/b", markdown="# Body"
         )
         assert gateway.read_page(CREDENTIAL, "task-1", "https://example.com/missing") is None
 

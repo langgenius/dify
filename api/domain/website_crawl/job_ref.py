@@ -17,6 +17,7 @@ from domain.website_crawl.errors import (
     InvalidProviderInstanceError,
     ProviderEndpointChangedError,
     StoredWebsiteSourceError,
+    WebsiteCrawlDomainError,
 )
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id, parse_provider
 
@@ -46,8 +47,8 @@ class JobEvidence(Enum):
     """What a workspace holds that ties it to a job, strongest first."""
 
     RECEIPT = auto()
-    START_MARKER = auto()
-    RETAINED_RESULTS = auto()
+    # A start marker or retained results: proof the workspace started the job, but not a durable record.
+    UNRECEIPTED_RECORD = auto()
 
 
 class ClaimDecision(Enum):
@@ -175,17 +176,15 @@ class StoredWebsiteSource:
         """
         if not isinstance(source_info, Mapping):
             return None
-        provider = source_info.get("provider")
-        job_id = source_info.get("job_id")
-        provider_instance_id = source_info.get("provider_instance_id")
-        if not isinstance(provider, str) or not isinstance(job_id, str):
-            return None
         try:
-            crawl_provider = WebsiteCrawlProvider(provider)
-        except ValueError:
+            identity = parse_stored_source_identity(source_info)
+            provider = parse_provider(identity.provider)
+        except WebsiteCrawlDomainError:
             return None
+        job_id = identity.job_id
         if not job_id or any(char in job_id for char in _STORED_JOB_ID_FORBIDDEN_CHARACTERS):
             return None
-        if provider_instance_id is not None and not is_provider_instance_id(provider_instance_id):
+        instance_id = identity.provider_instance_id
+        if instance_id is not None and not is_provider_instance_id(instance_id):
             return None
-        return cls(provider=crawl_provider, job_id=job_id, provider_instance_id=provider_instance_id)
+        return cls(provider=provider, job_id=job_id, provider_instance_id=instance_id)

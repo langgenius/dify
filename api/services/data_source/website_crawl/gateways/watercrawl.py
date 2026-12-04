@@ -14,7 +14,6 @@ from services.data_source.website_crawl.contracts import (
     ProviderCrawlProgress,
     ProviderCrawlStart,
     ProviderCredential,
-    ProviderPage,
 )
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlProviderError
 from services.data_source.website_crawl.gateways.http import SsrfSafeHttp, provider_failures
@@ -62,7 +61,7 @@ class WaterCrawlGateway:
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress:
         return self._read_job(credential, job_id)[0]
 
-    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> ProviderPage | None:
+    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
         if not job_id:
             return self.scrape(credential, url, only_main_content=True)
         with provider_failures():
@@ -70,7 +69,7 @@ class WaterCrawlGateway:
                 return page
             return None
 
-    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> ProviderPage:
+    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage:
         """Scrape one page synchronously. WaterCrawl applies its own main-content default."""
         with provider_failures():
             created = self._create_crawl_request(credential, url, {}, {})
@@ -92,7 +91,7 @@ class WaterCrawlGateway:
         with provider_failures():
             response = self._json(self._request(credential, "GET", f"/api/v1/core/crawl-requests/{job_id}/"))
             remote_status = response["status"]
-            pages: tuple[ProviderPage, ...] = ()
+            pages: tuple[CrawledPage, ...] = ()
             if remote_status in {"new", "running"}:
                 status = "active"
             elif remote_status == "finished":
@@ -114,20 +113,12 @@ class WaterCrawlGateway:
                 status=status,
                 total=response.get("options", {}).get("spider_options", {}).get("page_limit", 1),
                 current=response.get("number_of_documents", 0),
-                pages=tuple(
-                    CrawledPage(
-                        title=page.title,
-                        description=page.description,
-                        source_url=page.source_url,
-                        markdown=page.content,
-                    )
-                    for page in pages
-                ),
+                pages=pages,
                 elapsed_seconds=elapsed_seconds,
             )
             return progress, response.get("uuid")
 
-    def _results(self, credential: ProviderCredential, job_id: str, query: dict[str, Any]) -> Generator[ProviderPage]:
+    def _results(self, credential: ProviderCredential, job_id: str, query: dict[str, Any]) -> Generator[CrawledPage]:
         page_number = 0
         while True:
             page_number += 1
@@ -244,13 +235,13 @@ def _raise_for_rejection(response: httpx.Response) -> None:
     response.raise_for_status()
 
 
-def _page(result: dict[str, Any]) -> ProviderPage:
+def _page(result: dict[str, Any]) -> CrawledPage:
     if isinstance(result.get("result", {}), str):
         raise WebsiteCrawlProviderError("Invalid result object. Expected a dictionary.")
     metadata = result.get("result", {}).get("metadata", {})
-    return ProviderPage(
+    return CrawledPage(
         title=metadata.get("og:title") or metadata.get("title"),
         description=metadata.get("description"),
         source_url=result.get("url"),
-        content=result.get("result", {}).get("markdown"),
+        markdown=result.get("result", {}).get("markdown"),
     )

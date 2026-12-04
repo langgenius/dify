@@ -26,14 +26,12 @@ from domain.website_crawl.job_ref import (
 )
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id, parse_provider
 from services.data_source.website_crawl.contracts import (
+    CrawledPage,
     ProviderCredential,
-    ProviderPage,
-    RetainedDocument,
     WebsiteCrawlCredentialReader,
     WebsiteCrawlGateway,
     WebsiteCrawlJobStore,
     WebsiteJobSelection,
-    WebsitePageSource,
 )
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,
@@ -59,13 +57,11 @@ class WebsiteJobService:
         *,
         credentials: WebsiteCrawlCredentialReader,
         gateways: Mapping[WebsiteCrawlProvider, WebsiteCrawlGateway],
-        page_sources: Mapping[WebsiteCrawlProvider, WebsitePageSource],
         jobs: WebsiteCrawlJobStore,
         clock: Callable[[], datetime.datetime],
     ) -> None:
         self._credentials = credentials
         self._gateways = gateways
-        self._page_sources = page_sources
         self._jobs = jobs
         self._clock = clock
 
@@ -150,7 +146,7 @@ class WebsiteJobService:
         self.usable_credential(ref)
         return ref
 
-    def read_crawled_page(self, job_ref: WebsiteJobRef, url: str, *, use_job: bool = True) -> ProviderPage | None:
+    def read_crawled_page(self, job_ref: WebsiteJobRef, url: str, *, use_job: bool = True) -> CrawledPage | None:
         """Read one crawled page through the provider instance the job was recorded on.
 
         ``use_job=False`` reads the page itself instead of the job's copy. Returns None when the job does
@@ -159,20 +155,17 @@ class WebsiteJobService:
         credential = self.usable_credential(job_ref)
         if not job_ref.provider.retains_completed_results:
             job_id = job_ref.job_id if use_job else ""
-            return self._page_sources[job_ref.provider].read_page(credential, job_id, url)
-        documents = self._jobs.load_retained_results(job_ref)
-        if documents is None:
+            return self._gateways[job_ref.provider].read_page(credential, job_id, url)
+        pages = self._jobs.load_retained_results(job_ref)
+        if pages is None:
             progress = self._gateways[job_ref.provider].get_progress(credential, job_ref.job_id)
             if progress.status != "completed":
                 raise WebsiteCrawlJobError("Crawl job is not completed")
-            documents = progress.retained_documents
-            self._jobs.save_retained_results(job_ref, documents)
-        for document in documents:
-            if document["source_url"] == url:
-                return _retained_page(document)
-        return None
+            pages = progress.pages
+            self._jobs.save_retained_results(job_ref, pages)
+        return next((page for page in pages if page.source_url == url), None)
 
-    def scrape_page(self, job_ref: WebsiteJobRef, url: str, *, only_main_content: bool) -> ProviderPage:
+    def scrape_page(self, job_ref: WebsiteJobRef, url: str, *, only_main_content: bool) -> CrawledPage:
         """Scrape one page afresh through the provider instance that owns the persisted source."""
         credential = self.usable_credential(job_ref)
         return self._gateways[job_ref.provider].scrape(credential, url, only_main_content=only_main_content)
@@ -180,12 +173,3 @@ class WebsiteJobService:
 
 def _optional_text(value: object) -> str | None:
     return value if isinstance(value, str) else None
-
-
-def _retained_page(document: RetainedDocument) -> ProviderPage:
-    return ProviderPage(
-        title=document.get("title"),
-        description=document.get("description"),
-        source_url=document.get("source_url"),
-        content=document.get("markdown", ""),
-    )

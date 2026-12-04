@@ -5,9 +5,9 @@ import pytest
 from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.website_crawl.contracts import (
+    CrawledPage,
     ProviderCrawlProgress,
     ProviderCredential,
-    ProviderPage,
     WebsiteJobSelection,
 )
 from services.data_source.website_crawl.errors import (
@@ -23,9 +23,9 @@ FIRECRAWL = WebsiteCrawlProvider.FIRECRAWL
 WATERCRAWL = WebsiteCrawlProvider.WATERCRAWL
 JINA = WebsiteCrawlProvider.JINA_READER
 SELF_HOSTED = "http://fc.internal:3002"
-DOCUMENTS = (
-    {"title": "A", "description": "d", "source_url": "https://example.com/a", "markdown": "# A"},
-    {"title": "B", "source_url": "https://example.com/b"},
+PAGES = (
+    CrawledPage(title="A", description="d", source_url="https://example.com/a", markdown="# A"),
+    CrawledPage(title="B", description=None, source_url="https://example.com/b", markdown="# B"),
 )
 
 
@@ -81,7 +81,7 @@ class TestResolveJobRef:
 
     def test_retained_results_claim_the_job_and_are_made_durable(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
-        world.job_store.save_retained_results(ref, DOCUMENTS)
+        world.job_store.save_retained_results(ref, PAGES)
 
         assert _resolve(world, "firecrawl", "job-1") == ref
         assert world.job_store.find_evidence(ref) is JobEvidence.RECEIPT
@@ -241,41 +241,41 @@ class TestValidateStoredSource:
 class TestReadCrawledPage:
     def test_firecrawl_pages_come_from_the_retained_results(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
-        world.job_store.save_retained_results(ref, DOCUMENTS)
+        world.job_store.save_retained_results(ref, PAGES)
 
         page = world.jobs.read_crawled_page(ref, "https://example.com/a")
 
-        assert page == ProviderPage(title="A", description="d", source_url="https://example.com/a", content="# A")
+        assert page == CrawledPage(title="A", description="d", source_url="https://example.com/a", markdown="# A")
         assert world.gateways[FIRECRAWL].progress_calls == []
 
     def test_a_retained_page_stored_without_markdown_has_empty_content(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
-        world.job_store.save_retained_results(ref, DOCUMENTS)
+        world.job_store.save_retained_results(ref, PAGES)
+        [key] = world.storage.objects
+        world.storage.objects[key] = b'[{"title": "B", "source_url": "https://example.com/b"}]'
 
         page = world.jobs.read_crawled_page(ref, "https://example.com/b")
 
-        assert page == ProviderPage(title="B", description=None, source_url="https://example.com/b", content="")
+        assert page == CrawledPage(title="B", description=None, source_url="https://example.com/b", markdown="")
 
     def test_a_page_the_job_does_not_contain_is_none(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
-        world.job_store.save_retained_results(ref, DOCUMENTS)
+        world.job_store.save_retained_results(ref, PAGES)
 
         assert world.jobs.read_crawled_page(ref, "https://example.com/missing") is None
 
     def test_firecrawl_results_not_yet_retained_are_fetched_once_and_kept(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
-        world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(
-            status="completed", total=2, current=2, pages=(), retained_documents=DOCUMENTS
-        )
+        world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(status="completed", total=2, current=2, pages=PAGES)
 
         first = world.jobs.read_crawled_page(ref, "https://example.com/a")
         second = world.jobs.read_crawled_page(ref, "https://example.com/a")
 
         assert first == second
         assert first is not None
-        assert first.content == "# A"
+        assert first.markdown == "# A"
         assert len(world.gateways[FIRECRAWL].progress_calls) == 1
-        assert world.job_store.load_retained_results(ref) == DOCUMENTS
+        assert world.job_store.load_retained_results(ref) == PAGES
 
     def test_an_unfinished_firecrawl_job_has_no_pages_yet(self, world: CrawlWorld) -> None:
         world.gateways[FIRECRAWL].progress = ProviderCrawlProgress(status="scraping", total=2, current=1, pages=())
@@ -285,7 +285,7 @@ class TestReadCrawledPage:
 
     def test_corrupt_retained_results_are_reported(self, world: CrawlWorld) -> None:
         ref = world.ref(FIRECRAWL, "job-1")
-        world.job_store.save_retained_results(ref, DOCUMENTS)
+        world.job_store.save_retained_results(ref, PAGES)
         [key] = world.storage.objects
         world.storage.objects[key] = b'{"not": "a list"}'
 
@@ -296,7 +296,7 @@ class TestReadCrawledPage:
     def test_other_providers_serve_the_jobs_page_on_request(
         self, world: CrawlWorld, provider: WebsiteCrawlProvider
     ) -> None:
-        page = ProviderPage(title="A", description=None, source_url="https://example.com/a", content="# A")
+        page = CrawledPage(title="A", description=None, source_url="https://example.com/a", markdown="# A")
         world.gateways[provider].pages[("job-1", "https://example.com/a")] = page
 
         assert world.jobs.read_crawled_page(world.ref(provider, "job-1"), "https://example.com/a") == page
@@ -304,7 +304,7 @@ class TestReadCrawledPage:
         assert world.storage.objects == {}
 
     def test_reading_the_page_itself_bypasses_the_job(self, world: CrawlWorld) -> None:
-        page = ProviderPage(title="Fresh", description=None, source_url="https://example.com/a", content="# Fresh")
+        page = CrawledPage(title="Fresh", description=None, source_url="https://example.com/a", markdown="# Fresh")
         world.gateways[JINA].pages[("", "https://example.com/a")] = page
 
         result = world.jobs.read_crawled_page(world.ref(JINA, "task-1"), "https://example.com/a", use_job=False)
@@ -332,7 +332,7 @@ class TestReadCrawledPage:
 class TestScrapePage:
     @pytest.mark.parametrize("provider", [FIRECRAWL, WATERCRAWL])
     def test_scrapes_through_the_workspaces_credential(self, world: CrawlWorld, provider: WebsiteCrawlProvider) -> None:
-        page = ProviderPage(title="A", description=None, source_url="https://example.com/a", content="# A")
+        page = CrawledPage(title="A", description=None, source_url="https://example.com/a", markdown="# A")
         world.gateways[provider].scraped = page
 
         result = world.jobs.scrape_page(world.ref(provider, "job-1"), "https://example.com/a", only_main_content=True)

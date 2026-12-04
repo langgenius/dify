@@ -71,6 +71,8 @@ class WebsiteJobSelection:
 
 @dataclass(frozen=True, slots=True)
 class CrawledPage:
+    """One crawled or scraped page in provider-neutral form. ``markdown`` is None when the provider sent none."""
+
     title: str | None
     description: str | None
     source_url: str | None
@@ -104,16 +106,6 @@ class CrawlProgress:
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderPage:
-    """One crawled or scraped page in provider-neutral form."""
-
-    title: str | None
-    description: str | None
-    source_url: str | None
-    content: str | None
-
-
-@dataclass(frozen=True, slots=True)
 class ProviderCredential:
     """A workspace's credential for one provider endpoint. ``api_key`` is None when none is configured."""
 
@@ -132,17 +124,12 @@ class ProviderCrawlStart:
     page: object = None
 
 
-# One completed page as a provider reported it. Kept sparse so retained results stay byte-compatible.
-RetainedDocument = Mapping[str, str | None]
-
-
 @dataclass(frozen=True, slots=True)
 class ProviderCrawlProgress:
     """A provider's view of a job.
 
-    ``elapsed_seconds`` is None when the provider does not report a duration. ``retained_documents`` holds
-    the provider's completed pages in the form worth keeping for later imports; it is empty for providers
-    whose results are not retained.
+    ``pages`` holds the completed pages and is empty until the job completes. ``elapsed_seconds`` is None
+    when the provider does not report a duration.
     """
 
     status: str
@@ -150,7 +137,6 @@ class ProviderCrawlProgress:
     current: int
     pages: tuple[CrawledPage, ...]
     elapsed_seconds: float | None = None
-    retained_documents: tuple[RetainedDocument, ...] = ()
 
 
 class WebsiteCrawlCredentialReader(Protocol):
@@ -173,21 +159,17 @@ class WebsiteCrawlGateway(Protocol):
 
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress: ...
 
-    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> ProviderPage: ...
+    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage: ...
+
+    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
+        """Return one page of a completed job, or the page itself when ``job_id`` is empty.
+
+        Offered by providers that serve a job's pages on request, so their results need not be retained.
+        """
+        ...
 
     def verify_job(self, credential: ProviderCredential, job_id: str) -> None:
         """Confirm the credential's account can access the job; raise ``WebsiteCrawlJobError`` otherwise."""
-        ...
-
-
-class WebsitePageSource(Protocol):
-    """A provider that serves the pages of a job on request, so its results need not be retained."""
-
-    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> ProviderPage | None:
-        """Return one page of a completed job, or the page itself when ``job_id`` is empty.
-
-        Raises ``WebsiteCrawlProviderError`` for provider, network, and payload failures.
-        """
         ...
 
 
@@ -213,11 +195,11 @@ class WebsiteCrawlJobStore(Protocol):
         """Return the POSIX timestamp recorded when the job started, if the marker is still present."""
         ...
 
-    def save_retained_results(self, ref: WebsiteJobRef, documents: Sequence[RetainedDocument]) -> None:
+    def save_retained_results(self, ref: WebsiteJobRef, pages: Sequence[CrawledPage]) -> None:
         """Replace the job's retained results. Raises ``WebsiteCrawlStorageError`` when storing fails."""
         ...
 
-    def load_retained_results(self, ref: WebsiteJobRef) -> tuple[RetainedDocument, ...] | None:
+    def load_retained_results(self, ref: WebsiteJobRef) -> tuple[CrawledPage, ...] | None:
         """Return the job's retained results, or None when none were stored.
 
         Raises ``WebsiteCrawlStorageError`` when the stored results are corrupt.

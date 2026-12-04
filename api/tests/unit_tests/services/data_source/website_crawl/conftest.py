@@ -58,10 +58,6 @@ class CrawlWorld:
         self.jobs = WebsiteJobService(
             credentials=self.credentials,
             gateways=self.gateways,
-            page_sources={
-                WebsiteCrawlProvider.WATERCRAWL: self.gateways[WebsiteCrawlProvider.WATERCRAWL],
-                WebsiteCrawlProvider.JINA_READER: self.gateways[WebsiteCrawlProvider.JINA_READER],
-            },
             jobs=self.job_store,
             clock=self.clock,
         )

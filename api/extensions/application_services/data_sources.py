@@ -170,21 +170,18 @@ def build_website_crawl_services(
     """Wire the website crawl use cases over the provider gateways and the crawl job repository."""
     # Pooled clients avoid a new connection per request. The bounded read/connect timeouts make a stalled
     # Jina endpoint fail fast instead of pinning a worker.
-    jina = JinaReaderGateway(
-        reader_client=get_pooled_http_client("website:jinareader", _build_jina_http_client),
-        adaptive_crawl_client=get_pooled_http_client("website:adaptivecrawl", _build_jina_http_client),
-    )
-    watercrawl = WaterCrawlGateway(http=ssrf_safe_http)
     gateways: Mapping[WebsiteCrawlProvider, WebsiteCrawlGateway] = {
         WebsiteCrawlProvider.FIRECRAWL: FirecrawlGateway(http=ssrf_safe_http),
-        WebsiteCrawlProvider.WATERCRAWL: watercrawl,
-        WebsiteCrawlProvider.JINA_READER: jina,
+        WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway(http=ssrf_safe_http),
+        WebsiteCrawlProvider.JINA_READER: JinaReaderGateway(
+            reader_client=get_pooled_http_client("website:jinareader", _build_jina_http_client),
+            adaptive_crawl_client=get_pooled_http_client("website:adaptivecrawl", _build_jina_http_client),
+        ),
     }
     job_store = WebsiteCrawlJobRepository(storage=storage, cache=redis_client)
     jobs = WebsiteJobService(
         credentials=credentials,
         gateways=gateways,
-        page_sources={WebsiteCrawlProvider.WATERCRAWL: watercrawl, WebsiteCrawlProvider.JINA_READER: jina},
         jobs=job_store,
         clock=utc_now,
     )

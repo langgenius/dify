@@ -29,7 +29,7 @@ from models.enums import DataSourceType, IndexingStatus, ProcessRuleMode, Segmen
 from models.model import UploadFile
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
-from services.data_source.website_crawl.contracts import ProviderPage
+from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.jobs import WebsiteJobService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import (
@@ -673,9 +673,9 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     sources = CompositeStoredSourceResolver(adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter()})
     crawl_calls: list[tuple[WebsiteJobRef, str, bool]] = []
 
-    def read_crawled_page(job_ref: WebsiteJobRef, url: str, *, use_job: bool) -> ProviderPage:
+    def read_crawled_page(job_ref: WebsiteJobRef, url: str, *, use_job: bool) -> CrawledPage:
         crawl_calls.append((job_ref, url, use_job))
-        return ProviderPage(title="Current page", description=None, source_url=url, content="fresh Jina content")
+        return CrawledPage(title="Current page", description=None, source_url=url, markdown="fresh Jina content")
 
     website = create_autospec(WebsiteJobService, instance=True, spec_set=True)
     website.read_crawled_page.side_effect = read_crawled_page

@@ -12,6 +12,7 @@ import pytest
 from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from repositories.data_source.website_crawl_job_repository import WebsiteCrawlJobRepository
+from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlStorageError
 from tests.helpers.unit.services.website_crawl_fakes import InMemoryKeyValueCache, InMemoryObjectStorage
 
@@ -87,11 +88,13 @@ class TestPersistedFormat:
     def test_retained_results_key_and_content(
         self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
     ) -> None:
-        documents = [{"title": "T", "description": None, "source_url": "https://e.com", "markdown": "# T"}]
+        page = CrawledPage(title="T", description=None, source_url="https://e.com", markdown="# T")
 
-        repository.save_retained_results(_ref(), documents)
+        repository.save_retained_results(_ref(), [page])
 
-        assert storage.objects == {RESULTS_KEY: json.dumps(documents).encode()}
+        assert storage.objects == {
+            RESULTS_KEY: b'[{"title": "T", "description": null, "source_url": "https://e.com", "markdown": "# T"}]'
+        }
 
     def test_cleanup_turn_key_and_lifetime(
         self, repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache
@@ -110,14 +113,14 @@ class TestFindEvidence:
     def test_start_marker(self, repository: WebsiteCrawlJobRepository) -> None:
         repository.mark_started(_ref(), started_at=CREATED_AT)
 
-        assert repository.find_evidence(_ref()) is JobEvidence.START_MARKER
+        assert repository.find_evidence(_ref()) is JobEvidence.UNRECEIPTED_RECORD
 
     def test_retained_results_of_a_provider_that_retains_them(
         self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
     ) -> None:
         storage.objects[RESULTS_KEY] = b"[]"
 
-        assert repository.find_evidence(_ref()) is JobEvidence.RETAINED_RESULTS
+        assert repository.find_evidence(_ref()) is JobEvidence.UNRECEIPTED_RECORD
 
     def test_a_results_file_is_no_evidence_for_a_provider_that_does_not_retain_results(
         self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
@@ -223,25 +226,30 @@ class TestStartMarker:
 
 
 class TestRetainedResults:
-    def test_round_trip_keeps_stored_documents_sparse(self, repository: WebsiteCrawlJobRepository) -> None:
-        repository.save_retained_results(
-            _ref(),
-            [
-                {"title": "A", "description": "d", "source_url": "https://e.com/a", "markdown": "# A"},
-                {"title": None, "source_url": "https://e.com/b"},
-            ],
-        )
+    def test_round_trip(self, repository: WebsiteCrawlJobRepository) -> None:
+        pages = [
+            CrawledPage(title="A", description="d", source_url="https://e.com/a", markdown="# A"),
+            CrawledPage(title=None, description=None, source_url="https://e.com/b", markdown=None),
+        ]
+
+        repository.save_retained_results(_ref(), pages)
+
+        assert repository.load_retained_results(_ref()) == tuple(pages)
+
+    def test_results_stored_sparsely_by_an_earlier_release_stay_readable(
+        self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
+    ) -> None:
+        storage.objects[RESULTS_KEY] = b'[{"title": null, "source_url": "https://e.com/b"}]'
 
         assert repository.load_retained_results(_ref()) == (
-            {"title": "A", "description": "d", "source_url": "https://e.com/a", "markdown": "# A"},
-            {"title": None, "source_url": "https://e.com/b"},
+            CrawledPage(title=None, description=None, source_url="https://e.com/b", markdown=""),
         )
 
     def test_saving_replaces_earlier_results(self, repository: WebsiteCrawlJobRepository) -> None:
-        repository.save_retained_results(_ref(), [{"title": "old", "source_url": "https://e.com/old"}])
-        repository.save_retained_results(_ref(), [{"title": "new", "source_url": "https://e.com/new"}])
+        repository.save_retained_results(_ref(), [_page("old")])
+        repository.save_retained_results(_ref(), [_page("new")])
 
-        assert repository.load_retained_results(_ref()) == ({"title": "new", "source_url": "https://e.com/new"},)
+        assert repository.load_retained_results(_ref()) == (_page("new"),)
 
     def test_saving_no_documents_stores_nothing(
         self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
@@ -264,7 +272,7 @@ class TestRetainedResults:
         storage.fail_on["save"] = OSError("disk full")
 
         with pytest.raises(WebsiteCrawlStorageError, match="Error saving crawl data: disk full"):
-            repository.save_retained_results(_ref(), [{"title": "A", "source_url": "https://e.com"}])
+            repository.save_retained_results(_ref(), [_page("A")])
 
     @pytest.mark.parametrize(
         ("stored", "message"),
@@ -325,7 +333,7 @@ class TestListReceiptsCreatedBefore:
     ) -> None:
         old = self.CUTOFF - datetime.timedelta(days=1)
         repository.save_receipt(_ref("good"), created_at=old)
-        repository.save_retained_results(_ref("good"), [{"title": "A", "source_url": "u"}])
+        repository.save_retained_results(_ref("good"), [_page("A")])
         storage.objects[f"{PREFIX}corrupt.receipt.json"] = b"{not json"
 
         assert self._list(repository) == (_ref("good"),)
@@ -357,7 +365,7 @@ class TestDeleteJobRecords:
         self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
     ) -> None:
         repository.save_receipt(_ref(), created_at=CREATED_AT)
-        repository.save_retained_results(_ref(), [{"title": "A", "source_url": "u"}])
+        repository.save_retained_results(_ref(), [_page("A")])
         repository.save_receipt(_ref("job_456"), created_at=CREATED_AT)
 
         repository.delete_job_records(_ref())
@@ -388,6 +396,10 @@ def test_a_workspace_id_that_could_escape_its_prefix_is_rejected(
 def test_a_naive_receipt_time_is_rejected(repository: WebsiteCrawlJobRepository) -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         repository.save_receipt(_ref(), created_at=datetime.datetime(2026, 1, 2, 3, 4, 5))
+
+
+def _page(title: str) -> CrawledPage:
+    return CrawledPage(title=title, description=None, source_url=f"https://e.com/{title}", markdown=f"# {title}")
 
 
 def _digest(job_id: str) -> str:

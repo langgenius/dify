@@ -59,12 +59,9 @@ class TestDecideClaim:
     def test_a_receipt_is_a_claim(self, provider: WebsiteCrawlProvider) -> None:
         assert decide_claim(provider, JobEvidence.RECEIPT) is ClaimDecision.CLAIMED
 
-    @pytest.mark.parametrize("evidence", [JobEvidence.START_MARKER, JobEvidence.RETAINED_RESULTS])
     @pytest.mark.parametrize("provider", list(WebsiteCrawlProvider))
-    def test_weaker_evidence_claims_once_and_asks_for_a_receipt(
-        self, provider: WebsiteCrawlProvider, evidence: JobEvidence
-    ) -> None:
-        assert decide_claim(provider, evidence) is ClaimDecision.CLAIMED_RECORD_RECEIPT
+    def test_weaker_evidence_claims_once_and_asks_for_a_receipt(self, provider: WebsiteCrawlProvider) -> None:
+        assert decide_claim(provider, JobEvidence.UNRECEIPTED_RECORD) is ClaimDecision.CLAIMED_RECORD_RECEIPT
 
     @pytest.mark.parametrize("provider", [FIRECRAWL, WATERCRAWL])
     def test_no_evidence_needs_the_provider_to_confirm(self, provider: WebsiteCrawlProvider) -> None:

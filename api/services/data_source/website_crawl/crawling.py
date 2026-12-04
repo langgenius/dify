@@ -89,7 +89,7 @@ class WebsiteCrawlService:
 
         time_consuming: str | float | None = progress.elapsed_seconds
         if provider.retains_completed_results and progress.status == "completed":
-            self._job_store.save_retained_results(ref, progress.retained_documents)
+            self._job_store.save_retained_results(ref, progress.pages)
             started_at = self._job_store.started_at(ref)
             if started_at:
                 time_consuming = f"{abs(self._clock().timestamp() - started_at):.2f}"
