@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 class _NowFunction(Protocol):
     @abc.abstractmethod
-    def __call__(self, tz: datetime.timezone | None) -> datetime.datetime:
+    def __call__(self, tz: datetime.timezone) -> datetime.datetime:
         pass
 
 
