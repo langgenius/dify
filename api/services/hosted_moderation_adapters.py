@@ -26,19 +26,7 @@ from core.tools.errors import ToolSSRFError
 from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
 from services.hosted_moderation_service import HostedModerationCheckTimeoutError, HostedModerationUnavailableError
-from services.moderation_tracing import (
-    MAX_FLAGGED_SEGMENTS,
-    FlaggedSegmentDiagnostic,
-    ModerationClassificationDetail,
-    ModerationOutcome,
-    ModerationRejectionSource,
-    ModerationSpanAttributes,
-    ModerationSpanName,
-    extract_classification_detail,
-    get_moderation_tracer,
-    serialize_flagged_segments,
-    set_span_attributes,
-)
+from services.moderation_tracing import extract_flagged_scores, get_moderation_tracer, serialize_flagged_segments
 
 if TYPE_CHECKING:
     from gevent.hub import Hub
@@ -120,25 +108,16 @@ class OpenAIHostedModerationClient:
         """
         if not texts:
             raise ValueError("A moderation batch must not be empty.")
-        tracer = get_moderation_tracer()
-        with tracer.start_as_current_span(
-            ModerationSpanName.HOSTED_BATCH,
+        with get_moderation_tracer().start_as_current_span(
+            "moderation.hosted.batch",
             kind=SpanKind.INTERNAL,
             record_exception=False,
             set_status_on_exception=False,
         ) as span:
-            set_span_attributes(
-                span,
-                {
-                    ModerationSpanAttributes.MODEL: _MODEL,
-                    ModerationSpanAttributes.BATCH_ITEM_COUNT: len(texts),
-                    ModerationSpanAttributes.BATCH_TEXT_BYTES: (
-                        sum(len(text.encode()) for text in texts) if span.is_recording() else None
-                    ),
-                    ModerationSpanAttributes.IN_BATCH_WORKER: in_batch_worker,
-                },
-            )
-            rpm_wait_count = 0
+            if span.is_recording():
+                span.set_attribute("dify.moderation.model", _MODEL)
+                span.set_attribute("dify.moderation.batch_item_count", len(texts))
+                span.set_attribute("dify.moderation.in_batch_worker", in_batch_worker)
             rpm_wait_ms = 0
             try:
                 try:
@@ -192,7 +171,6 @@ class OpenAIHostedModerationClient:
                                 raise HostedModerationUnavailableError(
                                     "Hosted moderation RPM slot unavailable before the check deadline."
                                 )
-                            rpm_wait_count += 1
                             rpm_wait_ms += delay_ms
                             gevent.sleep(delay)
 
@@ -206,13 +184,7 @@ class OpenAIHostedModerationClient:
                             return min(check_remaining, remaining)
 
                         send = partial(
-                            self._send,
-                            str(endpoint),
-                            texts,
-                            request_time_left,
-                            deadline.record_batch_start,
-                            deadline.record_flagged_detail,
-                            span,
+                            self._send, str(endpoint), texts, request_time_left, deadline.record_batch_start, span
                         )
                         request_timer = gevent.Timeout(
                             self._request_timeout if self._request_timeout < time_left() else None
@@ -225,14 +197,6 @@ class OpenAIHostedModerationClient:
                                     else _in_hub_thread(hub, send, "Hosted moderation transport unavailable.")
                                 )
                                 request_time_left()
-                                set_span_attributes(
-                                    span,
-                                    {
-                                        ModerationSpanAttributes.OUTCOME: (
-                                            ModerationOutcome.FLAGGED if any(verdicts) else ModerationOutcome.APPROVED
-                                        ),
-                                    },
-                                )
                                 span.set_status(Status(StatusCode.OK))
                                 return verdicts
                         except gevent.Timeout as error:
@@ -246,30 +210,12 @@ class OpenAIHostedModerationClient:
                 finally:
                     waiting = False
             except HostedModerationUnavailableError as error:
-                outcome = (
-                    ModerationOutcome.TIMEOUT
-                    if isinstance(error, HostedModerationCheckTimeoutError)
-                    else ModerationOutcome.UNAVAILABLE
-                )
-                set_span_attributes(
-                    span,
-                    {
-                        ModerationSpanAttributes.OUTCOME: outcome,
-                        ModerationSpanAttributes.ERROR_TYPE: type(error).__name__,
-                        ModerationSpanAttributes.UNAVAILABLE_REASON: str(error),
-                    },
-                )
                 span.record_exception(error)
                 span.set_status(Status(StatusCode.ERROR, str(error)))
                 raise
             finally:
-                set_span_attributes(
-                    span,
-                    {
-                        ModerationSpanAttributes.RPM_WAIT_COUNT: rpm_wait_count,
-                        ModerationSpanAttributes.RPM_WAIT_MS: rpm_wait_ms,
-                    },
-                )
+                if span.is_recording() and rpm_wait_ms:
+                    span.set_attribute("dify.moderation.rpm_wait_ms", rpm_wait_ms)
 
     def _send(
         self,
@@ -277,7 +223,6 @@ class OpenAIHostedModerationClient:
         texts: Sequence[str],
         time_left: Callable[[], float],
         record_batch_start: Callable[[], None],
-        record_flagged_detail: Callable[[str, ModerationClassificationDetail], None],
         span: Span,
     ) -> tuple[bool, ...]:
         """Count and attempt one HTTPS POST while time remains; close its body even on failure."""
@@ -301,7 +246,8 @@ class OpenAIHostedModerationClient:
                 max_retries=0,
                 stream_response=True,
             )
-            set_span_attributes(span, {ModerationSpanAttributes.HTTP_STATUS_CODE: response.status_code})
+            if span.is_recording():
+                span.set_attribute("dify.moderation.http_status_code", response.status_code)
             if not response.is_success:
                 response.close()
                 raise HostedModerationUnavailableError(f"OpenAI moderation returned HTTP {response.status_code}.")
@@ -319,36 +265,27 @@ class OpenAIHostedModerationClient:
         if len(parsed.results) != len(texts):
             raise HostedModerationUnavailableError("OpenAI moderation returned the wrong number of verdicts.")
         verdicts = tuple(result.flagged for result in parsed.results)
-        flagged_count = sum(1 for flagged in verdicts if flagged)
-        flagged_diagnostics: list[FlaggedSegmentDiagnostic] = []
-        all_categories: set[str] = set()
-        if flagged_count:
-            for batch_index, (text, result) in enumerate(zip(texts, parsed.results, strict=True)):
+        if span.is_recording():
+            flagged_entries: list[dict[str, object]] = []
+            all_categories: set[str] = set()
+            for idx, (text, result) in enumerate(zip(texts, parsed.results, strict=True)):
                 if result.flagged:
-                    detail = extract_classification_detail(result.categories, result.category_scores)
-                    record_flagged_detail(text, detail)
-                    all_categories.update(detail.categories)
-                    if len(flagged_diagnostics) < MAX_FLAGGED_SEGMENTS:
-                        flagged_diagnostics.append(
-                            FlaggedSegmentDiagnostic(
-                                text=text,
-                                source=ModerationRejectionSource.LIVE,
-                                batch_index=batch_index,
-                                categories=detail.categories,
-                                category_scores=detail.category_scores,
-                            )
-                        )
-        flagged_categories = tuple(sorted(all_categories))
-        set_span_attributes(
-            span,
-            {
-                ModerationSpanAttributes.FLAGGED_COUNT: flagged_count,
-                ModerationSpanAttributes.FLAGGED_CATEGORIES: flagged_categories or None,
-                ModerationSpanAttributes.FLAGGED_SEGMENTS: (
-                    serialize_flagged_segments(flagged_diagnostics) if span.is_recording() else None
-                ),
-            },
-        )
+                    cats, scores = extract_flagged_scores(result.categories, result.category_scores)
+                    all_categories.update(cats)
+                    flagged_entries.append(
+                        {
+                            "batch_index": idx,
+                            "text": text,
+                            "categories": cats or None,
+                            "category_scores": scores or None,
+                        }
+                    )
+            span.set_attribute("dify.moderation.flagged_count", len(flagged_entries))
+            if all_categories:
+                span.set_attribute("dify.moderation.flagged_categories", tuple(sorted(all_categories)))
+            flagged_json = serialize_flagged_segments(flagged_entries)
+            if flagged_json:
+                span.set_attribute("dify.moderation.flagged_segments", flagged_json)
         return verdicts
 
 

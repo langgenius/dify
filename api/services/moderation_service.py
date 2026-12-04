@@ -15,15 +15,7 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, ConfigDict
 
 from machinery.context import AppRequestContext
-from services.moderation_tracing import (
-    FlaggedSegmentDiagnostic,
-    ModerationOutcome,
-    ModerationSpanAttributes,
-    ModerationSpanName,
-    get_moderation_tracer,
-    serialize_flagged_segments,
-    set_span_attributes,
-)
+from services.moderation_tracing import get_moderation_tracer, serialize_flagged_segments
 
 type ModerationPhase = Literal["input", "output"]
 type ModerationAction = Literal["direct_output", "overridden"]
@@ -102,41 +94,6 @@ class ModerationSegmentChecker(Protocol):
     ) -> None: ...
 
 
-def _flagged_evaluate_diagnostics(
-    *,
-    rule_type: str,
-    request: ModerationRequest,
-    verdict: ModerationVerdict,
-) -> tuple[FlaggedSegmentDiagnostic, ...]:
-    """Build diagnostic records for a flagged ``ModerationService.evaluate`` call."""
-    replacement = verdict.replacement
-    action = replacement.action if replacement is not None else None
-    preset_response = (
-        replacement.preset_response if replacement is not None and replacement.preset_response else verdict.message
-    ) or None
-    if request.inputs is None:
-        return (
-            FlaggedSegmentDiagnostic(
-                text=request.text,
-                source=rule_type,
-                action=action,
-                preset_response=preset_response,
-            ),
-        )
-    parts = [f"{key}: {value}" for key, value in request.inputs.items() if isinstance(value, str) and value]
-    if request.query:
-        parts.append(f"query: {request.query}")
-    combined = "\n".join(parts) if parts else request.query
-    return (
-        FlaggedSegmentDiagnostic(
-            text=combined,
-            source=rule_type,
-            action=action,
-            preset_response=preset_response,
-        ),
-    )
-
-
 def moderation_phase_config(rule: ModerationRule, phase: ModerationPhase) -> Mapping[str, Any]:
     """Return a phase configuration only if its enablement is an explicit boolean."""
     key = f"{phase}s_config"
@@ -153,22 +110,9 @@ class ModerationError(Exception):
 class ModerationRejectedError(ModerationError):
     """The original content cannot be delivered, regardless of a backend's replacement action."""
 
-    def __init__(
-        self,
-        phase: ModerationPhase,
-        message: str,
-        *,
-        flagged_segment_indices: tuple[int, ...] = (),
-        flagged_segments: tuple[FlaggedSegmentDiagnostic, ...] = (),
-    ) -> None:
-        """Preserve the rejected phase and expose the backend message without rejected content.
-
-        ``flagged_segment_indices`` and ``flagged_segments`` carry internal tracing diagnostics
-        only; ``str(error)`` never includes moderated content.
-        """
+    def __init__(self, phase: ModerationPhase, message: str) -> None:
+        """Preserve the rejected phase and expose the backend message without rejected content."""
         self.phase = phase
-        self.flagged_segment_indices = flagged_segment_indices
-        self.flagged_segments = flagged_segments
         super().__init__(message or f"Model {phase} was rejected by moderation.")
 
 
@@ -208,33 +152,9 @@ class ModerationService:
         segments: Iterable[str],
         phase: ModerationPhase,
     ) -> None:
-        """Check independent segments in order, stopping at the first rejection or failure.
-
-        Postconditions:
-        - Returns ``None`` only when every segment is approved.
-        - A rejection attaches the 0-based segment index and segment diagnostic when not already present.
-        """
-        for index, text in enumerate(segments):
-            try:
-                self.check(context, rule=rule, text=text, phase=phase)
-            except ModerationRejectedError as error:
-                if error.flagged_segment_indices and error.flagged_segments:
-                    raise
-                indices = error.flagged_segment_indices or (index,)
-                diagnostics = error.flagged_segments or (
-                    FlaggedSegmentDiagnostic(
-                        text=text,
-                        source=rule.type,
-                        segment_index=index,
-                        preset_response=str(error),
-                    ),
-                )
-                raise ModerationRejectedError(
-                    error.phase,
-                    str(error),
-                    flagged_segment_indices=indices,
-                    flagged_segments=diagnostics,
-                ) from error
+        """Check independent segments in order, stopping at the first rejection or failure."""
+        for text in segments:
+            self.check(context, rule=rule, text=text, phase=phase)
 
     def evaluate(
         self,
@@ -251,8 +171,6 @@ class ModerationService:
         when its backend requests overriding content. Input backends receive only
         string variables and the query, never files or other non-text values.
         Input overrides preserve the original non-text values without mutation.
-        Emits a ``moderation.evaluate`` span with payload-free attributes for
-        enabled phases.
         """
         if not context.tenant_id:
             raise ValueError("Moderation requires a tenant scope.")
@@ -263,57 +181,54 @@ class ModerationService:
             backend_request = replace(
                 request, inputs={key: value for key, value in request.inputs.items() if isinstance(value, str)}
             )
-        tracer = get_moderation_tracer()
-        with tracer.start_as_current_span(
-            ModerationSpanName.EVALUATE,
+        with get_moderation_tracer().start_as_current_span(
+            "moderation.evaluate",
             kind=SpanKind.INTERNAL,
             record_exception=False,
             set_status_on_exception=False,
         ) as span:
-            set_span_attributes(
-                span,
-                {
-                    ModerationSpanAttributes.TENANT_ID: context.tenant_id,
-                    ModerationSpanAttributes.APP_ID: context.app_id or None,
-                    ModerationSpanAttributes.RULE_TYPE: rule.type,
-                    ModerationSpanAttributes.PHASE: phase,
-                },
-            )
+            if span.is_recording():
+                span.set_attribute("dify.tenant_id", context.tenant_id)
+                if context.app_id:
+                    span.set_attribute("dify.app_id", context.app_id)
+                span.set_attribute("dify.moderation.rule_type", rule.type)
+                span.set_attribute("dify.moderation.phase", phase)
             try:
                 verdict = self._gateway.check(context, rule=rule, request=backend_request, phase=phase)
             except Exception as error:
-                error_type = type(error).__name__
-                set_span_attributes(
-                    span,
-                    {
-                        ModerationSpanAttributes.OUTCOME: ModerationOutcome.ERROR,
-                        ModerationSpanAttributes.ERROR_TYPE: error_type,
-                    },
-                )
-                # Do not record raw gateway exception text on spans: third-party errors may carry secrets or payloads.
-                span.set_status(Status(StatusCode.ERROR, error_type))
+                # Never record raw third-party gateway exceptions on spans.
+                span.set_status(Status(StatusCode.ERROR, type(error).__name__))
                 raise
             replacement = verdict.replacement
-            flagged_segments_json: str | None = None
-            if verdict.flagged and span.is_recording():
-                flagged_segments_json = serialize_flagged_segments(
-                    _flagged_evaluate_diagnostics(
-                        rule_type=rule.type,
-                        request=backend_request,
-                        verdict=verdict,
+            if span.is_recording():
+                span.set_attribute("dify.moderation.flagged", verdict.flagged)
+                if replacement is not None:
+                    span.set_attribute("dify.moderation.action", replacement.action)
+                if verdict.flagged:
+                    text = (
+                        backend_request.text
+                        if backend_request.inputs is None
+                        else "\n".join(
+                            [*(f"{k}: {v}" for k, v in backend_request.inputs.items() if v), backend_request.query]
+                        ).strip()
                     )
-                )
-            set_span_attributes(
-                span,
-                {
-                    ModerationSpanAttributes.FLAGGED: verdict.flagged,
-                    ModerationSpanAttributes.ACTION: replacement.action if replacement is not None else None,
-                    ModerationSpanAttributes.FLAGGED_SEGMENTS: flagged_segments_json,
-                    ModerationSpanAttributes.OUTCOME: (
-                        ModerationOutcome.FLAGGED if verdict.flagged else ModerationOutcome.APPROVED
-                    ),
-                },
-            )
+                    flagged_json = serialize_flagged_segments(
+                        [
+                            {
+                                "source": rule.type,
+                                "action": replacement.action if replacement is not None else None,
+                                "preset_response": (
+                                    replacement.preset_response
+                                    if replacement is not None and replacement.preset_response
+                                    else verdict.message
+                                )
+                                or None,
+                                "text": text,
+                            }
+                        ]
+                    )
+                    if flagged_json:
+                        span.set_attribute("dify.moderation.flagged_segments", flagged_json)
             span.set_status(Status(StatusCode.OK))
         if (
             phase == "input"
