@@ -19,6 +19,7 @@ import { TypeEnum } from './types'
 const App = React.lazy(() => import('./app'))
 
 type Props = Readonly<{
+  open?: boolean
   appId: RecommendedAppResponse['app_id']
   canTrial: RecommendedAppResponse['can_trial']
   categories?: RecommendedAppResponse['categories']
@@ -237,13 +238,13 @@ function TryAppContent({
   )
 }
 
-function TryApp(props: Props) {
+function TryApp({ open = true, ...props }: Props) {
   const detailTabRef = useRef<HTMLButtonElement>(null)
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) props.onClose()
       }}
       disablePointerDismissal
     >

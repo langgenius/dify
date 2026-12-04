@@ -24,7 +24,6 @@ const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) 
         'flex h-6 items-center gap-1 rounded-full border border-components-panel-border-subtle bg-components-badge-white-to-dark p-1 shadow-xs',
         isError && 'border-state-destructive-hover-alt bg-state-destructive-hover',
       )}
-      onClick={(e) => e.stopPropagation()}
     >
       {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
       {!isError && (
@@ -45,7 +44,7 @@ const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) 
         <button
           type="button"
           aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
-          className="flex text-text-quaternary hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex text-text-quaternary hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={() => onDelete(data as unknown as RecipientItem)}
         >
           <RiCloseCircleFill className="size-4" aria-hidden />

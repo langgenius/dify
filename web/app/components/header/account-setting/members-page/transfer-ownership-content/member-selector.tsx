@@ -108,7 +108,7 @@ export const MemberSelector: FC<Props> = ({ value, onSelect, exclude = [] }) => 
               <button
                 type="button"
                 key={account.id}
-                className="flex w-full appearance-none items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="flex w-full appearance-none items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => {
                   onSelect(account.id)
                   setOpen(false)

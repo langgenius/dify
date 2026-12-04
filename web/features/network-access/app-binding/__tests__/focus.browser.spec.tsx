@@ -54,7 +54,8 @@ it('keeps the Access Control close button visibly focused when opened with the k
   const close = dialog.getByRole('button', { name: 'common.operation.close' })
   await expect.element(close).toHaveFocus()
   expect(close.element().matches(':focus-visible')).toBe(true)
-  expect(getComputedStyle(close.element()).boxShadow).not.toBe('none')
+  expect(getComputedStyle(close.element()).outlineStyle).toBe('solid')
+  expect(getComputedStyle(close.element()).outlineWidth).toBe('2px')
   await userEvent.keyboard('{Enter}')
   await expect.element(dialog).not.toBeInTheDocument()
   await expect

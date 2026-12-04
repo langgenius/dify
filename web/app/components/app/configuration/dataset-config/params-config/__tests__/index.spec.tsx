@@ -89,7 +89,7 @@ describe('dataset-config/params-config', () => {
     it('should disable settings trigger when disabled is true', () => {
       renderParamsConfig({ disabled: true })
 
-      expect(screen.getByRole('button', { name: 'dataset.retrievalSettings' }))!.toBeDisabled()
+      expect(screen.getByRole('button', { name: 'dataset.retrievalSettings' })).toBeDisabled()
     })
   })
 
@@ -107,7 +107,7 @@ describe('dataset-config/params-config', () => {
 
       await waitFor(() => {
         const [topKInput] = dialogScope.getAllByRole('textbox')
-        expect(topKInput)!.toHaveValue('5')
+        expect(topKInput).toHaveValue('5')
       })
 
       await user.click(dialogScope.getByRole('button', { name: 'common.operation.save' }))
@@ -121,7 +121,7 @@ describe('dataset-config/params-config', () => {
       const reopenedScope = within(reopenedDialog)
       const [reopenedTopKInput] = reopenedScope.getAllByRole('textbox')
 
-      expect(reopenedTopKInput)!.toHaveValue('5')
+      expect(reopenedTopKInput).toHaveValue('5')
     })
 
     it('should discard changes when cancel is clicked', async () => {
@@ -137,7 +137,7 @@ describe('dataset-config/params-config', () => {
 
       await waitFor(() => {
         const [topKInput] = dialogScope.getAllByRole('textbox')
-        expect(topKInput)!.toHaveValue('5')
+        expect(topKInput).toHaveValue('5')
       })
 
       const cancelButton = await dialogScope.findByRole('button', {
@@ -154,7 +154,7 @@ describe('dataset-config/params-config', () => {
       const reopenedScope = within(reopenedDialog)
       const [reopenedTopKInput] = reopenedScope.getAllByRole('textbox')
 
-      expect(reopenedTopKInput)!.toHaveValue('4')
+      expect(reopenedTopKInput).toHaveValue('4')
     })
 
     it('should prevent saving when rerank model is required but invalid', async () => {
@@ -172,7 +172,7 @@ describe('dataset-config/params-config', () => {
       await user.click(dialogScope.getByRole('button', { name: 'common.operation.save' }))
 
       expect(toastErrorSpy).toHaveBeenCalledWith('appDebug.datasetConfig.rerankModelRequired')
-      expect(screen.getByRole('dialog'))!.toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
   })
 })

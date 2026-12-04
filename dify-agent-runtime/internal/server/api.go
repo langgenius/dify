@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
+	"github.com/langgenius/dify/dify-agent-runtime/internal/tunnel"
 )
 
 // Handler creates the HTTP handler (mux) for the shellctl API.
@@ -29,6 +32,10 @@ func Handler(svc *Service, config *Config) http.Handler {
 	mux.HandleFunc("POST /v1/jobs/{job_id}/terminate", auth(handleTerminateJob(svc, config)))
 	mux.HandleFunc("DELETE /v1/jobs/{job_id}", auth(handleDeleteJob(svc, config)))
 
+	mux.HandleFunc("POST /v1/tunnels", auth(handleCreateTunnel(svc)))
+	mux.HandleFunc("GET /v1/tunnels/{tunnel_id}/stream", auth(handleTunnelStream(svc)))
+	mux.HandleFunc("DELETE /v1/tunnels/{tunnel_id}", auth(handleDeleteTunnel(svc)))
+
 	{ // Snapshot handlers
 		snap := newSnapshotHandlers(config)
 		snap.service = svc
@@ -42,7 +49,52 @@ func Handler(svc *Service, config *Config) http.Handler {
 }
 
 func handleHealthz(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, HealthResponse{Status: HealthStatus})
+	writeJSON(w, http.StatusOK, HealthResponse{
+		Status:       HealthStatus,
+		Capabilities: []string{"tunnel_v1"},
+	})
+}
+
+func handleCreateTunnel(svc *Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
+				writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON body")
+				return
+			}
+		}
+		tunnelID, err := svc.CreateTunnel()
+		if err != nil {
+			writeServerError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, CreateTunnelResponse{TunnelID: tunnelID})
+	}
+}
+
+func handleTunnelStream(svc *Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tunnelID := r.PathValue("tunnel_id")
+		if err := svc.ServeTunnelStream(w, r, tunnelID); err != nil {
+			if errors.Is(err, tunnel.ErrTunnelNotFound) {
+				writeError(w, http.StatusNotFound, "tunnel_not_found", fmt.Sprintf("Unknown or closed tunnel id: %s", tunnelID))
+				return
+			}
+			writeServerError(w, err)
+		}
+	}
+}
+
+func handleDeleteTunnel(svc *Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tunnelID := r.PathValue("tunnel_id")
+		if err := svc.DeleteTunnel(tunnelID); err != nil {
+			writeServerError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func handleRunJob(svc *Service) http.HandlerFunc {
@@ -242,7 +294,7 @@ func (sr *statusRecorder) WriteHeader(code int) {
 }
 
 // Unwrap exposes the underlying writer so http.ResponseController works
-// (flushes and per-request deadlines reach the real connection).
+// (flushes, Hijack for WebSocket upgrades, and per-request deadlines reach the real connection).
 func (sr *statusRecorder) Unwrap() http.ResponseWriter { return sr.ResponseWriter }
 
 func requestLoggingMiddleware(next http.Handler) http.Handler {

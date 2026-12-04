@@ -120,7 +120,7 @@ describe('request error codes', () => {
       'utf8',
     )
     const backendMessages = [...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map(
-      (match) => match[1],
+      (match) => match[1]!,
     )
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())

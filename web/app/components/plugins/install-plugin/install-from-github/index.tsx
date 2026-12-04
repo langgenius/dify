@@ -125,9 +125,9 @@ const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
     }))
   }
 
-  const handleUploaded = async (GitHubPackage: any) => {
+  const handleUploaded = (GitHubPackage: any) => {
     try {
-      const icon = await getIconUrl(GitHubPackage.manifest.icon)
+      const icon = getIconUrl(GitHubPackage.manifest.icon)
       setManifest({
         ...GitHubPackage.manifest,
         icon,
@@ -265,7 +265,7 @@ const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
           )}
           {state.step === InstallStepFromGitHub.readyToInstall && manifest && uniqueIdentifier && (
             <Loaded
-              updatePayload={updatePayload!}
+              updatePayload={updatePayload}
               uniqueIdentifier={uniqueIdentifier}
               payload={manifest}
               repoUrl={state.repoUrl}

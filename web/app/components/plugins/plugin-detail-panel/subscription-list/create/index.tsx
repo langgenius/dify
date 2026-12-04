@@ -307,13 +307,16 @@ export const CreateSubscriptionButton = ({
           )}
         >
           {buttonType === CreateButtonType.FULL_BUTTON ? (
-            <Button
-              variant="primary"
-              size="medium"
-              className="flex w-full items-center justify-between px-0"
-              onClick={onClickCreate}
-            >
-              <div className="flex flex-1 items-center justify-center">
+            <div className="flex h-8 w-full items-center rounded-lg bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border">
+              <Button
+                variant="primary"
+                size="medium"
+                className={cn(
+                  'h-full min-w-0 flex-1 rounded-lg px-0 shadow-none inset-ring-0',
+                  methodType === SupportedCreationMethods.OAUTH && 'rounded-e-none',
+                )}
+                onClick={onClickCreate}
+              >
                 <span aria-hidden className="me-2 i-ri-add-line size-4" />
                 {buttonTextMap[methodType!]}
                 {methodType === SupportedCreationMethods.OAUTH &&
@@ -323,19 +326,30 @@ export const CreateSubscriptionButton = ({
                       {t(($) => $['auth.custom'], { ns: 'plugin' })}
                     </Badge>
                   )}
-              </div>
+              </Button>
               {methodType === SupportedCreationMethods.OAUTH && (
-                <div className="ms-auto flex items-center">
-                  <div className="h-4 w-px bg-text-primary-on-surface opacity-15" />
+                <>
+                  <div className="h-4 w-px shrink-0 bg-text-primary-on-surface opacity-15" />
                   <Tooltip>
                     <TooltipTrigger
                       render={
-                        <div onClick={onClickClientSettings} className="p-2">
+                        <Button
+                          variant="primary"
+                          size="medium"
+                          aria-label={t(
+                            ($) => $['subscription.addType.options.oauth.clientSettings'],
+                            {
+                              ns: 'pluginTrigger',
+                            },
+                          )}
+                          className="h-full shrink-0 rounded-s-none rounded-e-lg px-2 shadow-none inset-ring-0"
+                          onClick={onClickClientSettings}
+                        >
                           <span
                             aria-hidden
                             className="i-ri-equalizer-2-line size-4 text-components-button-primary-text"
                           />
-                        </div>
+                        </Button>
                       }
                     />
                     <TooltipContent>
@@ -344,9 +358,9 @@ export const CreateSubscriptionButton = ({
                       })}
                     </TooltipContent>
                   </Tooltip>
-                </div>
+                </>
               )}
-            </Button>
+            </div>
           ) : (
             <Tooltip>
               <TooltipTrigger

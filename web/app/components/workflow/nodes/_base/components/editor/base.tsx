@@ -93,6 +93,7 @@ const Base: FC<Props> = ({
         <div className="flex h-7 items-center justify-between ps-3 pe-2 pt-1">
           <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
           <div
+            role="presentation"
             className="flex items-center"
             onClick={(e) => {
               e.nativeEvent.stopImmediatePropagation()

@@ -7,6 +7,11 @@ import EmailChangeModal from '../email-change-modal'
 
 const mockLogout = vi.fn()
 
+vi.mock('#i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#i18n')>()),
+  useLocale: () => 'ja-JP',
+}))
+
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
@@ -58,6 +63,10 @@ describe('EmailChangeModal', () => {
     const originCode = await screen.findByRole('textbox', {
       name: 'accountSettings.account.changeEmail.codeLabel',
     })
+    expect(consoleClient.account.changeEmail.post).toHaveBeenCalledWith(
+      { body: { email: 'old@example.com', phase: 'old_email', language: 'ja-JP' } },
+      requestOptions,
+    )
     await user.type(originCode, '123456{Enter}')
     expect(consoleClient.account.changeEmail.validity.post).toHaveBeenCalledWith(
       {
@@ -86,6 +95,7 @@ describe('EmailChangeModal', () => {
           email: 'new@example.com',
           phase: 'new_email',
           token: 'verified-token',
+          language: 'ja-JP',
         },
       },
       requestOptions,

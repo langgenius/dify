@@ -2,25 +2,33 @@
 
 import json
 from collections.abc import Iterator, Mapping
+from csv import DictReader
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
+from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
+from celery import Celery
+from celery import current_app as current_celery_app
+from celery.signals import before_task_publish
 from flask import Blueprint, Flask, request
 from flask.testing import FlaskClient
-from redis import Redis
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 from werkzeug.serving import make_server
 from werkzeug.test import TestResponse
 from yarl import URL
 
-from constants import HEADER_NAME_CSRF_TOKEN
+from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
+from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.build_session import (
     AgentBuildDraftApi,
@@ -45,11 +53,20 @@ from controllers.console.agent.composer import (
     WorkflowAgentComposerSaveToRosterApi,
     WorkflowAgentComposerValidateApi,
 )
+from controllers.console.agent.log_export import (
+    AgentLogExportApi,
+    AgentLogExportCancelApi,
+    AgentLogExportFileApi,
+    AgentLogExportLatestApi,
+    AgentLogExportPreviewApi,
+    AgentLogExportTaskApi,
+)
 from controllers.console.agent.roster import (
     AgentAppApi,
     AgentAppCopyApi,
     AgentAppListApi,
     AgentInviteOptionsApi,
+    AgentLogIdentityOptionsApi,
     AgentLogMessagesApi,
     AgentLogsApi,
     AgentLogSourcesApi,
@@ -78,17 +95,17 @@ from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
-from events.app_event import app_was_updated
+from events.app_event import app_was_created, app_was_updated
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
-from extensions.ext_redis import RedisClientWrapper
 from extensions.storage.storage_type import StorageType
-from libs.datetime_utils import naive_utc_now
+from graphon.variables.segments import StringSegment
+from libs.datetime_utils import naive_utc_now, utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from models import Account, DifySetup, Tenant, TenantAccountJoin
-from models.account import AccountStatus, TenantAccountRole
+from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -96,17 +113,29 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
     AgentDebugConversation,
     AgentHomeSnapshot,
+    AgentKind,
     AgentScope,
     AgentSource,
+    AgentStatus,
     AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
+from models.agent_config_entities import (
+    AgentSoulConfig,
+    AgentSoulModelConfig,
+    DeclaredOutputConfig,
+    DeclaredOutputType,
+    WorkflowNodeJobConfig,
+)
 from models.engine import db
-from models.enums import ApiTokenType, CreatorUserRole
+from models.enums import ApiTokenType, ConversationFromSource, CreatorUserRole
 from models.knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSAppSpaceJoinStatus,
@@ -120,23 +149,36 @@ from models.knowledge_fs_cutover import (
     KnowledgeFSWorkspaceCutoverLedger,
     KnowledgeFSWorkspaceCutoverPhase,
 )
-from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, UploadFile
-from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
+from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, InstalledApp, Site, UploadFile
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.snippet import CustomizedSnippet, SnippetType
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.knowledge_spaces import authorize_composer_knowledge
+from services.agent.observability_contracts import AgentLogExportFilters
 from services.app_task_service import AppTaskControlService
 from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
+from services.retention import log_export_storage as log_export_storage_module
+from services.retention.log_export_task import AgentLogExportTask, LogExportStatus
+from tasks.log_export_tasks import prepare_log_export_task
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_app, make_upload_file, make_workflow
+from tests.helpers.unit.log_export_fixtures import LogExportArchiveStorageIo, LogExportRedisIo, LogExportStorageIo
+from tests.helpers.unit.model_factories import (
+    make_app,
+    make_conversation,
+    make_dataset,
+    make_end_user,
+    make_message,
+    make_upload_file,
+    make_workflow,
+)
 from tests.helpers.unit.rbac_fakes import RBACDomain
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
@@ -148,8 +190,11 @@ class Harness:
     account_id: str
     tenant_id: str
     headers: dict[str, str]
+    redis: LogExportRedisIo
 
-    def create_agent(self, *, published: bool = False, tenant_id: str | None = None) -> tuple[str, str]:
+    def create_agent(
+        self, *, published: bool = False, tenant_id: str | None = None, name: str = "Agent"
+    ) -> tuple[str, str]:
         tenant_id = tenant_id or self.tenant_id
         with self.sessions.begin() as session:
             app = App(
@@ -167,7 +212,7 @@ class Harness:
             session.flush()
             agent = Agent(
                 tenant_id=tenant_id,
-                name="Agent",
+                name=name,
                 app_id=app.id,
                 created_by=self.account_id,
                 scope=AgentScope.ROSTER,
@@ -198,29 +243,27 @@ class Harness:
 
 
 @pytest.fixture
-def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]) -> Iterator[Harness]:
-    with (
-        Redis() as redis_client,
-        config_overrides_context(
-            DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
-            RBAC_ENABLED=False,
-            LOGIN_DISABLED=False,
-            INIT_PASSWORD="",
-            SECRET_KEY="agent-access-test-secret-at-least-32-bytes",
-            CONSOLE_API_URL="https://console.example.test",
-            SERVICE_API_URL="https://api.example.test/v1",
-        ),
+def harness(
+    sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session], log_export_redis: LogExportRedisIo
+) -> Iterator[Harness]:
+    with config_overrides_context(
+        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+        RBAC_ENABLED=False,
+        LOGIN_DISABLED=False,
+        INIT_PASSWORD="",
+        SECRET_KEY="agent-access-test-secret-at-least-32-bytes",
+        CONSOLE_API_URL="https://console.example.test",
+        CONSOLE_WEB_URL="",
+        SERVICE_API_URL="https://api.example.test/v1",
     ):
         app = Flask(__name__)
         app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
         db.init_app(app)
-        redis = RedisClientWrapper()
-        redis.initialize(redis_client)
         services = build_application_services(
             database_client=sqlite_session_factory,
             deployment_edition=DeploymentEdition.COMMUNITY,
             initialization_password="",
-            redis=redis,
+            redis=log_export_redis.client,
         )
         app.extensions["application_services"] = services
         bind_account_loader(app, services.accounts.identity.load_user)
@@ -265,6 +308,13 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         api.add_resource(AgentAppListApi, "/agent")
         api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
         api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
+        api.add_resource(AgentLogIdentityOptionsApi, "/agent/<uuid:agent_id>/logs/identity-options")
+        api.add_resource(AgentLogExportPreviewApi, "/agent/<uuid:agent_id>/log-exports/preview")
+        api.add_resource(AgentLogExportApi, "/agent/<uuid:agent_id>/log-exports")
+        api.add_resource(AgentLogExportLatestApi, "/agent/<uuid:agent_id>/log-exports/latest")
+        api.add_resource(AgentLogExportTaskApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>")
+        api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
+        api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
         api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
         api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
         api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
@@ -307,7 +357,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
             HEADER_NAME_CSRF_TOKEN: csrf,
         }
         try:
-            yield Harness(client, sqlite_session_factory, account_id, tenant_id, headers)
+            yield Harness(client, sqlite_session_factory, account_id, tenant_id, headers, log_export_redis)
         finally:
             _is_setup_completed.reset_success()
             with app.app_context():
@@ -386,6 +436,512 @@ def test_unpublished_cannot_enable_and_foreign_agents_are_not_found(harness: Har
     foreign_id, _ = harness.create_agent(published=True, tenant_id=str(uuid4()))
     assert harness.get(foreign_id).status_code == HTTPStatus.NOT_FOUND
     assert harness.set(foreign_id, True).status_code == HTTPStatus.NOT_FOUND
+
+
+def test_log_identity_search_requires_a_keyword_and_an_owned_agent(harness: Harness) -> None:
+    agent_id, _ = harness.create_agent()
+    foreign_id, _ = harness.create_agent(tenant_id=str(uuid4()))
+    path = f"/console/api/agent/{agent_id}/logs/identity-options"
+    response = harness.client.get(path, headers=harness.headers, query_string={"keyword": "001"})
+    assert response.status_code == HTTPStatus.OK
+    assert response.json == {"data": []}
+    response = harness.client.get(path, headers=harness.headers, query_string={"keyword": " "})
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    response = harness.client.get(
+        f"/console/api/agent/{foreign_id}/logs/identity-options",
+        headers=harness.headers,
+        query_string={"keyword": "001"},
+    )
+    assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_log_export_preview_is_scoped_and_requires_export_entitlement(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_id, _ = harness.create_agent()
+    foreign_id, _ = harness.create_agent(tenant_id=str(uuid4()))
+    path = f"/console/api/agent/{agent_id}/log-exports/preview"
+    response = harness.client.get(path, headers=harness.headers, query_string={"end_user_ids[0]": str(uuid4())})
+    assert response.status_code == HTTPStatus.OK
+    assert response.json == {"counts": {"log_count": 0, "row_count": 0}}
+    response = harness.client.get(path, headers=harness.headers, query_string={"sources": "workflow:invalid"})
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    response = harness.client.get(f"/console/api/agent/{foreign_id}/log-exports/preview", headers=harness.headers)
+    assert response.status_code == HTTPStatus.NOT_FOUND
+
+    monkeypatch.setattr(log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _tenant_id: False)
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.get(path, headers=harness.headers)
+        create = harness.client.post(path.removesuffix("/preview"), headers=harness.headers, json={})
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert response.get_json()["code"] == "paid_plan_required"
+    assert create.status_code == HTTPStatus.FORBIDDEN
+    assert create.get_json()["code"] == "paid_plan_required"
+
+    with harness.sessions.begin() as session:
+        membership = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account_id))
+        assert membership is not None
+        membership.role = TenantAccountRole.EDITOR
+    response = harness.client.get(path, headers=harness.headers)
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert response.get_json()["code"] == "forbidden"
+    create = harness.client.post(path.removesuffix("/preview"), headers=harness.headers, json={})
+    assert create.status_code == HTTPStatus.FORBIDDEN
+    assert create.get_json()["code"] == "forbidden"
+
+
+def test_create_agent_log_export_dispatches_utc_filters_and_prepares_the_csv(
+    harness: Harness,
+    log_export_publish: MagicMock,
+    log_export_storage: LogExportStorageIo,
+) -> None:
+    publish = log_export_publish
+    uploaded: dict[str, list[dict[str, str]]] = {}
+
+    def upload(key: str, path: Path) -> None:
+        with path.open(encoding="utf-8-sig", newline="") as csv_file:
+            uploaded[key] = list(DictReader(csv_file))
+
+    save_from_path = log_export_storage.save_from_path
+    save_from_path.side_effect = upload
+    agent_id, app_id = harness.create_agent()
+    foreign_id, _ = harness.create_agent(tenant_id=str(uuid4()))
+    end_user_id, conversation_id, message_id = (str(uuid4()) for _ in range(3))
+    account_conversation_id, account_message_id = (str(uuid4()) for _ in range(2))
+    with harness.sessions.begin() as session:
+        account = session.get(Account, harness.account_id)
+        assert account is not None
+        account.timezone = "Asia/Shanghai"
+        session.add_all(
+            [
+                make_end_user(end_user_id=end_user_id, tenant_id=harness.tenant_id, session_id="customer-001"),
+                make_conversation(
+                    conversation_id=conversation_id,
+                    app_id=app_id,
+                    mode=AppMode.AGENT,
+                    from_source=ConversationFromSource.API,
+                    from_end_user_id=end_user_id,
+                ),
+                make_message(
+                    message_id=message_id,
+                    app_id=app_id,
+                    conversation_id=conversation_id,
+                    query="What are the next steps?",
+                    answer="Review the report.",
+                    message={},
+                    from_source=ConversationFromSource.API,
+                    from_end_user_id=end_user_id,
+                    invoke_from="web-app",
+                    created_at=datetime(2026, 7, 23, 7, 30, tzinfo=UTC),
+                ),
+                make_conversation(
+                    conversation_id=account_conversation_id,
+                    app_id=app_id,
+                    mode=AppMode.AGENT,
+                    from_source=ConversationFromSource.CONSOLE,
+                    from_account_id=harness.account_id,
+                ),
+                make_message(
+                    message_id=account_message_id,
+                    app_id=app_id,
+                    conversation_id=account_conversation_id,
+                    query="Check status",
+                    answer="Ready",
+                    message={},
+                    from_source=ConversationFromSource.CONSOLE,
+                    from_account_id=harness.account_id,
+                    invoke_from="explore",
+                    created_at=datetime(2026, 7, 23, 7, 40, tzinfo=UTC),
+                ),
+            ]
+        )
+
+    agent_url = f"/console/api/agent/{agent_id}"
+    base = f"{agent_url}/log-exports"
+    account_logs = harness.client.get(
+        f"{agent_url}/logs", headers=harness.headers, query_string={"account_ids[0]": harness.account_id}
+    )
+    assert account_logs.status_code == HTTPStatus.OK
+    assert [row["account_id"] for row in account_logs.get_json()["data"]] == [harness.account_id]
+    preview = harness.client.get(
+        f"{base}/preview",
+        headers=harness.headers,
+        query_string={"end_user_ids": end_user_id, "account_ids[0]": harness.account_id},
+    )
+    assert (preview.status_code, preview.json) == (HTTPStatus.OK, {"counts": {"log_count": 2, "row_count": 2}})
+    labels = [{"id": end_user_id, "source": "end-user", "label": "customer-001"}]
+    response = harness.client.post(
+        base,
+        headers=harness.headers,
+        json={
+            "sources": [f"webapp:{app_id}"],
+            "end_user_ids": [end_user_id],
+            "account_ids": [harness.account_id],
+            "start": "2026-07-23 15:00",
+            "end": "2026-07-23 16:00",
+            "identity_labels": labels,
+            "estimated_rows": 5,
+        },
+    )
+    assert response.status_code == HTTPStatus.ACCEPTED
+    task_id = response.get_json()["task_id"]
+    assert response.json == {"task_id": task_id, "status": "pending", "estimated_rows": 5}
+    task_key = f"agent_log_export:{{{harness.tenant_id}}}:{agent_id}:{task_id}"
+    task = AgentLogExportTask.model_validate_json(harness.redis.get(task_key))
+    assert task.app_id == agent_id
+    assert task.tenant_id == harness.tenant_id
+    assert task.requested_by == harness.account_id
+    assert task.estimated_rows == 5
+    assert task.filters.sources == (f"webapp:{app_id}",)
+    assert task.filters.end_user_ids == (end_user_id,)
+    assert task.filters.account_ids == (harness.account_id,)
+    assert task.filters.start == datetime(2026, 7, 23, 7, tzinfo=UTC)
+    assert task.filters.end == datetime(2026, 7, 23, 8, tzinfo=UTC)
+    assert task.expires_at is None
+    assert (
+        harness.redis.get(f"agent_log_export_latest:{{{harness.tenant_id}}}:{agent_id}:{harness.account_id}") == task_id
+    )
+    arguments = {"tenant_id": harness.tenant_id, "app_id": agent_id, "task_id": task_id, "export_kind": "agent"}
+    publish.assert_called_once_with(kwargs=arguments, task_id=task_id)
+    pending = harness.client.get(f"{base}/{task_id}", headers=harness.headers)
+    assert (pending.status_code, pending.json) == (
+        HTTPStatus.OK,
+        {"task_id": task_id, "status": "pending", "estimated_rows": 5, "progress": None},
+    )
+
+    for source in ("webapp:", "webapp:not-an-app-id", "workflow:"):
+        assert (
+            harness.client.get(f"{base}/preview", headers=harness.headers, query_string={"sources": source}).status_code
+            == HTTPStatus.BAD_REQUEST
+        )
+        assert (
+            harness.client.post(base, headers=harness.headers, json={"sources": [source]}).status_code
+            == HTTPStatus.BAD_REQUEST
+        )
+    for body in ({"sources": ["unknown-source"]}, {"start": "2026-07-23 16:00", "end": "2026-07-23 15:00"}):
+        response = harness.client.post(base, headers=harness.headers, json=body)
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+    response = harness.client.post(f"/console/api/agent/{foreign_id}/log-exports", headers=harness.headers, json={})
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    harness.redis.reject_submission = True
+    blocked = harness.client.post(base, headers=harness.headers, json={})
+    assert (blocked.status_code, blocked.get_json()["code"]) == (429, "log_export_limit_reached")
+    publish.assert_called_once()
+
+    published_arguments = publish.call_args.kwargs["kwargs"]
+    with harness.client.application.app_context():
+        prepare_log_export_task.run(**published_arguments)
+        prepare_log_export_task.run(**published_arguments)
+
+    ready = AgentLogExportTask.model_validate_json(harness.redis.get(task_key))
+    assert ready.status is LogExportStatus.READY
+    assert ready.storage_key == f"agent-log-exports/{harness.tenant_id}/{agent_id}/{task_id}/1.csv"
+    rows = {row["message_id"]: row for row in uploaded[ready.storage_key]}
+    assert rows.keys() == {message_id, account_message_id}
+    row = rows[message_id]
+    assert (row["agent_id"], row["message_id"], row["end_user_id"], row["app_response"]) == (
+        agent_id,
+        message_id,
+        "customer-001",
+        "Review the report.",
+    )
+    assert row["account_id"] == ""
+    assert rows[account_message_id]["account_id"] == harness.account_id
+    assert rows[account_message_id]["end_user_id"] == ""
+    save_from_path.assert_called_once()
+    status = harness.client.get(f"{base}/{task_id}", headers=harness.headers)
+    assert (status.status_code, status.json) == (
+        HTTPStatus.OK,
+        {
+            "task_id": task_id,
+            "status": "ready",
+            "estimated_rows": 5,
+            "progress": {"stage": "uploading", "rows_written": 2},
+        },
+    )
+    assert status.headers["Cache-Control"] == "no-store"
+    latest = harness.client.get(f"{base}/latest", headers=harness.headers)
+    assert latest.status_code == HTTPStatus.OK
+    assert latest.get_json()["task"]["identity_labels"] == labels
+    assert latest.get_json()["task"]["estimated_rows"] == 5
+    assert latest.get_json()["task"]["progress"] == status.get_json()["progress"]
+
+
+def test_agent_log_export_status_scopes_tasks_and_restores_the_callers_latest_filters(harness: Harness) -> None:
+    agent_id, _ = harness.create_agent()
+    other_agent_id, _ = harness.create_agent(name="Other agent")
+    foreign_agent_id, _ = harness.create_agent(tenant_id=str(uuid4()))
+    other_requester = str(uuid4())
+    end_user_id = str(uuid4())
+    task = AgentLogExportTask.pending(
+        tenant_id=harness.tenant_id,
+        app_id=agent_id,
+        requested_by=harness.account_id,
+        filters=AgentLogExportFilters(
+            sources=("webapp",), end_user_ids=(end_user_id,), start=datetime(2026, 7, 23, 7, tzinfo=UTC), end=None
+        ),
+    ).model_copy(update={"status": LogExportStatus.PROCESSING})
+    other_task = task.model_copy(update={"task_id": str(uuid4()), "requested_by": other_requester})
+    task_prefix = f"agent_log_export:{{{harness.tenant_id}}}:{agent_id}:"
+    latest_prefix = f"agent_log_export_latest:{{{harness.tenant_id}}}:{agent_id}:"
+    cache = harness.redis.cache
+    cache[task_prefix + other_task.task_id] = other_task.model_dump_json()
+    cache[latest_prefix + other_requester] = other_task.task_id
+    path = f"/console/api/agent/{agent_id}/log-exports"
+
+    latest = harness.client.get(f"{path}/latest", headers=harness.headers)
+    assert (latest.status_code, latest.json) == (HTTPStatus.OK, {"task": None})
+    cache[task_prefix + task.task_id] = task.model_dump_json(
+        exclude={"filters": {"account_ids"}, "identity_labels": True}
+    )
+    cache[latest_prefix + harness.account_id] = task.task_id
+    latest = harness.client.get(f"{path}/latest", headers=harness.headers)
+    assert latest.status_code == HTTPStatus.OK
+    assert latest.headers["Cache-Control"] == "no-store"
+    assert latest.json == {
+        "task": {
+            "task_id": task.task_id,
+            "status": "processing",
+            "estimated_rows": None,
+            "progress": None,
+            "identity_labels": [],
+            "expires_at": None,
+            "filters": {
+                "sources": ["webapp"],
+                "end_user_ids": [end_user_id],
+                "account_ids": [],
+                "start": "2026-07-23T07:00:00Z",
+                "end": None,
+            },
+        }
+    }
+
+    wrong_agent = harness.client.get(
+        f"/console/api/agent/{other_agent_id}/log-exports/{task.task_id}", headers=harness.headers
+    )
+    assert wrong_agent.status_code == HTTPStatus.NOT_FOUND
+    assert wrong_agent.get_json()["code"] == "agent_log_export_task_not_found"
+    foreign = harness.client.get(f"/console/api/agent/{foreign_agent_id}/log-exports/latest", headers=harness.headers)
+    assert foreign.status_code == HTTPStatus.NOT_FOUND
+    other_cancel = harness.client.post(f"{path}/{other_task.task_id}/cancel", headers=harness.headers)
+    assert (other_cancel.status_code, other_cancel.get_json()["code"]) == (
+        HTTPStatus.NOT_FOUND,
+        "agent_log_export_task_not_found",
+    )
+    processing_cancel = harness.client.post(f"{path}/{task.task_id}/cancel", headers=harness.headers)
+    assert (processing_cancel.status_code, processing_cancel.get_json()["code"]) == (
+        HTTPStatus.CONFLICT,
+        "log_export_task_not_cancelable",
+    )
+
+    cache[task_prefix + task.task_id] = task.model_copy(
+        update={"expires_at": task.created_at - timedelta(seconds=1)}
+    ).model_dump_json()
+    expired = harness.client.get(f"{path}/{task.task_id}", headers=harness.headers)
+    assert expired.status_code == HTTPStatus.NOT_FOUND
+    assert expired.get_json()["code"] == "agent_log_export_task_not_found"
+    assert harness.client.get(f"{path}/latest", headers=harness.headers).json == {"task": None}
+
+
+@pytest.mark.parametrize("edition", [DeploymentEdition.CLOUD, DeploymentEdition.COMMUNITY])
+def test_agent_log_export_file_downloads_from_a_browser_session(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    edition: DeploymentEdition,
+    log_export_storage: LogExportStorageIo,
+) -> None:
+    agent_id, _ = harness.create_agent()
+    task = AgentLogExportTask.pending(
+        tenant_id=harness.tenant_id,
+        app_id=agent_id,
+        requested_by=harness.account_id,
+        filters=AgentLogExportFilters(sources=(), end_user_ids=(), start=None, end=None),
+    )
+    task_key = f"agent_log_export:{{{harness.tenant_id}}}:{agent_id}:{task.task_id}"
+    cache = harness.redis.cache
+    cache[task_key] = task.model_dump_json()
+    monkeypatch.setattr(log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _tenant_id: True)
+    storage = log_export_storage
+    archive_storage = LogExportArchiveStorageIo()
+    monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
+    payload = b"\xef\xbb\xbfagent_id,message_id\r\nagent,message\r\n"
+    storage.load.return_value = (chunk for chunk in (payload[:16], payload[16:]))
+    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
+    browser = harness.client.application.test_client()
+
+    with config_overrides_context(DEPLOYMENT_EDITION=edition, STORAGE_TYPE=StorageType.S3):
+        assert browser.get(path).status_code == HTTPStatus.UNAUTHORIZED
+        browser.set_cookie(
+            _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
+        )
+        assert browser.get(path.removesuffix("/file")).status_code == HTTPStatus.UNAUTHORIZED
+        pending = browser.get(path)
+        assert (pending.status_code, pending.get_json()["code"]) == (
+            HTTPStatus.CONFLICT,
+            "agent_log_export_task_not_ready",
+        )
+        assert archive_storage.signing_requests == []
+        storage.generate_presigned_url.assert_not_called()
+        storage.load.assert_not_called()
+
+        storage_key = f"agent-log-exports/{harness.tenant_id}/{agent_id}/{task.task_id}.csv"
+        cache[task_key] = task.model_copy(
+            update={
+                "status": LogExportStatus.READY,
+                "storage_key": storage_key,
+                "expires_at": utc_now() + timedelta(minutes=2),
+            }
+        ).model_dump_json()
+        filename = f"agent-logs-{task.task_id}.csv"
+        with browser.get(path) as response:
+            assert response.headers["Cache-Control"] == "no-store"
+            if edition == DeploymentEdition.CLOUD:
+                assert response.status_code == HTTPStatus.FOUND
+                assert (
+                    response.headers["Location"]
+                    == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
+                )
+                assert len(archive_storage.signing_requests) == 1
+                signed_key, expires_in, signed_filename, content_type = archive_storage.signing_requests[0]
+                assert 0 < expires_in <= 120
+                assert (signed_key, signed_filename, content_type) == (
+                    storage_key,
+                    filename,
+                    "text/csv; charset=utf-8",
+                )
+                storage.generate_presigned_url.assert_not_called()
+                storage.load.assert_not_called()
+            else:
+                assert response.status_code == HTTPStatus.OK
+                assert response.mimetype == "text/csv"
+                assert response.headers["Content-Disposition"] == f"attachment; filename={filename}"
+                assert response.data == payload
+                storage.load.assert_called_once_with(storage_key, stream=True)
+                assert archive_storage.signing_requests == []
+                storage.generate_presigned_url.assert_not_called()
+
+        if edition == DeploymentEdition.COMMUNITY:
+            storage.load.side_effect = FileNotFoundError
+            missing = browser.get(path)
+            assert (missing.status_code, missing.get_json()["code"]) == (
+                HTTPStatus.NOT_FOUND,
+                "agent_log_export_file_not_found",
+            )
+
+
+@pytest.mark.parametrize(
+    ("role", "archived", "paid", "status", "error_code"),
+    [
+        (TenantAccountRole.ADMIN, False, True, HTTPStatus.FOUND, None),
+        (None, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
+        (TenantAccountRole.EDITOR, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
+        (TenantAccountRole.ADMIN, True, True, HTTPStatus.FORBIDDEN, "forbidden"),
+        (TenantAccountRole.ADMIN, False, False, HTTPStatus.FORBIDDEN, "paid_plan_required"),
+    ],
+    ids=["other-workspace-admin", "nonmember", "editor", "archived-workspace", "unpaid-workspace"],
+)
+def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    log_export_storage: LogExportStorageIo,
+    role: TenantAccountRole | None,
+    archived: bool,
+    paid: bool,
+    status: HTTPStatus,
+    error_code: str | None,
+) -> None:
+    target = Tenant(name="Export workspace", status=TenantStatus.ARCHIVE if archived else TenantStatus.NORMAL)
+    with harness.sessions.begin() as session:
+        session.add(target)
+        if role is not None:
+            session.add(TenantAccountJoin(tenant_id=target.id, account_id=harness.account_id, role=role))
+        if status is HTTPStatus.FOUND:
+            current = session.scalar(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.account_id == harness.account_id, TenantAccountJoin.tenant_id == harness.tenant_id
+                )
+            )
+            assert current is not None
+            current.role = TenantAccountRole.EDITOR
+
+    agent_id, _ = harness.create_agent(tenant_id=target.id)
+    task = AgentLogExportTask.pending(
+        tenant_id=target.id,
+        app_id=agent_id,
+        requested_by=harness.account_id,
+        filters=AgentLogExportFilters(sources=(), end_user_ids=(), start=None, end=None),
+    )
+    storage_key = f"agent-log-exports/{target.id}/{agent_id}/{task.task_id}.csv"
+    harness.redis.cache[f"agent_log_export:{{{target.id}}}:{agent_id}:{task.task_id}"] = task.model_copy(
+        update={
+            "status": LogExportStatus.READY,
+            "storage_key": storage_key,
+            "expires_at": utc_now() + timedelta(minutes=2),
+        }
+    ).model_dump_json()
+    monkeypatch.setattr(
+        log_export_controller, "is_cloud_edition_billing_paid_plan", lambda tenant_id: tenant_id == target.id and paid
+    )
+    archive_storage = LogExportArchiveStorageIo()
+    monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
+    url = f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
+    browser = harness.client.application.test_client()
+    browser.set_cookie(
+        _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
+    )
+    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, STORAGE_TYPE=StorageType.S3):
+        response = browser.get(f"{path}?workspace_id={target.id}")
+        assert response.status_code == status
+        if error_code is None:
+            assert response.headers["Location"] == url
+            assert browser.get(path).status_code == HTTPStatus.FORBIDDEN
+        else:
+            assert response.get_json()["code"] == error_code
+            assert archive_storage.signing_requests == []
+        log_export_storage.generate_presigned_url.assert_not_called()
+        invalid = browser.get(f"{path}?workspace_id=invalid")
+        assert (invalid.status_code, invalid.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
+
+    with harness.sessions() as session:
+        assert (
+            session.scalar(
+                select(TenantAccountJoin.tenant_id).where(
+                    TenantAccountJoin.account_id == harness.account_id, TenantAccountJoin.current.is_(True)
+                )
+            )
+            == harness.tenant_id
+        )
+
+
+def test_agent_log_export_file_checks_rbac_in_the_requested_workspace(
+    harness: Harness, rbac_domain: RBACDomain
+) -> None:
+    target = Tenant(name="Export workspace")
+    with harness.sessions.begin() as session:
+        session.add_all(
+            [
+                target,
+                TenantAccountJoin(tenant_id=target.id, account_id=harness.account_id, role=TenantAccountRole.ADMIN),
+            ]
+        )
+    agent_id, _ = harness.create_agent(tenant_id=target.id)
+    with harness.sessions.begin() as session:
+        agent = session.get_one(Agent, agent_id)
+        agent.created_by = str(uuid4())
+    rbac_domain.transport.response = {"allowed": False}
+    with config_overrides_context(RBAC_ENABLED=True):
+        response = harness.client.get(
+            f"/console/api/agent/{agent_id}/log-exports/{uuid4()}/file?workspace_id={target.id}",
+            headers=harness.headers,
+        )
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    check = rbac_domain.transport.only_request
+    assert check.tenant_id == target.id
+    assert check.account_id == harness.account_id
+    assert check.json is not None
+    assert check.json["scene"] == "agent_log_manage"
 
 
 def test_unpublished_stored_enabled_state_is_hidden_and_can_be_disabled(harness: Harness) -> None:
@@ -787,12 +1343,15 @@ class ComposerBackends:
     allowed_scenes: set[str] = field(default_factory=set)
     permission_checks: list[dict[str, str]] = field(default_factory=list)
     tool_tenants: list[str] = field(default_factory=list)
+    tool_connections: list[int] = field(default_factory=list)
 
 
 @pytest.fixture
-def composer_backends() -> Iterator[ComposerBackends]:
+def composer_backends(sqlite_engine: Engine) -> Iterator[ComposerBackends]:
     """Serve RBAC decisions and an empty plugin installation over loopback HTTP."""
     backends = ComposerBackends()
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
     app = Flask(__name__)
 
     @app.post("/rbac/check-access")
@@ -811,6 +1370,7 @@ def composer_backends() -> Iterator[ComposerBackends]:
     def list_tools(tenant_id: str) -> dict[str, object]:
         """Return no installed tool providers and record the requested tenant."""
         backends.tool_tenants.append(tenant_id)
+        backends.tool_connections.append(pool.checkedout())
         return {"code": 0, "message": "success", "data": []}
 
     server = make_server("127.0.0.1", 0, app, threaded=True)
@@ -831,16 +1391,57 @@ def composer_backends() -> Iterator[ComposerBackends]:
         server.server_close()
 
 
+def _add_composer_knowledge_space(session: Session, harness: Harness) -> str:
+    """Stage an active, actor-owned space and the workspace's KnowledgeFS cutover records."""
+    watermark: KnowledgeFSCutoverRevisionWatermark = {
+        "membership_epoch": 1,
+        "space_acl_epoch": 1,
+        "external_access_epoch": 1,
+        "content_policy_revision": 1,
+    }
+    now = naive_utc_now()
+    space = KnowledgeFSControlSpace(
+        tenant_id=harness.tenant_id,
+        owner_account_id=harness.account_id,
+        provisioning_key=str(uuid4()),
+        knowledge_space_id=str(uuid4()),
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+    )
+    session.add(space)
+    session.flush()
+    session.add_all(
+        [
+            KnowledgeFSWorkspaceCutoverLedger(
+                tenant_id=harness.tenant_id,
+                source_revision_watermark=watermark,
+                applied_revision_watermark=watermark,
+                phase=KnowledgeFSWorkspaceCutoverPhase.CUTOVER,
+                freeze_at=now,
+                cutover_at=now,
+                product_routes_enabled=True,
+                capability_v2_enabled=True,
+                integrated_mode_enabled=True,
+                legacy_acl_read_only=True,
+            ),
+            KnowledgeFSAuthorizationRevision(tenant_id=harness.tenant_id, control_space_id=space.id),
+        ]
+    )
+    return space.id
+
+
 def test_node_composer_resolves_only_the_current_workspace(
-    harness: Harness, node_composer_target: NodeComposerTarget
+    harness: Harness, node_composer_target: NodeComposerTarget, composer_backends: ComposerBackends
 ) -> None:
     """Read, save and calculate impact through the routes using tenant-scoped draft data."""
     surface, path, app_id = node_composer_target.surface, node_composer_target.path, node_composer_target.app_id
     state = harness.client.get(path, headers=harness.headers)
-    assert state.status_code == HTTPStatus.OK, state.get_json()
-    assert state.get_json()["variant"] == "workflow"
-    assert state.get_json()["binding"] is None
-    assert state.get_json()["app_id"] == app_id
+    body = state.get_json()
+    assert state.status_code == HTTPStatus.OK, body
+    assert body["variant"] == "workflow"
+    assert body["binding"] is None
+    assert body["app_id"] == app_id
+    assert body["soul_lock"] == {"locked": False, "can_unlock": False, "reason": "workflow_only_empty"}
+    assert body["save_options"] == ["node_job_only", "save_to_roster"]
     impact = harness.client.post(
         f"{path}/impact",
         headers=harness.headers,
@@ -907,7 +1508,621 @@ def test_node_composer_resolves_only_the_current_workspace(
             session.get_one(CustomizedSnippet, app_id).tenant_id = str(uuid4())
     unavailable = harness.client.get(path, headers=harness.headers)
     assert unavailable.status_code == HTTPStatus.NOT_FOUND
-    assert unavailable.get_json()["code"] == ("app_not_found" if surface == "workflow" else "not_found")
+    expected_code = "app_not_found" if surface == "workflow" else "not_found"
+    assert unavailable.get_json()["code"] == expected_code
+    unavailable_impact = harness.client.post(
+        f"{path}/impact",
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert unavailable_impact.status_code == HTTPStatus.NOT_FOUND
+    assert unavailable_impact.get_json()["code"] == expected_code
+    unavailable_validation = harness.client.post(
+        f"{path}/validate",
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert unavailable_validation.status_code == HTTPStatus.NOT_FOUND
+    assert unavailable_validation.get_json()["code"] == expected_code
+    unavailable_candidates = harness.client.get(f"{path}/candidates", headers=harness.headers)
+    assert unavailable_candidates.status_code == HTTPStatus.NOT_FOUND
+    assert unavailable_candidates.get_json()["code"] == expected_code
+    assert composer_backends.tool_tenants == []
+
+
+def test_node_composer_rejects_a_changed_version_publication_app(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """A rebind after preflight rejects the stale version save without publishing any changes."""
+    target = node_composer_target
+    original_agent_id, _ = harness.create_agent(name="Original roster Agent")
+    replacement_agent_id, _ = harness.create_agent(name="Replacement roster Agent")
+    with harness.sessions.begin() as session:
+        space_id = _add_composer_knowledge_space(session, harness)
+        original_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=original_agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        replacement_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=replacement_agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        original_snapshot_id, replacement_snapshot_id = original_snapshot.id, replacement_snapshot.id
+        session.get_one(Agent, original_agent_id).active_config_snapshot_id = original_snapshot_id
+        session.get_one(Agent, replacement_agent_id).active_config_snapshot_id = replacement_snapshot_id
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+            agent_id=original_agent_id,
+            current_snapshot_id=original_snapshot_id,
+            node_job_config=WorkflowNodeJobConfig(workflow_prompt="Original job"),
+        )
+        session.add_all([original_snapshot, replacement_snapshot, binding])
+        binding_id = binding.id
+        original_graph = session.get_one(Workflow, target.workflow_id).graph
+
+    prepared_session: Session | None = None
+
+    def capture_preflight(session: Session, instance: object) -> None:
+        """Identify the session that loads the current roster Agent for publication preflight."""
+        nonlocal prepared_session
+        if prepared_session is None and isinstance(instance, Agent) and instance.id == original_agent_id:
+            prepared_session = session
+
+    def rebind_after_preflight(session: Session, _transaction: object) -> None:
+        """Commit a separate edit once the preflight session releases its read transaction."""
+        if session is prepared_session:
+            with harness.sessions.begin() as concurrent:
+                latest_binding = concurrent.get_one(WorkflowAgentNodeBinding, binding_id)
+                latest_binding.agent_id = replacement_agent_id
+                latest_binding.current_snapshot_id = replacement_snapshot_id
+
+    event.listen(harness.sessions, "loaded_as_persistent", capture_preflight)
+    event.listen(harness.sessions, "after_transaction_end", rebind_after_preflight)
+    try:
+        with config_overrides_context(
+            KNOWLEDGE_FS_BASE_URL="https://knowledge-fs.example.test", KNOWLEDGE_FS_CAPABILITY_V2_ENABLED=False
+        ):
+            response = harness.client.put(
+                target.path,
+                headers=harness.headers,
+                json={
+                    "variant": "workflow",
+                    "save_strategy": "save_as_new_version",
+                    "soul_lock": {"locked": False},
+                    "agent_soul": {
+                        "knowledge": {"spaces": [{"id": "docs", "name": "Docs", "control_space_id": space_id}]}
+                    },
+                    "node_job": {"workflow_prompt": "Stale edit"},
+                },
+            )
+    finally:
+        event.remove(harness.sessions, "after_transaction_end", rebind_after_preflight)
+        event.remove(harness.sessions, "loaded_as_persistent", capture_preflight)
+
+    assert response.status_code == HTTPStatus.CONFLICT, response.get_json()
+    assert response.get_json()["code"] == "agent_version_conflict_error"
+    with harness.sessions() as session:
+        persisted = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert persisted.agent_id == replacement_agent_id
+        assert persisted.current_snapshot_id == replacement_snapshot_id
+        assert persisted.node_job_config_dict["workflow_prompt"] == "Original job"
+        assert session.get_one(Workflow, target.workflow_id).graph == original_graph
+        assert session.get_one(Agent, original_agent_id).active_config_snapshot_id == original_snapshot_id
+        assert session.get_one(Agent, replacement_agent_id).active_config_snapshot_id == replacement_snapshot_id
+        assert set(session.scalars(select(AgentConfigSnapshot.id))) == {original_snapshot_id, replacement_snapshot_id}
+        assert session.scalar(select(AgentConfigRevision.id)) is None
+        assert session.scalar(select(AppKnowledgeFSSpaceJoin.id)) is None
+
+
+@pytest.mark.parametrize(
+    ("strategy", "operation"),
+    [
+        ("save_to_current_version", AgentConfigRevisionOperation.SAVE_CURRENT_VERSION),
+        ("save_as_new_version", AgentConfigRevisionOperation.SAVE_NEW_VERSION),
+    ],
+)
+def test_node_composer_saves_versions(
+    harness: Harness,
+    node_composer_target: NodeComposerTarget,
+    strategy: str,
+    operation: AgentConfigRevisionOperation,
+) -> None:
+    """Persist both version strategies in the Composer transaction while retaining the editor binding."""
+    initial = harness.client.put(
+        node_composer_target.path,
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert initial.status_code == HTTPStatus.OK, initial.get_json()
+    initial_binding = initial.get_json()["binding"]
+    updated = harness.client.put(
+        node_composer_target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": strategy,
+            "soul_lock": {"locked": False},
+            "agent_soul": {"prompt": {"system_prompt": "Updated prompt"}},
+        },
+    )
+    assert updated.status_code == HTTPStatus.OK, updated.get_json()
+    updated_binding = updated.get_json()["binding"]
+    assert updated_binding["id"] == initial_binding["id"]
+    assert updated_binding["current_snapshot_id"] != initial_binding["current_snapshot_id"]
+    with harness.sessions() as session:
+        snapshot = session.get_one(AgentConfigSnapshot, updated_binding["current_snapshot_id"])
+        assert snapshot.config_snapshot_dict["prompt"]["system_prompt"] == "Updated prompt"
+        revision = session.scalar(
+            select(AgentConfigRevision).where(AgentConfigRevision.current_snapshot_id == snapshot.id)
+        )
+        assert revision is not None
+        assert revision.operation == operation
+        assert revision.previous_snapshot_id == initial_binding["current_snapshot_id"]
+
+
+def test_node_composer_saves_roster_version_with_knowledge_binding(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Publish the selected space to the existing Roster App alongside the new version."""
+    agent_id, roster_app_id = harness.create_agent()
+    with harness.sessions.begin() as session:
+        space_id = _add_composer_knowledge_space(session, harness)
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        session.add(snapshot)
+        session.flush()
+        snapshot_id = snapshot.id
+        agent = session.get_one(Agent, agent_id)
+        agent.active_config_snapshot_id = snapshot_id
+        agent.active_config_is_published = True
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=node_composer_target.app_id,
+            workflow_id=node_composer_target.workflow_id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+            agent_id=agent_id,
+            current_snapshot_id=snapshot_id,
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+        session.add(binding)
+        binding_id = binding.id
+
+    with config_overrides_context(
+        KNOWLEDGE_FS_BASE_URL="https://knowledge-fs.example.test", KNOWLEDGE_FS_CAPABILITY_V2_ENABLED=False
+    ):
+        response = harness.client.put(
+            node_composer_target.path,
+            headers=harness.headers,
+            json={
+                "variant": "workflow",
+                "save_strategy": "save_as_new_version",
+                "soul_lock": {"locked": False},
+                "agent_soul": {"knowledge": {"spaces": [{"id": "docs", "name": "Docs", "control_space_id": space_id}]}},
+                "node_job": {"workflow_prompt": "Use the published knowledge"},
+            },
+        )
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    result = response.get_json()
+    version_id = result["binding"]["current_snapshot_id"]
+    assert version_id != snapshot_id
+    assert result["binding"]["id"] == binding_id
+    assert result["binding"]["agent_id"] == agent_id
+    with harness.sessions() as session:
+        binding = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert binding.current_snapshot_id == version_id
+        assert binding.node_job_config.workflow_prompt == "Use the published knowledge"
+        assert session.get_one(Agent, agent_id).active_config_snapshot_id == version_id
+        revision = session.scalars(
+            select(AgentConfigRevision).where(AgentConfigRevision.current_snapshot_id == version_id)
+        ).one()
+        assert revision.previous_snapshot_id == snapshot_id
+        assert revision.operation == AgentConfigRevisionOperation.SAVE_NEW_VERSION
+        grant = session.scalars(select(AppKnowledgeFSSpaceJoin)).one()
+        assert grant.tenant_id == harness.tenant_id
+        assert grant.app_id == roster_app_id
+        assert grant.control_space_id == space_id
+        assert grant.status == KnowledgeFSAppSpaceJoinStatus.ACTIVE
+        assert grant.join_type == KnowledgeFSAppSpaceJoinType.AGENT
+
+
+@pytest.mark.usefixtures("composer_backends")
+def test_node_composer_creates_roster_binding_on_first_save(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Publish a new roster Agent and save its node job when there is no existing binding."""
+    target = node_composer_target
+    start_node = {"id": "start", "data": {"type": "start", "title": "Start"}}
+    with harness.sessions.begin() as session:
+        session.get_one(Workflow, target.workflow_id).graph = json.dumps(
+            {"nodes": [start_node, {"id": "node-1", "data": {"type": "agent"}}], "edges": []}
+        )
+
+    response = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "save_as_new_agent",
+            "soul_lock": {"locked": False},
+            "new_agent_name": "Roster Agent from first save",
+            "agent_soul": {"prompt": {"system_prompt": "Use the roster profile"}},
+            "node_job": {"workflow_prompt": "Run the new Agent", "continue_agent_session": False},
+        },
+    )
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    body = response.get_json()
+    with harness.sessions() as session:
+        binding = session.scalars(select(WorkflowAgentNodeBinding)).one()
+        assert binding.id == body["binding"]["id"]
+        assert (binding.app_id, binding.workflow_id, binding.node_id) == (target.app_id, target.workflow_id, "node-1")
+        assert binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        agent = session.scalars(select(Agent)).one()
+        assert agent.id == binding.agent_id
+        assert agent.scope == AgentScope.ROSTER
+        assert agent.active_config_is_published
+        assert agent.active_config_snapshot_id == binding.current_snapshot_id
+        snapshot = session.get_one(AgentConfigSnapshot, binding.current_snapshot_id)
+        assert snapshot.config_snapshot_dict["prompt"]["system_prompt"] == "Use the roster profile"
+        job = binding.node_job_config
+        assert job.workflow_prompt == "Run the new Agent"
+        assert job.continue_agent_session is False
+        nodes = session.get_one(Workflow, target.workflow_id).graph_dict["nodes"]
+        assert nodes[0] == start_node
+        assert nodes[1]["data"]["continue_agent_session"] is False
+        assert nodes[1]["data"]["agent_session_generation"] == job.session_generation
+
+
+@pytest.mark.parametrize(
+    ("method", "path_suffix", "strategy"),
+    [
+        ("PUT", "", "save_as_new_version"),
+        ("POST", "/save-to-roster", "save_to_roster"),
+    ],
+)
+def test_node_composer_save_rejects_a_snapshot_owned_by_another_agent(
+    harness: Harness, node_composer_target: NodeComposerTarget, method: str, path_suffix: str, strategy: str
+) -> None:
+    """Reject a mismatched snapshot without publishing a version or changing the current binding."""
+    target = node_composer_target
+    bound_agent_id, _ = harness.create_agent(name="Bound roster Agent")
+    other_agent_id, _ = harness.create_agent(name="Other roster Agent")
+    with harness.sessions.begin() as session:
+        owned_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=bound_agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        other_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=other_agent_id, version=1, config_snapshot=AgentSoulConfig()
+        )
+        owned_snapshot_id, other_snapshot_id = owned_snapshot.id, other_snapshot.id
+        session.get_one(Agent, bound_agent_id).active_config_snapshot_id = owned_snapshot_id
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+            agent_id=bound_agent_id,
+            current_snapshot_id=other_snapshot_id,
+            node_job_config=WorkflowNodeJobConfig(workflow_prompt="Stored job"),
+        )
+        session.add_all([owned_snapshot, other_snapshot, binding])
+        binding_id = binding.id
+        app_ids = set(session.scalars(select(App.id)))
+
+    response = harness.client.open(
+        f"{target.path}{path_suffix}",
+        method=method,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": strategy,
+            "soul_lock": {"locked": False},
+            "agent_soul": {"prompt": {"system_prompt": "Do not apply"}},
+            "node_job": {"workflow_prompt": "Do not replace the stored job"},
+            "new_agent_name": "Do not create this Agent",
+        },
+    )
+
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.get_json()
+    assert response.get_json()["code"] == "agent_version_not_found_error"
+    with harness.sessions() as session:
+        current = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert current.agent_id == bound_agent_id
+        assert current.current_snapshot_id == other_snapshot_id
+        assert current.node_job_config.workflow_prompt == "Stored job"
+        assert session.get_one(Agent, bound_agent_id).active_config_snapshot_id == owned_snapshot_id
+        assert set(session.scalars(select(App.id))) == app_ids
+        assert set(session.scalars(select(Agent.id))) == {bound_agent_id, other_agent_id}
+        assert set(session.scalars(select(AgentConfigSnapshot.id))) == {owned_snapshot_id, other_snapshot_id}
+        assert session.scalar(select(AgentConfigRevision.id)) is None
+
+
+@pytest.mark.parametrize(
+    ("strategy", "operation", "fail_notification"),
+    [
+        ("save_as_new_agent", AgentConfigRevisionOperation.SAVE_NEW_AGENT, False),
+        ("save_to_roster", AgentConfigRevisionOperation.SAVE_TO_ROSTER, False),
+        ("save_to_roster", AgentConfigRevisionOperation.SAVE_TO_ROSTER, True),
+    ],
+)
+@pytest.mark.usefixtures("composer_backends")
+def test_node_composer_creates_roster_agent_before_notifying_and_retiring(
+    harness: Harness,
+    node_composer_target: NodeComposerTarget,
+    strategy: str,
+    operation: AgentConfigRevisionOperation,
+    fail_notification: bool,
+) -> None:
+    """A new roster App, its history and node binding are visible to the post-commit effects."""
+    path = node_composer_target.path
+    initial = harness.client.put(
+        path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "agent_soul": {"prompt": {"system_prompt": "Original prompt"}},
+        },
+    )
+    assert initial.status_code == HTTPStatus.OK, initial.get_json()
+    initial_binding = initial.get_json()["binding"]
+    with harness.sessions.begin() as session:
+        space_id = _add_composer_knowledge_space(session, harness)
+        knowledge = {"spaces": [{"id": "docs", "name": "Docs", "control_space_id": space_id}]}
+        session.get_one(
+            AgentConfigSnapshot, initial_binding["current_snapshot_id"]
+        ).config_snapshot = AgentSoulConfig.model_validate(
+            {"prompt": {"system_prompt": "Original prompt"}, "knowledge": knowledge}
+        )
+        skill = Skill(
+            tenant_id=harness.tenant_id,
+            name="composer-helper",
+            display_name="Composer helper",
+            created_by=harness.account_id,
+        )
+        session.add(skill)
+        session.flush()
+        skill_id = skill.id
+        session.add(
+            AgentSkillBindingSnapshot(
+                tenant_id=harness.tenant_id,
+                agent_id=initial_binding["agent_id"],
+                config_snapshot_id=initial_binding["current_snapshot_id"],
+                skill_id=skill_id,
+                priority=0,
+            )
+        )
+
+    created_events: list[AppEvent] = []
+    published_tasks: list[str] = []
+
+    def on_created(sender: object, *, created_records_initialized: bool) -> None:
+        """Read through a separate transaction before any cleanup starts."""
+        assert isinstance(sender, AppEvent)
+        assert created_records_initialized
+        with harness.sessions() as session:
+            binding = session.get_one(WorkflowAgentNodeBinding, initial_binding["id"])
+            agent = session.get_one(Agent, binding.agent_id)
+            assert agent.app_id == sender.id
+            assert session.scalar(select(Site.id).where(Site.app_id == sender.id)) is not None
+            assert session.scalar(select(InstalledApp.id).where(InstalledApp.app_id == sender.id)) is not None
+            grant = session.scalar(select(AppKnowledgeFSSpaceJoin).where(AppKnowledgeFSSpaceJoin.app_id == sender.id))
+            assert grant is not None
+            assert grant.control_space_id == space_id
+            assert grant.status == KnowledgeFSAppSpaceJoinStatus.ACTIVE
+        created_events.append(sender)
+        if fail_notification:
+            raise RuntimeError("Could not notify App creation")
+
+    def on_publish(sender: str | None = None, **_kwargs: object) -> None:
+        """Observe retirement enqueue after creation notification and the retirement commit."""
+        if sender is not None:
+            assert len(created_events) == 1
+            with harness.sessions() as session:
+                assert session.get_one(Agent, initial_binding["agent_id"]).status == AgentStatus.ARCHIVED
+            published_tasks.append(sender)
+
+    restore_app = current_celery_app.set_current
+    broker = Celery("agent-composer-roster-test", broker="memory://")
+    broker.conf.update(task_always_eager=False, task_ignore_result=True, task_publish_retry=False)
+    app_was_created.connect(on_created, weak=False)
+    before_task_publish.connect(on_publish, weak=False)
+    payload: dict[str, object] = {
+        "variant": "workflow",
+        "save_strategy": strategy,
+        "soul_lock": {"locked": False},
+        "new_agent_name": "Composer roster",
+    }
+    if strategy == "save_as_new_agent":
+        payload["agent_soul"] = {"prompt": {"system_prompt": "Replacement prompt"}, "knowledge": knowledge}
+    try:
+        with config_overrides_context(
+            KNOWLEDGE_FS_BASE_URL="https://knowledge-fs.example.test", KNOWLEDGE_FS_CAPABILITY_V2_ENABLED=False
+        ):
+            response = (
+                harness.client.post(f"{path}/save-to-roster", json=payload, headers=harness.headers)
+                if strategy == "save_to_roster"
+                else harness.client.put(path, json=payload, headers=harness.headers)
+            )
+    finally:
+        app_was_created.disconnect(on_created)
+        before_task_publish.disconnect(on_publish)  # type: ignore[attr-defined]  # Missing from celery-types.
+        restore_app()
+        broker.close()
+
+    expected_status = HTTPStatus.INTERNAL_SERVER_ERROR if fail_notification else HTTPStatus.OK
+    assert response.status_code == expected_status, response.get_json()
+    [created] = created_events
+    assert published_tasks
+    with harness.sessions() as session:
+        app = session.get_one(App, created.id)
+        assert app.mode == AppMode.AGENT
+        assert app.enable_site is False
+        assert app.enable_api is False
+        binding = session.get_one(WorkflowAgentNodeBinding, initial_binding["id"])
+        assert binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        assert binding.agent_id is not None
+        agent_id = binding.agent_id
+        if not fail_notification:
+            saved = response.get_json()
+            assert saved["binding"]["binding_type"] == "roster_agent"
+            assert saved["binding"]["id"] == binding.id
+            assert saved["agent"]["app_id"] == created.id
+        revisions = list(
+            session.scalars(
+                select(AgentConfigRevision)
+                .where(AgentConfigRevision.agent_id == agent_id)
+                .order_by(AgentConfigRevision.revision)
+            )
+        )
+        assert [revision.operation for revision in revisions] == [
+            AgentConfigRevisionOperation.CREATE_VERSION,
+            operation,
+        ]
+        snapshot = session.get_one(AgentConfigSnapshot, binding.current_snapshot_id)
+        expected_prompt = "Replacement prompt" if strategy == "save_as_new_agent" else "Original prompt"
+        assert snapshot.config_snapshot_dict["prompt"]["system_prompt"] == expected_prompt
+        assert (
+            session.scalar(
+                select(AgentSkillBindingSnapshot.skill_id).where(
+                    AgentSkillBindingSnapshot.agent_id == agent_id,
+                    AgentSkillBindingSnapshot.config_snapshot_id == snapshot.id,
+                )
+            )
+            == skill_id
+        )
+
+
+@pytest.mark.usefixtures("composer_backends")
+def test_node_composer_rejects_duplicate_roster_name_without_changing_node(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Keep the inline node and its source when the new roster name is already taken."""
+    target = node_composer_target
+    occupied_name = "Existing roster Agent"
+    harness.create_agent(name=occupied_name)
+    initial = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert initial.status_code == HTTPStatus.OK, initial.get_json()
+    initial_binding = initial.get_json()["binding"]
+    with harness.sessions() as session:
+        app_ids = set(session.scalars(select(App.id)))
+        agent_ids = set(session.scalars(select(Agent.id)))
+        graph = session.get_one(Workflow, target.workflow_id).graph
+
+    response = harness.client.post(
+        f"{target.path}/save-to-roster",
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "save_to_roster", "new_agent_name": occupied_name},
+    )
+
+    assert response.status_code == HTTPStatus.CONFLICT, response.get_json()
+    assert response.get_json()["code"] == "agent_name_conflict_error"
+    with harness.sessions() as session:
+        assert set(session.scalars(select(App.id))) == app_ids
+        assert set(session.scalars(select(Agent.id))) == agent_ids
+        assert list(session.scalars(select(WorkflowAgentNodeBinding.id))) == [initial_binding["id"]]
+        binding = session.get_one(WorkflowAgentNodeBinding, initial_binding["id"])
+        assert binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        assert binding.agent_id == initial_binding["agent_id"]
+        assert binding.current_snapshot_id == initial_binding["current_snapshot_id"]
+        assert session.get_one(Agent, binding.agent_id).status == AgentStatus.ACTIVE
+        assert session.get_one(Workflow, target.workflow_id).graph == graph
+
+
+@pytest.mark.usefixtures("composer_backends")
+def test_node_composer_rolls_back_roster_creation_on_binding_failure(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """A late Binding write failure leaves no roster App or post-commit effects."""
+    path = node_composer_target.path
+    initial = harness.client.put(
+        path,
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert initial.status_code == HTTPStatus.OK, initial.get_json()
+    initial_binding = initial.get_json()["binding"]
+    seen_apps: list[object] = []
+    staged_apps: list[str] = []
+    with harness.sessions.begin() as session:
+        before_apps = set(session.scalars(select(App.id)))
+        session.connection().exec_driver_sql(
+            "CREATE TRIGGER reject_roster_binding BEFORE UPDATE OF agent_id ON workflow_agent_node_bindings "
+            "BEGIN SELECT RAISE(ABORT, 'cannot assign roster Agent'); END"
+        )
+
+    def on_created(sender: object, **_kwargs: object) -> None:
+        seen_apps.append(sender)
+
+    def on_insert(_mapper: object, _connection: object, app: App) -> None:
+        """Observe the flush before the later Binding write is rejected."""
+        staged_apps.append(app.name)
+
+    event.listen(App, "after_insert", on_insert)
+    app_was_created.connect(on_created, weak=False)
+    try:
+        response = harness.client.post(
+            f"{path}/save-to-roster",
+            headers=harness.headers,
+            json={"variant": "workflow", "save_strategy": "save_to_roster", "new_agent_name": "Not committed"},
+        )
+    finally:
+        app_was_created.disconnect(on_created)
+        event.remove(App, "after_insert", on_insert)
+
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert staged_apps == ["Not committed"]
+    assert seen_apps == []
+    with harness.sessions() as session:
+        assert set(session.scalars(select(App.id))) == before_apps
+        assert session.get_one(WorkflowAgentNodeBinding, initial_binding["id"]).agent_id == initial_binding["agent_id"]
+        assert session.get_one(Agent, initial_binding["agent_id"]).status == AgentStatus.ACTIVE
+        assert session.scalar(select(Agent.id).where(Agent.scope == AgentScope.ROSTER)) is None
+
+
+def test_node_composer_rolls_back_when_build_conversation_cannot_be_saved(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """An error inserting the editor conversation rolls back the job, Soul, and graph writes."""
+    target = node_composer_target
+    graph = json.dumps({"nodes": [{"id": "node-1", "data": {}}], "edges": []})
+    with harness.sessions.begin() as session:
+        session.get_one(Workflow, target.workflow_id).graph = graph
+        session.connection().exec_driver_sql(
+            "CREATE TRIGGER reject_build_conversation BEFORE INSERT ON agent_debug_conversations "
+            "BEGIN SELECT RAISE(ABORT, 'cannot save Build conversation'); END"
+        )
+
+    response = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "node_job": {"continue_agent_session": True},
+        },
+    )
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    with harness.sessions() as session:
+        assert session.get_one(Workflow, target.workflow_id).graph == graph
+        assert session.scalar(select(WorkflowAgentNodeBinding.id)) is None
+        assert session.scalar(select(Agent.id)) is None
+        assert session.scalar(select(AgentConfigSnapshot.id)) is None
+        assert session.scalar(select(AgentConfigRevision.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
 
 
 def test_node_composer_checks_edit_and_roster_create_permissions(
@@ -950,7 +2165,7 @@ def test_node_composer_checks_edit_and_roster_create_permissions(
 def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
     harness: Harness, node_composer_target: NodeComposerTarget
 ) -> None:
-    """Persist the current editor's Build conversation on first GET and reuse it on repeated GET."""
+    """Persist the editor's Build conversation, then reuse it and report its committed message count."""
     target = node_composer_target
     with harness.sessions.begin() as session:
         backing_app = App(
@@ -1001,7 +2216,9 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
     assert first.status_code == HTTPStatus.OK, first.get_json()
     conversation_id = first.get_json()["debug_conversation_id"]
     assert conversation_id
-    with harness.sessions() as session:
+    assert first.get_json()["debug_conversation_has_messages"] is False
+    assert first.get_json()["debug_conversation_message_count"] == 0
+    with harness.sessions.begin() as session:
         mapping = session.scalars(mapping_query).one()
         assert mapping.conversation_id == conversation_id
         assert mapping.tenant_id == harness.tenant_id
@@ -1010,35 +2227,143 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
         conversation = session.get_one(Conversation, conversation_id)
         assert conversation.app_id == backing_app_id
         assert conversation.from_account_id == harness.account_id
+        session.add_all(
+            make_message(
+                message_id=str(uuid4()),
+                app_id=backing_app_id,
+                conversation_id=conversation_id,
+                inputs={},
+                query="Check my draft",
+                message={},
+                answer="The draft is ready.",
+                from_source=conversation.from_source,
+                from_account_id=harness.account_id,
+            )
+            for _ in range(2)
+        )
 
     second = harness.client.get(target.path, headers=harness.headers)
     assert second.status_code == HTTPStatus.OK, second.get_json()
     assert second.get_json()["debug_conversation_id"] == conversation_id
+    assert second.get_json()["debug_conversation_has_messages"] is True
+    assert second.get_json()["debug_conversation_message_count"] == 2
     with harness.sessions() as session:
         assert list(session.scalars(select(Conversation.id).where(Conversation.app_id == backing_app_id))) == [
             conversation_id
         ]
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(None, id="owned-historical-snapshot"),
+        pytest.param("other-agent", id="other-agents-snapshot"),
+        pytest.param("published-binding", id="no-draft-binding"),
+        pytest.param("archived-inline", id="archived-inline-agent"),
+        pytest.param("wrong-inline-node", id="wrong-inline-node"),
+        pytest.param("wrong-roster-scope", id="wrong-roster-scope"),
+    ],
+)
+def test_node_composer_get_requires_owned_snapshot_and_draft_binding(
+    harness: Harness, node_composer_target: NodeComposerTarget, failure: str | None
+) -> None:
+    """Preview an owned historical snapshot through the draft binding, without initializing a rejected request."""
+    target = node_composer_target
+    with harness.sessions.begin() as session:
+        inline_agent = Agent(
+            tenant_id=harness.tenant_id,
+            name="Inline Agent",
+            scope=AgentScope.WORKFLOW_ONLY,
+            source=AgentSource.WORKFLOW,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_node_id="other-node" if failure == "wrong-inline-node" else "node-1",
+            status=AgentStatus.ARCHIVED if failure == "archived-inline" else AgentStatus.ACTIVE,
+        )
+        snapshot_owner = inline_agent
+        if failure == "other-agent":
+            snapshot_owner = Agent(
+                tenant_id=harness.tenant_id, name="Other Agent", scope=AgentScope.ROSTER, source=AgentSource.ROSTER
+            )
+            session.add(snapshot_owner)
+        historical_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=snapshot_owner.id,
+            version=1,
+            config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Historical prompt"}}),
+        )
+        current_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=inline_agent.id, version=2, config_snapshot=AgentSoulConfig()
+        )
+        inline_agent.active_config_snapshot_id = current_snapshot.id
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version="2026-01-01 00:00:00" if failure == "published-binding" else Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=(
+                WorkflowAgentBindingType.ROSTER_AGENT
+                if failure == "wrong-roster-scope"
+                else WorkflowAgentBindingType.INLINE_AGENT
+            ),
+            agent_id=inline_agent.id,
+            current_snapshot_id=current_snapshot.id,
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+        session.add_all([inline_agent, historical_snapshot, current_snapshot, binding])
+        agent_id, historical_id, current_id, binding_id = (
+            inline_agent.id,
+            historical_snapshot.id,
+            current_snapshot.id,
+            binding.id,
+        )
+
+    response = harness.client.get(target.path, headers=harness.headers, query_string={"snapshot_id": historical_id})
+    body = response.get_json()
+    with harness.sessions() as session:
+        stored_agent = session.get_one(Agent, agent_id)
+        assert stored_agent.active_config_snapshot_id == current_id
+        assert session.get_one(WorkflowAgentNodeBinding, binding_id).current_snapshot_id == current_id
+        if failure is None:
+            assert response.status_code == HTTPStatus.OK, body
+            assert body["active_config_snapshot"]["id"] == historical_id
+            assert body["binding"]["current_snapshot_id"] == historical_id
+            assert body["agent_soul"]["prompt"]["system_prompt"] == "Historical prompt"
+            assert stored_agent.backing_app_id
+            assert body["backing_app_id"] == body["agent"]["backing_app_id"] == stored_agent.backing_app_id
+            assert body["hidden_app_backed"] is True
+            assert body["agent"]["hidden_app_backed"] is True
+        else:
+            assert response.status_code == HTTPStatus.NOT_FOUND, body
+            expected_code = "agent_not_found_error" if failure == "archived-inline" else "agent_version_not_found_error"
+            assert body["code"] == expected_code
+            assert stored_agent.backing_app_id is None
+            assert session.scalar(select(App.id).where(App.mode == AppMode.AGENT)) is None
+            assert session.scalar(select(AgentDebugConversation.id)) is None
+            assert session.scalar(select(Conversation.id)) is None
+
+
 def test_node_composer_copy_validate_and_candidates(
     harness: Harness, node_composer_target: NodeComposerTarget, composer_backends: ComposerBackends
 ) -> None:
-    """Copy a published roster snapshot, validate the node and load candidates through the mounted routes."""
+    """Reject unavailable sources without creating inline state, then copy a published active roster Agent once."""
     target = node_composer_target
-    source_agent_id, _ = harness.create_agent(published=True)
+    copy_path = f"{target.path}/copy-from-roster"
+    source_agent_id, source_app_id = harness.create_agent()
     with harness.sessions.begin() as session:
         source = session.get_one(Agent, source_agent_id)
-        snapshot_id = source.active_config_snapshot_id
-        assert snapshot_id is not None
-        session.add(
-            AgentConfigSnapshot(
-                id=snapshot_id,
-                tenant_id=harness.tenant_id,
-                agent_id=source_agent_id,
-                version=1,
-                config_snapshot=AgentSoulConfig(),
-            )
+        stale_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=source_agent_id, version=1, config_snapshot=AgentSoulConfig()
         )
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=source_agent_id,
+            version=2,
+            config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Copy this prompt"}}),
+        )
+        stale_snapshot_id, snapshot_id = stale_snapshot.id, snapshot.id
+        source.active_config_snapshot_id = snapshot_id
         binding = WorkflowAgentNodeBinding(
             tenant_id=harness.tenant_id,
             app_id=target.app_id,
@@ -1047,25 +2372,134 @@ def test_node_composer_copy_validate_and_candidates(
             node_id="node-1",
             binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
             agent_id=source_agent_id,
-            current_snapshot_id=snapshot_id,
+            current_snapshot_id=stale_snapshot_id,
             node_job_config=WorkflowNodeJobConfig(workflow_prompt="Run"),
         )
-        session.add(binding)
+        published_skill = Skill(tenant_id=harness.tenant_id, name="published-skill", display_name="Published Skill")
+        draft_skill = Skill(tenant_id=harness.tenant_id, name="draft-skill", display_name="Draft Skill")
+        session.add_all([stale_snapshot, snapshot, binding, published_skill, draft_skill])
+        session.flush()
+        skill_id = published_skill.id
+        session.add_all(
+            [
+                AgentSkillBindingSnapshot(
+                    tenant_id=harness.tenant_id,
+                    agent_id=source_agent_id,
+                    config_snapshot_id=snapshot_id,
+                    skill_id=skill_id,
+                    priority=0,
+                ),
+                AgentSkillBinding(
+                    tenant_id=harness.tenant_id, agent_id=source_agent_id, skill_id=draft_skill.id, priority=0
+                ),
+            ]
+        )
         binding_id = binding.id
 
-    copied = harness.client.post(
-        f"{target.path}/copy-from-roster", json={"source_agent_id": source_agent_id}, headers=harness.headers
+    payload = {"source_agent_id": source_agent_id, "source_snapshot_id": snapshot_id, "idempotency_key": "copy-node"}
+    wrong_source = harness.client.post(
+        copy_path, json={**payload, "source_agent_id": str(uuid4())}, headers=harness.headers
     )
+    assert wrong_source.status_code == HTTPStatus.BAD_REQUEST, wrong_source.get_json()
+    assert wrong_source.get_json()["code"] == "invalid_composer_config_error"
+
+    unpublished = harness.client.post(copy_path, json=payload, headers=harness.headers)
+    assert unpublished.status_code == HTTPStatus.BAD_REQUEST, unpublished.get_json()
+    assert unpublished.get_json()["code"] == "invalid_composer_config_error"
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).agent_kind = AgentKind.EXTERNAL_A2A
+        session.add(
+            AgentConfigRevision(
+                tenant_id=harness.tenant_id,
+                agent_id=source_agent_id,
+                current_snapshot_id=snapshot_id,
+                revision=1,
+                operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+            )
+        )
+    external_source = harness.client.post(copy_path, json=payload, headers=harness.headers)
+    assert external_source.status_code == HTTPStatus.NOT_FOUND, external_source.get_json()
+    assert external_source.get_json()["code"] == "agent_not_found_error"
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).agent_kind = AgentKind.DIFY_AGENT
+
+    for scope, status in (
+        (AgentScope.ROSTER, AgentStatus.ARCHIVED),
+        (AgentScope.WORKFLOW_ONLY, AgentStatus.ACTIVE),
+    ):
+        with harness.sessions.begin() as session:
+            source = session.get_one(Agent, source_agent_id)
+            source.scope = scope
+            source.status = status
+        rejected = harness.client.post(copy_path, json=payload, headers=harness.headers)
+        assert rejected.status_code == HTTPStatus.BAD_REQUEST, rejected.get_json()
+        assert rejected.get_json()["code"] == "invalid_composer_config_error"
+        assert rejected.get_json()["message"] == "Source agent must be an active roster agent."
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).scope = AgentScope.ROSTER
+
+    stale = harness.client.post(
+        copy_path, json={**payload, "source_snapshot_id": stale_snapshot_id}, headers=harness.headers
+    )
+    assert stale.status_code == HTTPStatus.CONFLICT, stale.get_json()
+    assert stale.get_json()["code"] == "agent_version_conflict_error"
+    with harness.sessions() as session:
+        persisted_binding = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert persisted_binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        assert persisted_binding.agent_id == source_agent_id
+        assert persisted_binding.current_snapshot_id == stale_snapshot_id
+        assert list(session.scalars(select(Agent.id))) == [source_agent_id]
+        assert list(session.scalars(select(App.id).where(App.mode == AppMode.AGENT))) == [source_app_id]
+        assert set(session.scalars(select(AgentConfigSnapshot.id))) == {stale_snapshot_id, snapshot_id}
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
+        assert session.scalar(select(Conversation.id)) is None
+
+    copied = harness.client.post(copy_path, json=payload, headers=harness.headers)
     assert copied.status_code == HTTPStatus.OK, copied.get_json()
     copied_state = copied.get_json()
     copied_agent_id = copied_state["agent"]["id"]
+    copied_snapshot_id = copied_state["active_config_snapshot"]["id"]
+    conversation_id = copied_state["debug_conversation_id"]
     assert copied_agent_id != source_agent_id
     assert copied_state["binding"]["binding_type"] == "inline_agent"
+    assert copied_state["node_job"]["workflow_prompt"] == "Run"
+    assert copied_state["agent_soul"]["prompt"]["system_prompt"] == "Copy this prompt"
+    assert conversation_id
+
+    retried = harness.client.post(copy_path, json=payload, headers=harness.headers)
+    assert retried.status_code == HTTPStatus.OK, retried.get_json()
+    retried_state = retried.get_json()
+    assert retried_state["agent"]["id"] == copied_agent_id
+    assert retried_state["active_config_snapshot"]["id"] == copied_snapshot_id
+    assert retried_state["debug_conversation_id"] == conversation_id
+
+    without_retry_key = harness.client.post(
+        copy_path, json={**payload, "idempotency_key": None}, headers=harness.headers
+    )
+    assert without_retry_key.status_code == HTTPStatus.BAD_REQUEST, without_retry_key.get_json()
+    assert without_retry_key.get_json()["code"] == "invalid_composer_config_error"
     with harness.sessions() as session:
         persisted_binding = session.get_one(WorkflowAgentNodeBinding, binding_id)
         assert persisted_binding.agent_id == copied_agent_id
         assert persisted_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        assert persisted_binding.current_snapshot_id == copied_snapshot_id
+        assert persisted_binding.node_job_config.workflow_prompt == "Run"
         assert session.get_one(Agent, source_agent_id).active_config_snapshot_id == snapshot_id
+        assert list(session.scalars(select(Agent.id).where(Agent.scope == AgentScope.WORKFLOW_ONLY))) == [
+            copied_agent_id
+        ]
+        assert list(session.scalars(select(AgentDebugConversation.conversation_id))) == [conversation_id]
+        assert list(session.scalars(select(Conversation.id))) == [conversation_id]
+        assert list(
+            session.scalars(select(AgentSkillBinding.skill_id).where(AgentSkillBinding.agent_id == copied_agent_id))
+        ) == [skill_id]
+        copied_skill_snapshots = session.scalars(
+            select(AgentSkillBindingSnapshot).where(AgentSkillBindingSnapshot.agent_id == copied_agent_id)
+        ).all()
+        assert [(row.config_snapshot_id, row.skill_id) for row in copied_skill_snapshots] == [
+            (copied_snapshot_id, skill_id)
+        ]
 
     validated = harness.client.post(
         f"{target.path}/validate",
@@ -1085,6 +2519,181 @@ def test_node_composer_copy_validate_and_candidates(
     assert candidate_state["allowed_node_job_candidates"]["previous_node_outputs"] == []
     assert "time/*" in {tool["id"] for tool in candidate_state["allowed_soul_candidates"]["dify_tools"]}
     assert composer_backends.tool_tenants == [harness.tenant_id]
+
+
+def test_node_composer_candidates_and_validation_use_owned_metadata(
+    harness: Harness, node_composer_target: NodeComposerTarget, composer_backends: ComposerBackends
+) -> None:
+    """Read the admitted draft's labels and reject out-of-scope datasets without writing."""
+    target = node_composer_target
+    owned_dataset_id, foreign_dataset_id = str(uuid4()), str(uuid4())
+    dataset_refs = [{"id": owned_dataset_id}, {"id": foreign_dataset_id}]
+    knowledge_set = {
+        "id": "support",
+        "name": "Support KB",
+        "datasets": dataset_refs,
+        "query": {"mode": "generated_query"},
+        "retrieval": {"mode": "multiple", "top_k": 3},
+    }
+    agent_id, _ = harness.create_agent()
+    with harness.sessions.begin() as session:
+        workflow = session.get_one(Workflow, target.workflow_id)
+        workflow.graph = json.dumps(
+            {
+                "nodes": [
+                    {"id": "upstream", "data": {"type": "llm"}},
+                    {
+                        "id": "upstream-agent",
+                        "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"},
+                    },
+                    {"id": "node-1", "data": {"type": "llm"}},
+                    {"id": "side-node", "data": {"type": "llm"}},
+                ],
+                "edges": [
+                    {"source": "upstream", "target": "upstream-agent"},
+                    {"source": "upstream-agent", "target": "node-1"},
+                ],
+            }
+        )
+        snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            version=1,
+            config_snapshot=AgentSoulConfig.model_validate({"knowledge": {"sets": [knowledge_set]}}),
+        )
+        session.add_all(
+            [
+                snapshot,
+                make_dataset(dataset_id=owned_dataset_id, tenant_id=harness.tenant_id, name="Stored dataset"),
+                make_dataset(dataset_id=foreign_dataset_id, tenant_id=str(uuid4()), name="Foreign dataset"),
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    app_id=target.app_id,
+                    workflow_id=target.workflow_id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="node-1",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    agent_id=agent_id,
+                    current_snapshot_id=snapshot.id,
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    app_id=target.app_id,
+                    workflow_id=target.workflow_id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="upstream-agent",
+                    binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+                    node_job_config=WorkflowNodeJobConfig(
+                        declared_outputs=[DeclaredOutputConfig(name="summary", type=DeclaredOutputType.STRING)]
+                    ),
+                ),
+                *[
+                    WorkflowDraftVariable.new_node_variable(
+                        app_id=app_id,
+                        user_id=account_id,
+                        node_id=node_id,
+                        name=name,
+                        value=StringSegment(value="Only the label belongs in the candidate response"),
+                        node_execution_id=str(uuid4()),
+                    )
+                    for app_id, account_id, node_id, name in (
+                        (target.app_id, harness.account_id, "upstream", "answer"),
+                        (target.app_id, str(uuid4()), "upstream", "other_account"),
+                        (str(uuid4()), harness.account_id, "upstream", "other_app"),
+                        (target.app_id, harness.account_id, "side-node", "not_upstream"),
+                        (target.app_id, harness.account_id, "upstream-agent", "superseded_by_declared_outputs"),
+                    )
+                ],
+            ]
+        )
+
+    with config_overrides_context(DB_TYPE="mysql", POSITION_TOOL_INCLUDES="time", POSITION_TOOL_EXCLUDES=""):
+        response = harness.client.get(f"{target.path}/candidates", headers=harness.headers)
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    body = response.get_json()
+    outputs = body["allowed_node_job_candidates"]["previous_node_outputs"]
+    [output] = [candidate for candidate in outputs if candidate["inferred"]]
+    assert (output["selector"], output["value_type"], output["inferred"]) == (["upstream", "answer"], "string", True)
+    assert ["upstream-agent", "summary"] in [candidate["selector"] for candidate in outputs]
+    [knowledge] = body["allowed_soul_candidates"]["knowledge_sets"]
+    assert knowledge["missing_dataset_ids"] == [foreign_dataset_id]
+    assert [(dataset["name"], dataset["missing"]) for dataset in knowledge["datasets"]] == [
+        ("Stored dataset", False),
+        (foreign_dataset_id, True),
+    ]
+    assert composer_backends.tool_tenants == [harness.tenant_id]
+    assert composer_backends.tool_connections == [0]
+
+    rejected = harness.client.post(
+        f"{target.path}/validate",
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "agent_soul": {"knowledge": {"sets": [knowledge_set]}},
+        },
+    )
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST
+    assert rejected.get_json()["code"] == "invalid_composer_config_error"
+    assert rejected.get_json()["message"] == (
+        "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: " + foreign_dataset_id
+    )
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
+
+
+def test_node_composer_copy_retry_preserves_binding_after_inline_agent_cleanup(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Retrying a historical dangling inline binding returns its node state without recreating resources."""
+    target = node_composer_target
+    missing_agent_id, missing_snapshot_id = str(uuid4()), str(uuid4())
+    with harness.sessions.begin() as session:
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version=Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+            agent_id=missing_agent_id,
+            current_snapshot_id=missing_snapshot_id,
+            node_job_config=WorkflowNodeJobConfig(workflow_prompt="Keep this node job"),
+        )
+        session.add(binding)
+        binding_id = binding.id
+
+    response = harness.client.post(
+        f"{target.path}/copy-from-roster",
+        json={"source_agent_id": str(uuid4()), "idempotency_key": "copy-node"},
+        headers=harness.headers,
+    )
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    state = response.get_json()
+    assert state["binding"]["id"] == binding_id
+    assert state["binding"]["binding_type"] == WorkflowAgentBindingType.INLINE_AGENT.value
+    assert state["binding"]["agent_id"] == missing_agent_id
+    assert state["binding"]["current_snapshot_id"] == missing_snapshot_id
+    assert state["node_job"]["workflow_prompt"] == "Keep this node job"
+    assert state["agent"] is None
+    assert state["active_config_snapshot"] is None
+    assert state["debug_conversation_id"] is None
+    assert state["debug_conversation_message_count"] == 0
+    with harness.sessions() as session:
+        persisted_binding = session.get_one(WorkflowAgentNodeBinding, binding_id)
+        assert persisted_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        assert persisted_binding.agent_id == missing_agent_id
+        assert persisted_binding.current_snapshot_id == missing_snapshot_id
+        assert persisted_binding.node_job_config.workflow_prompt == "Keep this node job"
+        assert session.scalar(select(Agent.id)) is None
+        assert session.scalar(select(App.id).where(App.mode == AppMode.AGENT)) is None
+        assert session.scalar(select(AgentConfigSnapshot.id)) is None
+        assert session.scalar(select(AgentConfigDraft.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
+        assert session.scalar(select(Conversation.id)) is None
 
 
 @pytest.mark.parametrize("target_failure", ["missing", "foreign", "unsupported-mode"])
@@ -1461,6 +3070,7 @@ class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
     closed_streams: int = 0
+    collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
 
     def __call__(
         self,
@@ -1500,10 +3110,21 @@ def agent_generator(harness: Harness) -> _AgentGenerator:
     with app.app_context():
         services = application_services()
     generator = _AgentGenerator()
+
+    def collect_resources(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+        """Only observe retirement after it is visible to an independent transaction."""
+        with harness.sessions() as session:
+            for binding_id in binding_ids:
+                binding = session.get_one(AgentWorkspaceBinding, binding_id)
+                assert binding.tenant_id == tenant_id
+                assert binding.status == AgentWorkingResourceStatus.RETIRED
+        generator.collected_bindings.append((tenant_id, binding_ids))
+
     runtime = AgentConsoleRuntime(
         session_factory=harness.sessions,
         preview_enabled=FeatureService.is_agent_preview_enabled,
         generate=generator,
+        collect_resources=collect_resources,
     )
     app.extensions["application_services"] = replace(services, agent_apps=replace(services.agent_apps, runtime=runtime))
     return generator
@@ -1555,6 +3176,107 @@ def test_agent_preview_chat_creates_and_reuses_conversation(harness: Harness, ag
         assert call.args["external_trace_id"] == "preview-trace"
     with harness.sessions() as session:
         assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+
+
+def _attach_preview_binding(
+    session: Session, *, tenant_id: str, app_id: str, conversation_id: str, agent_id: str
+) -> str:
+    """Stage an active Binding owned by the prior Preview conversation."""
+    workspace = AgentWorkspace(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id=conversation_id,
+        owner_scope_key="root",
+        backend_workspace_ref="preview-workspace",
+    )
+    binding = AgentWorkspaceBinding(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workspace_id=workspace.id,
+        agent_id=agent_id,
+        agent_config_version_id=str(uuid4()),
+        agent_config_version_kind=AgentConfigVersionKind.DRAFT,
+        backend_binding_ref="preview-binding",
+    )
+    session.get_one(Conversation, conversation_id).agent_workspace_binding_id = binding.id
+    session.add_all([workspace, binding])
+    return binding.id
+
+
+@pytest.mark.parametrize("has_binding", [False, True], ids=["without-binding", "with-binding"])
+def test_agent_preview_rotation_schedules_collection_only_for_a_retired_binding(
+    harness: Harness, agent_generator: _AgentGenerator, has_binding: bool
+) -> None:
+    """Rotate the Preview mapping and, if present, collect its prior Binding after commit."""
+    agent_id, app_id = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert response.status_code == HTTPStatus.OK, response.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            prior_id = preview.conversation_id
+            assert session.get_one(Conversation, prior_id).agent_workspace_binding_id is None
+            binding_id = None
+            if has_binding:
+                binding_id = _attach_preview_binding(
+                    session, tenant_id=harness.tenant_id, app_id=app_id, conversation_id=prior_id, agent_id=agent_id
+                )
+
+        rotated = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "Next preview"}, buffered=True
+        )
+
+    assert rotated.status_code == HTTPStatus.OK, rotated.get_data(as_text=True)
+    expected_collections = [(harness.tenant_id, (binding_id,))] if binding_id is not None else []
+    assert agent_generator.collected_bindings == expected_collections
+    with harness.sessions() as session:
+        new_id = session.get_one(AgentDebugConversation, preview_id).conversation_id
+        assert new_id != prior_id
+        assert session.get_one(Conversation, new_id).app_id == app_id
+        assert agent_generator.calls[-1].args["conversation_id"] == new_id
+
+
+def test_agent_preview_rotation_rolls_back_for_another_agents_binding(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """A Binding for another Agent prevents rotation even with a matching Conversation owner."""
+    agent_id, app_id = harness.create_agent()
+    other_agent_id, _ = harness.create_agent(name="Other Agent")
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        started = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert started.status_code == HTTPStatus.OK, started.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            prior_id = preview.conversation_id
+            binding_id = _attach_preview_binding(
+                session, tenant_id=harness.tenant_id, app_id=app_id, conversation_id=prior_id, agent_id=other_agent_id
+            )
+
+        rejected = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "Next preview"}, buffered=True
+        )
+
+    assert rejected.status_code == HTTPStatus.INTERNAL_SERVER_ERROR, rejected.get_json()
+    assert len(agent_generator.calls) == 1
+    assert agent_generator.collected_bindings == []
+    with harness.sessions() as session:
+        assert session.get_one(AgentDebugConversation, preview_id).conversation_id == prior_id
+        assert session.get_one(Conversation, prior_id).agent_workspace_binding_id == binding_id
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
+        assert set(session.scalars(select(Conversation.id).where(Conversation.app_id == app_id))) == {prior_id}
 
 
 def test_agent_build_finalize_reuses_build_conversation_and_drains_message(

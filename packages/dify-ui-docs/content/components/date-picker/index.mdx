@@ -1,0 +1,116 @@
+---
+title: Date Picker
+description: A calendar popover that picks a civil date stored as YYYY-MM-DD.
+---
+
+import { DatePickerConstraintsDemo } from './demos/constraints'
+import { DatePickerControlledDemo } from './demos/controlled'
+import { DatePickerFormDemo } from './demos/form'
+import { DatePickerHeroDemo } from './demos/hero'
+import { DatePickerReadOnlyDisabledDemo } from './demos/read-only-disabled'
+
+<Demo preview={<DatePickerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `DatePicker` for a civil date stored as `YYYY-MM-DD`, such as a report day or an expiry date. Use `TimePicker` for a wall time `HH:mm` and `DateTimePicker` for an instant (`Date`) shown in an IANA time zone. The pickers do not accept typed text.
+- A date-only value has no time zone. Parse API payloads and convert business values outside the picker.
+- **Name the field at the call site**: prefer one visible picker Label. It names both the trigger and the popup through `aria-labelledby`, and clicking its text focuses the trigger without opening it. A Label with `className="sr-only"` names a compact field without visible text. `FieldLabel nativeLabel={false} render={<div />}` also works. Do not point a native `label[for]` at the trigger: activating it clicks the button.
+- Without a Label, name the trigger and the content with `aria-label` or `aria-labelledby`. The trigger's name appends its visible value (or placeholder) to label text; an explicit `aria-label` replaces the whole name, so include the visible value in it. Put meaningful annotations inside the Value part so they join the name.
+- **Put Clear inside Group, after the trigger**: Group owns the field's width and hover scope, so set width on Group and height or padding on the trigger. Clear takes the trailing icon's place on hover or focus within the field and stays visible on touch screens; never nest it inside the trigger button. A field without Clear needs no Group.
+- **Name Clear explicitly**: give it an `aria-label` or `aria-labelledby` that names the field, such as "Clear start date".
+- Use `defaultValue`, or `value` with `onValueChange`, and keep that choice for the field's lifetime. `null` means empty, and Clear emits `null`. `details.reason` is `item-press`, `clear-press` or `reset`; `details.cancel()` rejects that change and its follow-up close. Unchanged values do not emit again.
+- Selecting a day commits it and closes the popup. The month and year selector only changes the displayed month; it does not select a date. Days from adjacent months stay selectable.
+- Restrict dates with `minDate`, `maxDate` (both `YYYY-MM-DD`) and `isDateUnavailable`. Unavailable days are skipped by the keyboard and cannot be selected.
+- Content keeps its natural height and flips above or below the trigger; it does not shrink on small screens. Pass `maxHeight` only to opt into scrolling the body while the actions stay visible.
+- `locale` takes a DayPicker locale object and changes formatting and digits, not the calendar system or the stored value. Translate action labels through `labels`, plus placeholders, `requiredLabel` and `validationMessage`. Direction comes from the nearest `DirectionProvider`; for a local RTL region, also set `dir` on the wrapper and on the content.
+- With `name`, the committed value joins native `FormData`, and an empty field submits `''`. Inside a `Field`, `Field.name` takes precedence, `validate` receives the domain value, and `Form.onFormSubmit` receives the same strings as `FormData`. Required and invalid fields block submission and focus the first invalid trigger. Reset restores `defaultValue`. Disabled fields are left out; read-only fields open for browsing and still submit.
+
+## Anatomy
+
+```tsx
+import {
+  DatePicker,
+  DatePickerClear,
+  DatePickerContent,
+  DatePickerGroup,
+  DatePickerIcon,
+  DatePickerLabel,
+  DatePickerTrigger,
+  DatePickerValue,
+} from '@langgenius/dify-ui/date-picker'
+```
+
+```tsx
+<DatePicker>
+  <DatePickerLabel />
+  <DatePickerGroup>
+    <DatePickerTrigger>
+      <DatePickerValue />
+      <DatePickerIcon />
+    </DatePickerTrigger>
+    <DatePickerClear />
+  </DatePickerGroup>
+  <DatePickerContent />
+</DatePicker>
+```
+
+`DatePickerTrigger` is a native button and the field's only surface; its default children are `DatePickerValue` and `DatePickerIcon`, a decorative calendar icon. When you replace them, include exactly one `DatePickerValue` and end with `DatePickerIcon` so Clear has its trailing place; the Value's render callback receives the formatted text, not the raw value. `DatePickerGroup` wraps the trigger and Clear. `DatePickerContent` owns the portal, initial focus and calendar.
+
+## Examples
+
+### Available dates
+
+`minDate` and `maxDate` bound the calendar, and `isDateUnavailable` rules out single days such as weekends.
+
+<Demo preview={<DatePickerConstraintsDemo />}>
+  <include meta='title="constraints.tsx"'>./demos/constraints.tsx</include>
+</Demo>
+
+### Controlled value
+
+Control the value with `value` and `onValueChange` when another part of the page reads it. The callback's `details.reason` tells a day selection from Clear or a form reset.
+
+<Demo preview={<DatePickerControlledDemo />}>
+  <include meta='title="controlled.tsx"'>./demos/controlled.tsx</include>
+</Demo>
+
+### Read-only and disabled
+
+A read-only picker stays focusable and opens for browsing, but you cannot change its value. A disabled picker leaves the tab order and form submission.
+
+<Demo preview={<DatePickerReadOnlyDisabledDemo />}>
+  <include meta='title="read-only-disabled.tsx"'>./demos/read-only-disabled.tsx</include>
+</Demo>
+
+### Field and Form
+
+Inside a `Field`, the picker registers with `Form`. `FieldError` shows the required message, and `onFormSubmit` receives the serialized date.
+
+<Demo preview={<DatePickerFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                                      | Action                                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `Enter`, `Space`                         | Opens the popup from the trigger and focuses the selected day, or today when empty.                          |
+| `Tab`                                    | From the trigger, moves to Clear when the field has a value.                                                 |
+| `Enter`, `Space`                         | On Clear, empties the field and returns focus to the trigger.                                                |
+| `ArrowLeft`, `ArrowRight`                | Moves focus one day, skipping unavailable days and crossing into adjacent months. Reversed in right-to-left. |
+| `ArrowUp`, `ArrowDown`                   | Moves focus one week.                                                                                        |
+| `PageUp`, `PageDown`                     | Moves focus one month.                                                                                       |
+| `Shift` + `PageUp`, `Shift` + `PageDown` | Moves focus one year.                                                                                        |
+| `Home`, `End`                            | Moves focus to the start or end of the week.                                                                 |
+| `Enter`, `Space`                         | Selects the focused day, closes the popup and returns focus to the trigger.                                  |
+| `Tab`                                    | Moves between the month title, the month buttons and the grid, wrapping inside the popup.                    |
+| `Escape`                                 | Closes the popup without a change and returns focus to the trigger.                                          |
+
+In the month and year selector, `ArrowUp` and `ArrowDown` move one option, `PageUp` and `PageDown` move five, and `Home` and `End` reach the ends. Digits locate a year and letters locate a month. `Escape` discards the selection and returns focus to the month title.
+
+## API reference
+
+<ApiReference module="date-picker" />

@@ -18,6 +18,7 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createWorkflowAppHref } from '@/app/components/apps/query-params'
 import { SearchInput } from '@/app/components/base/search-input'
+import { TextLink } from '@/app/components/base/text-link'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import Link from '@/next/link'
 import { hasPermission } from '@/utils/permission'
@@ -103,7 +104,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
         render={
           <button
             type="button"
-            className="group flex w-full items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 text-start outline-hidden hover:bg-components-input-bg-normal focus-visible:bg-components-input-bg-normal"
+            className="group flex w-full items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 text-start hover:bg-components-input-bg-normal focus-visible:bg-components-input-bg-normal"
             aria-label={t(($) => $['metrics.custom.workflowLabel'])}
           >
             <div className="flex min-w-0 grow items-center gap-2">
@@ -162,17 +163,16 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
                 {t(($) => $['metrics.custom.noEvaluationWorkflows'])}
               </div>
               {canCreateWorkflowApp && (
-                <Link
-                  href={createWorkflowAppHref}
-                  className="inline-flex items-center gap-1 system-sm-medium text-text-accent hover:underline"
+                <TextLink
+                  className="system-sm-medium"
+                  render={<Link href={createWorkflowAppHref} />}
                 >
                   {t(($) => $['metrics.custom.createWorkflow'])}
-                  <span aria-hidden="true" className="i-ri-arrow-right-up-line h-3.5 w-3.5" />
-                </Link>
+                </TextLink>
               )}
             </div>
           ) : (
-            <ScrollArea className="relative max-h-[240px] overflow-hidden">
+            <ScrollArea className="max-h-[240px] overflow-hidden">
               <ScrollAreaViewport ref={viewportRef}>
                 <ScrollAreaContent
                   className="p-1"

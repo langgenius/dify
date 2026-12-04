@@ -36,10 +36,6 @@ export default function MyApps() {
         const next = lastPage.has_more ? lastPage.next_cursor : null
         return next && next !== cursor && !cursors.includes(next) ? next : undefined
       },
-      queryKey: [
-        ...webAppQuery.me.apps.get.key({ type: 'infinite', input: listInput(undefined) }),
-        authSession,
-      ],
       context: { authSession },
       meta: { errorToast: false },
       retry: false,

@@ -450,67 +450,91 @@ describe('Form', () => {
     },
   )
 
+  it('hides the add action for readonly multiToolSelector fields', () => {
+    render(
+      <Harness
+        {...defaults}
+        readonly
+        formSchemas={[createTextSchema({ type: FormTypeEnum.multiToolSelector })]}
+      />,
+    )
+    expect(
+      screen.queryByRole('button', { name: 'plugin.detailPanel.toolSelector.title' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('plugin.detailPanel.toolSelector.empty')).toBeInTheDocument()
+  })
+
   it.each([
-    FormTypeEnum.radio,
-    FormTypeEnum.checkbox,
-    FormTypeEnum.select,
-    FormTypeEnum.textInput,
-    FormTypeEnum.modelSelector,
-    FormTypeEnum.toolSelector,
-    FormTypeEnum.multiToolSelector,
-    FormTypeEnum.appSelector,
-    FormTypeEnum.any,
-  ])('prevents changes to readonly %s fields', async (type) => {
+    [FormTypeEnum.any, 'workflow.common.setVarValuePlaceholder'],
+    [FormTypeEnum.toolSelector, 'plugin.detailPanel.configureTool'],
+  ] as const)('prevents opening a dialog for readonly %s fields', async (type, triggerText) => {
     const user = userEvent.setup()
     const onChange = vi.fn()
-    const schema =
-      type === FormTypeEnum.radio || type === FormTypeEnum.checkbox
-        ? createRadioSchema({ type })
-        : type === FormTypeEnum.select
-          ? createSelectSchema({})
-          : createTextSchema({ type })
-    render(<Harness {...defaults} readonly onChange={onChange} formSchemas={[schema]} />)
-    if (type === FormTypeEnum.multiToolSelector) {
-      expect(
-        screen.queryByRole('button', { name: 'plugin.detailPanel.toolSelector.title' }),
-      ).not.toBeInTheDocument()
-      expect(screen.getByText('plugin.detailPanel.toolSelector.empty')).toBeInTheDocument()
-      return
-    }
-    if (type === FormTypeEnum.any || type === FormTypeEnum.toolSelector) {
-      await user.click(
-        screen.getByText(
-          type === FormTypeEnum.any
-            ? 'workflow.common.setVarValuePlaceholder'
-            : 'plugin.detailPanel.configureTool',
-        ),
+    render(
+      <Harness
+        {...defaults}
+        readonly
+        onChange={onChange}
+        formSchemas={[createTextSchema({ type })]}
+      />,
+    )
+    await user.click(screen.getByText(triggerText))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it.each([FormTypeEnum.radio, FormTypeEnum.checkbox])(
+    'prevents changes to readonly %s radio groups',
+    async (type) => {
+      const user = userEvent.setup()
+      const onChange = vi.fn()
+      render(
+        <Harness
+          {...defaults}
+          readonly
+          onChange={onChange}
+          formSchemas={[createRadioSchema({ type })]}
+        />,
       )
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      const radios = screen.getAllByRole('radio')
+      expect(radios.length).toBeGreaterThan(0)
+      for (const radio of radios) {
+        expect(radio).toHaveAttribute('aria-disabled', 'true')
+        await user.click(radio)
+      }
       expect(onChange).not.toHaveBeenCalled()
-      return
-    }
-    const controls = screen
-      .queryAllByRole('radio')
-      .concat(
-        screen.queryAllByRole('combobox'),
-        screen.queryAllByRole('textbox'),
-        screen.queryAllByRole('button'),
-      )
+    },
+  )
+
+  it.each([
+    [FormTypeEnum.select, 'combobox', createSelectSchema({})],
+    [FormTypeEnum.textInput, 'textbox', createTextSchema({ type: FormTypeEnum.textInput })],
+    [FormTypeEnum.modelSelector, 'button', createTextSchema({ type: FormTypeEnum.modelSelector })],
+    [FormTypeEnum.appSelector, 'button', createTextSchema({ type: FormTypeEnum.appSelector })],
+  ] as const)('disables readonly %s controls', async (_type, role, schema) => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Harness {...defaults} readonly onChange={onChange} formSchemas={[schema]} />)
+    const controls = screen.getAllByRole(role)
     expect(controls.length).toBeGreaterThan(0)
     for (const control of controls) {
-      if (control.getAttribute('role') === 'radio')
-        expect(control).toHaveAttribute('aria-disabled', 'true')
-      else expect(control).toBeDisabled()
+      expect(control).toBeDisabled()
       await user.click(control)
     }
     expect(onChange).not.toHaveBeenCalled()
   })
 
   it.each([
-    [
-      FormTypeEnum.modelSelector,
-      'plugin.detailPanel.configureModel',
-      {
+    {
+      type: FormTypeEnum.modelSelector,
+      button: 'plugin.detailPanel.configureModel',
+      select: async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(
+          within(
+            await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' }),
+          ).getByRole('button', { name: /^gpt-1/ }),
+        ),
+      expected: {
         model: 'gpt-1',
         model_type: 'llm',
         provider: 'openai',
@@ -518,26 +542,40 @@ describe('Form', () => {
         completion_params: {},
         type: FormTypeEnum.modelSelector,
       },
-    ],
-    [
-      FormTypeEnum.toolSelector,
-      'plugin.detailPanel.configureTool',
-      expect.objectContaining({ provider_name: 'search-provider', tool_name: 'search' }),
-    ],
-    [
-      FormTypeEnum.multiToolSelector,
-      'plugin.detailPanel.toolSelector.title',
-      [expect.objectContaining({ provider_name: 'search-provider', tool_name: 'search' })],
-    ],
-    [
-      FormTypeEnum.appSelector,
-      'app.appSelector.placeholder',
-      { app_id: 'selected-app', inputs: {}, files: [], type: FormTypeEnum.appSelector },
-    ],
-    [FormTypeEnum.any, 'workflow.common.setVarValuePlaceholder', ['source', 'text']],
-  ] as const)(
-    'accepts %s selection and resets dependent values',
-    async (type, button, expected) => {
+    },
+    {
+      type: FormTypeEnum.toolSelector,
+      button: 'plugin.detailPanel.configureTool',
+      select: (user: ReturnType<typeof userEvent.setup>) => chooseTool(user, false),
+      expected: expect.objectContaining({ provider_name: 'search-provider', tool_name: 'search' }),
+    },
+    {
+      type: FormTypeEnum.multiToolSelector,
+      button: 'plugin.detailPanel.toolSelector.title',
+      select: (user: ReturnType<typeof userEvent.setup>) => chooseTool(user, true),
+      expected: [
+        expect.objectContaining({ provider_name: 'search-provider', tool_name: 'search' }),
+      ],
+    },
+    {
+      type: FormTypeEnum.appSelector,
+      button: 'app.appSelector.placeholder',
+      select: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getAllByRole('button', { name: 'app.appSelector.placeholder' })[1]!)
+        await user.click(await screen.findByRole('option', { name: /Support Bot/ }))
+      },
+      expected: { app_id: 'selected-app', inputs: {}, files: [], type: FormTypeEnum.appSelector },
+    },
+    {
+      type: FormTypeEnum.any,
+      button: /workflow.common.setVarValuePlaceholder/,
+      select: async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(await screen.findByText('text')),
+      expected: ['source', 'text'],
+    },
+  ])(
+    'accepts $type selection and resets dependent values',
+    async ({ type, button, select, expected }) => {
       const user = userEvent.setup()
       const onChange = vi.fn()
       render(
@@ -552,32 +590,37 @@ describe('Form', () => {
           ]}
         />,
       )
-      await user.click(
-        screen.getByRole('button', {
-          name: type === FormTypeEnum.any ? /workflow.common.setVarValuePlaceholder/ : button,
-        }),
-      )
-      if (type === FormTypeEnum.toolSelector || type === FormTypeEnum.multiToolSelector)
-        await chooseTool(user, type === FormTypeEnum.multiToolSelector)
-      if (type === FormTypeEnum.any) await user.click(await screen.findByText('text'))
-      if (type === FormTypeEnum.appSelector) {
-        await user.click(screen.getAllByRole('button', { name: 'app.appSelector.placeholder' })[1]!)
-        await user.click(await screen.findByRole('option', { name: /Support Bot/ }))
-      }
-      if (type === FormTypeEnum.modelSelector)
-        await user.click(
-          within(
-            await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' }),
-          ).getByRole('button', { name: /^gpt-1/ }),
-        )
+      await user.click(screen.getByRole('button', { name: button }))
+      await select(user)
       expect(onChange).toHaveBeenLastCalledWith({ selected: expected, dependent: 'reset' })
-      if (type === FormTypeEnum.toolSelector) {
-        await user.keyboard('{Escape}')
-        await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-        expect(onChange).toHaveBeenLastCalledWith({ selected: null, dependent: 'reset' })
-      }
     },
   )
+
+  it('clears a selected toolSelector value and resets dependent values', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <Harness
+        {...defaults}
+        onChange={onChange}
+        initialValue={{ selected: null, dependent: 'stale' }}
+        showOnVariableMap={{ selected: ['dependent'] }}
+        formSchemas={[
+          createTextSchema({ variable: 'selected', type: FormTypeEnum.toolSelector }),
+          createTextSchema({ variable: 'dependent', default: 'reset' }),
+        ]}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'plugin.detailPanel.configureTool' }))
+    await chooseTool(user, false)
+    expect(onChange).toHaveBeenLastCalledWith({
+      selected: expect.objectContaining({ provider_name: 'search-provider', tool_name: 'search' }),
+      dependent: 'reset',
+    })
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+    expect(onChange).toHaveBeenLastCalledWith({ selected: null, dependent: 'reset' })
+  })
 
   it('keeps existing model parameters when selecting another model', async () => {
     const user = userEvent.setup()
@@ -732,7 +775,7 @@ describe('Form', () => {
     } else
       await user.click(
         screen.getByRole(type === FormTypeEnum.radio ? 'radio' : 'button', {
-          name: type === FormTypeEnum.any ? /workflow.common.setVarValuePlaceholder/ : control!,
+          name: type === FormTypeEnum.any ? /workflow.common.setVarValuePlaceholder/ : control,
         }),
       )
     if (type === FormTypeEnum.modelSelector)

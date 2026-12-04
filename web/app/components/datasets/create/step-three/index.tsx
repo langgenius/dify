@@ -6,6 +6,7 @@ import { RiBookOpenLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import EmbeddingProcess from '../embedding-process'
 
@@ -91,14 +92,13 @@ const StepThree = ({
           <div className="text-text-tertiary">
             {t(($) => $['stepThree.sideTipContent'], { ns: 'datasetCreation' })}
           </div>
-          <a
+          <TextLink
             href={docLink('/use-dify/knowledge/integrate-knowledge-within-application')}
             target="_blank"
-            rel="noreferrer noopener"
-            className="system-sm-regular text-text-accent"
+            className="system-sm-regular"
           >
             {t(($) => $['addDocuments.stepThree.learnMore'], { ns: 'datasetPipeline' })}
-          </a>
+          </TextLink>
         </div>
       </div>
     </div>
