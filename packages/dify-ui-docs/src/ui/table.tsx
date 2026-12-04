@@ -9,9 +9,29 @@ type ScrollRegion = {
   labelledBy: string | undefined
 }
 
+function findPrecedingHeading(element: Element) {
+  for (
+    let node: Element | null = element;
+    node && node !== document.body;
+    node = node.parentElement
+  ) {
+    for (
+      let sibling = node.previousElementSibling;
+      sibling;
+      sibling = sibling.previousElementSibling
+    ) {
+      if (/^H[2-4]$/.test(sibling.tagName)) return sibling
+    }
+  }
+  return null
+}
+
 function readScrollRegion(wrapper: HTMLDivElement, captionId: string): ScrollRegion | null {
   if (wrapper.scrollWidth <= wrapper.clientWidth) return null
   if (wrapper.querySelector('caption')) return { label: undefined, labelledBy: captionId }
+  const heading = findPrecedingHeading(wrapper)
+  if (heading?.id) return { label: undefined, labelledBy: heading.id }
+  if (heading?.textContent) return { label: heading.textContent.trim(), labelledBy: undefined }
   const headers = Array.from(
     wrapper.querySelectorAll('thead th'),
     (header) => header.textContent?.trim() ?? '',
