@@ -8,15 +8,15 @@ Today a single `services/data_source/website_service.py` (954 lines) implements 
 
 Seven call sites construct or consume the service:
 
-| Consumer | Uses |
-|---|---|
-| `controllers/console/datasets/website.py` | `crawl_url`, `get_crawl_status_typed` |
-| `services/knowledge/documents/adapters.py` | `resolve_job_ref`, `validate_stored_source` |
-| `services/knowledge/indexing/adapters/sources.py` | `resolve_job_ref`, `resolve_stored_job_ref` |
-| `services/extraction/processor.py` (from indexing estimate and execution) | `get_crawl_url_data_by_ref`, `get_scrape_url_data_by_ref` |
-| `tasks/sync_website_document_indexing_task.py` | `validate_stored_source` |
-| `tasks/clean_dataset_task.py` | `cleanup_dataset_crawl_cache` |
-| composition: `extensions/application_services/{data_sources,knowledge}.py`, `services/knowledge/indexing/adapters/execution.py` | construct `WebsiteService` three ways |
+| Consumer                                                                                                                        | Uses                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `controllers/console/datasets/website.py`                                                                                       | `crawl_url`, `get_crawl_status_typed`                     |
+| `services/knowledge/documents/adapters.py`                                                                                      | `resolve_job_ref`, `validate_stored_source`               |
+| `services/knowledge/indexing/adapters/sources.py`                                                                               | `resolve_job_ref`, `resolve_stored_job_ref`               |
+| `services/extraction/processor.py` (from indexing estimate and execution)                                                       | `get_crawl_url_data_by_ref`, `get_scrape_url_data_by_ref` |
+| `tasks/sync_website_document_indexing_task.py`                                                                                  | `validate_stored_source`                                  |
+| `tasks/clean_dataset_task.py`                                                                                                   | `cleanup_dataset_crawl_cache`                             |
+| composition: `extensions/application_services/{data_sources,knowledge}.py`, `services/knowledge/indexing/adapters/execution.py` | construct `WebsiteService` three ways                     |
 
 The project rules: thin controllers, unified admission, Protocol ports, no wrappers or `Legacy` names, group by domain, `api/core` only shrinks, delete replaced code and tests. The references are #40452, #40692, #41729, #44307, and #44483.
 
@@ -85,12 +85,12 @@ The domain returns decisions. The application service performs the reads, writes
 
 ### 3. Ports and who implements them
 
-| Port (in `contracts.py`) | Methods | Implemented by |
-|---|---|---|
-| `WebsiteCrawlCredentialReader` | `get_datasource_credentials(tenant_id, provider, plugin_id) -> Mapping[str, object]` | existing `DatasourceProviderService`. It already has this signature, so it is passed in directly with no wrapper |
-| `WebsiteCrawlGateway` | `start_crawl(credential, request) -> ProviderCrawlStart`; `get_progress(credential, job_id) -> ProviderCrawlProgress`; `read_page(credential, job_id, url) -> ProviderPage \| None`; `scrape(credential, url, only_main_content) -> ProviderPage`; `verify_job(credential, job_id) -> None` | `FirecrawlGateway`, `WaterCrawlGateway`, `JinaReaderGateway`. Each holds the real HTTP code moved out of the old modules. Operations a provider lacks raise `WebsiteCrawlInputError("Invalid provider")`, as today |
-| `WebsiteCrawlJobStore` | `save_receipt`, `has_receipt` (raises on mismatch), `remember_start`/`started_at` (Redis timer), `save_crawl_results`/`load_crawl_results`/`has_crawl_results` (Firecrawl cache), `claim_cleanup_slot`, `list_receipts`, `delete_artifacts` | `WebsiteCrawlJobRepository` (object storage + Redis, both injected) |
-| `WebsiteSourceReferenceQuery` | `list_website_source_refs(tenant_id, *, dataset_id=None, excluding_dataset_id=None) -> tuple[StoredWebsiteSource, ...]` | existing `SQLAlchemyDocumentRepository`, with one new short-session read filtered by tenant. This reuses the repository for the `documents` table instead of adding a new one |
+| Port (in `contracts.py`)       | Methods                                                                                                                                                                                                                                                                                     | Implemented by                                                                                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WebsiteCrawlCredentialReader` | `get_datasource_credentials(tenant_id, provider, plugin_id) -> Mapping[str, object]`                                                                                                                                                                                                        | existing `DatasourceProviderService`. It already has this signature, so it is passed in directly with no wrapper                                                                                                   |
+| `WebsiteCrawlGateway`          | `start_crawl(credential, request) -> ProviderCrawlStart`; `get_progress(credential, job_id) -> ProviderCrawlProgress`; `read_page(credential, job_id, url) -> ProviderPage \| None`; `scrape(credential, url, only_main_content) -> ProviderPage`; `verify_job(credential, job_id) -> None` | `FirecrawlGateway`, `WaterCrawlGateway`, `JinaReaderGateway`. Each holds the real HTTP code moved out of the old modules. Operations a provider lacks raise `WebsiteCrawlInputError("Invalid provider")`, as today |
+| `WebsiteCrawlJobStore`         | `save_receipt`, `has_receipt` (raises on mismatch), `remember_start`/`started_at` (Redis timer), `save_crawl_results`/`load_crawl_results`/`has_crawl_results` (Firecrawl cache), `claim_cleanup_slot`, `list_receipts`, `delete_artifacts`                                                 | `WebsiteCrawlJobRepository` (object storage + Redis, both injected)                                                                                                                                                |
+| `WebsiteSourceReferenceQuery`  | `list_website_source_refs(tenant_id, *, dataset_id=None, excluding_dataset_id=None) -> tuple[StoredWebsiteSource, ...]`                                                                                                                                                                     | existing `SQLAlchemyDocumentRepository`, with one new short-session read filtered by tenant. This reuses the repository for the `documents` table instead of adding a new one                                      |
 
 `ProviderCredential` (provider, api_key, base_url, instance_id) is built in the application layer from the raw mapping using `WebsiteCrawlProvider.credential_key`. That replaces today's `tuple[Any, Any]`. Firecrawl's sparse result documents travel as `ProviderCrawlProgress.retained_documents`, so the cache file stays byte-identical.
 
@@ -101,12 +101,12 @@ The domain returns decisions. The application service performs the reads, writes
 - Console handlers catch only `WebsiteCrawlError` and raise the HTTP error, renamed `WebsiteCrawlError` → `WebsiteCrawlRequestError` to avoid a clash with the slice base, as #40452 did with `…RequestError`. It keeps `crawl_failed` and 500, so `errors.gen.ts` (keyed by code) does not change. Any other exception reaches the generic handler. That is behavior correction 1.
 - Consumers keep their current contract by translating at their own boundary:
 
-| Consumer | Today | After |
-|---|---|---|
-| `indexing/adapters/sources.py` | `except ValueError` → `IndexingInputSourceError(str)` | `except WebsiteCrawlError` → same |
-| `documents/adapters.py` | `ValueError` propagates to the documents controller's existing error mapping | `except WebsiteCrawlError` → `ValueError(str)`, the module's existing error type for website validation, so the mapped response is unchanged |
-| `extraction/processor.py` | `ValueError`/`Exception` propagate to indexing (records `str(error)`) and estimate | `except WebsiteCrawlError` → `ValueError(str)`, its existing error type for website input |
-| sync task | `except Exception` | unchanged |
+| Consumer                       | Today                                                                              | After                                                                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `indexing/adapters/sources.py` | `except ValueError` → `IndexingInputSourceError(str)`                              | `except WebsiteCrawlError` → same                                                                                                            |
+| `documents/adapters.py`        | `ValueError` propagates to the documents controller's existing error mapping       | `except WebsiteCrawlError` → `ValueError(str)`, the module's existing error type for website validation, so the mapped response is unchanged |
+| `extraction/processor.py`      | `ValueError`/`Exception` propagate to indexing (records `str(error)`) and estimate | `except WebsiteCrawlError` → `ValueError(str)`, its existing error type for website input                                                    |
+| sync task                      | `except Exception`                                                                 | unchanged                                                                                                                                    |
 
 ### 5. Admission and the controller
 
