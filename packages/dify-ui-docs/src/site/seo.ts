@@ -1,4 +1,4 @@
-const defaultSiteUrl = 'https://ui.dify.ai'
+const defaultSiteUrl = 'https://ui.langgenius.app'
 
 const siteName = 'Dify UI'
 
@@ -46,7 +46,7 @@ function resolveSiteUrl(override?: string): string {
  * Canonical origin of the deployed documentation site (no trailing slash).
  *
  * Override at build time with `SITE_URL` or `VITE_SITE_URL`
- * (for example `SITE_URL=https://ui.dify.ai vp build`), or update `defaultSiteUrl` above.
+ * (for example `SITE_URL=https://ui.langgenius.app vp build`), or update `defaultSiteUrl` above.
  */
 const siteUrl = resolveSiteUrl()
 
