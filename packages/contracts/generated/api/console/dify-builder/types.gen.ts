@@ -1776,6 +1776,7 @@ export type HumanInputRequiredResponseData = {
   form_token?: string | null
   form_version?: '1' | '2'
   inputs?: Array<FormInputConfig>
+  node_execution_id?: string | null
   node_id: string
   node_title: string
   resolved_default_values?: {
