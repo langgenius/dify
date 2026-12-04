@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.toolsets import AbstractToolset
 
-from dify_agent.layers import history
+from dify_agent.layers import agent_call_child, history
 from dify_agent.layers.agent_call import layer as agent_call
 from dify_agent.layers.prompt import layer as prompt
 from dify_agent.layers.config import layer as config
@@ -34,6 +34,7 @@ from dify_agent.runtime.context import Deps, LayerData, Services
 
 REGISTRY: dict[str, ModuleType] = {
     "agent_call": agent_call,
+    "agent_call_child": agent_call_child,
     "agent_soul_prompt": prompt,
     "workflow_node_job_prompt": prompt,
     "workflow_user_prompt": prompt,

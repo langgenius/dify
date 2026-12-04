@@ -23,6 +23,7 @@ from services.agent_calls.contracts import (
     InvalidAgentCallError,
     ParentCallConfig,
     ParentEntryPoint,
+    ParentNotActiveError,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -30,6 +31,7 @@ from services.agent_calls.contracts import (
     PrincipalKind,
     Target,
     TargetKind,
+    TerminalResult,
 )
 
 _NOW = datetime(2026, 12, 4)
@@ -107,6 +109,86 @@ def store() -> Iterator[_Store]:
         yield _Store(sessions, SqlAlchemyAgentCallRepository(sessions, clock=lambda: _NOW))
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+def test_native_launch_alias_freezes_parent_before_backend_start_and_preserves_historical_root(
+    store: _Store, surface: ParentSurface
+) -> None:
+    root = _scope(surface)
+    root_config = replace(_config(), entry_point=ParentEntryPoint.SERVICE_API)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, root_config))
+    target = Target(TargetKind.DIFY, _id())
+    receipt = store.repository.admit(root, AdmissionRequest(_id(), target, None), PolicyDecision(True), _NOW)
+    queued = store.repository.inspect_queued(root, receipt.call_id, _NOW)
+    assert queued is not None
+    permit = store.repository.claim_dispatch(root, queued, PolicyDecision(True, _id()), _NOW)
+    assert permit is not None
+    child = replace(
+        root,
+        app_id=_id(),
+        parent_run_id=receipt.call_id,
+        parent_agent_id=target.id,
+        parent_call_id=receipt.call_id,
+        surface=ParentSurface.AGENT_APP,
+        conversation_id=receipt.context_id,
+        workflow_run_id=None,
+        parent_node_execution_id=None,
+    )
+    config = replace(_config(), configuration_id=permit.snapshot_id)
+    registration = ParentRegistration(child, _DEADLINE, config, dispatch_token=permit.dispatch_token)
+
+    store.repository.register_parent(registration)
+
+    assert store.repository.get_parent_config(child) == config
+    assert store.repository.get_root_principal_entry(child) == (root.app_id, root_config.entry_point)
+    store.repository.record_started(root, receipt.call_id, permit.dispatch_token, _id(), _NOW)
+    store.repository.finish_call(
+        root, receipt.call_id, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED), _NOW
+    )
+    assert store.repository.get_parent_config(child) is None
+    assert store.repository.get_root_principal_entry(child) == (root.app_id, root_config.entry_point)
+
+
+@pytest.mark.parametrize(
+    "invalid", ["missing_token", "wrong_token", "snapshot", "conversation", "stopped", "temporary"]
+)
+def test_native_launch_alias_rejects_forged_or_stopped_claim_without_registering(store: _Store, invalid: str) -> None:
+    root = _scope(ParentSurface.AGENT_APP)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, _config()))
+    kind = TargetKind.TEMPORARY if invalid == "temporary" else TargetKind.DIFY
+    target = Target(kind, _id())
+    decision = PolicyDecision(True, _id())
+    receipt = store.repository.admit(root, AdmissionRequest(_id(), target, None), decision, _NOW)
+    queued = store.repository.inspect_queued(root, receipt.call_id, _NOW)
+    assert queued is not None
+    permit = store.repository.claim_dispatch(root, queued, decision, _NOW)
+    assert permit is not None
+    child = replace(
+        root,
+        app_id=_id(),
+        parent_run_id=receipt.call_id,
+        parent_agent_id=target.id,
+        parent_call_id=receipt.call_id,
+        conversation_id=_id() if invalid == "conversation" else receipt.context_id,
+    )
+    config = replace(_config(), configuration_id=_id() if invalid == "snapshot" else permit.snapshot_id)
+    token = None if invalid == "missing_token" else _id() if invalid == "wrong_token" else permit.dispatch_token
+    if invalid == "stopped":
+        store.repository.request_stop(root, receipt.call_id, _NOW)
+    expected = (
+        InvalidAgentCallError
+        if invalid == "snapshot"
+        else ParentNotActiveError
+        if invalid == "stopped"
+        else CallNotFoundError
+    )
+
+    with pytest.raises(expected):
+        store.repository.register_parent(ParentRegistration(child, _DEADLINE, config, dispatch_token=token))
+
+    with store.sessions() as session:
+        assert session.get(AgentCallParentRun, child.parent_run_id) is None
 
 
 @pytest.mark.parametrize("surface", list(ParentSurface))

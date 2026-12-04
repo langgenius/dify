@@ -14,6 +14,7 @@ from dify_agent.protocol import RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, Field, JsonValue
 
+from adapters.agent_call_parent import parent_call_config_from_soul
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
@@ -23,8 +24,12 @@ from services.agent_call_targets.contracts import TargetState
 from services.agent_call_targets.service import RuntimeTargetResolver
 from services.agent_calls.contracts import (
     CallNotFoundError,
+    DispatchPermit,
     IdempotencyConflictError,
+    ParentRegistration,
     ParentScope,
+    ParentSurface,
+    TargetKind,
 )
 from services.agent_calls.ports import ParentCallConfigReader
 from services.agent_calls.service import AgentCallService
@@ -72,24 +77,11 @@ class AgentCallLaunch:
 
     def acknowledge(self, native_run_id: str, snapshot: SessionSnapshot | None) -> None:
         """Confirm model delivery after the caller durably saves this run's session state."""
-        try:
-            checkpoint = _DeliveryCheckpoint.model_validate(
-                snapshot.layers.get(AGENT_CALL_LAYER, {}) if snapshot is not None else {}
-            )
-            if checkpoint.run_id == native_run_id:
-                for receipt in checkpoint.receipts:
-                    self.calls.ack_result(
-                        self.scope, receipt.call_id, receipt.delivery_token, f"native-session:{native_run_id}"
-                    )
-        except Exception:
-            logger.warning("Could not acknowledge Agent Call delivery for parent %s", self.scope.parent_run_id)
+        _acknowledge(self.calls, self.scope, native_run_id, snapshot)
 
     def close(self) -> None:
         """End delivery to the Parent while retaining known Call history."""
-        try:
-            self.calls.close_parent(self.scope)
-        except Exception:
-            logger.exception("Could not close Agent Call parent %s", self.scope.parent_run_id)
+        _close(self.calls, self.scope)
 
 
 class _RegisterParent(Protocol):
@@ -161,6 +153,51 @@ class AgentCallLaunchGateway:
             started_at=started_at,
         )
 
+    def child(
+        self,
+        scope: ParentScope,
+        permit: DispatchPermit,
+        *,
+        app_id: str,
+        soul: AgentSoulConfig,
+        granted_upload_ids: frozenset[str],
+        deadline_at: datetime,
+    ) -> AgentCallLaunch | None:
+        """Use only the child's own published configuration and inherit the owning Call's root."""
+        if (
+            not self._secret
+            or permit.target.kind != TargetKind.DIFY
+            or permit.context_id is None
+            or not (soul.call_agents or soul.allow_temporary_agents)
+        ):
+            return None
+        child_scope = ParentScope(
+            tenant_id=scope.tenant_id,
+            app_id=app_id,
+            root_run_id=scope.root_run_id,
+            parent_run_id=permit.call_id,
+            parent_agent_id=permit.target.id,
+            principal_kind=scope.principal_kind,
+            principal_id=scope.principal_id,
+            surface=ParentSurface.AGENT_APP,
+            conversation_id=permit.context_id,
+            parent_call_id=permit.call_id,
+        )
+        config = parent_call_config_from_soul(
+            configuration_id=permit.snapshot_id, soul=soul, granted_upload_ids=granted_upload_ids
+        )
+        self._calls.register_parent(
+            ParentRegistration(child_scope, deadline_at, config=config, dispatch_token=permit.dispatch_token)
+        )
+        return self._build_launch(child_scope)
+
+    def settle_child(self, call_id: str, native_run_id: str, snapshot: SessionSnapshot | None) -> None:
+        """Settle the actual nested Parent only after its child session is durable."""
+        scope = self._registrations.get_child_parent(call_id, native_run_id)
+        if scope is not None:
+            _acknowledge(self._calls, scope, native_run_id, snapshot)
+            _close(self._calls, scope)
+
     def _prepare(
         self, launch_id: str, register: _RegisterParent, timeout: float, *, started_at: datetime | None = None
     ) -> AgentCallLaunch:
@@ -175,6 +212,10 @@ class AgentCallLaunchGateway:
             if existing_deadline is None or existing_deadline == deadline:
                 raise
             scope = register(deadline_at=existing_deadline)
+        return self._build_launch(scope)
+
+    def _build_launch(self, scope: ParentScope) -> AgentCallLaunch:
+        """Expose Cards authorized for this exact configuration and actor."""
         config = self._configurations.get_parent_config(scope)
         if config is None:
             raise CallNotFoundError("parent_unavailable")
@@ -217,7 +258,7 @@ class AgentCallLaunchGateway:
             RunLayerSpec(
                 name=AGENT_CALL_LAYER,
                 config={
-                    "capability": self._sign(launch_id),
+                    "capability": self._sign(scope.parent_run_id),
                     "candidates": candidates,
                     "allow_temporary": config.allow_temporary,
                 },
@@ -247,3 +288,24 @@ class AgentCallLaunchGateway:
 def _launch_id(*parts: str) -> str:
     """Use a deterministic, surface-separated UUID for the same accepted API invocation."""
     return str(uuid5(NAMESPACE_URL, "dify:agent-call:" + ":".join(parts)))
+
+
+def _acknowledge(
+    calls: AgentCallService, scope: ParentScope, native_run_id: str, snapshot: SessionSnapshot | None
+) -> None:
+    try:
+        checkpoint = _DeliveryCheckpoint.model_validate(
+            snapshot.layers.get(AGENT_CALL_LAYER, {}) if snapshot is not None else {}
+        )
+        if checkpoint.run_id == native_run_id:
+            for receipt in checkpoint.receipts:
+                calls.ack_result(scope, receipt.call_id, receipt.delivery_token, f"native-session:{native_run_id}")
+    except Exception:
+        logger.warning("Could not acknowledge Agent Call delivery for parent %s", scope.parent_run_id)
+
+
+def _close(calls: AgentCallService, scope: ParentScope) -> None:
+    try:
+        calls.close_parent(scope)
+    except Exception:
+        logger.exception("Could not close Agent Call parent %s", scope.parent_run_id)

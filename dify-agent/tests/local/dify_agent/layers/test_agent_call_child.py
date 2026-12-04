@@ -1,0 +1,369 @@
+"""Actual PydanticAI 2.78 hooks/tools and HTTP wire over a deterministic API fixture.
+
+These checks prove the native boundary and mailbox reducer, not a production
+database, worker assignment or remote child execution.
+"""
+
+import asyncio
+from dataclasses import dataclass, field
+from hashlib import sha256
+import json
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+import httpx
+from pydantic import JsonValue, ValidationError
+from pydantic_ai import Agent, RunContext, Tool
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.models.function import FunctionModel
+import pytest
+
+from dify_agent.layers import agent_call_child
+from dify_agent.layers.agent_call_child import Capability, ChildMailboxError, Config, State
+from dify_agent.protocol.schemas import CreateRunRequest, RunComposition, RunLayerSpec
+from dify_agent.runtime.context import Deps, Services
+from dify_agent.runtime.modules import create_modules, load_modules, snapshot_modules
+
+_CALL = str(uuid4())
+_TOKEN = str(uuid4())
+_RUN = uuid4().hex
+_SECRET = "private-inner-key"
+_ARTIFACTS: list[JsonValue] = ["partial.txt", {"uri": "dify-file://partial", "metadata": {"keep": [1, False]}}]
+
+
+@dataclass
+class Gateway:
+    pending: int = 0
+    closed: bool = False
+    close_on_question_read: bool = False
+    answer: bool = True
+    old_mail: bool = True
+    malformed: str | None = None
+    question_error: bool = False
+    messages: list[dict[str, JsonValue]] = field(default_factory=list)
+    requests: list[dict] = field(default_factory=list)
+    question: dict | None = None
+    reads_after_question: int = 0
+
+    def app(self) -> FastAPI:
+        app = FastAPI()
+
+        @app.post("/inner/api/agent-call/child-runtime")
+        async def child_runtime(request: Request):
+            body = await request.json()
+            assert request.headers["X-Inner-Api-Key"] == _SECRET
+            assert body["call_id"] == _CALL and body["dispatch_token"] == _TOKEN
+            assert body["run_id"] == _RUN
+            self.requests.append(body)
+            if self.pending:
+                self.pending -= 1
+                return {"kind": "pending"}
+            if self.closed or (self.question is not None and self.close_on_question_read):
+                return {"kind": "closed"}
+            if body["action"] == "request_input":
+                if self.question_error:
+                    raise httpx.ReadTimeout("peer echoed " + _TOKEN)
+                self.question = body
+                if self.old_mail:
+                    self.messages.append({"sequence": 3, "payload": {"old": "preserve before question"}})
+                return {"kind": "accepted", "sequence": 4}
+            assert body["action"] == "read"
+            if self.question is not None:
+                self.reads_after_question += 1
+                if self.answer and self.reads_after_question == 2:
+                    self.messages.append(
+                        {"sequence": 5, "payload": {"answer": ["SKU-4"], "dispatch_token": "business field"}}
+                    )
+            cursor = body["after_sequence"]
+            unread = [message for message in self.messages if message["sequence"] > cursor]
+            first = unread[:1]
+            next_sequence = first[-1]["sequence"] if first else cursor
+            reply = {"kind": "ready", "messages": first, "next_sequence": next_sequence, "has_more": len(unread) > 1}
+            if self.malformed == "stagnant":
+                reply.update(messages=[], has_more=True)
+            elif self.malformed == "cursor_jump":
+                reply["next_sequence"] = next_sequence + 1
+            elif self.malformed == "out_of_order":
+                reply.update(messages=[{"sequence": 2, "payload": "two"}, {"sequence": 1, "payload": "one"}])
+            return reply
+
+        return app
+
+
+def _deps(http: httpx.AsyncClient, *, run_id: str = _RUN, state: dict | None = None) -> Deps:
+    return Deps(
+        layers={"agent_call_child": {"config": {"call_id": _CALL, "dispatch_token": _TOKEN}, "state": state or {}}},
+        services=Services(http, http, inner_api_url="http://trusted-api/", inner_api_key=_SECRET),
+        run_id=run_id,
+    )
+
+
+def _user_mail(messages) -> list:
+    return [
+        json.loads(part.content.split("\n", 1)[1])
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, UserPromptPart)
+        and isinstance(part.content, str)
+        and part.content.startswith("Parent Agent supplement:\n")
+    ]
+
+
+def _tool_results(messages) -> list:
+    return [
+        part.content
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+
+
+def test_natural_requests_drain_ordered_pages_once_without_spontaneous_model_turns():
+    async def exercise():
+        gateway = Gateway(messages=[{"sequence": 1, "payload": "one"}, {"sequence": 2, "payload": {"two": [2]}}])
+        turns = 0
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            deps, capability = _deps(http), Capability("agent_call_child")
+
+            async def ordinary_work():
+                gateway.messages.append({"sequence": 3, "payload": "three"})
+                return "work done"
+
+            async def model(messages, info):
+                nonlocal turns
+                turns += 1
+                assert _TOKEN not in repr(messages) and _TOKEN not in repr(info.function_tools)
+                assert _SECRET not in repr(messages)
+                received = [item for page in _user_mail(messages) for item in page]
+                assert [item["sequence"] for item in received] == ([1, 2] if turns == 1 else [1, 2, 3])
+                if turns == 1:
+                    return ModelResponse(parts=[ToolCallPart("ordinary_work", {}, tool_call_id="work-1")])
+                return ModelResponse(parts=[TextPart("done")])
+
+            agent = Agent(FunctionModel(model), deps_type=Deps, capabilities=[capability], tools=[Tool(ordinary_work)])
+            result = await agent.run("work", deps=deps)
+            assert result.output == "done" and turns == 2
+            assert State.model_validate(deps.layers["agent_call_child"]["state"]).after_sequence == 3
+            count = len(gateway.requests)
+            await asyncio.sleep(0.02)
+            assert len(gateway.requests) == count
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_question_uses_actual_tool_digest_preserves_artifacts_and_only_new_mail_wakes(answer):
+    async def exercise():
+        gateway, turns = Gateway(answer=answer), 0
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            deps = _deps(http)
+
+            async def model(messages, info):
+                nonlocal turns
+                turns += 1
+                assert _TOKEN not in repr(messages)
+                if turns == 1:
+                    tool = next(tool for tool in info.function_tools if tool.name == "request_parent_input")
+                    assert "dispatch_token" not in repr(tool.parameters_json_schema)
+                    assert "run_id" not in repr(tool.parameters_json_schema)
+                    return ModelResponse(
+                        parts=[
+                            ToolCallPart(
+                                "request_parent_input",
+                                {
+                                    "question": "  Which SKU?  ",
+                                    "artifacts": _ARTIFACTS,
+                                    "timeout_seconds": 0.3 if answer else 0,
+                                },
+                                tool_call_id="question-turn-1",
+                            )
+                        ]
+                    )
+                result = _tool_results(messages)[0]
+                assert result["kind"] == ("ready" if answer else "timeout")
+                assert result["messages"][0] == {"sequence": 3, "payload": {"old": "preserve before question"}}
+                if answer:
+                    assert result["messages"][1]["payload"] == {"answer": ["SKU-4"], "dispatch_token": "business field"}
+                assert _user_mail(messages) == []
+                return ModelResponse(parts=[TextPart("answer interpreted")])
+
+            result = await Agent(
+                FunctionModel(model), deps_type=Deps, capabilities=[Capability("agent_call_child")]
+            ).run("work", deps=deps)
+            assert result.output == "answer interpreted"
+            assert turns == 2
+            assert gateway.question["question"] == "  Which SKU?  "
+            assert gateway.question["artifacts"] == _ARTIFACTS
+            assert (
+                gateway.question["message_key"]
+                == sha256(f"{_RUN}:question-turn-1:request_parent_input".encode()).hexdigest()
+            )
+            # The next natural model request performs one final empty read.
+            assert gateway.reads_after_question == (3 if answer else 2)
+            assert all(request["action"] in {"read", "request_input"} for request in gateway.requests)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("when", ["before_request", "while_waiting"])
+def test_closed_call_cancels_without_another_model_request(when):
+    async def exercise():
+        gateway = Gateway(closed=when == "before_request", close_on_question_read=when == "while_waiting")
+        turns = 0
+
+        async def model(messages, info):
+            nonlocal turns
+            turns += 1
+            return ModelResponse(
+                parts=[ToolCallPart("request_parent_input", {"question": "Continue?"}, tool_call_id="q")]
+            )
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            with pytest.raises(asyncio.CancelledError, match="child is closed"):
+                await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("agent_call_child")]).run(
+                    "work", deps=_deps(http)
+                )
+        assert turns == (0 if when == "before_request" else 1)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("eventually_assigned", [True, False])
+def test_startup_pending_waits_briefly_and_fails_closed_when_assignment_is_unconfirmed(
+    monkeypatch, eventually_assigned
+):
+    monkeypatch.setattr(agent_call_child, "_STARTUP_SECONDS", 0.03)
+    monkeypatch.setattr(agent_call_child, "_POLL_SECONDS", 0.001)
+
+    async def exercise():
+        gateway, turns = Gateway(pending=2 if eventually_assigned else 1000), 0
+
+        async def model(messages, info):
+            nonlocal turns
+            turns += 1
+            return ModelResponse(parts=[TextPart("assigned")])
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            run = Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("agent_call_child")]).run(
+                "work", deps=_deps(http)
+            )
+            if eventually_assigned:
+                assert (await run).output == "assigned"
+            else:
+                with pytest.raises(ChildMailboxError, match="run_unconfirmed"):
+                    await run
+        assert turns == (1 if eventually_assigned else 0)
+        assert all(request["action"] == "read" for request in gateway.requests)
+        assert len(gateway.requests) < 100
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("malformed", ["stagnant", "cursor_jump", "out_of_order"])
+def test_invalid_page_cannot_advance_cursor_or_reach_model(malformed):
+    async def exercise():
+        gateway = Gateway(malformed=malformed)
+
+        async def model(messages, info):
+            raise AssertionError("An unverified mailbox must not reach the model")
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            deps = _deps(http)
+            with pytest.raises(ChildMailboxError, match="protocol_error"):
+                await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("agent_call_child")]).run(
+                    "work", deps=deps
+                )
+            assert State.model_validate(deps.layers["agent_call_child"]["state"]).after_sequence == 0
+
+    asyncio.run(exercise())
+
+
+def test_uncertain_question_post_is_not_retried_or_exposed_to_model():
+    async def exercise():
+        gateway, turns = Gateway(question_error=True), 0
+
+        async def model(messages, info):
+            nonlocal turns
+            turns += 1
+            if turns == 1:
+                return ModelResponse(
+                    parts=[ToolCallPart("request_parent_input", {"question": "SKU?"}, tool_call_id="q")]
+                )
+            assert _tool_results(messages) == [
+                {"kind": "unavailable", "reason": "agent_call_child_transport_unavailable"}
+            ]
+            assert _TOKEN not in repr(messages)
+            return ModelResponse(parts=[TextPart("uncertain question retained")])
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("agent_call_child")]).run(
+                "work", deps=_deps(http)
+            )
+        assert sum(request["action"] == "request_input" for request in gateway.requests) == 1
+
+    asyncio.run(exercise())
+
+
+def test_config_registry_and_snapshot_keep_attempt_secrets_out_of_saved_state_and_errors():
+    config = Config(call_id=_CALL, dispatch_token=_TOKEN)
+    assert _CALL not in repr(config) and _TOKEN not in repr(config)
+    with pytest.raises(ValidationError) as error:
+        Config.model_validate({"call_id": _CALL, "dispatch_token": _TOKEN, "url": "https://model.invalid"})
+    assert _TOKEN not in str(error.value) and _CALL not in str(error.value)
+
+    async def exercise():
+        async with httpx.AsyncClient() as http:
+            request = CreateRunRequest(
+                composition=RunComposition(
+                    layers=[
+                        RunLayerSpec(
+                            name="execution_context",
+                            config={"tenant_id": "tenant", "agent_mode": "agent_app", "invoke_from": "web-app"},
+                        ),
+                        RunLayerSpec(
+                            name="llm", config={"plugin_id": "openai", "model_provider": "openai", "model": "demo"}
+                        ),
+                        RunLayerSpec(name="agent_call_child", config=config.model_dump(mode="json")),
+                    ]
+                ),
+            )
+            deps = load_modules(request, Services(http, http), _RUN)
+            assert isinstance(create_modules(deps)["agent_call_child"], Capability)
+            saved = snapshot_modules(deps).model_dump_json()
+            assert _TOKEN not in saved and _CALL not in saved
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("response", [httpx.Response(403, json={"code": _TOKEN}), httpx.Response(200, text=_TOKEN)])
+def test_peer_error_bodies_are_not_part_of_exposed_errors(response):
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as http:
+            capability = Capability("agent_call_child")
+            with pytest.raises(ChildMailboxError) as error:
+                await capability._post(_deps(http), "read", {"after_sequence": 0}, timeout=1)
+            assert _TOKEN not in str(error.value)
+            assert _SECRET not in str(error.value)
+            assert str(error.value) in {"agent_call_child_denied", "agent_call_child_protocol_error"}
+
+    asyncio.run(exercise())
+
+
+def test_tool_cannot_override_identity_and_new_run_does_not_restore_previous_call_cursor():
+    async def exercise():
+        gateway = Gateway()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            deps = _deps(http, state={"run_id": "previous-run", "after_sequence": 99})
+            capability = Capability("agent_call_child")
+            model = FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("done")]))
+            ctx = RunContext(deps=deps, model=model, usage=None, prompt="work")
+            response = await capability.request_parent_input(ctx, question="SKU?", run_id="forged")
+            assert response == {"kind": "rejected", "reason": "invalid_parent_input_arguments"}
+            assert gateway.requests == []
+            await Agent(model, deps_type=Deps, capabilities=[capability]).run("work", deps=deps)
+            assert gateway.requests[0]["after_sequence"] == 0
+            assert State.model_validate(deps.layers["agent_call_child"]["state"]).run_id == _RUN
+
+    asyncio.run(exercise())

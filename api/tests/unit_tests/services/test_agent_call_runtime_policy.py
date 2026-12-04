@@ -131,13 +131,40 @@ def test_known_text_only_modes_are_preserved_for_material_rejection(harness: _Po
     )
 
 
-def test_fresh_external_preflight_does_not_pin_connection(harness: _PolicyHarness) -> None:
-    harness.targets.resolve.return_value = _resolved(_EXTERNAL, "preflight")
-    request = AdmissionRequest("key", _EXTERNAL, None)
+@pytest.mark.parametrize("target", [_NATIVE, _EXTERNAL])
+def test_fresh_preflight_defers_version_and_dispatch_rechecks_current_card_and_materials(
+    harness: _PolicyHarness, target: Target
+) -> None:
+    harness.targets.resolve.return_value = _resolved(target, "preflight")
+    request = AdmissionRequest("key", target, None, ("file",))
     assert harness.service.check_admission(_SCOPE, request, None) == PolicyDecision(True)
-    harness.targets.resolve.return_value = _resolved(_EXTERNAL, "live-at-dispatch")
-    assert harness.service.check_dispatch(_SCOPE, QueuedCall("queued", _EXTERNAL, (), None)) == PolicyDecision(
+    harness.targets.resolve.return_value = _resolved(target, "live-at-dispatch")
+    assert harness.service.check_dispatch(_SCOPE, QueuedCall("queued", target, ("file",), None)) == PolicyDecision(
         True, "live-at-dispatch"
+    )
+    assert harness.targets.resolve.call_count == harness.materials.check_materials.call_count == 2
+    harness.targets.resolve.assert_called_with(
+        _SCOPE, target, configured_targets=_CONFIG.configured_targets, pinned_version=None
+    )
+    harness.materials.check_materials.assert_called_with(
+        _SCOPE, target, ("file",), granted_upload_ids=_GRANTS, input_modes=("text/plain", "application/octet-stream")
+    )
+
+
+def test_native_dispatch_rejects_changed_material_support_before_claim(harness: _PolicyHarness) -> None:
+    request = AdmissionRequest("key", _NATIVE, None, ("file",))
+    assert harness.service.check_admission(_SCOPE, request, None).allowed
+    card = CallAgentCard("Text release", "", "new-release", input_modes=("text/plain",))
+    harness.targets.resolve.return_value = CatalogTarget(
+        _NATIVE, TargetState.AVAILABLE, version_id=card.version_id, card=card
+    )
+    harness.materials.check_materials.return_value = "material_media_not_supported"
+
+    assert harness.service.check_dispatch(_SCOPE, QueuedCall("queued", _NATIVE, ("file",), None)) == PolicyDecision(
+        False, reason="material_media_not_supported"
+    )
+    harness.materials.check_materials.assert_called_with(
+        _SCOPE, _NATIVE, ("file",), granted_upload_ids=_GRANTS, input_modes=("text/plain",)
     )
 
 

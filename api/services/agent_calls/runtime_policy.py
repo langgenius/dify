@@ -35,11 +35,11 @@ class RuntimeAgentCallPolicy:
     def check_admission(
         self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
     ) -> PolicyDecision:
-        """Authorize creating a Call; a fresh External connection is only preflighted."""
+        """Preflight fresh targets; only continuations and Temporary Calls retain an admission pin."""
         return self._check(scope, request.target, request.material_ids, pinned_snapshot_id, dispatch=False)
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
-        """Revalidate an exact native pin or resolve the live External connection."""
+        """Select the currently published fresh target or revalidate an exact continuation pin."""
         return self._check(scope, queued.target, queued.material_ids, queued.pinned_snapshot_id, dispatch=True)
 
     def _check(
@@ -87,6 +87,6 @@ class RuntimeAgentCallPolicy:
             return PolicyDecision(False, reason="policy_unavailable")
         if material_denial is not None:
             return PolicyDecision(False, reason=material_denial)
-        if target.kind == TargetKind.EXTERNAL and not dispatch and pinned_snapshot_id is None:
+        if target.kind in (TargetKind.DIFY, TargetKind.EXTERNAL) and not dispatch and pinned_snapshot_id is None:
             return PolicyDecision(True)
         return PolicyDecision(True, snapshot_id=snapshot_id)

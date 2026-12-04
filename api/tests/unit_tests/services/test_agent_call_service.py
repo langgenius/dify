@@ -101,6 +101,38 @@ def test_admission_replay_returns_original_receipt_without_policy_or_new_claim(b
     boundary.repository.admit.assert_not_called()
 
 
+@pytest.mark.parametrize("receipt_path", ["new", "replay", "concurrent_replay"])
+def test_admitted_notification_runs_after_every_durable_receipt(boundary: _Boundary, receipt_path: str) -> None:
+    notified: list[tuple[TargetKind, str]] = []
+
+    def on_admitted(kind: TargetKind, call_id: str) -> None:
+        assert boundary.repository.find_admission.called
+        if receipt_path == "new":
+            boundary.repository.admit.assert_called_once()
+        notified.append((kind, call_id))
+
+    service = AgentCallService(boundary.repository, boundary.policy, clock=boundary.clock, on_admitted=on_admitted)
+    if receipt_path == "replay":
+        boundary.repository.find_admission.return_value = boundary.receipt
+    elif receipt_path == "concurrent_replay":
+        boundary.repository.find_admission.side_effect = [None, boundary.receipt]
+        boundary.policy.check_admission.return_value = PolicyDecision(False, reason="candidate_removed")
+
+    assert service.admit(boundary.scope, boundary.request) == boundary.receipt
+    assert notified == [(boundary.request.target.kind, boundary.receipt.call_id)]
+
+
+def test_rejected_admission_never_publishes_a_queue_notification(boundary: _Boundary) -> None:
+    on_admitted = Mock()
+    service = AgentCallService(boundary.repository, boundary.policy, clock=boundary.clock, on_admitted=on_admitted)
+    boundary.repository.admit.side_effect = ParentNotActiveError("deadline_elapsed_before_commit")
+
+    with pytest.raises(ParentNotActiveError):
+        service.admit(boundary.scope, boundary.request)
+
+    on_admitted.assert_not_called()
+
+
 def test_admission_denied_by_policy_never_reaches_durable_claim(boundary: _Boundary) -> None:
     boundary.policy.check_admission.return_value = PolicyDecision(False, reason="material_revoked")
 
@@ -120,7 +152,7 @@ def test_concurrent_original_admission_is_replayed_after_policy_denial(boundary:
     boundary.repository.admit.assert_not_called()
 
 
-@pytest.mark.parametrize("snapshot", [None, "", " ", "x" * 256])
+@pytest.mark.parametrize("snapshot", ["", " ", "x" * 256])
 def test_allowed_admission_without_usable_snapshot_does_not_create_call(
     boundary: _Boundary, snapshot: str | None
 ) -> None:
@@ -130,6 +162,26 @@ def test_allowed_admission_without_usable_snapshot_does_not_create_call(
         boundary.service.admit(boundary.scope, boundary.request)
 
     assert error.value.reason == "snapshot_unavailable"
+    boundary.repository.admit.assert_not_called()
+
+
+def test_fresh_native_can_preflight_without_binding_a_snapshot(boundary: _Boundary) -> None:
+    boundary.policy.check_admission.return_value = PolicyDecision(True)
+
+    assert boundary.service.admit(boundary.scope, boundary.request) == boundary.receipt
+
+    boundary.repository.admit.assert_called_once_with(
+        boundary.scope, boundary.request, PolicyDecision(True), boundary.clock.now
+    )
+
+
+def test_temporary_call_still_requires_a_parent_configuration_pin(boundary: _Boundary) -> None:
+    boundary.policy.check_admission.return_value = PolicyDecision(True)
+    request = replace(boundary.request, target=Target(TargetKind.TEMPORARY, _id(7)))
+
+    with pytest.raises(AdmissionDeniedError, match="snapshot_unavailable"):
+        boundary.service.admit(boundary.scope, request)
+
     boundary.repository.admit.assert_not_called()
 
 

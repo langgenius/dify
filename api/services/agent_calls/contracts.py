@@ -86,6 +86,7 @@ class ParentRegistration:
     scope: ParentScope
     deadline_at: datetime
     config: ParentCallConfig | None = None
+    dispatch_token: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +136,8 @@ class PolicyDecision:
 
 @dataclass(frozen=True, slots=True)
 class QueuedCall:
+    """Detached policy inputs; a fresh Native Call has no pin, including legacy preflight-only pins."""
+
     call_id: str
     target: Target
     material_ids: tuple[str, ...]
@@ -150,6 +153,23 @@ class DispatchPermit:
     target: Target
     snapshot_id: str
     context_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchInput:
+    """Detached exact-attempt runner input; an execution reference means submission already started."""
+
+    scope: ParentScope
+    permit: DispatchPermit
+    input_data: JsonValue
+    material_ids: tuple[str, ...]
+    output_format: OutputFormat | None
+    previous_call_id: str | None
+    context_generation: int | None
+    deadline_at: datetime
+    execution_ref: str | None
+    stop_requested_at: datetime | None
+    parent_closed_at: datetime | None
 
 
 @dataclass(frozen=True, slots=True)

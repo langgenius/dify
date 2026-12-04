@@ -81,7 +81,7 @@ class _Policy:
             raise RuntimeError("policy source unavailable")
         if self.dispatch_hook is not None:
             self.dispatch_hook()
-        return PolicyDecision(True, queued.pinned_snapshot_id)
+        return PolicyDecision(True, queued.pinned_snapshot_id or "published-v1")
 
 
 @dataclass(frozen=True)
@@ -367,3 +367,166 @@ def test_external_dispatch_pins_the_first_live_connection_without_replacing_a_le
         assert view.status == CallStatus.NOT_EXECUTED
         assert view.terminal_reason == "snapshot_unavailable"
     assert service.dispatch(lifecycle.scope, receipt.call_id) is None
+
+
+@dataclass
+class _NativeVersionPolicy:
+    published: str = "published-v1"
+    denied: bool = False
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        _ = scope, request
+        return PolicyDecision(True, pinned_snapshot_id)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        _ = scope
+        return (
+            PolicyDecision(False, reason="target_access_denied")
+            if self.denied
+            else PolicyDecision(True, queued.pinned_snapshot_id or self.published)
+        )
+
+
+def _surface_scope(lifecycle: _Lifecycle, surface: ParentSurface) -> ParentScope:
+    scope = lifecycle.scope
+    if surface == ParentSurface.WORKFLOW:
+        scope = replace(
+            scope,
+            surface=surface,
+            parent_run_id=_uid(),
+            conversation_id=None,
+            workflow_run_id=_uid(),
+            parent_node_execution_id=_uid(),
+        )
+        lifecycle.service.register_parent(ParentRegistration(scope, lifecycle.deadline))
+    return scope
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+@pytest.mark.parametrize("legacy_preflight_pin", [False, True])
+def test_native_first_dispatch_pins_current_release_and_continuation_keeps_it(
+    lifecycle: _Lifecycle, surface: ParentSurface, legacy_preflight_pin: bool
+) -> None:
+    scope = _surface_scope(lifecycle, surface)
+    policy = _NativeVersionPolicy()
+    service = AgentCallService(lifecycle.repository, policy, clock=lifecycle.service_clock)
+    request = lifecycle.request()
+    receipt = service.admit(scope, request)
+    assert service.get_call(scope, receipt.call_id).snapshot_id is None
+    with lifecycle.sessions.begin() as session:
+        context = session.get_one(AgentCallContext, receipt.context_id)
+        assert context.snapshot_id is None
+        if legacy_preflight_pin:
+            context.snapshot_id = policy.published
+            session.get_one(AgentCall, receipt.call_id).snapshot_id = policy.published
+    policy.published = "published-v2"
+
+    permit = service.dispatch(scope, receipt.call_id)
+
+    assert permit is not None
+    assert permit.snapshot_id == "published-v2"
+    assert service.dispatch(scope, receipt.call_id) is None
+    with lifecycle.sessions() as session:
+        assert session.get_one(AgentCall, receipt.call_id).snapshot_id == "published-v2"
+        assert session.get_one(AgentCallContext, receipt.context_id).snapshot_id == "published-v2"
+    service.record_started(scope, receipt.call_id, permit.dispatch_token, _uid())
+    service.finish_call(scope, receipt.call_id, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED))
+    policy.published = "published-v3"
+    continuation = service.admit(scope, replace(request, idempotency_key=_uid(), previous_call_id=receipt.call_id))
+    next_permit = service.dispatch(scope, continuation.call_id)
+    assert next_permit is not None
+    assert next_permit.snapshot_id == "published-v2"
+    assert next_permit.context_id == permit.context_id
+    attempt = service.get_dispatch(scope, continuation.call_id, next_permit.dispatch_token)
+    assert attempt.previous_call_id == receipt.call_id
+    assert attempt.context_generation == 2
+    assert service.get_dispatch(scope, receipt.call_id, permit.dispatch_token).permit == permit
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+def test_native_dispatch_denial_leaves_no_pinned_execution_and_releases_context(
+    lifecycle: _Lifecycle, surface: ParentSurface
+) -> None:
+    scope = _surface_scope(lifecycle, surface)
+    policy = _NativeVersionPolicy()
+    service = AgentCallService(lifecycle.repository, policy, clock=lifecycle.service_clock)
+    receipt = service.admit(scope, lifecycle.request())
+    policy.denied = True
+
+    assert service.dispatch(scope, receipt.call_id) is None
+
+    view = service.get_call(scope, receipt.call_id)
+    assert view.status == CallStatus.NOT_EXECUTED
+    assert view.snapshot_id is None
+    assert view.execution_ref is None
+    assert view.terminal_reason == "target_access_denied"
+    assert lifecycle.context_owner(receipt) is None
+
+
+def test_dispatch_retrieval_is_fenced_detached_and_observes_late_execution(lifecycle: _Lifecycle) -> None:
+    running = lifecycle.running()
+    scope, call_id, token = lifecycle.scope, running.receipt.call_id, running.permit.dispatch_token
+    attempt = lifecycle.service.get_dispatch(scope, call_id, token)
+    assert attempt.scope == scope
+    assert attempt.permit == running.permit
+    assert attempt.deadline_at == lifecycle.deadline
+    assert attempt.execution_ref == running.execution_ref
+    assert isinstance(attempt.input_data, dict)
+    attempt.input_data["initial"] = "changed detached value"
+    assert lifecycle.service.get_call(scope, call_id).input_data == running.request.input_data
+    with pytest.raises(InvalidCallStateError, match="dispatch_claim_lost"):
+        lifecycle.service.get_dispatch(scope, call_id, _uid())
+    with pytest.raises(CallNotFoundError):
+        lifecycle.service.get_dispatch(replace(scope, principal_id=_uid()), call_id, token)
+
+    lifecycle.service.close_parent(scope)
+    lifecycle.repository_clock.value = lifecycle.deadline
+    observed = lifecycle.service.get_dispatch(scope, call_id, token)
+    assert observed.parent_closed_at is not None
+    assert observed.stop_requested_at is not None
+    lifecycle.service.finish_call(scope, call_id, token, TerminalResult("late", CallStatus.SUCCEEDED, "kept"))
+    assert lifecycle.service.get_dispatch(scope, call_id, token).execution_ref == running.execution_ref
+    assert lifecycle.service.offer_result(scope, call_id) is None
+
+
+def test_dispatch_rejection_requires_unsubmitted_exact_attempt_and_replays(lifecycle: _Lifecycle) -> None:
+    request = lifecycle.request()
+    receipt = lifecycle.service.admit(lifecycle.scope, request)
+    permit = lifecycle.service.dispatch(lifecycle.scope, receipt.call_id)
+    assert permit is not None
+    attempt = lifecycle.service.get_dispatch(lifecycle.scope, receipt.call_id, permit.dispatch_token)
+    assert attempt.execution_ref is None
+    with pytest.raises(InvalidCallStateError, match="dispatch_claim_lost"):
+        lifecycle.service.reject_dispatch(lifecycle.scope, receipt.call_id, _uid(), "target_unavailable")
+    for _ in range(2):
+        lifecycle.service.reject_dispatch(lifecycle.scope, receipt.call_id, permit.dispatch_token, "target_unavailable")
+    view = lifecycle.service.get_call(lifecycle.scope, receipt.call_id)
+    assert view.status == CallStatus.NOT_EXECUTED
+    assert view.terminal_reason == "target_unavailable"
+    assert lifecycle.context_owner(receipt) is None
+    with pytest.raises(InvalidCallStateError, match="dispatch_not_active"):
+        lifecycle.service.get_dispatch(lifecycle.scope, receipt.call_id, permit.dispatch_token)
+
+    running = lifecycle.running()
+    with pytest.raises(InvalidCallStateError, match="dispatch_already_started"):
+        lifecycle.service.reject_dispatch(
+            lifecycle.scope, running.receipt.call_id, running.permit.dispatch_token, "cannot_fake_not_executed"
+        )
+    assert lifecycle.service.get_call(lifecycle.scope, running.receipt.call_id).status == CallStatus.RUNNING
+
+
+def test_unsubmitted_attempt_cannot_be_launched_after_parent_closes(lifecycle: _Lifecycle) -> None:
+    receipt = lifecycle.service.admit(lifecycle.scope, lifecycle.request())
+    permit = lifecycle.service.dispatch(lifecycle.scope, receipt.call_id)
+    assert permit is not None
+    lifecycle.service.close_parent(lifecycle.scope)
+
+    with pytest.raises(ParentNotActiveError):
+        lifecycle.service.get_dispatch(lifecycle.scope, receipt.call_id, permit.dispatch_token)
+
+    lifecycle.service.reject_dispatch(lifecycle.scope, receipt.call_id, permit.dispatch_token, "parent_not_active")
+    view = lifecycle.service.get_call(lifecycle.scope, receipt.call_id)
+    assert view.status == CallStatus.NOT_EXECUTED
+    assert view.execution_ref is None

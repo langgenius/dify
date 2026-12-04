@@ -10,6 +10,7 @@ from .contracts import (
     CallEventPage,
     CallMessage,
     CallView,
+    DispatchInput,
     DispatchPermit,
     MessageKind,
     ParentCallConfig,
@@ -28,9 +29,10 @@ class AgentCallPolicy(Protocol):
 
     Admission and dispatch both verify the saved candidate or temporary creation grant,
     caller and target authorization, material access, and applicable runtime guards.
-    A native admission identifies its exact authorized snapshot. Continuations
-    and dispatch reauthorize existing pins. A new External Call can validate
-    the current connection at admission and defer its pin until dispatch.
+    Fresh Native and External admission preflights current availability without
+    binding a runtime version. Dispatch resolves and authorizes the then-current
+    published snapshot or connection. Continuations reauthorize their original
+    immutable pin at both gates; Temporary Calls retain the Parent config pin.
     """
 
     def check_admission(
@@ -80,6 +82,16 @@ class AgentCallRepository(Protocol):
     def claim_dispatch(
         self, scope: ParentScope, queued: QueuedCall, decision: PolicyDecision, now: datetime
     ) -> DispatchPermit | None: ...
+    def get_dispatch(self, scope: ParentScope, call_id: str, dispatch_token: str, now: datetime) -> DispatchInput:
+        """Lock the exact Parent/Call/Context and read its fenced attempt; launched history survives Parent close."""
+        ...
+
+    def reject_dispatch(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+    ) -> None:
+        """Under the same owner locks, settle only an unsubmitted dispatch or replay its identical rejection."""
+        ...
+
     def get_call(self, scope: ParentScope, call_id: str) -> CallView: ...
     def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]: ...
     def read_events(self, scope: ParentScope, call_id: str, after_sequence: int, limit: int) -> CallEventPage: ...

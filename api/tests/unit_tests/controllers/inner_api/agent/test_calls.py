@@ -15,6 +15,7 @@ from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from controllers.inner_api import bp
 from controllers.inner_api.agent import calls as calls_module
+from controllers.inner_api.agent import child_calls as child_calls_module
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from models.agent_config_entities import AgentSoulConfig
@@ -45,6 +46,8 @@ def _id() -> str:
 
 
 class _Policy:
+    allow_native = False
+
     def can_use(self, scope: ParentScope, target: Target) -> bool:
         return bool(scope.principal_id and target.id)
 
@@ -53,25 +56,27 @@ class _Policy:
     ) -> PolicyDecision:
         assert scope.parent_run_id
         assert request.idempotency_key
-        if request.target.kind != TargetKind.TEMPORARY:
+        if request.target.kind != TargetKind.TEMPORARY and not self.allow_native:
             return PolicyDecision(False, reason="target_not_configured")
         return PolicyDecision(True, pinned_snapshot_id or "test-snapshot")
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
         assert scope.parent_run_id
-        return PolicyDecision(True, queued.pinned_snapshot_id)
+        return PolicyDecision(True, queued.pinned_snapshot_id or "test-snapshot")
 
 
 @dataclass(frozen=True)
 class _Services:
     agent_calls: AgentCallService
     agent_call_launch: AgentCallLaunchGateway
+    native_call_work: AgentCallRuntimeRegistration
 
 
 @dataclass(frozen=True)
 class _Transport:
     client: FlaskClient
     services: _Services
+    policy: _Policy
 
     def launch(self, *, tenant_id: str | None = None) -> AgentCallLaunch:
         context = AgentAppRuntimeBuildContext(
@@ -108,11 +113,12 @@ def transport(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest
     repository = SqlAlchemyAgentCallRepository(sqlite_session_factory)
     policy = _Policy()
     service = AgentCallService(repository, policy)
+    registrations = AgentCallRuntimeRegistration(sqlite_session_factory)
     gateway = AgentCallLaunchGateway(
         calls=service,
         parents=AgentCallParentRuntime(service),
         configurations=repository,
-        registrations=AgentCallRuntimeRegistration(sqlite_session_factory),
+        registrations=registrations,
         targets=RuntimeTargetResolver(
             store=SQLAlchemyAgentCallTargetStore(session_factory=sqlite_session_factory), access=policy
         ),
@@ -120,13 +126,14 @@ def transport(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest
         app_timeout=120,
         workflow_timeout=120,
     )
-    services = _Services(service, gateway)
+    services = _Services(service, gateway, registrations)
     monkeypatch.setattr(calls_module, "application_services", lambda: services)
+    monkeypatch.setattr(child_calls_module, "application_services", lambda: services)
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(bp)
     with config_overrides_context(PLUGIN_DAEMON_KEY="fixture", INNER_API_KEY_FOR_PLUGIN=_HEADERS["X-Inner-Api-Key"]):
-        yield _Transport(app.test_client(), services)
+        yield _Transport(app.test_client(), services, policy)
 
 
 def test_runtime_transport_requires_private_key_and_rejects_run_substitution(transport: _Transport) -> None:
@@ -258,3 +265,50 @@ def test_same_tenant_tools_cannot_change_another_parents_running_call(transport:
     assert service.get_call(parent, call_id).stop_requested_at is not None
     assert transport.post(owner, run_id, "close").get_json() == {"kind": "closed"}
     assert transport.post(owner, run_id, "wait", call_id=call_id).get_json() == {"kind": "closed", "call_id": call_id}
+
+
+def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _Transport) -> None:
+    transport.policy.allow_native = True
+    parent = transport.launch().scope
+    calls = transport.services.agent_calls
+    receipt = calls.admit(parent, AdmissionRequest("child", Target(TargetKind.DIFY, _id()), "original"))
+    permit = calls.dispatch(parent, receipt.call_id)
+    assert permit is not None
+    child_run = uuid4().hex
+    credentials = {
+        "call_id": receipt.call_id,
+        "dispatch_token": permit.dispatch_token,
+        "run_id": child_run,
+        "action": "read",
+    }
+    path = "/inner/api/agent-call/child-runtime"
+    assert transport.client.post(path, json=credentials).status_code == 404
+    assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "pending"}
+    calls.record_started(parent, receipt.call_id, permit.dispatch_token, child_run)
+    for field in ("dispatch_token", "run_id"):
+        response = transport.client.post(path, headers=_HEADERS, json={**credentials, field: _id()})
+        assert response.status_code == 404
+
+    question = {
+        **credentials,
+        "action": "request_input",
+        "message_key": "question",
+        "question": "Which unit?",
+        "artifacts": [{"name": "measurements"}],
+    }
+    accepted = transport.client.post(path, headers=_HEADERS, json=question).get_json()
+    assert accepted == {"kind": "accepted", "sequence": 1}
+    assert transport.client.post(path, headers=_HEADERS, json=question).get_json() == accepted
+    calls.append_supplement(parent, receipt.call_id, "answer", {"unit": "kg"})
+    delivered = transport.client.post(
+        path, headers=_HEADERS, json={**credentials, "after_sequence": accepted["sequence"]}
+    ).get_json()
+    assert delivered == {
+        "kind": "ready",
+        "messages": [{"sequence": 2, "payload": {"unit": "kg"}}],
+        "next_sequence": 2,
+        "has_more": False,
+    }
+    assert calls.get_call(parent, receipt.call_id).input_data == "original"
+    calls.close_parent(parent)
+    assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "closed"}

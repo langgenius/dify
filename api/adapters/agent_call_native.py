@@ -1,0 +1,546 @@
+"""Prepare isolated native child runs and fence their durable history before Call completion."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from uuid import UUID
+
+from dify_agent.protocol import (
+    CreateExecutionBindingRequest,
+    CreateExecutionBindingResponse,
+    RunFailedEvent,
+    RunLayerSpec,
+    RunSucceededEvent,
+)
+from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import JsonValue
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from clients.agent_backend.client import AgentBackendRunClient
+from clients.agent_backend.errors import AgentBackendRequestBuildError
+from core.agent.workspace import AgentWorkspaceError, WorkspaceOwnerScope
+from core.app.apps.agent_app.runtime_request_builder import (
+    AgentAppRuntimeBuildContext,
+    AgentAppRuntimeRequestBuilder,
+    AgentAppRuntimeRequestBuildError,
+)
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.file_access import FileAccessScope, bind_file_access_scope
+from core.workflow.file_reference import build_file_reference
+from graphon.file import File, FileTransferMethod, FileType
+from libs.datetime_utils import naive_utc_now
+from models.agent import (
+    Agent,
+    AgentConfigSnapshot,
+    AgentConfigVersionKind,
+    AgentKind,
+    AgentScope,
+    AgentStatus,
+    AgentWorkspaceOwnerType,
+)
+from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
+from models.agent_config_entities import AgentSoulConfig
+from models.enums import AppStatus, ConversationFromSource, CreatorUserRole, MessageStatus
+from models.model import App, AppMode, Conversation, Message, UploadFile
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
+from services.agent.workspace_service import AgentWorkspaceService
+from services.agent_call_targets.contracts import TargetState
+from services.agent_calls.contracts import (
+    AgentCallError,
+    DispatchInput,
+    ParentNotActiveError,
+    PrincipalKind,
+    QueuedCall,
+    TargetKind,
+)
+from services.agent_calls.native_execution import (
+    NativeChildUnavailableError,
+    NativeObservationUnavailableError,
+    NativeTerminal,
+)
+from services.agent_calls.ports import AgentCallPolicy
+from services.agent_calls.service import AgentCallService
+
+
+def _time(value: datetime) -> datetime:
+    return value if value.tzinfo is None else value.astimezone(UTC).replace(tzinfo=None)
+
+
+def _task(value: JsonValue) -> str:
+    """Render only the explicit business input; no Parent memory, messages or implicit variables."""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+@dataclass(frozen=True)
+class _ChildSession:
+    tenant_id: str
+    app_id: str
+    agent_id: str
+    snapshot_id: str
+    conversation_id: str
+    binding_id: str
+    backend_binding_ref: str
+    soul: AgentSoulConfig
+    history: SessionSnapshot | None
+    files: tuple[File, ...]
+
+
+class NativeAgentCallAdapter:
+    """Use an exact native permit with a context-owned workspace and original execution principal.
+
+    The worker owns submission lifecycle and event polling. This adapter never
+    retries a backend create, fabricates a native result, borrows the target's
+    creator identity, or copies Parent history. Confirmed preparation errors
+    precede create_run; backend errors propagate for uncertain-submission handling.
+    """
+
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        client: AgentBackendRunClient,
+        allocate: Callable[[CreateExecutionBindingRequest], CreateExecutionBindingResponse],
+        launches: AgentCallLaunchGateway,
+        policy: AgentCallPolicy,
+        calls: AgentCallService,
+        request_builder: AgentAppRuntimeRequestBuilder | None = None,
+    ) -> None:
+        """Borrow trusted transports; an injected request builder must have root delegation disabled."""
+        self._sessions = session_factory
+        self._client = client
+        self._allocate = allocate
+        self._launches = launches
+        self._policy = policy
+        self._calls = calls
+        self._builder = request_builder or AgentAppRuntimeRequestBuilder()
+
+    def _fresh(self, attempt: DispatchInput) -> DispatchInput:
+        """Reject stopped, changed or already-submitted attempts before any native create."""
+        try:
+            current = self._calls.get_dispatch(attempt.scope, attempt.permit.call_id, attempt.permit.dispatch_token)
+        except ParentNotActiveError as exc:
+            raise NativeChildUnavailableError("parent_not_active") from exc
+        except AgentCallError as exc:
+            raise NativeChildUnavailableError("native_dispatch_unavailable") from exc
+        if (
+            current.permit != attempt.permit
+            or current.context_generation != attempt.context_generation
+            or current.input_data != attempt.input_data
+            or current.material_ids != attempt.material_ids
+            or current.previous_call_id != attempt.previous_call_id
+            or current.output_format != attempt.output_format
+        ):
+            raise NativeChildUnavailableError("native_dispatch_changed")
+        if current.execution_ref is not None:
+            raise NativeChildUnavailableError("native_already_started")
+        if (
+            current.stop_requested_at is not None
+            or current.parent_closed_at is not None
+            or _time(current.deadline_at) <= naive_utc_now()
+        ):
+            raise NativeChildUnavailableError("parent_not_active")
+        return current
+
+    def _authorize(self, attempt: DispatchInput) -> None:
+        decision = self._policy.check_dispatch(
+            attempt.scope,
+            QueuedCall(attempt.permit.call_id, attempt.permit.target, attempt.material_ids, attempt.permit.snapshot_id),
+        )
+        if not decision.allowed:
+            raise NativeChildUnavailableError(decision.reason or "native_target_unavailable")
+        if decision.snapshot_id != attempt.permit.snapshot_id:
+            raise NativeChildUnavailableError("snapshot_unavailable")
+
+    def start(self, attempt: DispatchInput) -> str:
+        """Create at most one exact request; a final live gate follows slow workspace/model preparation."""
+        if attempt.permit.target.kind != TargetKind.DIFY or attempt.permit.context_id is None:
+            raise NativeChildUnavailableError("native_target_required")
+        self._fresh(attempt)
+        self._authorize(attempt)
+        child = self._prepare_session(attempt)
+        grants = frozenset(str(UUID(identifier)) for identifier in attempt.material_ids)
+        try:
+            delegation = self._launches.child(
+                attempt.scope,
+                attempt.permit,
+                app_id=child.app_id,
+                soul=child.soul,
+                granted_upload_ids=grants,
+                deadline_at=attempt.deadline_at,
+            )
+        except AgentCallError as exc:
+            raise NativeChildUnavailableError("native_delegation_unavailable") from exc
+        soul = _render_mentions(child.soul, delegation)
+        context = AgentAppRuntimeBuildContext(
+            dify_context=DifyRunContext(
+                tenant_id=child.tenant_id,
+                app_id=child.app_id,
+                user_id=attempt.scope.principal_id,
+                user_from=UserFrom.ACCOUNT
+                if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
+                else UserFrom.END_USER,
+                invoke_from=InvokeFrom.DEBUGGER
+                if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
+                else InvokeFrom.SERVICE_API,
+            ),
+            agent_id=child.agent_id,
+            agent_config_snapshot_id=child.snapshot_id,
+            agent_soul=soul,
+            conversation_id=child.conversation_id,
+            user_query=_task(attempt.input_data),
+            idempotency_key=f"agent-call-native:{attempt.permit.call_id}",
+            binding_id=child.binding_id,
+            backend_binding_ref=child.backend_binding_ref,
+            session_snapshot=child.history,
+            files=child.files,
+            inputs=attempt.input_data if isinstance(attempt.input_data, dict) else {},
+        )
+        file_scope = FileAccessScope(
+            tenant_id=child.tenant_id,
+            user_id=attempt.scope.principal_id,
+            user_from=context.dify_context.user_from,
+            invoke_from=context.dify_context.invoke_from,
+            granted_upload_file_ids=grants,
+        )
+        try:
+            with bind_file_access_scope(file_scope):
+                prepared = self._builder.build(context)
+        except (AgentAppRuntimeRequestBuildError, AgentBackendRequestBuildError, ValueError) as exc:
+            raise NativeChildUnavailableError("native_request_unavailable") from exc
+        if prepared.delegation is not None:
+            prepared.delegation.close()
+            raise NativeChildUnavailableError("native_builder_delegation_misconfigured")
+        request = prepared.request.model_copy(deep=True)
+        request.idempotency_key = context.idempotency_key
+        if delegation is not None:
+            request.composition.layers.append(delegation.layer)
+        # These dispatch credentials are added only after the normal builder's redacted view exists.
+        request.composition.layers.append(
+            RunLayerSpec(
+                name="agent_call_child",
+                config={"call_id": attempt.permit.call_id, "dispatch_token": attempt.permit.dispatch_token},
+            )
+        )
+        request.metadata["agent_call"] = {
+            "call_id": attempt.permit.call_id,
+            "context_id": child.conversation_id,
+            "root_run_id": attempt.scope.root_run_id,
+            "parent_run_id": attempt.scope.parent_run_id,
+            "snapshot_id": child.snapshot_id,
+        }
+        self._authorize(attempt)
+        self._fresh(attempt)
+        return self._client.create_run(request).run_id
+
+    def _locked_context(self, session: Session, attempt: DispatchInput) -> AgentCallContext | None:
+        """Lock the actual Parent, Call and context in repository order; retain the current generation only."""
+        parent = session.scalar(
+            select(AgentCallParentRun)
+            .where(
+                AgentCallParentRun.id == attempt.scope.parent_run_id,
+                AgentCallParentRun.tenant_id == attempt.scope.tenant_id,
+            )
+            .with_for_update()
+        )
+        call = session.scalar(
+            select(AgentCall)
+            .where(
+                AgentCall.id == attempt.permit.call_id,
+                AgentCall.tenant_id == attempt.scope.tenant_id,
+                AgentCall.parent_run_id == attempt.scope.parent_run_id,
+            )
+            .with_for_update()
+        )
+        context = session.scalar(
+            select(AgentCallContext)
+            .where(
+                AgentCallContext.id == attempt.permit.context_id,
+                AgentCallContext.tenant_id == attempt.scope.tenant_id,
+            )
+            .with_for_update()
+        )
+        if (
+            parent is None
+            or call is None
+            or context is None
+            or call.dispatch_token != attempt.permit.dispatch_token
+            or call.context_id != context.id
+            or context.active_call_id != call.id
+            or context.generation != attempt.context_generation
+            or call.context_generation != context.generation
+            or context.snapshot_id != attempt.permit.snapshot_id
+            or call.snapshot_id != attempt.permit.snapshot_id
+        ):
+            return None
+        return context
+
+    def _prepare_session(self, attempt: DispatchInput) -> _ChildSession:
+        """Create one child Conversation/participant per durable context, never a Parent workspace alias."""
+        try:
+            with self._sessions.begin() as session:
+                if self._locked_context(session, attempt) is None:
+                    raise NativeChildUnavailableError("native_context_unavailable")
+                facts = SQLAlchemyAgentCallTargetStore.read_targets_in_session(
+                    session,
+                    tenant_id=attempt.scope.tenant_id,
+                    targets=(attempt.permit.target,),
+                    pinned_version=attempt.permit.snapshot_id,
+                )
+                if not facts or facts[0].state != TargetState.AVAILABLE:
+                    raise NativeChildUnavailableError("snapshot_unavailable")
+                agent = session.scalar(
+                    select(Agent).where(
+                        Agent.id == attempt.permit.target.id,
+                        Agent.tenant_id == attempt.scope.tenant_id,
+                        Agent.agent_kind == AgentKind.DIFY_AGENT,
+                        Agent.scope == AgentScope.ROSTER,
+                        Agent.status == AgentStatus.ACTIVE,
+                    )
+                )
+                snapshot = session.scalar(
+                    select(AgentConfigSnapshot).where(
+                        AgentConfigSnapshot.id == attempt.permit.snapshot_id,
+                        AgentConfigSnapshot.tenant_id == attempt.scope.tenant_id,
+                        AgentConfigSnapshot.agent_id == attempt.permit.target.id,
+                    )
+                )
+                if agent is None or snapshot is None:
+                    raise NativeChildUnavailableError("snapshot_unavailable")
+                app_id = agent.backing_app_id or agent.app_id
+                app = (
+                    session.scalar(
+                        select(App).where(
+                            App.id == app_id,
+                            App.tenant_id == attempt.scope.tenant_id,
+                            App.mode == AppMode.AGENT,
+                            App.status == AppStatus.NORMAL,
+                        )
+                    )
+                    if app_id is not None
+                    else None
+                )
+                if app is None:
+                    raise NativeChildUnavailableError("native_app_unavailable")
+                soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+                if soul.model is None:
+                    raise NativeChildUnavailableError("agent_model_not_configured")
+                conversation_id = attempt.permit.context_id
+                assert conversation_id is not None
+                conversation = session.get(Conversation, conversation_id, with_for_update=True)
+                source = (
+                    ConversationFromSource.CONSOLE
+                    if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
+                    else ConversationFromSource.API
+                )
+                if conversation is None:
+                    conversation = Conversation(
+                        id=conversation_id,
+                        app_id=app.id,
+                        mode=AppMode.AGENT,
+                        name="Agent Call context",
+                        from_source=source,
+                        from_account_id=attempt.scope.principal_id
+                        if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
+                        else None,
+                        from_end_user_id=attempt.scope.principal_id
+                        if attempt.scope.principal_kind == PrincipalKind.END_USER
+                        else None,
+                    )
+                    session.add(conversation)
+                    session.flush()
+                owner = (
+                    conversation.from_account_id
+                    if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
+                    else conversation.from_end_user_id
+                )
+                if conversation.app_id != app.id or conversation.is_deleted or owner != attempt.scope.principal_id:
+                    raise NativeChildUnavailableError("native_context_unavailable")
+                owner_scope = WorkspaceOwnerScope(
+                    attempt.scope.tenant_id, app.id, AgentWorkspaceOwnerType.CONVERSATION, conversation_id
+                )
+                workspaces = AgentWorkspaceRepository(session=session)
+                if conversation.agent_workspace_binding_id is None:
+                    allocated = AgentWorkspaceService.create_binding(
+                        store=workspaces,
+                        allocate=self._allocate,
+                        scope=owner_scope,
+                        agent_id=agent.id,
+                        base_home_snapshot_id=snapshot.home_snapshot_id,
+                        agent_config_version_id=snapshot.id,
+                        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+                    )
+                    conversation.agent_workspace_binding_id = allocated.id
+                    session.flush()
+                binding_id = conversation.agent_workspace_binding_id
+                if binding_id is None:
+                    raise NativeChildUnavailableError("native_context_unavailable")
+                binding = workspaces.get_active_binding(
+                    tenant_id=attempt.scope.tenant_id,
+                    binding_id=binding_id,
+                    expected_owner_scope=owner_scope,
+                    for_update=True,
+                )
+                if binding is None or binding.agent_id != agent.id:
+                    raise NativeChildUnavailableError("native_context_unavailable")
+                validate_binding_generation(
+                    binding,
+                    base_home_snapshot_id=snapshot.home_snapshot_id,
+                    agent_config_version_id=snapshot.id,
+                    agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+                )
+                files = self._material_files(session, attempt)
+                history = (
+                    SessionSnapshot.model_validate_json(binding.session_snapshot) if binding.session_snapshot else None
+                )
+                return _ChildSession(
+                    attempt.scope.tenant_id,
+                    app.id,
+                    agent.id,
+                    snapshot.id,
+                    conversation_id,
+                    binding.id,
+                    binding.backend_binding_ref,
+                    soul,
+                    history,
+                    files,
+                )
+        except AgentWorkspaceError as exc:
+            raise NativeChildUnavailableError("native_workspace_unavailable") from exc
+
+    @staticmethod
+    def _material_files(session: Session, attempt: DispatchInput) -> tuple[File, ...]:
+        """Use only original-owned persistent uploads; new grants, remote URLs and tool handoff belong to BE-10."""
+        try:
+            ids = tuple(dict.fromkeys(str(UUID(identifier)) for identifier in attempt.material_ids))
+        except ValueError as exc:
+            raise NativeChildUnavailableError("material_handoff_unavailable") from exc
+        role = (
+            CreatorUserRole.ACCOUNT
+            if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
+            else CreatorUserRole.END_USER
+        )
+        rows = (
+            {
+                row.id: row
+                for row in session.scalars(
+                    select(UploadFile).where(
+                        UploadFile.id.in_(ids),
+                        UploadFile.tenant_id == attempt.scope.tenant_id,
+                        UploadFile.created_by == attempt.scope.principal_id,
+                        UploadFile.created_by_role == role,
+                    )
+                )
+            }
+            if ids
+            else {}
+        )
+        if len(rows) != len(ids):
+            raise NativeChildUnavailableError("material_handoff_unavailable")
+        return tuple(
+            File(
+                file_type=FileType.IMAGE
+                if (rows[identifier].mime_type or "").startswith("image/")
+                else FileType.AUDIO
+                if (rows[identifier].mime_type or "").startswith("audio/")
+                else FileType.VIDEO
+                if (rows[identifier].mime_type or "").startswith("video/")
+                else FileType.DOCUMENT,
+                transfer_method=FileTransferMethod.LOCAL_FILE,
+                reference=build_file_reference(record_id=identifier),
+                filename=rows[identifier].name,
+                extension=rows[identifier].extension,
+                mime_type=rows[identifier].mime_type,
+                size=rows[identifier].size,
+            )
+            for identifier in ids
+        )
+
+    def record_terminal(self, attempt: DispatchInput, event: NativeTerminal) -> None:
+        """Persist this owner's session and target Message atomically before the worker finishes the Call.
+
+        A stale generation cannot overwrite a successor's history. A conflicting
+        terminal cannot replace the first target log. Child receipts are settled
+        only after the fenced snapshot transaction has committed.
+        """
+        try:
+            current = self._calls.get_dispatch(attempt.scope, attempt.permit.call_id, attempt.permit.dispatch_token)
+        except AgentCallError as exc:
+            raise NativeObservationUnavailableError() from exc
+        if current.execution_ref is None or UUID(event.run_id) != UUID(current.execution_ref):
+            raise NativeObservationUnavailableError()
+        fingerprint = sha256(event.model_dump_json(exclude={"created_at"}).encode()).hexdigest()
+        snapshot = event.data.session_snapshot
+        with self._sessions.begin() as session:
+            if self._locked_context(session, attempt) is None:
+                return
+            conversation = session.get(Conversation, attempt.permit.context_id, with_for_update=True)
+            if conversation is None or conversation.agent_workspace_binding_id is None:
+                raise NativeObservationUnavailableError()
+            existing = session.get(Message, attempt.permit.call_id, with_for_update=True)
+            if existing is not None:
+                metadata = json.loads(existing.message_metadata or "{}")
+                if metadata.get("native_terminal_fingerprint") != fingerprint:
+                    raise NativeObservationUnavailableError()
+            else:
+                if snapshot is not None:
+                    AgentWorkspaceRepository(session=session).save_binding_session_snapshot(
+                        tenant_id=attempt.scope.tenant_id,
+                        binding_id=conversation.agent_workspace_binding_id,
+                        session_snapshot=snapshot.model_dump_json(),
+                    )
+                message = Message(
+                    id=attempt.permit.call_id,
+                    app_id=conversation.app_id,
+                    conversation_id=conversation.id,
+                    query=_task(attempt.input_data),
+                    message=[],
+                    answer=_task(event.data.output) if isinstance(event, RunSucceededEvent) else "",
+                    from_source=conversation.from_source,
+                    from_account_id=conversation.from_account_id,
+                    from_end_user_id=conversation.from_end_user_id,
+                    agent_based=True,
+                    app_mode=AppMode.AGENT,
+                    status=MessageStatus.NORMAL if isinstance(event, RunSucceededEvent) else MessageStatus.ERROR,
+                    error=None
+                    if isinstance(event, RunSucceededEvent)
+                    else "native_run_failed"
+                    if isinstance(event, RunFailedEvent)
+                    else "native_run_stopped",
+                    message_metadata=json.dumps(
+                        {
+                            "native_terminal_fingerprint": fingerprint,
+                            "agent_call": {
+                                "call_id": attempt.permit.call_id,
+                                "context_id": attempt.permit.context_id,
+                                "root_run_id": attempt.scope.root_run_id,
+                                "parent_run_id": attempt.scope.parent_run_id,
+                                "snapshot_id": attempt.permit.snapshot_id,
+                                "native_run_id": event.run_id,
+                            },
+                        }
+                    ),
+                )
+                session.add(message)
+        self._launches.settle_child(attempt.permit.call_id, event.run_id, snapshot)
+
+
+def _render_mentions(soul: AgentSoulConfig, launch: AgentCallLaunch | None) -> AgentSoulConfig:
+    """Render only Agent aliases, preserving all other markers for the ordinary App builder."""
+    if launch is None:
+        return soul
+    rendered = soul.model_copy(deep=True)
+    prompt = soul.prompt.system_prompt
+    resolver = launch.mention_resolver(lambda _mention: None)
+    for mention in reversed(parse_prompt_mentions(prompt)):
+        if mention.kind == MentionKind.AGENT:
+            prompt = prompt[: mention.start] + (resolver(mention) or "[Unavailable Call Agent]") + prompt[mention.end :]
+    rendered.prompt.system_prompt = prompt
+    return rendered

@@ -39,6 +39,7 @@ from services.agent_calls.contracts import (
     CallView,
     ContextBusyError,
     DeliveryKind,
+    DispatchInput,
     DispatchPermit,
     IdempotencyConflictError,
     InvalidAgentCallError,
@@ -156,13 +157,33 @@ def _same_parent_config(value: object, proposed: dict[str, JsonValue] | None) ->
 
 
 def _owning_call(session: Session, parent: AgentCallParentRun) -> AgentCall | None:
-    """Verify the stored caller edge without granting authority from a bare Call identifier."""
+    """Verify actual-run or deterministic native-launch edges, retaining historical lineage after completion."""
+    config = _read_parent_config(parent.config)
+    alias = (
+        parent.id == parent.parent_call_id
+        and parent.surface == ParentSurface.AGENT_APP
+        and parent.workflow_run_id is None
+        and parent.parent_node_execution_id is None
+        and config is not None
+    )
+    identity: ColumnElement[bool] = AgentCall.execution_ref == parent.id
+    if alias and config is not None:
+        identity = or_(
+            identity,
+            and_(
+                AgentCall.id == parent.id,
+                AgentCall.target_kind == TargetKind.DIFY.value,
+                AgentCall.context_id == parent.conversation_id,
+                AgentCall.snapshot_id == config.configuration_id,
+                AgentCall.dispatch_token.is_not(None),
+            ),
+        )
     return session.scalar(
         select(AgentCall).where(
             AgentCall.id == parent.parent_call_id,
             AgentCall.tenant_id == parent.tenant_id,
             AgentCall.root_run_id == parent.root_run_id,
-            AgentCall.execution_ref == parent.id,
+            identity,
             AgentCall.target_id == parent.parent_agent_id,
             AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
         )
@@ -382,6 +403,22 @@ def _view(parent: AgentCallParentRun, call: AgentCall) -> CallView:
         call.delivery_consumed_at,
         parent.closed_at,
         OutputFormat(call.output_format) if call.output_format is not None else None,
+    )
+
+
+def _queued(call: AgentCall) -> QueuedCall:
+    """Defer a fresh Native pin until dispatch, including preflight pins stored by older writers.
+
+    Only an unsubmitted first Call may replace that legacy value. A continuation
+    always carries its original Context pin; dispatched records are never queued
+    again by the lifecycle implementation.
+    """
+    fresh_native = call.target_kind == TargetKind.DIFY and call.previous_call_id is None
+    return QueuedCall(
+        call.id,
+        Target(TargetKind(call.target_kind), call.target_id),
+        tuple(call.material_ids),
+        None if fresh_native else call.snapshot_id,
     )
 
 
@@ -688,12 +725,24 @@ class SqlAlchemyAgentCallRepository:
                 .execution_options(populate_existing=True)
             )
             _require_active(ancestor, self._now(self._clock()))
+            native_alias = (
+                call is not None
+                and call.target_kind == TargetKind.DIFY
+                and scope.parent_run_id == call.id
+                and scope.surface == ParentSurface.AGENT_APP
+                and scope.conversation_id == call.context_id
+                and scope.workflow_run_id is None
+                and scope.parent_node_execution_id is None
+                and registration.config is not None
+                and registration.dispatch_token is not None
+                and registration.dispatch_token == call.dispatch_token
+            )
             if (
                 call is None
                 or context is None
                 or call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY)
                 or call.target_id != scope.parent_agent_id
-                or call.execution_ref != scope.parent_run_id
+                or (call.execution_ref != scope.parent_run_id and not native_alias)
             ):
                 raise CallNotFoundError("parent_call_unavailable")
             _require_claim(call, context)
@@ -775,8 +824,9 @@ class SqlAlchemyAgentCallRepository:
     ) -> AdmissionReceipt:
         """Atomically accept one keyed Call and claim its child context or accept nothing.
 
-        The service supplies a current allowed policy decision. Native Calls
-        require an exact snapshot. New External Calls may defer the connection
+        The service supplies a current allowed preflight decision. Fresh Native
+        Calls bind their snapshot only at dispatch; Temporary and continuation
+        Calls require an exact pin. New External Calls may defer their connection
         pin. Parent lifecycle, replay, ownership and context are rechecked under
         locks. Busy or rejected admission creates no Call or message.
         """
@@ -787,8 +837,11 @@ class SqlAlchemyAgentCallRepository:
                 return _receipt(existing, request)
             now = self._now(now)
             _require_active(parent, now)
-            if not decision.allowed or (not decision.snapshot_id and request.target.kind != TargetKind.EXTERNAL):
+            fresh_native = request.target.kind == TargetKind.DIFY and request.previous_call_id is None
+            deferred_pin = fresh_native or request.target.kind == TargetKind.EXTERNAL
+            if not decision.allowed or (not decision.snapshot_id and not deferred_pin):
                 raise AdmissionDeniedError(decision.reason or "snapshot_unavailable")
+            snapshot_id = None if fresh_native else decision.snapshot_id
             call_id = str(uuidv7())
             context: AgentCallContext | None = None
             claim_generation: int | None = None
@@ -809,7 +862,7 @@ class SqlAlchemyAgentCallRepository:
                     parent_node_execution_id=scope.parent_node_execution_id,
                     target_kind=request.target.kind.value,
                     target_id=request.target.id,
-                    snapshot_id=decision.snapshot_id,
+                    snapshot_id=snapshot_id,
                     active_call_id=call_id,
                     generation=1,
                 )
@@ -848,7 +901,7 @@ class SqlAlchemyAgentCallRepository:
                     previous_call_id=request.previous_call_id,
                     target_kind=request.target.kind.value,
                     target_id=request.target.id,
-                    snapshot_id=decision.snapshot_id,
+                    snapshot_id=snapshot_id,
                     idempotency_digest=_digest(request.idempotency_key),
                     request_fingerprint=_request_fingerprint(request),
                     input_data=deepcopy(request.input_data),
@@ -877,21 +930,18 @@ class SqlAlchemyAgentCallRepository:
             if parent.closed_at is not None or now >= parent.deadline_at or call.stop_requested_at is not None:
                 _not_executed(session, call, context, "parent_not_active", now)
                 return None
-            return QueuedCall(
-                call.id,
-                Target(TargetKind(call.target_kind), call.target_id),
-                tuple(call.material_ids),
-                call.snapshot_id,
-            )
+            return _queued(call)
 
     def claim_dispatch(
         self, scope: ParentScope, queued: QueuedCall, decision: PolicyDecision, now: datetime
     ) -> DispatchPermit | None:
         """Issue one fenced dispatch permit, or persist Not executed before any transport.
 
-        Policy inputs must still equal the immutable accepted Call. Parent close,
-        deadline, stop, revocation or an unavailable pinned snapshot prevent a
-        permit. No repeated/uncertain dispatch can return to queued admission.
+        Policy inputs must still equal the accepted Call. A fresh Native Call
+        atomically pins both Call and Context to the dispatch-selected snapshot;
+        a continuation cannot change its original pin. Parent close, deadline,
+        stop or revocation prevents a permit. No repeated/uncertain dispatch can
+        return to queued admission.
         """
         with self._sessions.begin() as session:
             parent, call, context = _call(session, scope, queued.call_id, lock=True)
@@ -899,12 +949,7 @@ class SqlAlchemyAgentCallRepository:
                 return None
             now = self._now(now)
             _require_claim(call, context)
-            expected = QueuedCall(
-                call.id,
-                Target(TargetKind(call.target_kind), call.target_id),
-                tuple(call.material_ids),
-                call.snapshot_id,
-            )
+            expected = _queued(call)
             if queued != expected:
                 raise InvalidCallStateError("queued_call_changed")
             reason = (
@@ -916,8 +961,11 @@ class SqlAlchemyAgentCallRepository:
                 if not decision.allowed
                 else "snapshot_unavailable"
                 if decision.snapshot_id is None
-                or (call.snapshot_id is not None and decision.snapshot_id != call.snapshot_id)
-                or (call.snapshot_id is None and queued.target.kind != TargetKind.EXTERNAL)
+                or (expected.pinned_snapshot_id is not None and decision.snapshot_id != expected.pinned_snapshot_id)
+                or (
+                    expected.pinned_snapshot_id is None
+                    and queued.target.kind not in (TargetKind.DIFY, TargetKind.EXTERNAL)
+                )
                 or (context is not None and context.snapshot_id != call.snapshot_id)
                 else None
             )
@@ -926,10 +974,75 @@ class SqlAlchemyAgentCallRepository:
                 return None
             assert decision.snapshot_id is not None
             call.snapshot_id = decision.snapshot_id
+            if context is not None:
+                context.snapshot_id = decision.snapshot_id
             token = str(uuidv7())
             call.dispatch_token = token
             call.status = CallStatus.DISPATCHING.value
             return DispatchPermit(call.id, token, queued.target, decision.snapshot_id, call.context_id)
+
+    def get_dispatch(self, scope: ParentScope, call_id: str, dispatch_token: str, now: datetime) -> DispatchInput:
+        """Read exact-attempt data under the owning Parent/Call/Context fences, without resubmitting.
+
+        An unsubmitted attempt requires an active Parent and claim. A submitted
+        attempt remains readable after stop/deadline/close or terminal so its
+        observer can cancel and record late facts. Completed old attempts do not
+        need the successor's Context claim. No read allocates a permit or lease.
+        """
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.snapshot_id is None:
+                raise InvalidCallStateError("dispatch_not_active")
+            if call.terminal_at is None:
+                _require_claim(call, context)
+                if context is not None and context.snapshot_id != call.snapshot_id:
+                    raise InvalidCallStateError("dispatch_not_active")
+            if call.execution_ref is None:
+                _require_active(parent, self._now(now))
+                if (
+                    call.status != CallStatus.DISPATCHING
+                    or call.stop_requested_at is not None
+                    or call.terminal_at is not None
+                ):
+                    raise InvalidCallStateError("dispatch_not_active")
+            return DispatchInput(
+                scope=scope,
+                permit=DispatchPermit(
+                    call.id,
+                    dispatch_token,
+                    Target(TargetKind(call.target_kind), call.target_id),
+                    call.snapshot_id,
+                    call.context_id,
+                ),
+                input_data=deepcopy(call.input_data),
+                material_ids=tuple(call.material_ids),
+                output_format=OutputFormat(call.output_format) if call.output_format is not None else None,
+                previous_call_id=call.previous_call_id,
+                context_generation=call.context_generation,
+                deadline_at=parent.deadline_at,
+                execution_ref=call.execution_ref,
+                stop_requested_at=call.stop_requested_at,
+                parent_closed_at=parent.closed_at,
+            )
+
+    def reject_dispatch(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+    ) -> None:
+        """Settle a known pre-submission rejection once; a started/uncertain attempt cannot become Not executed.
+
+        The original token and generation fence the write. Exact rejection replay
+        is harmless after release, while a changed reason or any execution
+        reference leaves persisted history unchanged and raises an error.
+        """
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.status == CallStatus.NOT_EXECUTED and call.terminal_reason == reason:
+                return
+            if call.status != CallStatus.DISPATCHING or call.execution_ref is not None or call.terminal_at is not None:
+                raise InvalidCallStateError("dispatch_already_started")
+            _not_executed(session, call, context, reason, self._now(now))
 
     def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]:
         """Return ordered detached exchanges only after exact actual-Parent authorization."""

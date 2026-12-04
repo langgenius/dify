@@ -15,6 +15,7 @@ from .contracts import (
     CallMessage,
     CallStatus,
     CallView,
+    DispatchInput,
     DispatchPermit,
     InvalidAgentCallError,
     MessageKind,
@@ -40,11 +41,13 @@ class AgentCallService:
         policy: AgentCallPolicy,
         *,
         clock: Callable[[], datetime] = naive_utc_now,
+        on_admitted: Callable[[TargetKind, str], None] | None = None,
     ) -> None:
         """Require a durable repository and a live authorizer for both phase gates."""
         self._repository = repository
         self._policy = policy
         self._clock = clock
+        self._on_admitted = on_admitted
 
     def register_parent(self, registration: ParentRegistration) -> None:
         """Bind a trusted Parent identity and its future deadline to the persisted run."""
@@ -63,6 +66,8 @@ class AgentCallService:
             raise InvalidAgentCallError("invalid_principal_kind")
         if scope.parent_call_id is not None:
             _validate_id(scope.parent_call_id)
+        if registration.dispatch_token is not None:
+            _validate_id(registration.dispatch_token)
         if not isinstance(scope.surface, ParentSurface):
             raise InvalidAgentCallError("invalid_parent_surface")
         match scope.surface:
@@ -76,7 +81,11 @@ class AgentCallService:
         deadline_at = _as_naive_utc(registration.deadline_at)
         if deadline_at <= self._now():
             raise InvalidAgentCallError("invalid_parent_deadline")
-        self._repository.register_parent(ParentRegistration(scope, deadline_at, config=registration.config))
+        self._repository.register_parent(
+            ParentRegistration(
+                scope, deadline_at, config=registration.config, dispatch_token=registration.dispatch_token
+            )
+        )
 
     def admit(self, scope: ParentScope, request: AdmissionRequest) -> AdmissionReceipt:
         """Return one receipt for an authorized operation or reject before creating a Call."""
@@ -91,28 +100,36 @@ class AgentCallService:
         now = self._now()
         receipt = self._repository.find_admission(scope, request, now)
         if receipt is not None:
-            return receipt
+            return self._admitted(request, receipt)
         pinned_snapshot = (
             self._repository.continuation_snapshot(scope, request, now)
             if request.previous_call_id is not None
             else None
         )
         decision = self._policy.check_admission(scope, request, pinned_snapshot)
-        allows_deferred_pin = request.target.kind == TargetKind.EXTERNAL and request.previous_call_id is None
+        allows_deferred_pin = (
+            request.target.kind in (TargetKind.DIFY, TargetKind.EXTERNAL) and request.previous_call_id is None
+        )
         valid_pin = _valid_text(decision.snapshot_id) or (allows_deferred_pin and decision.snapshot_id is None)
         snapshot_matches = pinned_snapshot is None or decision.snapshot_id == pinned_snapshot
         if not (decision.allowed and valid_pin and snapshot_matches):
             # A concurrent request may have already accepted this operation during the policy read.
             receipt = self._repository.find_admission(scope, request, self._now())
             if receipt is not None:
-                return receipt
+                return self._admitted(request, receipt)
             raise AdmissionDeniedError(
                 decision.reason or ("snapshot_unavailable" if decision.allowed else "policy_denied")
             )
-        return self._repository.admit(scope, request, decision, self._now())
+        return self._admitted(request, self._repository.admit(scope, request, decision, self._now()))
+
+    def _admitted(self, request: AdmissionRequest, receipt: AdmissionReceipt) -> AdmissionReceipt:
+        """Notify the optional nonthrowing queue publisher only after a durable receipt exists, including replays."""
+        if self._on_admitted is not None:
+            self._on_admitted(request.target.kind, receipt.call_id)
+        return receipt
 
     def dispatch(self, scope: ParentScope, call_id: str) -> DispatchPermit | None:
-        """Reauthorize the pinned snapshot immediately before claiming a single submission."""
+        """Resolve a fresh target or reauthorize a continuation pin before one durable submission claim."""
         _validate_id(call_id)
         queued = self._repository.inspect_queued(scope, call_id, self._now())
         if queued is None:
@@ -131,6 +148,19 @@ class AgentCallService:
         """Return durable Call facts only to the actual owning Parent."""
         _validate_id(call_id)
         return self._repository.get_call(scope, call_id)
+
+    def get_dispatch(self, scope: ParentScope, call_id: str, dispatch_token: str) -> DispatchInput:
+        """Read an active fenced attempt's immutable input for a trusted scheduler/runner only."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        return self._repository.get_dispatch(scope, call_id, dispatch_token, self._now())
+
+    def reject_dispatch(self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str) -> None:
+        """Persist a known pre-submission rejection; started or uncertain executions cannot use this shortcut."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_text(reason, limit=96)
+        self._repository.reject_dispatch(scope, call_id, dispatch_token, reason, self._now())
 
     def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]:
         """Return the owning Parent's ordered history, including after its run ends."""

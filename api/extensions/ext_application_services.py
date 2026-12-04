@@ -65,6 +65,7 @@ from extensions.application_services.knowledge import (
     build_knowledge_services,
 )
 from extensions.application_services.moderation import build_moderation_service
+from extensions.application_services.native_agent_calls import build_native_agent_calls
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
@@ -160,6 +161,7 @@ from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
+from services.agent_calls.native_execution import NativeAgentCallWorker
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
 from services.agent_calls.service import AgentCallService
 from services.agent_tool_inner_service import AgentToolInnerService
@@ -433,6 +435,8 @@ class ApplicationServices:
     agent_calls: AgentCallService
     agent_call_parents: AgentCallParentRuntime
     agent_call_launch: AgentCallLaunchGateway
+    native_agent_calls: NativeAgentCallWorker | None
+    native_call_work: AgentCallRuntimeRegistration
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
@@ -765,25 +769,43 @@ def build_application_services(
         external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
     )
     call_targets = RuntimeTargetResolver(store=call_target_store, access=call_access)
+    call_policy = RuntimeAgentCallPolicy(
+        parents=call_repository,
+        access=call_access,
+        targets=call_targets,
+        materials=RuntimeCallMaterialAccess(session_factory=database_client),
+    )
+    from tasks.native_agent_call_task import enqueue_native_call
+
+    native_backend = None if dify_config.AGENT_BACKEND_USE_FAKE else dify_config.AGENT_BACKEND_BASE_URL
     agent_calls = AgentCallService(
         call_repository,
-        RuntimeAgentCallPolicy(
-            parents=call_repository,
-            access=call_access,
-            targets=call_targets,
-            materials=RuntimeCallMaterialAccess(session_factory=database_client),
-        ),
+        call_policy,
+        on_admitted=enqueue_native_call if native_backend else None,
     )
     call_parents = AgentCallParentRuntime(agent_calls)
+    call_registrations = AgentCallRuntimeRegistration(database_client)
     call_launch = AgentCallLaunchGateway(
         calls=agent_calls,
         parents=call_parents,
         configurations=call_repository,
-        registrations=AgentCallRuntimeRegistration(database_client),
+        registrations=call_registrations,
         targets=call_targets,
         secret=dify_config.SECRET_KEY,
         app_timeout=60 * 60,
         workflow_timeout=dify_config.WORKFLOW_MAX_EXECUTION_TIME,
+    )
+    native_agent_calls = (
+        build_native_agent_calls(
+            database_client=database_client,
+            calls=agent_calls,
+            registrations=call_registrations,
+            launches=call_launch,
+            policy=call_policy,
+            backend_url=native_backend,
+        )
+        if native_backend
+        else None
     )
     remote_file_service = RemoteFileService(files=file_service)
     passwords = DefaultAccountPasswordHasher()
@@ -1033,6 +1055,8 @@ def build_application_services(
         agent_calls=agent_calls,
         agent_call_parents=call_parents,
         agent_call_launch=call_launch,
+        native_agent_calls=native_agent_calls,
+        native_call_work=call_registrations,
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(
