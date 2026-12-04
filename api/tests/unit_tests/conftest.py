@@ -42,13 +42,15 @@ ABS_PATH = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.abspath(os.path.join(ABS_PATH, os.pardir, os.pardir))
 
 CACHED_APP = Flask(__name__)
+# Keep the default registry available when a test temporarily replaces db.session.
+_DEFAULT_APP_SCOPED_SESSION = db.session
 
 
 @CACHED_APP.teardown_appcontext
 def _remove_scoped_session(_error: BaseException | None) -> None:
-    """Remove the active app context's session even when the test raises."""
+    """Clear the default registry entry for the active app context, even on error."""
     # The default app skips db.init_app(), so Flask-SQLAlchemy never registers its usual cleanup.
-    db.session.remove()
+    _DEFAULT_APP_SCOPED_SESSION.remove()
 
 
 pytest_plugins = (
