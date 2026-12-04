@@ -8,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@langgenius/dify-ui/tooltip'
-import { Link, useRouter, useRouterState } from '@tanstack/react-router'
+import { Link, useLocation, useRouter } from '@tanstack/react-router'
 import * as React from 'react'
 import { entryLocation, githubTree } from '../site/links'
 import { defaultEntry, findNavigationEntry, navigation } from '../site/navigation'
@@ -46,7 +46,7 @@ function DifyWordmark() {
 const defaultPath = pagePath(defaultEntry)
 
 function SiteLogo() {
-  const isHome = useRouterState({ select: (state) => state.location.pathname === defaultPath })
+  const isHome = useLocation({ select: (location) => location.pathname === defaultPath })
   return (
     <Link
       {...entryLocation(defaultEntry)}
@@ -73,7 +73,7 @@ function DocsNavigation({
 }: {
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void
 }) {
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const pathname = useLocation({ select: (location) => location.pathname })
   return navigation
     .filter((section) => section.pages.length > 0)
     .map((section) => (
@@ -103,7 +103,7 @@ function SiteHeader() {
   return (
     <header
       data-site-header=""
-      className="fixed inset-x-0 top-0 z-1 h-(--docs-header-height) border-b border-divider-subtle bg-background-default/90 backdrop-blur-sm"
+      className="docs-scroll-divider fixed inset-x-0 top-0 z-1 h-(--docs-header-height) border-b border-divider-subtle bg-background-default/90 backdrop-blur-sm"
     >
       <div className="mx-auto flex h-full w-full max-w-(--docs-shell-max-width) items-center gap-2 px-4 lg:px-6">
         <div className="lg:w-[calc(var(--docs-sidebar-width)-1.5rem)]">
@@ -172,7 +172,7 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto w-full max-w-(--docs-shell-max-width) pt-(--docs-header-height) lg:grid lg:grid-cols-[var(--docs-sidebar-width)_minmax(0,1fr)]">
           <SideNav
             aria-label="Documentation"
-            className="fixed start-[max(0px,calc(50%_-_var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) border-e border-divider-subtle max-lg:hidden"
+            className="fixed start-[max(0px,calc(50%_-_var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) max-lg:hidden"
           >
             <DocsNavigation />
           </SideNav>
@@ -220,9 +220,9 @@ function tocEntries(items: readonly TOCItemType[]): TocEntry[] {
 }
 
 function useCurrentEntry() {
-  return useRouterState({
-    select: (state) => {
-      const [, section = '', slug = ''] = state.location.pathname.split('/')
+  return useLocation({
+    select: (location) => {
+      const [, section = '', slug = ''] = location.pathname.split('/')
       return findNavigationEntry(section, slug)
     },
   })

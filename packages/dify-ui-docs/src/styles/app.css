@@ -121,6 +121,22 @@
   }
 }
 
+@keyframes docs-scroll-divider-reveal {
+  from {
+    border-color: transparent;
+  }
+}
+
+@utility docs-scroll-divider {
+  animation: docs-scroll-divider-reveal linear both;
+  animation-timeline: scroll(root block);
+  animation-range: 0 1rem;
+
+  @supports not (animation-timeline: scroll()) {
+    animation: none;
+  }
+}
+
 @layer base {
   html {
     @apply bg-background-default;
