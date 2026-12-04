@@ -33,6 +33,7 @@ from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 DIFY_AGENT_MODEL_LAYER_ID: Final[str] = "llm"
 DIFY_AGENT_HISTORY_LAYER_ID: Final[str] = "history"
 DIFY_AGENT_OUTPUT_LAYER_ID: Final[str] = "output"
+PLUGIN_BLOB_FILES_METADATA_KEY: Final[str] = "dify_plugin_blob_files"
 RunStatus = Literal["running", "succeeded", "failed", "cancelled"]
 RunEventType = Literal[
     "run_started",
