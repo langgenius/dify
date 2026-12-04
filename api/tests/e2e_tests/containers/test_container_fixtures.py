@@ -143,6 +143,7 @@ def test_redis_fixture_restores_connection_environment(monkeypatch: pytest.Monke
 
     assert os.environ["REDIS_USERNAME"] == ""
     assert os.environ["REDIS_PASSWORD"] == ""
+    assert os.environ["CELERY_BROKER_URL"] == "redis://127.0.0.1:6379/1"
 
     with pytest.raises(StopIteration):
         next(fixture_iterator)

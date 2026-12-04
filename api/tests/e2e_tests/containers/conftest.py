@@ -197,6 +197,7 @@ def redis_container(testcontainers_network: Network) -> Generator[RedisContainer
         environment.setenv("REDIS_PORT", str(redis_port))
         environment.setenv("REDIS_USERNAME", "")
         environment.setenv("REDIS_PASSWORD", "")
+        environment.setenv("CELERY_BROKER_URL", f"redis://{redis_host}:{redis_port}/1")
         logger.info("Redis container started successfully - Host: %s, Port: %s", redis_host, redis_port)
         yield redis
 
