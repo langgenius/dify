@@ -6,6 +6,12 @@ import { resolveClassName } from '../internal/resolve-class-name'
 
 type ScrollAreaProps = BaseScrollArea.Root.Props
 
+const scrollAreaRootClassName = cn(
+  'isolate',
+  'after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] after:border-0 after:border-solid after:border-transparent after:content-[""]',
+  'has-[>.peer:focus-visible]:after:border-2 has-[>.peer:focus-visible]:after:border-state-accent-solid',
+)
+
 /**
  * Groups a scrollable viewport with custom overlay scrollbars.
  * Renders a `<div>` element.
@@ -19,8 +25,7 @@ function ScrollArea({ className, ...props }: ScrollAreaProps) {
   return (
     <BaseScrollArea.Root
       {...props}
-      data-dify-scroll-area=""
-      className={(state) => cn('isolate', resolveClassName(className, state))}
+      className={(state) => cn(scrollAreaRootClassName, resolveClassName(className, state))}
     />
   )
 }
@@ -29,15 +34,17 @@ const ScrollAreaContent = BaseScrollArea.Content
 type ScrollAreaContentProps = BaseScrollArea.Content.Props
 
 const scrollAreaScrollbarClassName = cn(
-  'group/scrollbar pointer-events-none flex overflow-clip p-1 opacity-0 transition-opacity duration-150 motion-reduce:transition-none',
+  'group/scrollbar pointer-events-none flex p-1 opacity-0 transition-opacity duration-150 motion-reduce:transition-none',
   'data-hovering:pointer-events-auto data-hovering:opacity-100',
   'data-scrolling:pointer-events-auto data-scrolling:opacity-100 data-scrolling:duration-0',
+  'peer-focus-visible:pointer-events-auto peer-focus-visible:opacity-100',
   'data-[orientation=vertical]:w-3 data-[orientation=vertical]:justify-center',
   'data-[orientation=horizontal]:h-3 data-[orientation=horizontal]:items-center',
 )
 
 const scrollAreaThumbClassName = cn(
-  'shrink-0 rounded-sm bg-state-base-handle transition-[background-color] duration-150 motion-reduce:transition-none',
+  'relative shrink-0 rounded-sm bg-state-base-handle transition-[background-color] duration-150 motion-reduce:transition-none',
+  'before:absolute before:-inset-1 before:content-[""]',
   'data-[orientation=vertical]:w-1',
   'data-[orientation=horizontal]:h-1',
   'group-hover/scrollbar:bg-state-base-handle-hover',
@@ -51,9 +58,11 @@ function ScrollAreaViewport({ className, ...props }: ScrollAreaViewportProps) {
   return (
     <BaseScrollArea.Viewport
       {...props}
-      data-dify-scroll-area-viewport=""
       className={(state) =>
-        cn('isolate size-full rounded-[inherit] outline-none', resolveClassName(className, state))
+        cn(
+          'peer isolate size-full rounded-[inherit] outline-none',
+          resolveClassName(className, state),
+        )
       }
     />
   )
@@ -62,7 +71,7 @@ function ScrollAreaViewport({ className, ...props }: ScrollAreaViewportProps) {
 type ScrollAreaScrollbarProps = BaseScrollArea.Scrollbar.Props
 
 /**
- * Overlay scrollbar track that reveals while hovering the scroll area or scrolling.
+ * Overlay scrollbar track that reveals while hovering the scroll area, scrolling, or keyboard-focusing the viewport.
  * Renders a `<div>` element.
  */
 function ScrollAreaScrollbar({ className, ...props }: ScrollAreaScrollbarProps) {
