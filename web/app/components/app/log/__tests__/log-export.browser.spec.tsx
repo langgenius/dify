@@ -19,11 +19,19 @@ vi.mock('react-i18next', async (importOriginal) => {
   const original = await importOriginal<typeof import('react-i18next')>()
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   const { default: copy } = await import('@/i18n/locales/en-US/app-log.json')
+  const interpolateCount = (message: string) => message.replace('{{count, number}}', '{{count}}')
   const createMock = (category: 'one' | 'other') =>
     createReactI18nextMock({
-      'export.previewRowCount': copy[`export.previewRowCount_${category}`],
-      'export.previewConversationCount': copy[`export.previewConversationCount_${category}`],
+      'export.previewRowCount': interpolateCount(copy[`export.previewRowCount_${category}`]),
+      'export.previewConversationCount': interpolateCount(
+        copy[`export.previewConversationCount_${category}`],
+      ),
+      'export.previewMessageCount': interpolateCount(
+        copy[`export.previewMessageCount_${category}`],
+      ),
       'export.previewChatflowDescription': copy['export.previewChatflowDescription'],
+      'export.subtitle': copy['export.subtitle'],
+      'export.annotationStatus': copy['export.annotationStatus'],
     })
   const singular = createMock('one')
   const plural = createMock('other')
@@ -57,8 +65,6 @@ const olderEndUser = {
   label: 'customer-42',
   source: 'end-user' as const,
 }
-const listFormat = new Intl.ListFormat('en-US', { style: 'short', type: 'conjunction' })
-
 const sampleConversations: ConversationWithSummary[] = [
   {
     id: 'conversation-1',
@@ -270,6 +276,10 @@ it.each([
     .toBeVisible()
   await trigger.click()
   await expect
+    .element(dialog)
+    .toHaveAccessibleDescription('Export logs of Support Assistant as a CSV file.')
+  await expect.element(dialog.getByRole('combobox', { name: 'Annotation status' })).toBeVisible()
+  await expect
     .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
     .toHaveTextContent('appLog.filter.period.last7days')
   await expect
@@ -307,7 +317,7 @@ it('defaults the list to all identities and clears specific selections from the 
   await expect.element(clear).not.toBeInTheDocument()
 })
 
-it('previews CSV rows and submits a Completion export with the list identities', async () => {
+it('previews the message count and submits a Completion export with the list identities', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'completion' })
   const { completionConversations, conversationLogExports } = fake.console.apps.byAppId
   await screen.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
@@ -320,7 +330,7 @@ it('previews CSV rows and submits a Completion export with the list identities',
   expect(completionConversations.get.mock.lastCall?.[0].query).not.toHaveProperty('sort_by')
 
   await trigger.click()
-  await expect.element(dialog.getByRole('status')).toHaveTextContent('CSV rows 4.')
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('4 messages')
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   await expect.element(progressDownload).toBeVisible()
   await expect
@@ -346,16 +356,12 @@ it('can select identities beyond the visible Logs page and restores the last exp
   await exportIdentity.click()
   const picker = page.getByRole('dialog', { name: identityLabel })
   await picker.getByRole('option', { name: 'user-1024' }).click()
-  await expect
-    .element(dialog.getByRole('status'))
-    .toHaveTextContent(listFormat.format(['Conversation 1', 'CSV rows 2.']))
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('1 conversation · 2 CSV rows')
 
   const search = picker.getByRole('combobox', { name: 'common.operation.search' })
   await search.fill('42')
   await picker.getByRole('option', { name: olderEndUser.label }).click()
-  await expect
-    .element(dialog.getByRole('status'))
-    .toHaveTextContent(listFormat.format(['Conversations 2', 'CSV rows 4.']))
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('2 conversations · 4 CSV rows')
   await search.click()
   await userEvent.keyboard('{Enter}')
   await expect.element(picker).toBeVisible()
@@ -384,9 +390,7 @@ it('keeps the export dialog height stable while recounting after an identity cha
   const { conversationLogExports } = fake.console.apps.byAppId
   await trigger.click()
   const count = dialog.getByRole('status')
-  await expect
-    .element(count)
-    .toHaveTextContent(listFormat.format(['Conversations 2', 'CSV rows 4.']))
+  await expect.element(count).toHaveTextContent('2 conversations · 4 CSV rows')
   await expect
     .element(dialog.getByText(appLogCopy['export.previewChatflowDescription'], { exact: true }))
     .toBeVisible()
@@ -402,9 +406,7 @@ it('keeps the export dialog height stable while recounting after an identity cha
   expect(dialogHeight()).toBe(initialHeight)
 
   recount.release()
-  await expect
-    .element(count)
-    .toHaveTextContent(listFormat.format(['Conversation 1', 'CSV rows 2.']))
+  await expect.element(count).toHaveTextContent('1 conversation · 2 CSV rows')
   expect(dialogHeight()).toBe(initialHeight)
 })
 

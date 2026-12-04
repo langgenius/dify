@@ -298,9 +298,12 @@ it('keeps a passthrough create error visible when a prior completed export exist
     })
   })
   await submit.click()
-  await expect
-    .element(dialog.getByRole('alert'))
-    .toHaveTextContent('Export limit reached for this workspace.')
+  const alert = dialog.getByRole('alert')
+  await expect.element(alert).toHaveTextContent('Export limit reached for this workspace.')
+  const timeRange = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  expect(alert.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    timeRange.element().getBoundingClientRect().top,
+  )
   await expect
     .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
     .toBeVisible()

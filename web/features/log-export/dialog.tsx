@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
+import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -179,10 +180,9 @@ export function LogExportFiltersForm({
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
-  const intlLocale = useLocale()
 
   const retryMode = phase === 'retry-status'
-  const noMatches = !pendingPreview && counts?.rows === 0
+  const noMatches = phase === 'selecting' && !pendingPreview && counts?.rows === 0
   const canExport = phase === 'selecting' && !pendingPreview && !noMatches
   const title = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
@@ -204,17 +204,27 @@ export function LogExportFiltersForm({
         }),
       )
     }
-    countParts.push(t(($) => $['export.previewRowCount'], { ns: 'appLog', count: counts.rows }))
+    const rowCountKey =
+      counts.rowUnit === 'runs'
+        ? 'export.previewRunCount'
+        : counts.rowUnit === 'messages'
+          ? 'export.previewMessageCount'
+          : 'export.previewRowCount'
+    countParts.push(t(($) => $[rowCountKey], { ns: 'appLog', count: counts.rows }))
   }
-  const countSummary = countParts.length > 0 ? formatList(countParts, intlLocale) : undefined
+  const countSummary = countParts.join(' · ')
 
-  const showDescription = phase === 'selecting' && !noMatches && (pendingPreview || counts != null)
+  const showDescription = phase === 'selecting' && (pendingPreview || counts != null)
+  const description = noMatches
+    ? t(($) => $['export.noMatchesDescription'], { ns: 'appLog' })
+    : previewDescription
 
   let summary: string
   if (submitting) summary = t(($) => $['operation.exporting'], { ns: 'common' })
   else if (phase === 'checking' || pendingPreview)
     summary = t(($) => $['export.loading'], { ns: 'appLog' })
-  else summary = countSummary ?? t(($) => $['export.previewUnavailable'], { ns: 'appLog' })
+  else if (noMatches) summary = t(($) => $['export.noMatches'], { ns: 'appLog' })
+  else summary = countSummary || t(($) => $['export.previewUnavailable'], { ns: 'appLog' })
 
   let errorMessage: string | undefined
   if (retryMode) {
@@ -227,15 +237,15 @@ export function LogExportFiltersForm({
       t: tRequestErrors,
       fallback: t(($) => $['export.failed'], { ns: 'appLog' }),
     })
-  } else if (noMatches && phase === 'selecting') {
-    errorMessage = t(($) => $['export.noMatches'], { ns: 'appLog' })
   }
 
   return (
     <>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{appName}</DialogDescription>
+        <DialogDescription>
+          {t(($) => $['export.subtitle'], { ns: 'appLog', appName })}
+        </DialogDescription>
         <DialogHeaderCloseButton aria-label={closeLabel} disabled={submitting} />
       </DialogHeader>
       <form
@@ -247,17 +257,21 @@ export function LogExportFiltersForm({
         }}
       >
         <DialogBody className="space-y-4">
+          {errorMessage && (
+            <Alert type="error">
+              <AlertTitle>{errorMessage}</AlertTitle>
+            </Alert>
+          )}
           <div className="min-w-0 space-y-4">{children}</div>
           {!taskInProgress && !retryMode && (
-            <div className="min-h-14 space-y-1 rounded-lg bg-background-section-burn px-3 py-2.5 system-sm-regular text-text-secondary">
-              <p role="status">{summary}</p>
-              {showDescription && <p>{previewDescription}</p>}
+            <div className="min-h-14 space-y-0.5 rounded-xl bg-background-section p-3">
+              <p role="status" className="system-sm-semibold text-text-secondary">
+                {summary}
+              </p>
+              {showDescription && (
+                <p className="system-xs-regular text-text-tertiary">{description}</p>
+              )}
             </div>
-          )}
-          {errorMessage && (
-            <p role="alert" className="system-sm-regular text-text-destructive">
-              {errorMessage}
-            </p>
           )}
           {lastExport && <LastLogExport {...lastExport} timezone={timezone} />}
         </DialogBody>

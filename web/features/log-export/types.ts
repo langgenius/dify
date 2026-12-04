@@ -24,6 +24,7 @@ export type LogExportLatestTask = Omit<LogExportTaskStatus, 'email_notification'
 
 export type LogExportCounts = {
   rows: number
+  rowUnit?: 'runs' | 'messages'
   logs?: number
   conversations?: number
 }

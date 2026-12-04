@@ -1,5 +1,9 @@
 import type { WorkflowLogFilterOptions, WorkflowLogQuery } from './log-filters'
-import type { LastLogExportDetails, LogExportTaskStatus } from '@/features/log-export/types'
+import type {
+  LastLogExportDetails,
+  LogExportCounts,
+  LogExportTaskStatus,
+} from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -90,7 +94,8 @@ function WorkflowLogExportFilters({
   )
 
   const previewData = preview.isError ? undefined : preview.data
-  const counts = previewData?.row_count != null ? { rows: previewData.row_count } : undefined
+  const counts: LogExportCounts | undefined =
+    previewData?.row_count != null ? { rows: previewData.row_count, rowUnit: 'runs' } : undefined
 
   const task = latest.data?.task ?? null
   let lastExport: LastLogExportDetails | null = null

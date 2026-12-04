@@ -207,12 +207,18 @@ it('disables export when preview has zero matches and submits the selected filte
 
   await status.click()
   await page.getByRole('option', { name: 'appLog.status.failed' }).click()
-  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.noMatches')
+  const summary = dialog.getByRole('status')
+  await expect.element(summary).toHaveTextContent('appLog.export.noMatches')
+  await expect
+    .element(dialog.getByText('appLog.export.noMatchesDescription', { exact: true }))
+    .toBeVisible()
+  await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
   await expect.element(submit).toBeDisabled()
 
   await status.click()
   await page.getByRole('option', { name: 'appLog.status.succeeded' }).click()
   await expect.element(submit).toBeEnabled()
+  await expect.element(summary).toHaveTextContent('appLog.export.previewRunCount:{"count":3}')
   await submit.click()
 
   await expect

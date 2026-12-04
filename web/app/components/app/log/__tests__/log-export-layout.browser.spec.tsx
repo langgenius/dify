@@ -19,8 +19,14 @@ vi.mock('react-i18next', async (importOriginal) => {
   const mock = createReactI18nextMock({
     ...appLogCopy,
     ...timeCopy,
-    'export.previewConversationCount': appLogCopy['export.previewConversationCount_other'],
-    'export.previewRowCount': appLogCopy['export.previewRowCount_other'],
+    'export.previewConversationCount': appLogCopy['export.previewConversationCount_one'].replace(
+      '{{count, number}}',
+      '{{count}}',
+    ),
+    'export.previewRowCount': appLogCopy['export.previewRowCount_other'].replace(
+      '{{count, number}}',
+      '{{count}}',
+    ),
   })
   return {
     ...original,
@@ -107,7 +113,7 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   await page.getByRole('option', { name: appLog['filter.period.custom'] }).click()
   const startDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.startDate']}`) })
   const endDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.endDate']}`) })
-  const status = dialog.getByRole('combobox', { name: appLog['table.header.status'] })
+  const status = dialog.getByRole('combobox', { name: appLog['export.annotationStatus'] })
   const identity = dialog.getByRole('combobox', { name: appLog['table.header.endUser'] })
   const filters = [period, startDate, endDate, status, identity]
   for (const filter of filters) await expect.element(filter).toBeVisible()

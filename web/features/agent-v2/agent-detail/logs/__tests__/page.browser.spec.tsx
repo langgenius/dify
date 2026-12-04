@@ -212,7 +212,7 @@ it('keeps identities selectable after narrowing the list and exports both select
     await expect.poll(() => logApi.get.mock.lastCall?.[0].query).toMatchObject(identities)
 
     const dialog = screen.getByRole('dialog', { name: 'Export logs' })
-    await expect.element(dialog.getByText(/Log 1.*CSV rows 3\./)).toBeVisible()
+    await expect.element(dialog.getByRole('status')).toHaveTextContent('1 log · 3 CSV rows')
     expect(exportApi.preview.get.mock.lastCall?.[0].query).toMatchObject(identities)
     await dialog.getByRole('button', { name: 'Export as CSV' }).click()
     await expect

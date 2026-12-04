@@ -1,6 +1,10 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogFilterOptions, QueryParam } from './log-filters'
-import type { LastLogExportDetails, LogExportTaskStatus } from '@/features/log-export/types'
+import type {
+  LastLogExportDetails,
+  LogExportCounts,
+  LogExportTaskStatus,
+} from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -100,9 +104,10 @@ function ConversationLogExportFilters({
       : 'export.previewConversationDescription'
 
   const previewData = preview.isError ? undefined : preview.data
-  const counts = previewData?.counts
+  const counts: LogExportCounts | undefined = previewData?.counts
     ? {
         rows: previewData.counts.message_count,
+        rowUnit: completion ? 'messages' : undefined,
         conversations: completion ? undefined : previewData.counts.conversation_count,
       }
     : undefined
@@ -167,7 +172,7 @@ function ConversationLogExportFilters({
         disabled={disabled}
       />
       <LogSelectField
-        label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+        label={t(($) => $['export.annotationStatus'], { ns: 'appLog' })}
         value={annotation_status ?? 'all'}
         items={filterOptions.annotations}
         onChange={(nextStatus) =>
