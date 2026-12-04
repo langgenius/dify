@@ -24,6 +24,7 @@ function renderCodeBlock(code: string, width = 'w-80') {
             </code>
           </CodeBlock>
         </div>
+        <button type="button">After code</button>
       </CopyToastProvider>
     </TooltipProvider>,
   )
@@ -54,8 +55,9 @@ describe('CodeBlock', () => {
 
     await expect.element(viewport).toHaveAttribute('tabindex', '-1')
     await userEvent.tab()
+    await expect.element(screen.getByRole('button', { name: 'Copy code' })).toHaveFocus()
     await userEvent.tab()
-    await expect.element(viewport).not.toHaveFocus()
+    await expect.element(screen.getByRole('button', { name: 'After code' })).toHaveFocus()
   })
 
   it('selects only the code on select-all', async () => {
