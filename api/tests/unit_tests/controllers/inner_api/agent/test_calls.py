@@ -30,6 +30,7 @@ from services.agent_calls.contracts import (
     PolicyDecision,
     QueuedCall,
     Target,
+    TargetKind,
     TerminalResult,
 )
 from services.agent_calls.service import AgentCallService
@@ -52,6 +53,8 @@ class _Policy:
     ) -> PolicyDecision:
         assert scope.parent_run_id
         assert request.idempotency_key
+        if request.target.kind != TargetKind.TEMPORARY:
+            return PolicyDecision(False, reason="target_not_configured")
         return PolicyDecision(True, pinned_snapshot_id or "test-snapshot")
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
@@ -70,10 +73,10 @@ class _Transport:
     client: FlaskClient
     services: _Services
 
-    def launch(self) -> AgentCallLaunch:
+    def launch(self, *, tenant_id: str | None = None) -> AgentCallLaunch:
         context = AgentAppRuntimeBuildContext(
             dify_context=DifyRunContext(
-                tenant_id=_id(),
+                tenant_id=tenant_id or _id(),
                 app_id=_id(),
                 user_id=_id(),
                 user_from=UserFrom.ACCOUNT,
@@ -218,3 +221,40 @@ def test_pending_offer_pages_use_an_owned_stable_terminal_cursor(transport: _Tra
     foreign = transport.launch()
     response = transport.post(foreign, uuid4().hex, "pending", after_call_id=head.call_id)
     assert response.get_json() == {"kind": "error", "reason": "call_unavailable"}
+
+
+def test_same_tenant_tools_cannot_change_another_parents_running_call(transport: _Transport) -> None:
+    owner = transport.launch()
+    run_id = uuid4().hex
+    parent = owner.scope
+    other = transport.launch(tenant_id=parent.tenant_id)
+    assert transport.post(owner, run_id, "start", idempotency_key="missing-target").get_json() == {
+        "kind": "error",
+        "reason": "invalid_operation",
+    }
+    assert transport.post(
+        owner, run_id, "start", target_id=_id(), target_kind="dify", idempotency_key="unconfigured-target"
+    ).get_json() == {"kind": "error", "reason": "target_not_configured"}
+    receipt = transport.post(
+        owner, run_id, "start", target_id=_id(), target_kind="temporary", idempotency_key="start"
+    ).get_json()
+    call_id = receipt["call_id"]
+    service = transport.services.agent_calls
+    permit = service.dispatch(parent, call_id)
+    assert permit is not None
+    service.record_started(parent, call_id, permit.dispatch_token, _id())
+
+    other_run = uuid4().hex
+    for operation in ("query", "wait", "supplement", "stop"):
+        response = transport.post(other, other_run, operation, call_id=call_id, idempotency_key="foreign", input="x")
+        assert response.get_json() == {"kind": "error", "reason": "call_unavailable"}
+    assert service.list_messages(parent, call_id) == ()
+    assert service.get_call(parent, call_id).stop_requested_at is None
+
+    assert transport.post(owner, run_id, "stop", call_id=call_id).get_json() == {
+        "kind": "stop_requested",
+        "call_ids": [call_id],
+    }
+    assert service.get_call(parent, call_id).stop_requested_at is not None
+    assert transport.post(owner, run_id, "close").get_json() == {"kind": "closed"}
+    assert transport.post(owner, run_id, "wait", call_id=call_id).get_json() == {"kind": "closed", "call_id": call_id}
