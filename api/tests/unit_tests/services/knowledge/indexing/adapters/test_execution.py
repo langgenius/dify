@@ -49,6 +49,7 @@ from services.knowledge.indexing.contracts import IndexingDocument
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.execution import DocumentIndexingService
 from tests.unit_tests.repositories.knowledge.test_document_repository import _dataset, _document
+from tests.unit_tests.services.data_source.website_crawl.conftest import CrawlWorld
 from tests.unit_tests.services.knowledge.indexing.test_execution import _TestIndexingLock
 
 MODULE = "services.knowledge.indexing.adapters.execution"
@@ -670,7 +671,9 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
         document.dataset_process_rule_id = rule.id
         session.add(rule)
 
-    sources = CompositeStoredSourceResolver(adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter()})
+    sources = CompositeStoredSourceResolver(
+        adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(jobs=CrawlWorld().jobs)}
+    )
     read_calls: list[tuple[WebsiteJobRef, str, WebsiteSourceMode, bool]] = []
 
     def read_source_page(

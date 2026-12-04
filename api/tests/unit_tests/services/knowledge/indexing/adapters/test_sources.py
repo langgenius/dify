@@ -105,7 +105,7 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
     resolver = CompositeStoredSourceResolver(
         adapters={
             "upload_file": FileSourceAdapter(uploads=uploads),
-            "website_crawl": WebsiteSourceAdapter(),
+            "website_crawl": WebsiteSourceAdapter(jobs=CrawlWorld().jobs),
             "notion_import": notion,
         }
     )
@@ -150,7 +150,7 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
 
 @pytest.mark.parametrize("mode", ["crawl", "scrape"])
 def test_stored_jina_single_page_source_accepts_empty_job_id(mode: str) -> None:
-    resolver = CompositeStoredSourceResolver(adapters={"website_crawl": WebsiteSourceAdapter()})
+    resolver = CompositeStoredSourceResolver(adapters={"website_crawl": WebsiteSourceAdapter(jobs=CrawlWorld().jobs)})
 
     extraction = resolver.resolve(
         _source(
@@ -414,3 +414,21 @@ def test_invalid_or_unknown_sources_are_rejected_at_the_adapter_boundary() -> No
         )
     with pytest.raises(UnsupportedStoredSourceError, match="mystery"):
         resolver.resolve(_source("mystery", {}))
+
+
+def test_a_website_source_cannot_be_resolved_without_the_crawl_job_service() -> None:
+    resolver = CompositeStoredSourceResolver(adapters={"website_crawl": WebsiteSourceAdapter()})
+
+    with pytest.raises(IndexingInputSourceError, match="website source is missing a stable provider instance"):
+        resolver.resolve(
+            _source(
+                "website_crawl",
+                {
+                    "provider": "firecrawl",
+                    "provider_instance_id": WebsiteCrawlProvider.FIRECRAWL.instance_id(),
+                    "job_id": "job-1",
+                    "url": "https://example.com",
+                    "mode": "crawl",
+                },
+            )
+        )
