@@ -1,6 +1,5 @@
 """Exercise retries of the squashed revision against PostgreSQL's catalog and transaction manager."""
 
-import os
 from collections.abc import Iterator
 from datetime import datetime
 from uuid import uuid4
@@ -14,13 +13,14 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from testcontainers.postgres import PostgresContainer
 
 from migrations.builder_workspace_origin_v1 import backfill_at_cutover
+from tests.helpers.db_containers import is_mysql_test_backend
 from tests.helpers.end_user_auth_migration import create_end_user_parent_schema, end_user_auth_revision
 
 
 @pytest.fixture
 def migration_database(postgres_container: PostgresContainer) -> Iterator[Connection]:
     """Provide the parent schema in an isolated namespace without touching the worker's app tables."""
-    if os.environ.get("TEST_DB_TYPE", "postgresql").lower() != "postgresql":
+    if is_mysql_test_backend():
         pytest.skip("PostgreSQL-only schema migration test")
     engine = sa.create_engine(
         URL.create(

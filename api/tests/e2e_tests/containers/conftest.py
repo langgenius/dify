@@ -33,6 +33,12 @@ from testcontainers.redis import RedisContainer
 from app_factory import create_app
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper, redis_client
+from tests.helpers.db_containers import (
+    DEFAULT_PGDATA_PATH,
+    get_test_mysql_image,
+    get_test_postgres_image,
+    is_mysql_test_backend,
+)
 from tests.helpers.unit.config_override import config_overrides_context
 
 # Configure logging for test containers
@@ -55,10 +61,6 @@ class DifyTestContainerEnvironment:
     redis: RedisContainer
 
 
-def _is_mysql_test_backend() -> bool:
-    return os.environ.get("TEST_DB_TYPE", "postgresql").lower() == "mysql"
-
-
 @pytest.fixture(scope="session")
 def testcontainers_network() -> Generator[Network]:
     """Provide the shared network after all dependent containers have stopped."""
@@ -71,8 +73,8 @@ def testcontainers_network() -> Generator[Network]:
 @pytest.fixture(scope="session")
 def postgres_container(testcontainers_network: Network) -> Generator[PostgresContainer | MySqlContainer]:
     """Provide the configured database container (PostgreSQL by default, or MySQL when TEST_DB_TYPE=mysql)."""
-    if _is_mysql_test_backend():
-        mysql_image = os.environ.get("TEST_MYSQL_IMAGE", "mysql:8.0")
+    if is_mysql_test_backend():
+        mysql_image = get_test_mysql_image()
         mysql = MySqlContainer(image=mysql_image, dialect="pymysql").with_network(testcontainers_network)
         mysql.waiting_for(
             ExecWaitStrategy(
@@ -121,10 +123,10 @@ def postgres_container(testcontainers_network: Network) -> Generator[PostgresCon
 
     # This per-worker database is discarded after the session. Keep its data
     # in bounded tmpfs to reduce I/O from full-schema TRUNCATE cleanup.
-    postgres_image = os.environ.get("TEST_POSTGRES_IMAGE", "postgres:14-alpine")
+    postgres_image = get_test_postgres_image()
     postgres = (
         PostgresContainer(image=postgres_image)
-        .with_env("PGDATA", "/var/lib/postgresql/data/pgdata")
+        .with_env("PGDATA", DEFAULT_PGDATA_PATH)
         .with_tmpfs_mount("/var/lib/postgresql/data", size="rw,size=2g")
         .with_network(testcontainers_network)
     )

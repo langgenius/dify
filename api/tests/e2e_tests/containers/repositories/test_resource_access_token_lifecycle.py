@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event, Lock, current_thread
@@ -22,18 +21,17 @@ from repositories.resource_access_token_repository import (
     ResourceAccessTokenRepository,
 )
 from services.auth.resource_access_token_contracts import ResourceAccessTokenResource
+from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 
 
 @pytest.fixture(params=("postgresql", "mysql"), scope="module")
 def lifecycle_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
     if request.param == "postgresql":
         testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer(
-            os.environ.get("TEST_POSTGRES_IMAGE", "postgres:15-alpine")
-        )
+        container = testcontainers_postgres.PostgresContainer(get_test_postgres_image())
     else:
         testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer(os.environ.get("TEST_MYSQL_IMAGE", "mysql:8.0"))
+        container = testcontainers_mysql.MySqlContainer(get_test_mysql_image())
 
     container.start()
     engine = sa.create_engine(container.get_connection_url().replace("mysql://", "mysql+pymysql://", 1))
