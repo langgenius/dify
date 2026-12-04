@@ -113,7 +113,7 @@ describe('MobileNav bottom sheet', () => {
     const logoRect = visibleLinks[0]!.getBoundingClientRect()
     const triggerRect = visibleButtons[0]!.getBoundingClientRect()
     expect(triggerRect.left).toBeGreaterThan(logoRect.right)
-    expect(window.innerWidth - triggerRect.right).toBeLessThanOrEqual(24)
+    expect(document.documentElement.clientWidth - triggerRect.right).toBeLessThanOrEqual(24)
   })
 
   it('opens at the initial peek snap point, keeps close button screen-reader-only until focused, and passes axe in light and dark themes', async () => {
