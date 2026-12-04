@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import core.db.session_factory as session_factory_module
 from extensions import ext_redis
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
+from models.engine import db
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.rbac_fakes import RBACDomain, build_rbac_domain
 from tests.helpers.unit.services.tracing_ports import deployment_provider_configs
@@ -41,6 +42,14 @@ ABS_PATH = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.abspath(os.path.join(ABS_PATH, os.pardir, os.pardir))
 
 CACHED_APP = Flask(__name__)
+
+
+@CACHED_APP.teardown_appcontext
+def _remove_scoped_session(_error: BaseException | None) -> None:
+    """Remove the active app context's session even when the test raises."""
+    # The default app skips db.init_app(), so Flask-SQLAlchemy never registers its usual cleanup.
+    db.session.remove()
+
 
 pytest_plugins = (
     "tests.helpers.unit.audio_runtime_fixtures",
