@@ -1,9 +1,9 @@
 import {
+  Pagination,
   PaginationNavigation,
   PaginationNext,
   PaginationPageJump,
   PaginationPrevious,
-  PaginationRoot,
 } from '@langgenius/dify-ui/pagination'
 import * as React from 'react'
 
@@ -11,7 +11,7 @@ export function PaginationCompactDemo() {
   const [page, setPage] = React.useState(1)
 
   return (
-    <PaginationRoot
+    <Pagination
       aria-label="Segments pagination"
       page={page}
       totalPages={18}
@@ -23,6 +23,6 @@ export function PaginationCompactDemo() {
         <PaginationPageJump />
         <PaginationNext />
       </PaginationNavigation>
-    </PaginationRoot>
+    </Pagination>
   )
 }

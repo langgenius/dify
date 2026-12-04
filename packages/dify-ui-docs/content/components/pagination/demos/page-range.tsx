@@ -1,8 +1,8 @@
 import {
+  Pagination,
   PaginationNext,
   PaginationPageList,
   PaginationPrevious,
-  PaginationRoot,
 } from '@langgenius/dify-ui/pagination'
 import * as React from 'react'
 
@@ -10,7 +10,7 @@ export function PaginationPageRangeDemo() {
   const [page, setPage] = React.useState(48)
 
   return (
-    <PaginationRoot
+    <Pagination
       aria-label="Run history pagination"
       page={page}
       totalPages={120}
@@ -22,6 +22,6 @@ export function PaginationPageRangeDemo() {
       <PaginationPrevious />
       <PaginationPageList />
       <PaginationNext />
-    </PaginationRoot>
+    </Pagination>
   )
 }

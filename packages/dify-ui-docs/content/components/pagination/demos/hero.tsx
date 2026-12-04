@@ -1,4 +1,13 @@
-import { Pagination } from '@langgenius/dify-ui/pagination'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@langgenius/dify-ui/pagination'
 import * as React from 'react'
 
 const totalDocuments = 1284
@@ -16,14 +25,23 @@ export function PaginationHeroDemo() {
       page={page}
       totalPages={Math.ceil(totalDocuments / pageSize)}
       onPageChange={setPage}
-      pageSize={{
-        value: pageSize,
-        options: pageSizeOptions,
-        onValueChange: (value) => {
-          setPageSize(value)
-          setPage(1)
-        },
-      }}
-    />
+    >
+      <PaginationContent className="max-sm:flex max-sm:flex-wrap max-sm:justify-center">
+        <PaginationNavigation>
+          <PaginationPrevious />
+          <PaginationPageJump />
+          <PaginationNext />
+        </PaginationNavigation>
+        <PaginationPageList className="max-sm:hidden" />
+        <PaginationPageSize
+          value={pageSize}
+          options={pageSizeOptions}
+          onValueChange={(value) => {
+            setPageSize(value)
+            setPage(1)
+          }}
+        />
+      </PaginationContent>
+    </Pagination>
   )
 }

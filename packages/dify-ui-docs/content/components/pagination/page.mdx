@@ -10,14 +10,15 @@ description: A navigation bar that pages through long lists with jump and size c
 - Use `Pagination` for a list that loads one page at a time, such as documents or run logs. Use `Tabs` to switch between views and `Breadcrumb` to show a location in a hierarchy.
 - Control the page with `page` and `onPageChange`. Pages are one-based, out-of-range values clamp to the valid range, and `onPageChange` fires only when the page actually changes.
 - Derive `totalPages` from the item count and page size. When the page size changes, reset `page` to the first page in the same handler.
-- The bar renders nothing while `totalPages` is 0. Show `PaginationSkeleton` while the first page count is still loading.
-- Pass localized text: `aria-label` names the navigation landmark (default `Pagination`), and `labels` names the previous, next and page-jump controls. Give each landmark a distinct name when a page has more than one.
-- `Pagination` is the assembled bar. Compose `PaginationRoot` and its parts directly for a different layout, such as a compact bar without the page list.
+- The bar renders nothing when `totalPages` is zero, negative or non-finite. Show `PaginationSkeleton` while the first page count is still loading.
+- Pass localized text: `aria-label` names the navigation landmark (default `Pagination`), and `labels` supplies the default names and labels for all built-in controls. Give each landmark a distinct name when a page has more than one.
+- `Pagination` provides shared page state and labels. Compose its parts to choose the layout; use `PaginationContent` for the three-column bar or omit it for a compact layout. In a narrow container, hide `PaginationPageList` and let the remaining parts wrap.
 
 ## Anatomy
 
 ```tsx
 import {
+  Pagination,
   PaginationContent,
   PaginationNavigation,
   PaginationNext,
@@ -25,12 +26,11 @@ import {
   PaginationPageList,
   PaginationPageSize,
   PaginationPrevious,
-  PaginationRoot,
 } from '@langgenius/dify-ui/pagination'
 ```
 
 ```tsx
-<PaginationRoot>
+<Pagination>
   <PaginationContent>
     <PaginationNavigation>
       <PaginationPrevious />
@@ -40,28 +40,28 @@ import {
     <PaginationPageList />
     <PaginationPageSize />
   </PaginationContent>
-</PaginationRoot>
+</Pagination>
 ```
 
-`PaginationPageList` renders a `PaginationPage` for each number in the computed range and a `PaginationEllipsis` for each gap. Render `PaginationPage` directly for a custom page list; it reads the current page from `PaginationRoot`.
+`PaginationPageList` renders a `PaginationPage` for each number in the computed range and a `PaginationEllipsis` for each gap. Render `PaginationPage` directly for a custom page list; it reads the current page from `Pagination`.
 
 ## Examples
 
 ### Page range
 
-`siblingCount` sets how many pages show on each side of the current page, and `boundaryCount` how many stay pinned at each end. Both default to 1. This bar composes `PaginationRoot` with only the previous button, the page list and the next button.
+`siblingCount` sets how many pages show on each side of the current page, and `boundaryCount` how many stay pinned at each end. Both default to 1. This bar composes `Pagination` with only the previous button, the page list and the next button.
 
 <Demo src="./demos/page-range.tsx" />
 
 ### Localized labels
 
-`labels` replaces the English names of the previous, next and page-jump controls, and `pageSize.label` and `pageSize.ariaLabel` rename the page-size selector. Page buttons keep their English names, such as `Go to page 2`, because `labels` does not cover them.
+`labels` localizes the previous, next and page-jump controls, page buttons (`goToPage` and `currentPage`), and the visible and accessible page-size label (`perPage`). Omitted entries fall back to English. Individual controls can override their accessible names; `PaginationPageSize` also accepts its own `label` and can be used independently of `Pagination`.
 
 <Demo src="./demos/localized-labels.tsx" />
 
 ### Compact bar
 
-Compose `PaginationRoot` with only the navigation group for a narrow panel. The page-jump summary opens a number input when clicked.
+Compose `Pagination` with only the navigation group for a narrow panel. The page-jump summary opens a number input when clicked.
 
 <Demo src="./demos/compact.tsx" />
 

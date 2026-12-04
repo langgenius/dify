@@ -3,11 +3,11 @@ import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import {
+  Pagination,
   PaginationNavigation,
   PaginationNext,
   PaginationPageJump,
   PaginationPrevious,
-  PaginationRoot,
 } from '@langgenius/dify-ui/pagination'
 import * as React from 'react'
 
@@ -76,7 +76,7 @@ export function CheckboxGroupPagedSelectionDemo() {
         <span className="system-xs-regular text-text-tertiary">
           {`${selectedDocuments.length} of ${documents.length} selected`}
         </span>
-        <PaginationRoot
+        <Pagination
           aria-label="Documents pagination"
           page={page}
           totalPages={totalPages}
@@ -88,7 +88,7 @@ export function CheckboxGroupPagedSelectionDemo() {
             <PaginationPageJump />
             <PaginationNext />
           </PaginationNavigation>
-        </PaginationRoot>
+        </Pagination>
       </div>
     </div>
   )

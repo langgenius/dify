@@ -1,4 +1,13 @@
-import { Pagination } from '@langgenius/dify-ui/pagination'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@langgenius/dify-ui/pagination'
 import * as React from 'react'
 
 const pageSizeOptions = [20, 50, 100] as const
@@ -21,17 +30,27 @@ export function PaginationLocalizedLabelsDemo() {
         next: '下一页',
         editPageNumber: (current, total) => `第 ${current}/${total} 页：编辑页码`,
         pageNumberInput: '页码',
+        perPage: '每页条数',
+        goToPage: (page) => `前往第 ${page} 页`,
+        currentPage: (page) => `第 ${page} 页，当前页`,
       }}
-      pageSize={{
-        value: pageSize,
-        options: pageSizeOptions,
-        onValueChange: (value) => {
-          setPageSize(value)
-          setPage(1)
-        },
-        label: '每页条数',
-        ariaLabel: '每页条数',
-      }}
-    />
+    >
+      <PaginationContent className="max-sm:flex max-sm:flex-wrap max-sm:justify-center">
+        <PaginationNavigation>
+          <PaginationPrevious />
+          <PaginationPageJump />
+          <PaginationNext />
+        </PaginationNavigation>
+        <PaginationPageList className="max-sm:hidden" />
+        <PaginationPageSize
+          value={pageSize}
+          options={pageSizeOptions}
+          onValueChange={(value) => {
+            setPageSize(value)
+            setPage(1)
+          }}
+        />
+      </PaginationContent>
+    </Pagination>
   )
 }
