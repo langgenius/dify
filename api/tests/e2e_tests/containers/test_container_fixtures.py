@@ -18,6 +18,7 @@ from tests.e2e_tests.containers import conftest as container_conftest
 class _FakePostgresContainer:
     username = "postgres"
     password = "postgres"
+    root_password = "rootpassword"
     dbname = "test"
 
     def __init__(self) -> None:
@@ -76,6 +77,57 @@ def test_postgres_fixture_stops_container_when_database_initialization_fails(
         next(fixture_iterator)
 
     assert postgres.events == ["enter", "exit"]
+
+
+def test_postgres_fixture_uses_mysql_container_when_test_db_type_is_mysql(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mysql = _FakePostgresContainer()
+    captured: dict[str, object] = {}
+
+    def fake_mysql_container(*, image: str, dialect: str) -> _FakePostgresContainer:
+        captured["image"] = image
+        captured["dialect"] = dialect
+        return mysql
+
+    class _FakeCursor:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def execute(self, sql: str) -> None:
+            captured["sql"] = sql
+
+    class _FakeConnection:
+        def cursor(self) -> _FakeCursor:
+            return _FakeCursor()
+
+        def close(self) -> None:
+            captured["closed"] = True
+
+    monkeypatch.setenv("TEST_DB_TYPE", "mysql")
+    monkeypatch.setenv("TEST_MYSQL_IMAGE", "mysql:8.4")
+    monkeypatch.setattr(container_conftest, "MySqlContainer", fake_mysql_container)
+    monkeypatch.setattr(container_conftest.pymysql, "connect", lambda **_: _FakeConnection())
+
+    fixture_function = inspect.unwrap(container_conftest.postgres_container)
+    fixture_iterator = fixture_function(object())
+    assert next(fixture_iterator) is mysql
+
+    assert captured["image"] == "mysql:8.4"
+    assert captured["dialect"] == "pymysql"
+    assert captured["sql"] == "CREATE DATABASE IF NOT EXISTS dify_plugin;"
+    assert captured["closed"] is True
+    assert os.environ["DB_TYPE"] == "mysql"
+    assert os.environ["DB_PORT"] == "3306"
+    assert os.environ["DB_USERNAME"] == "root"
+
+    with pytest.raises(StopIteration):
+        next(fixture_iterator)
+
+    assert mysql.events == ["enter", "exit"]
 
 
 def test_redis_fixture_restores_connection_environment(monkeypatch: pytest.MonkeyPatch) -> None:

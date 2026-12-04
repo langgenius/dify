@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import os
 from collections.abc import Generator
 from datetime import datetime, timedelta
 
@@ -135,10 +136,12 @@ def container_engine(request: pytest.FixtureRequest) -> Generator[tuple[str, sa.
     backend_name = request.param
     if backend_name == "postgresql":
         testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer("postgres:15-alpine")
+        container = testcontainers_postgres.PostgresContainer(
+            os.environ.get("TEST_POSTGRES_IMAGE", "postgres:15-alpine")
+        )
     else:
         testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer("mysql:8.0")
+        container = testcontainers_mysql.MySqlContainer(os.environ.get("TEST_MYSQL_IMAGE", "mysql:8.0"))
 
     container.start()
     raw_url = container.get_connection_url()

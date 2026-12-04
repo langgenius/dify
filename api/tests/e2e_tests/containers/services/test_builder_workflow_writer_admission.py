@@ -7,6 +7,7 @@ writes and session CAS verify SQL fencing; no model or workflow nodes run.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -92,7 +93,10 @@ class Harness:
 @pytest.fixture(scope="module")
 def infrastructure() -> Iterator[Infrastructure]:
     # Two disposable service containers only; never point at the user's Local stack.
-    with PostgresContainer("postgres:14-alpine") as postgres, RedisContainer("redis:6-alpine") as redis:
+    with (
+        PostgresContainer(os.environ.get("TEST_POSTGRES_IMAGE", "postgres:14-alpine")) as postgres,
+        RedisContainer("redis:6-alpine") as redis,
+    ):
         engine = create_engine(postgres.get_connection_url())
         tables = [
             Base.metadata.tables[model.__tablename__]

@@ -20,7 +20,7 @@ def test_postgres_filters_text_json_paginates_and_updates_with_row_lock(
     db_session_with_containers: Session,
 ) -> None:
     engine = db_session_with_containers.get_bind()
-    assert engine.dialect.name == "postgresql"
+    assert engine.dialect.name in {"postgresql", "mysql"}
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     ref = EndUserConversationRef(
         app_id=str(uuid4()),

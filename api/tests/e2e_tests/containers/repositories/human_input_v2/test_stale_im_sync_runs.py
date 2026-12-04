@@ -1,5 +1,6 @@
 """Stale sync lifecycle and serialization on real MySQL and PostgreSQL."""
 
+import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -59,9 +60,9 @@ from services.human_input_v2.im_contact_sync.worker import IMContactSyncWorker
 def sync_engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
     """Yield a container engine with the required schema; dispose it before container shutdown."""
     container = (
-        MySqlContainer("mysql:8.0", dialect="pymysql")
+        MySqlContainer(os.environ.get("TEST_MYSQL_IMAGE", "mysql:8.0"), dialect="pymysql")
         if request.param == "mysql"
-        else PostgresContainer("postgres:15-alpine")
+        else PostgresContainer(os.environ.get("TEST_POSTGRES_IMAGE", "postgres:15-alpine"))
     )
     with container:
         engine = sa.create_engine(container.get_connection_url())

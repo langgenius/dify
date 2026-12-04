@@ -102,7 +102,7 @@ jobs:
 
   mysql-compatibility:
     name: MySQL ${{ matrix.mysql-version }} Integration
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     strategy:
       fail-fast: false
       matrix:
@@ -111,6 +111,11 @@ jobs:
           - '8.4'
     env:
       MYSQL_IMAGE: mysql:${{ matrix.mysql-version }}
+      TEST_DB_TYPE: mysql
+      TEST_MYSQL_IMAGE: mysql:${{ matrix.mysql-version }}
+      STORAGE_TYPE: opendal
+      OPENDAL_SCHEME: fs
+      OPENDAL_FS_ROOT: /tmp/dify-storage
 
     steps:
       - name: Checkout code
@@ -180,8 +185,26 @@ jobs:
         run: |
           uv run --project api --env-file api/.env pytest \
             --no-cov \
-            --junitxml=test-results/mysql-${{ matrix.mysql-version }}-integration.xml \
+            --junitxml=test-results/mysql-${{ matrix.mysql-version }}-tx.xml \
             api/tests/mysql_integration_tests
+
+      - name: Stop migration middleware before pytest stack
+        run: docker compose -f docker/docker-compose.middleware.yaml --profile mysql down -v
+
+      - name: Run MySQL Full API and Container Integration Tests
+        run: |
+          uv run --project api pytest \
+            -p no:benchmark \
+            --no-cov \
+            --start-middleware \
+            --middleware-stop-timeout 2 \
+            -n auto \
+            -o 'addopts=-p no:opik -p no:langsmith_plugin --import-mode=importlib' \
+            --timeout "${PYTEST_TIMEOUT:-180}" \
+            --junitxml=test-results/mysql-${{ matrix.mysql-version }}-integration.xml \
+            api/tests/e2e_tests/middleware/workflow \
+            api/tests/e2e_tests/middleware/tools \
+            api/tests/e2e_tests/containers
 
       - name: Upload test reports
         if: ${{ !cancelled() }}

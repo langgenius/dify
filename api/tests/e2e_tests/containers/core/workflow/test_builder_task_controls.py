@@ -8,6 +8,7 @@ The dedicated container deliberately avoids the shared native runtime stack.
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import time
@@ -77,8 +78,10 @@ type Enqueued = tuple[str, Action, Actor, str]
 @pytest.fixture(scope="module")
 def task_postgres_engine() -> Iterator[Engine]:
     """A disposable PostgreSQL database; never read local application DB config."""
-    container = PostgresContainer("postgres:14-alpine").with_tmpfs_mount(
-        "/var/lib/postgresql/data", size="rw,size=256m"
+    container = (
+        PostgresContainer(os.environ.get("TEST_POSTGRES_IMAGE", "postgres:14-alpine"))
+        .with_env("PGDATA", "/var/lib/postgresql/data/pgdata")
+        .with_tmpfs_mount("/var/lib/postgresql/data", size="rw,size=256m")
     )
     # Match the migration witnesses: Docker Desktop's empty HostPort mapping
     # can accept and reset TCP connections. Bind an OS-selected host port.

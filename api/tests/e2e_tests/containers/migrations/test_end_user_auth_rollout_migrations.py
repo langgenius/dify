@@ -1,5 +1,6 @@
 """Exercise retries of the squashed revision against PostgreSQL's catalog and transaction manager."""
 
+import os
 from collections.abc import Iterator
 from datetime import datetime
 from uuid import uuid4
@@ -19,6 +20,8 @@ from tests.helpers.end_user_auth_migration import create_end_user_parent_schema,
 @pytest.fixture
 def migration_database(postgres_container: PostgresContainer) -> Iterator[Connection]:
     """Provide the parent schema in an isolated namespace without touching the worker's app tables."""
+    if os.environ.get("TEST_DB_TYPE", "postgresql").lower() != "postgresql":
+        pytest.skip("PostgreSQL-only schema migration test")
     engine = sa.create_engine(
         URL.create(
             "postgresql+psycopg2",

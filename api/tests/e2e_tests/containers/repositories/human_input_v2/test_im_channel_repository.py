@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -37,10 +38,12 @@ type _WriterFactory = Callable[[Session], IMChannelWriter]
 def im_channel_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
     if request.param == "postgresql":
         testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer("postgres:15-alpine")
+        container = testcontainers_postgres.PostgresContainer(
+            os.environ.get("TEST_POSTGRES_IMAGE", "postgres:15-alpine")
+        )
     else:
         testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer("mysql:8.0")
+        container = testcontainers_mysql.MySqlContainer(os.environ.get("TEST_MYSQL_IMAGE", "mysql:8.0"))
 
     container.start()
     raw_url = container.get_connection_url()
