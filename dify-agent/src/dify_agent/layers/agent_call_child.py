@@ -75,8 +75,8 @@ class _Ready(BaseModel):
 
 
 class _Question(BaseModel):
-    question: str = Field(min_length=1, max_length=65536)
-    artifacts: list[JsonValue] = Field(default_factory=list)
+    question: str = Field(min_length=1, max_length=2048)
+    artifacts: list[JsonValue] = Field(default_factory=list, max_length=100)
     timeout_seconds: float = Field(default=30, ge=0, le=60, allow_inf_nan=False)
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)

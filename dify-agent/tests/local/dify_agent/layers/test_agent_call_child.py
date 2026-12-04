@@ -168,6 +168,9 @@ def test_question_uses_actual_tool_digest_preserves_artifacts_and_only_new_mail_
                     tool = next(tool for tool in info.function_tools if tool.name == "request_parent_input")
                     assert "dispatch_token" not in repr(tool.parameters_json_schema)
                     assert "run_id" not in repr(tool.parameters_json_schema)
+                    properties = tool.parameters_json_schema["properties"]
+                    assert properties["question"]["maxLength"] == 2048
+                    assert properties["artifacts"]["maxItems"] == 100
                     return ModelResponse(
                         parts=[
                             ToolCallPart(
@@ -365,5 +368,22 @@ def test_tool_cannot_override_identity_and_new_run_does_not_restore_previous_cal
             await Agent(model, deps_type=Deps, capabilities=[capability]).run("work", deps=deps)
             assert gateway.requests[0]["after_sequence"] == 0
             assert State.model_validate(deps.layers["agent_call_child"]["state"]).run_id == _RUN
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("arguments", [{"question": "x" * 2049}, {"question": "SKU?", "artifacts": [None] * 101}])
+def test_question_limits_reject_before_posting_to_inner_api(arguments):
+    async def exercise():
+        gateway = Gateway()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+            deps = _deps(http)
+            model = FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("unused")]))
+            ctx = RunContext(deps=deps, model=model, usage=None, prompt="work", tool_call_id="bounded-question")
+
+            result = await Capability("agent_call_child").request_parent_input(ctx, **arguments)
+
+            assert result == {"kind": "rejected", "reason": "invalid_parent_input_arguments"}
+            assert gateway.requests == []
 
     asyncio.run(exercise())

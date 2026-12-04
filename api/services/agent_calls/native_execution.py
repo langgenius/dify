@@ -37,6 +37,14 @@ class NativeObservationUnavailableError(AgentCallError):
         super().__init__("native_observation_unavailable")
 
 
+class NativeBindingPendingError(AgentCallError):
+    """Submission was accepted, but the exact runner still needs durable binding."""
+
+    def __init__(self, execution_ref: str) -> None:
+        self.execution_ref = execution_ref
+        super().__init__("native_start_binding_pending")
+
+
 @dataclass(frozen=True, slots=True)
 class NativeCallWork:
     """Server-resolved scope, with the dispatch token kept out of queue messages."""
@@ -116,7 +124,21 @@ class NativeAgentCallWorker:
             # A lost create response does not justify a second submission.
             self._calls.record_uncertain(work.scope, call_id, permit.dispatch_token, "native_submission_unknown")
             return None
-        self._calls.record_started(work.scope, call_id, permit.dispatch_token, execution_ref)
+        return self.bind_started(call_id, execution_ref)
+
+    def bind_started(self, call_id: str, execution_ref: str) -> NativePoll | None:
+        """Replay only the durable binding when the worker already knows the accepted run."""
+        try:
+            work = self._work.get_native_work(call_id)
+            if work is None or work.dispatch_token is None:
+                return None
+            if work.status == CallStatus.RUNNING:
+                return NativePoll(call_id) if work.execution_ref == execution_ref else None
+            if work.status != CallStatus.DISPATCHING or work.execution_ref is not None:
+                return None
+            self._calls.record_started(work.scope, call_id, work.dispatch_token, execution_ref)
+        except Exception as exc:
+            raise NativeBindingPendingError(execution_ref) from exc
         return NativePoll(call_id)
 
     def observe(self, poll: NativePoll) -> NativePoll | None:

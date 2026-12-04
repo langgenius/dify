@@ -2,11 +2,11 @@
 
 import logging
 
-from celery import shared_task
+from celery import Task, shared_task
 
 from extensions.ext_application_services import application_services
 from services.agent_calls.contracts import TargetKind
-from services.agent_calls.native_execution import NativePoll
+from services.agent_calls.native_execution import NativeBindingPendingError, NativePoll
 
 logger = logging.getLogger(__name__)
 _QUEUE = "conversation"
@@ -24,6 +24,7 @@ def enqueue_native_call(kind: TargetKind, call_id: str) -> None:
 
 
 @shared_task(
+    bind=True,
     acks_late=True,
     reject_on_worker_lost=True,
     ignore_result=True,
@@ -31,11 +32,16 @@ def enqueue_native_call(kind: TargetKind, call_id: str) -> None:
     retry_backoff=True,
     max_retries=3,
 )
-def start_native_agent_call(call_id: str) -> None:
+def start_native_agent_call(task: Task, call_id: str, execution_ref: str | None = None) -> None:
     """Use the stored unique dispatch claim to submit once and begin nonblocking observation."""
     worker = application_services().native_agent_calls
     if worker is not None:
-        _schedule_poll(worker.start(call_id))
+        try:
+            poll = worker.bind_started(call_id, execution_ref) if execution_ref is not None else worker.start(call_id)
+        except NativeBindingPendingError as exc:
+            # The retry retains the accepted run and never submits it again.
+            raise task.retry(args=(call_id, exc.execution_ref), kwargs={}, exc=exc, countdown=1) from exc
+        _schedule_poll(poll)
 
 
 @shared_task(

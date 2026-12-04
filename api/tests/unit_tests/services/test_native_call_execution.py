@@ -34,6 +34,7 @@ from services.agent_calls.contracts import (
 )
 from services.agent_calls.native_execution import (
     NativeAgentCallWorker,
+    NativeBindingPendingError,
     NativeChildUnavailableError,
     NativeObservationUnavailableError,
     NativePoll,
@@ -197,3 +198,26 @@ def test_closed_parent_can_observe_confirmation_of_its_exact_child_stop(harness:
     assert next_poll is not None
     assert harness.worker.observe(next_poll) is None
     assert harness.calls.get_call(harness.scope, harness.call_id).status == CallStatus.STOPPED
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_retry_binds_the_known_run_without_resubmitting(
+    harness: _Harness, committed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = harness.calls.record_started
+
+    def interrupted(scope: ParentScope, call_id: str, token: str, execution_ref: str) -> None:
+        if committed:
+            original(scope, call_id, token, execution_ref)
+        raise TimeoutError("lost database response")
+
+    monkeypatch.setattr(harness.calls, "record_started", interrupted)
+    with pytest.raises(NativeBindingPendingError) as error:
+        harness.worker.start(harness.call_id)
+    assert error.value.execution_ref == harness.backend.run_id
+    assert len(harness.backend.starts) == 1
+
+    monkeypatch.setattr(harness.calls, "record_started", original)
+    assert harness.worker.bind_started(harness.call_id, error.value.execution_ref) == NativePoll(harness.call_id)
+    assert harness.calls.get_call(harness.scope, harness.call_id).execution_ref == harness.backend.run_id
+    assert len(harness.backend.starts) == 1
