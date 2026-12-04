@@ -14,7 +14,7 @@
   "bugs": {
     "url": "https://github.com/langgenius/dify/issues"
   },
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/langgenius/dify.git",
