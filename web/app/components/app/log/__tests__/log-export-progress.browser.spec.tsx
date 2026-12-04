@@ -1,7 +1,6 @@
 import type {
   ConversationLogExportLatestTaskResponse,
   ConversationLogExportStatusResponse,
-  ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
 import { page } from 'vite-plus/test/browser'
@@ -9,12 +8,15 @@ import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import Logs from '../index'
 import { logsStateCache } from '../list-query'
+import {
+  appId,
+  captureLogExportDownloads,
+  renderConversationLogExport,
+  sampleConversation,
+  taskId,
+} from './log-export-fixtures'
 
 // boundary: Use the English progress and count copy while retaining semantic keys for controls.
 vi.mock('react-i18next', async (importOriginal) => {
@@ -49,22 +51,6 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-const appId = '9c3a7d1e-26e4-4c36-8d49-5e27f8c3a901'
-const taskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e40'
-const sampleConversation: ConversationWithSummary = {
-  id: 'conversation-1',
-  name: 'How do I get a refund?',
-  summary: 'How do I get a refund?',
-  from_end_user_id: 'e0c627f9-78d3-4dce-86a0-a19e245f465b',
-  from_end_user_session_id: 'user-1024',
-  from_source: 'api',
-  annotated: false,
-  status: 'normal',
-  message_count: 2,
-  created_at: 1794951000,
-  updated_at: 1794951120,
-}
-
 type TaskOverride = Partial<
   Pick<ConversationLogExportStatusResponse, 'status' | 'progress' | 'email_notification'>
 >
@@ -80,16 +66,7 @@ let nextStatus: () => TaskOverride = () => ({ status: 'ready' })
 let downloadRequests: string[]
 
 beforeEach(() => {
-  downloadRequests = []
-  const recordDownload = (event: MouseEvent) => {
-    const href =
-      event.target instanceof Element ? event.target.closest('a')?.getAttribute('href') : null
-    if (!href?.startsWith('/log-exports/')) return
-    event.preventDefault()
-    downloadRequests.push(href)
-  }
-  document.addEventListener('click', recordDownload, true)
-  onTestFinished(() => document.removeEventListener('click', recordDownload, true))
+  downloadRequests = captureLogExportDownloads()
 })
 
 const fake = setupFakeApi(() => {
@@ -180,28 +157,9 @@ const fake = setupFakeApi(() => {
   }
 })
 
-async function renderLogs({ isEmailSetup = false }: { isEmailSetup?: boolean } = {}) {
+function renderLogs({ isEmailSetup = false }: { isEmailSetup?: boolean } = {}) {
   if (isEmailSetup && emailState == null && !omitEmailNotification) emailState = 'off'
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
-    currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: isEmailSetup },
-  })
-  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
-  const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <Logs
-          appDetail={createAppDetailFixture({ id: appId, mode: 'chat', name: 'Support Assistant' })}
-        />
-      </UrlState>
-    </ConsoleProvider>,
-  )
-  const trigger = screen.getByRole('button', { name: 'appLog.export.title' })
-  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
-  await expect.element(trigger).toBeEnabled()
-  return { screen, trigger, dialog, lastExport }
+  return renderConversationLogExport({ isEmailSetup })
 }
 
 async function renderNotifications() {

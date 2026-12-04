@@ -1,18 +1,18 @@
-import type {
-  ConversationLogExportLatestTaskResponse,
-  ConversationWithSummary,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { ConversationLogExportLatestTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
 import { focusManager } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import Logs from '../index'
 import { logsStateCache } from '../list-query'
+import {
+  appId,
+  captureLogExportDownloads,
+  endUserId,
+  renderConversationLogExport as renderLogs,
+  sampleConversation,
+  taskId,
+} from './log-export-fixtures'
 
 // boundary: Use English copy for interpolated expiration and search strings while keeping semantic keys for controls.
 vi.mock('react-i18next', async (importOriginal) => {
@@ -45,24 +45,7 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-const appId = '9c3a7d1e-26e4-4c36-8d49-5e27f8c3a901'
-const taskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e40'
 const previousTaskId = '06a9fd48-a384-49d0-94db-df3de889fb53'
-const endUserId = 'e0c627f9-78d3-4dce-86a0-a19e245f465b'
-
-const sampleConversation: ConversationWithSummary = {
-  id: 'conversation-1',
-  name: 'How do I get a refund?',
-  summary: 'How do I get a refund?',
-  from_end_user_id: endUserId,
-  from_end_user_session_id: 'user-1024',
-  from_source: 'api',
-  annotated: false,
-  status: 'normal',
-  message_count: 2,
-  created_at: 1794951000,
-  updated_at: 1794951120,
-}
 
 const toIsoUtc = (value?: string | null) =>
   value ? new Date(`${value.replace(' ', 'T')}:00Z`).toISOString() : null
@@ -71,16 +54,7 @@ let latestTask: ConversationLogExportLatestTaskResponse | null = null
 let downloadRequests: string[]
 
 beforeEach(() => {
-  downloadRequests = []
-  const recordDownload = (event: MouseEvent) => {
-    const href =
-      event.target instanceof Element ? event.target.closest('a')?.getAttribute('href') : null
-    if (!href?.startsWith('/log-exports/')) return
-    event.preventDefault()
-    downloadRequests.push(href)
-  }
-  document.addEventListener('click', recordDownload, true)
-  onTestFinished(() => document.removeEventListener('click', recordDownload, true))
+  downloadRequests = captureLogExportDownloads()
 })
 
 function createLatestTask(
@@ -159,32 +133,6 @@ const fake = setupFakeApi(() => {
     },
   }
 })
-
-async function renderLogs({
-  timezone = 'UTC',
-  isEmailSetup = false,
-}: { timezone?: string; isEmailSetup?: boolean } = {}) {
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone },
-    currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: isEmailSetup },
-  })
-  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
-  const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <Logs
-          appDetail={createAppDetailFixture({ id: appId, mode: 'chat', name: 'Support Assistant' })}
-        />
-      </UrlState>
-    </ConsoleProvider>,
-  )
-  const trigger = screen.getByRole('button', { name: 'appLog.export.title' })
-  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
-  await expect.element(trigger).toBeEnabled()
-  return { screen, trigger, dialog, lastExport }
-}
 
 it('updates active export progress in the form and offers Download when ready', async () => {
   const expiresAt = '2026-12-02T18:45:00Z'
