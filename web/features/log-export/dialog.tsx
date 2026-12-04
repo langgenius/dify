@@ -49,6 +49,7 @@ function LastLogExport({
   const { t } = useTranslation(['appLog', 'common'])
   const intlLocale = useLocale()
   const { status, expires_at: expiresAt } = task
+  const writtenRows = task.progress?.rows_written
   const processing = status === 'processing'
   const { percentage, percentageLabel, rows } = useLogExportProgressDisplay(task)
   const title = t(($) => $['export.last'], { ns: 'appLog' })
@@ -125,12 +126,22 @@ function LastLogExport({
             {formatList(identities, intlLocale)}
           </p>
         )}
-        {status === 'ready' && expiresAt && (
+        {status === 'ready' && (writtenRows != null || expiresAt) && (
           <p className="system-sm-regular text-text-tertiary">
-            {t(($) => $['export.expiresAt'], {
-              ns: 'appLog',
-              date: formatLocalizedDateTime(expiresAt, intlLocale, timezone),
-            })}
+            {writtenRows != null && (
+              <span>
+                {t(($) => $['export.previewRowCount'], { ns: 'appLog', count: writtenRows })}
+              </span>
+            )}
+            {writtenRows != null && expiresAt && ' · '}
+            {expiresAt && (
+              <span>
+                {t(($) => $['export.expiresAt'], {
+                  ns: 'appLog',
+                  date: formatLocalizedDateTime(expiresAt, intlLocale, timezone),
+                })}
+              </span>
+            )}
           </p>
         )}
         {status === 'pending' && (
@@ -157,6 +168,7 @@ function LastLogExport({
           href={fileUrl}
           className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'shrink-0')}
         >
+          <span className="i-ri-download-line size-3.5" aria-hidden />
           {t(($) => $['operation.download'], { ns: 'common' })}
         </a>
       )}

@@ -138,7 +138,9 @@ export function AgentLogSourcePicker({
             className="absolute inset-e-1.5 bottom-1.5"
             aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
             onClick={() => triggerRef.current?.focus()}
-          />
+          >
+            <span className="i-ri-close-circle-fill size-3.5 text-text-quaternary" aria-hidden />
+          </ComboboxClear>
         )}
       </div>
       <ComboboxPortal>

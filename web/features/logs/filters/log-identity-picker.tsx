@@ -73,6 +73,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const fieldAnchorRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const [search, setSearch] = useState('')
   const searchTerm = search.trim()
   const keyword = useDebounce(searchTerm, { wait: 300 })
@@ -227,6 +228,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
           )}
         >
           <ComboboxTrigger
+            ref={isField ? triggerRef : undefined}
             aria-label={isField ? undefined : label}
             className={cn(
               'flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg text-start system-sm-regular disabled:cursor-not-allowed',
@@ -254,7 +256,11 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
             {!hasSelection && <ComboboxIcon />}
           </ComboboxTrigger>
           {hasSelection && (
-            <ComboboxClear aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}>
+            <ComboboxClear
+              tabIndex={isField ? 0 : -1}
+              aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
+              onClick={isField ? () => triggerRef.current?.focus() : undefined}
+            >
               {isField ? (
                 <span
                   className="i-ri-close-circle-fill size-3.5 text-text-quaternary"

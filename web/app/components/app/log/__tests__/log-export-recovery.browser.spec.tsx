@@ -205,7 +205,11 @@ it('updates active export progress in the form and offers Download when ready', 
   await expect.element(submit).toBeDisabled()
 
   await readyPoll.arrived
-  latestTask = { ...latestTask, status: 'ready' }
+  latestTask = {
+    ...latestTask,
+    status: 'ready',
+    progress: { stage: 'uploading', rows_written: 86 },
+  }
   readyPoll.resolve({ task: latestTask })
 
   const download = lastExport.getByRole('link', { name: 'common.operation.download' })
@@ -217,7 +221,12 @@ it('updates active export progress in the form and offers Download when ready', 
       'href',
       `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${previousTaskId}`,
     )
-  await expect.element(lastExport.getByText(`Expires ${expectedExpiry}`)).toBeVisible()
+  await expect
+    .element(lastExport.getByText('appLog.export.previewRowCount:{"count":86}', { exact: false }))
+    .toBeVisible()
+  await expect
+    .element(lastExport.getByText(`Expires ${expectedExpiry}`, { exact: false }))
+    .toBeVisible()
   await expect.element(lastExport.getByText(/invoice/)).toBeVisible()
   await expect.element(lastExport.getByText(/appLog\.export\.annotated/)).toBeVisible()
   await expect.element(lastExport.getByText('user-1024', { exact: true })).toBeVisible()

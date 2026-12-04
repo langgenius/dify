@@ -2,7 +2,7 @@ import type {
   WorkflowAppLogPartialResponse,
   WorkflowLogExportLatestTaskResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -244,6 +244,39 @@ it('starts Workflow export at the last 7 days and keeps list filters intact', as
   expect(latestPreviewQuery()?.end_user_ids).toEqual([olderEndUserId, endUserId])
   expect(latestListQuery()).toEqual(listFilters)
   expect(workflowLogExports.post).not.toHaveBeenCalled()
+})
+
+it('clears export identities by keyboard and returns focus to the filter', async () => {
+  const screen = await renderLogs()
+  const { workflowLogExports } = fake.console.apps.byAppId
+  const latestPreviewQuery = () => workflowLogExports.preview.get.mock.lastCall?.[0].query
+  const identityLabel = 'appLog.table.header.endUser'
+  await expect.element(screen.getByText('Mia Chen', { exact: true })).toBeVisible()
+
+  await screen.getByRole('button', { name: 'appLog.export.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
+  const identity = dialog.getByRole('combobox', { name: identityLabel })
+  await identity.click()
+  const picker = page.getByRole('dialog', { name: identityLabel })
+  await picker.getByRole('checkbox', { name: 'common.operation.selectAll' }).click()
+  await expect.poll(latestPreviewQuery).toMatchObject({
+    end_user_ids: [endUserId],
+    account_ids: [accountId],
+  })
+
+  await userEvent.keyboard('{Escape}')
+  await expect.element(identity).toHaveFocus()
+  const clear = dialog.getByRole('button', {
+    name: `appLog.export.clearFilter:${JSON.stringify({ label: identityLabel })}`,
+  })
+  await userEvent.keyboard('{Tab}')
+  await expect.element(clear).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+
+  await expect.element(identity).toHaveFocus()
+  await expect.element(identity).toHaveTextContent('appLog.export.identitiesAll')
+  await expect.poll(latestPreviewQuery).not.toHaveProperty('end_user_ids')
+  expect(latestPreviewQuery()).not.toHaveProperty('account_ids')
 })
 
 it('disables export when preview has zero matches and submits the selected filters', async () => {
