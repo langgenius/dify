@@ -4,7 +4,6 @@ import { Button as BaseButton } from '@base-ui/react/button'
 import { formatNumber } from '@base-ui/utils/formatNumber'
 import { ownerDocument } from '@base-ui/utils/owner'
 import { activeElement } from '@base-ui/utils/shadowDom'
-import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect'
 import * as React from 'react'
 import { cn } from '../cn'
 import { iconButtonVariants } from '../icon-button'
@@ -440,12 +439,12 @@ function PaginationPageJump({
 
   if (props.disabled && editing) setEditing(false)
 
-  useIsoLayoutEffect(() => {
+  React.useLayoutEffect(() => {
     pendingKeyboardValueRef.current = null
     settledRef.current = false
   }, [editing, pagination.page])
 
-  useIsoLayoutEffect(() => {
+  React.useLayoutEffect(() => {
     if (editing || !restoreSummaryFocusRef.current) return
 
     restoreSummaryFocusRef.current = false
