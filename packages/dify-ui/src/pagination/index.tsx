@@ -1,6 +1,10 @@
 'use client'
 
 import { Button as BaseButton } from '@base-ui/react/button'
+import { formatNumber } from '@base-ui/utils/formatNumber'
+import { ownerDocument } from '@base-ui/utils/owner'
+import { activeElement } from '@base-ui/utils/shadowDom'
+import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect'
 import * as React from 'react'
 import { cn } from '../cn'
 import { iconButtonVariants } from '../icon-button'
@@ -264,7 +268,7 @@ function Pagination({
   const defaultProps: useRender.ElementProps<'nav'> = {
     'aria-label': 'Pagination',
     className: cn(
-      'flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
+      '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
       className,
     ),
     children: <PaginationContext.Provider value={context}>{children}</PaginationContext.Provider>,
@@ -285,7 +289,7 @@ type PaginationContentProps = useRender.ComponentProps<'div'>
 function PaginationContent({ render, className, ...props }: PaginationContentProps) {
   const defaultProps: useRender.ElementProps<'div'> = {
     className: cn(
-      'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2',
+      'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:justify-between',
       className,
     ),
   }
@@ -401,6 +405,11 @@ function PaginationNext({
   )
 }
 
+const pageNumberFormat: Intl.NumberFormatOptions = {
+  useGrouping: false,
+  maximumFractionDigits: 0,
+}
+
 type PaginationPageJumpProps = Omit<BaseButton.Props, 'children'> & {
   /**
    * The accessible name of the page number input shown while editing.
@@ -425,9 +434,18 @@ function PaginationPageJump({
   const [editing, setEditing] = React.useState(false)
   const summaryButtonRef = React.useRef<HTMLButtonElement | null>(null)
   const restoreSummaryFocusRef = React.useRef(false)
+  const pendingKeyboardValueRef = React.useRef<number | null>(null)
+  const settledRef = React.useRef(false)
   const mergedSummaryRef = useMergedRefs(summaryButtonRef, ref)
 
-  React.useLayoutEffect(() => {
+  if (props.disabled && editing) setEditing(false)
+
+  useIsoLayoutEffect(() => {
+    pendingKeyboardValueRef.current = null
+    settledRef.current = false
+  }, [editing, pagination.page])
+
+  useIsoLayoutEffect(() => {
     if (editing || !restoreSummaryFocusRef.current) return
 
     restoreSummaryFocusRef.current = false
@@ -435,15 +453,25 @@ function PaginationPageJump({
     const summaryButton = summaryButtonRef.current
     if (!summaryButton) return
 
-    const activeElement = summaryButton.ownerDocument.activeElement
-    if (activeElement && activeElement !== summaryButton.ownerDocument.body) return
+    const doc = ownerDocument(summaryButton)
+    const currentActiveElement = activeElement(doc)
+    if (currentActiveElement && currentActiveElement !== doc.body) return
 
     summaryButton.focus({ preventScroll: true })
   }, [editing])
 
   if (!pagination.hasPages) return null
 
-  if (editing) {
+  const commitPage = (nextPage: number | null) => {
+    if (settledRef.current || props.disabled) return
+
+    settledRef.current = true
+    pendingKeyboardValueRef.current = null
+
+    if (nextPage !== null) pagination.onPageChange(nextPage)
+  }
+
+  if (editing && !props.disabled) {
     return (
       <span
         data-page-summary={`${pagination.page}/${pagination.totalPages}`}
@@ -453,23 +481,49 @@ function PaginationPageJump({
           key={pagination.page}
           className="col-start-1 row-start-1 w-full"
           defaultValue={pagination.page}
+          format={pageNumberFormat}
           min={1}
           max={Math.max(pagination.totalPages, 1)}
-          onValueCommitted={(value) => {
-            if (value !== null) pagination.onPageChange(value)
+          smallStep={1}
+          onValueChange={(_value, eventDetails) => {
+            if (eventDetails.reason !== 'keyboard') pendingKeyboardValueRef.current = null
+          }}
+          onValueCommitted={(value, eventDetails) => {
+            if (settledRef.current || props.disabled) return
 
+            if (eventDetails.reason === 'keyboard') {
+              pendingKeyboardValueRef.current = value
+              return
+            }
+
+            commitPage(value)
             setEditing(false)
           }}
         >
-          <NumberFieldGroup className="h-7 w-full min-w-0 rounded-lg border-[0.5px] border-components-input-border-active bg-components-input-bg-active shadow-xs">
+          <NumberFieldGroup className="h-7 border-[0.5px] bg-components-input-bg-active shadow-xs">
             <NumberFieldInput
               aria-label={inputLabel ?? pagination.labels.pageNumberInput}
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- Editing starts after an explicit user action and focus must move to the replacement input.
               autoFocus
-              className="px-2 py-1.5 text-center system-xs-medium tabular-nums"
-              onBlur={() => setEditing(false)}
+              className="px-2 py-1.5 text-center system-xs-medium tabular-nums select-text"
+              onBlur={(event) => {
+                if (
+                  !settledRef.current &&
+                  !props.disabled &&
+                  pendingKeyboardValueRef.current !== null &&
+                  event.currentTarget.value ===
+                    formatNumber(pendingKeyboardValueRef.current, undefined, pageNumberFormat)
+                ) {
+                  commitPage(pendingKeyboardValueRef.current)
+                }
+
+                setEditing(false)
+              }}
               onFocus={(event) => event.currentTarget.select()}
               onKeyDown={(event) => {
+                // oxlint-disable-next-line typescript/no-deprecated -- Safari reports IME composition through keyCode 229 without or after isComposing.
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+
                 if (event.key === 'Enter') {
                   event.preventDefault()
                   restoreSummaryFocusRef.current = true
@@ -479,6 +533,8 @@ function PaginationPageJump({
 
                 if (event.key === 'Escape') {
                   event.preventDefault()
+                  settledRef.current = true
+                  pendingKeyboardValueRef.current = null
                   restoreSummaryFocusRef.current = true
                   setEditing(false)
                 }
@@ -500,7 +556,9 @@ function PaginationPageJump({
       }
       className={(state) =>
         cn(
-          'inline-flex h-7 touch-manipulation items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 system-xs-medium text-text-secondary tabular-nums hover:cursor-text hover:bg-state-base-hover-alt',
+          'group/page-jump inline-flex h-7 touch-manipulation items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 system-xs-medium text-text-secondary tabular-nums',
+          'not-data-disabled:hover:cursor-text not-data-disabled:hover:bg-state-base-hover-alt',
+          'data-disabled:cursor-not-allowed data-disabled:text-text-disabled',
           focusRingClassName,
           resolveClassName(className, state),
         )
@@ -508,13 +566,19 @@ function PaginationPageJump({
       onClick={(event) => {
         props.onClick?.(event)
 
-        if (!event.defaultPrevented) setEditing(true)
+        if (!event.defaultPrevented && !props.disabled) {
+          settledRef.current = false
+          pendingKeyboardValueRef.current = null
+          setEditing(true)
+        }
       }}
     >
       {children ?? (
         <React.Fragment>
           <span>{pagination.page}</span>
-          <span className="text-text-quaternary">/</span>
+          <span className="text-text-quaternary group-data-disabled/page-jump:text-text-disabled">
+            /
+          </span>
           <span>{pagination.totalPages}</span>
         </React.Fragment>
       )}
@@ -529,7 +593,7 @@ function PaginationPageList({ render, className, ...props }: PaginationPageListP
 
   const defaultProps: useRender.ElementProps<'ol'> = {
     className: cn(
-      'col-start-2 flex min-w-0 list-none items-center gap-0.5 justify-self-center',
+      'col-start-2 flex min-w-0 list-none items-center gap-0.5 justify-self-center @max-2xl:flex-wrap @max-2xl:justify-center',
       className,
     ),
     children: pagination.items.map((item) => (
@@ -580,17 +644,22 @@ function PaginationPage({
       }
       className={(state) =>
         cn(
-          'inline-flex h-8 min-w-8 touch-manipulation items-center justify-center rounded-lg px-1 py-2 system-sm-medium text-text-tertiary tabular-nums hover:bg-components-button-ghost-bg-hover hover:text-text-secondary',
+          'inline-flex h-8 min-w-8 touch-manipulation items-center justify-center rounded-lg px-1 py-2 system-sm-medium text-text-tertiary tabular-nums',
+          'not-data-disabled:hover:bg-components-button-ghost-bg-hover not-data-disabled:hover:text-text-secondary',
+          'data-disabled:cursor-not-allowed data-disabled:text-text-disabled',
           focusRingClassName,
-          current &&
-            'bg-components-button-tertiary-bg text-components-button-tertiary-text hover:bg-components-button-ghost-bg-hover',
+          current && [
+            'bg-components-button-tertiary-bg text-components-button-tertiary-text',
+            'not-data-disabled:hover:bg-components-button-ghost-bg-hover',
+            'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled',
+          ],
           resolveClassName(className, state),
         )
       }
       onClick={(event) => {
         props.onClick?.(event)
 
-        if (!event.defaultPrevented) pagination.onPageChange(page)
+        if (!event.defaultPrevented && !props.disabled) pagination.onPageChange(page)
       }}
     >
       {children ?? page}
@@ -657,21 +726,32 @@ function PaginationPageSize<Value extends number = number>({
   const pagination = React.useContext(PaginationContext)
   const resolvedLabel =
     label === undefined ? (pagination?.labels.perPage ?? defaultLabels.perPage) : label
+  const hasLabel =
+    resolvedLabel !== null &&
+    resolvedLabel !== false &&
+    resolvedLabel !== undefined &&
+    resolvedLabel !== ''
   const resolvedAriaLabel = ariaLabel ?? pagination?.labels.perPage ?? defaultLabels.perPage
 
   return (
     <div
       className={cn(
-        'group/page-size col-start-3 flex shrink-0 items-center justify-end gap-2 justify-self-end',
+        'group/page-size pointer-events-none col-start-3 flex max-w-full min-w-0 items-center justify-end gap-2 justify-self-end',
         className,
       )}
     >
-      <div className="w-13 shrink-0 text-end system-2xs-regular-uppercase text-text-tertiary opacity-0 transition-opacity group-focus-within/page-size:opacity-100 group-hover/page-size:opacity-100 motion-reduce:transition-none">
-        {resolvedLabel}
-      </div>
+      {hasLabel && (
+        <div
+          aria-hidden="true"
+          className="max-w-36 min-w-0 truncate text-end system-2xs-regular-uppercase text-text-tertiary opacity-0 transition-opacity group-focus-within/page-size:opacity-100 group-hover/page-size:opacity-100 motion-reduce:transition-none"
+        >
+          {resolvedLabel}
+        </div>
+      )}
       <SegmentedControl
         value={value}
         aria-label={resolvedAriaLabel}
+        className="pointer-events-auto shrink-0"
         onValueChange={(value) => onValueChange(value)}
       >
         {options.map((option) => (
@@ -694,17 +774,17 @@ function PaginationSkeleton({ render, className, ...props }: PaginationSkeletonP
   const defaultProps: useRender.ElementProps<'div'> = {
     'aria-hidden': true,
     className: cn(
-      'flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
+      '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
       className,
     ),
     children: (
-      <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+      <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:justify-between">
         <div className="flex shrink-0 items-center gap-0.5 justify-self-start rounded-[10px] bg-background-section-burn p-0.5">
           <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
           <div className="h-7 min-w-14 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
           <div className="size-7 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none" />
         </div>
-        <div className="col-start-2 flex items-center gap-0.5 justify-self-center">
+        <div className="col-start-2 flex min-w-0 items-center gap-0.5 justify-self-center @max-2xl:flex-wrap @max-2xl:justify-center">
           {range(1, 8).map((item) => (
             <div
               key={item}
