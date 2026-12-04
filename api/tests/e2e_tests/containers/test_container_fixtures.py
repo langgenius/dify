@@ -22,7 +22,12 @@ class _FakePostgresContainer:
 
     def __init__(self) -> None:
         self.events: list[str] = []
+        self.env: dict[str, str] = {}
         self.tmpfs: dict[str, str | None] = {}
+
+    def with_env(self, key: str, value: str) -> Self:
+        self.env[key] = value
+        return self
 
     def with_network(self, _network: object) -> Self:
         return self

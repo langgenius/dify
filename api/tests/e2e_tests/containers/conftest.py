@@ -67,8 +67,10 @@ def postgres_container(testcontainers_network: Network) -> Generator[PostgresCon
     """Provide PostgreSQL and clean it up if any later setup step fails."""
     # This per-worker database is discarded after the session. Keep its data
     # in bounded tmpfs to reduce I/O from full-schema TRUNCATE cleanup.
+    postgres_image = os.environ.get("TEST_POSTGRES_IMAGE", "postgres:14-alpine")
     postgres = (
-        PostgresContainer(image="postgres:14-alpine")
+        PostgresContainer(image=postgres_image)
+        .with_env("PGDATA", "/var/lib/postgresql/data/pgdata")
         .with_tmpfs_mount("/var/lib/postgresql/data", size="rw,size=2g")
         .with_network(testcontainers_network)
     )
