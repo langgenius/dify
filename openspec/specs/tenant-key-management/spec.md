@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the observable behavior of per-tenant key management and credential encryption/decryption in Dify: how deployments configure a key provider, how tenant keys are provisioned, how secrets are encrypted, decrypted, and masked, what persisted workspace data is encrypted under a tenant's key (as the inventory for key migration), and how self-hosted key resets behave. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
+Define the observable behavior of per-tenant key management and credential encryption/decryption in Dify: how deployments configure a key provider, how tenant keys are provisioned, how secrets are encrypted and decrypted, what persisted workspace data is encrypted under a tenant's key (as the inventory for key migration), and how self-hosted key resets behave. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
 
 ## Requirements
 
@@ -102,22 +102,6 @@ Every secret encrypted under a tenant's key SHALL be bound to a single owning te
   - External agent secrets
   - Human-input email channel credentials, IM channel/bot credentials, and form initiator/protected tokens
   - Plugin integration secrets
-
-### Requirement: Mask sensitive secrets for display
-
-When returning configured secrets for display, the system SHALL obfuscate secret values rather than exposing plaintext: empty strings SHALL remain empty, secrets of 8 characters or fewer SHALL be replaced with a fixed 20-character mask, and longer secrets SHALL preserve only the first 6 and last 2 characters separated by 12 mask characters. Secret-scoped credential masking SHALL mask only fields declared as secret inputs without mutating the input data.
-
-#### Scenario: Secret obfuscation length rules
-
-- **GIVEN** secrets `""`, `"12345678"`, and `"123456789abcdef"`
-- **WHEN** each secret is obfuscated for display
-- **THEN** they render as `""`, `"********************"`, and `"123456************ef"` respectively
-
-#### Scenario: Secret-scoped credential masking preserves non-secret fields
-
-- **GIVEN** a credential object with a secret-input field and a non-secret field
-- **WHEN** the system masks credentials for display
-- **THEN** only the secret-input field is masked in the returned copy, the non-secret field is unchanged, and the original object is not mutated
 
 ### Requirement: Reset tenant encryption keys in self-hosted deployments
 
