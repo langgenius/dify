@@ -15,7 +15,6 @@ import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
-import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
@@ -134,20 +133,6 @@ it('discards an unsaved rename on Escape and returns focus to the output token',
   await expect.element(editor).not.toBeInTheDocument()
   await expect.element(token).toHaveFocus()
   await userEvent.keyboard('{Enter}')
-  await expect.element(editName).toHaveValue('report')
-})
-
-it('resets the draft when the same token reopens during the closing animation', async () => {
-  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
-  await emulateReducedMotion(false)
-  const { editName, outputToken } = await setup({
-    agent_task: reportTask,
-    agent_declared_outputs: [report],
-  })
-  const token = outputToken('report')
-  await token.click()
-  await editName.fill('unsaved')
-  await token.dblClick()
   await expect.element(editName).toHaveValue('report')
 })
 

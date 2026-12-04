@@ -97,7 +97,6 @@ export function AgentTaskField({
   outputs,
   onOutputsChange,
   outputEditHandle,
-  onOutputTriggerDetach,
   reservedOutputNames,
 }: {
   id: string
@@ -109,7 +108,6 @@ export function AgentTaskField({
   outputs: DeclaredOutputConfig[]
   onOutputsChange: (outputs: DeclaredOutputConfig[], prompt?: string) => void
   outputEditHandle?: PopoverHandle<AgentOutputEditTarget>
-  onOutputTriggerDetach: (trigger: HTMLElement) => void
   reservedOutputNames?: ReadonlySet<string>
 }) {
   const taskLabelId = useId()
@@ -123,14 +121,8 @@ export function AgentTaskField({
   const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
   const outputEditTrigger = useMemo(
     () =>
-      outputEditHandle
-        ? {
-            handle: outputEditHandle,
-            onTriggerDetach: onOutputTriggerDetach,
-            reservedNames: reservedOutputNames,
-          }
-        : null,
-    [outputEditHandle, onOutputTriggerDetach, reservedOutputNames],
+      outputEditHandle ? { handle: outputEditHandle, reservedNames: reservedOutputNames } : null,
+    [outputEditHandle, reservedOutputNames],
   )
 
   // The graph traversal allocates a fresh tree. Keep variable token context stable while typing.

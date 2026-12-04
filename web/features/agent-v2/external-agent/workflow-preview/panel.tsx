@@ -1,15 +1,15 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { ExternalAgentWorkflowPreviewNodeData } from './types'
+import type { AgentOutputEditTarget } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import type {
   AgentBinding,
   AgentRosterNodeData,
 } from '@/app/components/workflow/block-selector/types'
-import { Popover } from '@langgenius/dify-ui/popover'
+import { createPopoverHandle, Popover } from '@langgenius/dify-ui/popover'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
-import { useAgentOutputEditPopover } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import { replaceAgentOutputName } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
@@ -61,7 +61,7 @@ export function ExternalAgentWorkflowPreviewPanel({
   const workflowStore = useWorkflowStore()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
   const { nodesReadOnly } = useNodesReadOnly()
-  const outputEditor = useAgentOutputEditPopover()
+  const [outputEditHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
   const [isStartingFromScratch, setIsStartingFromScratch] = useState(false)
   const [hasStartFromScratchError, setHasStartFromScratchError] = useState(false)
   const agentId = data.agent_binding?.agent_id
@@ -248,8 +248,7 @@ export function ExternalAgentWorkflowPreviewPanel({
         value={task}
         outputs={outputs}
         onChange={(agent_task) => update({ agent_task })}
-        outputEditHandle={nodesReadOnly ? undefined : outputEditor.handle}
-        onOutputTriggerDetach={outputEditor.onTriggerDetach}
+        outputEditHandle={nodesReadOnly ? undefined : outputEditHandle}
         onOutputsChange={handleDeclaredOutputsChange}
       />
       <div className="border-b border-divider-subtle">
@@ -275,16 +274,15 @@ export function ExternalAgentWorkflowPreviewPanel({
         }
       />
       {!nodesReadOnly && (
-        <Popover handle={outputEditor.handle} onOpenChange={outputEditor.onOpenChange}>
+        <Popover handle={outputEditHandle}>
           {({ payload }) =>
             payload && (
               <TaskOutputEditorContent
                 target={payload}
-                session={outputEditor.session}
                 outputs={outputs}
                 task={task}
                 isOutputDefaultValid={isExternalOutputDefaultValid}
-                onClose={() => outputEditor.handle.close()}
+                onClose={() => outputEditHandle.close()}
                 onSave={handleDeclaredOutputsChange}
               />
             )

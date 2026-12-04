@@ -1,9 +1,11 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
+import type { AgentOutputEditTarget } from '../edit-popover-context'
 import type { OutputEditorProps } from './test-helpers'
-import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
+import { createPopoverHandle, Popover, PopoverContent } from '@langgenius/dify-ui/popover'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AgentOutputEditPopoverContext, useAgentOutputEditPopover } from '../edit-popover-context'
+import { useState } from 'react'
+import { AgentOutputEditPopoverContext } from '../edit-popover-context'
 import { OutputEditor } from './test-helpers'
 
 const outputs: DeclaredOutputConfig[] = [{ name: 'output', type: 'string', required: false }]
@@ -103,14 +105,14 @@ describe('AgentOutputBlockComponent with Lexical', () => {
 
   it('opens the popover for a committed output with the keyboard', async () => {
     function OutputWithPopover() {
-      const { handle, onOpenChange, onTriggerDetach } = useAgentOutputEditPopover()
+      const [handle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
 
       return (
         <>
-          <AgentOutputEditPopoverContext value={{ handle, onTriggerDetach }}>
+          <AgentOutputEditPopoverContext value={{ handle }}>
             <OutputEditor isEditing={false} />
           </AgentOutputEditPopoverContext>
-          <Popover handle={handle} onOpenChange={onOpenChange}>
+          <Popover handle={handle}>
             {({ payload }) =>
               payload && (
                 <PopoverContent aria-label="Output editor">

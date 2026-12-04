@@ -6,9 +6,10 @@ import type {
 import type { AgentRosterNodeData } from '../../block-selector/types'
 import type { NodePanelProps } from '../../types'
 import type { AgentV2NodeType } from './types'
+import type { AgentOutputEditTarget } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Popover } from '@langgenius/dify-ui/popover'
+import { createPopoverHandle, Popover } from '@langgenius/dify-ui/popover'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation } from '@tanstack/react-query'
 import { produce } from 'immer'
@@ -16,7 +17,6 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InheritedTracingSummary } from '@/app/components/app/tracing/inherited-tracing-summary'
-import { useAgentOutputEditPopover } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import {
   extractAgentOutputNames,
   replaceAgentOutputName,
@@ -66,7 +66,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const { removeBranchEdges } = useEdgesInteractions()
   const { removeUsedVarInNodes } = useWorkflow()
   const { nodesReadOnly } = useNodesReadOnly()
-  const outputEditor = useAgentOutputEditPopover()
+  const [outputEditHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
   const openInlineAgentPanelNodeId = useStore((state) => state.openInlineAgentPanelNodeId)
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const resource = useAtomValue(editorResourceAtom)
@@ -671,8 +671,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
             outputs={declaredOutputs}
             onChange={handleTaskChange}
             readOnly={taskReadOnly}
-            outputEditHandle={taskReadOnly ? undefined : outputEditor.handle}
-            onOutputTriggerDetach={outputEditor.onTriggerDetach}
+            outputEditHandle={taskReadOnly ? undefined : outputEditHandle}
             reservedOutputNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
             onOutputsChange={handleDeclaredOutputsChange}
           />
@@ -693,16 +692,15 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         )}
       </div>
       {!taskReadOnly && (
-        <Popover handle={outputEditor.handle} onOpenChange={outputEditor.onOpenChange}>
+        <Popover handle={outputEditHandle}>
           {({ payload }) =>
             payload && (
               <TaskOutputEditorContent
                 target={payload}
-                session={outputEditor.session}
                 outputs={declaredOutputs}
                 task={inputs.agent_task ?? ''}
                 reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
-                onClose={() => outputEditor.handle.close()}
+                onClose={() => outputEditHandle.close()}
                 onSave={handleDeclaredOutputsChange}
               />
             )

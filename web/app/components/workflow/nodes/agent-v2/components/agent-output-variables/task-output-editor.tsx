@@ -12,7 +12,6 @@ import { createDraft } from './utils'
 
 export function TaskOutputEditorContent({
   target,
-  session,
   outputs,
   task,
   isOutputDefaultValid,
@@ -21,7 +20,6 @@ export function TaskOutputEditorContent({
   onSave,
 }: {
   target: AgentOutputEditTarget
-  session: number
   outputs: DeclaredOutputConfig[]
   task: string
   isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid']
@@ -41,7 +39,7 @@ export function TaskOutputEditorContent({
       align="start"
     >
       <OutputEditForm
-        key={`${target.name}:${session}`}
+        key={target.name}
         editingIndex={index >= 0 ? index : undefined}
         existingOutputs={outputs}
         isOutputDefaultValid={isOutputDefaultValid}

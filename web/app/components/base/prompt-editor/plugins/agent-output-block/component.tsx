@@ -88,18 +88,19 @@ const AgentOutputBlockComponent = ({
   const { t } = useTranslation(['workflowAgent'])
   const [editor] = useLexicalComposerContext()
   const editPopover = use(AgentOutputEditPopoverContext)
-  const onTriggerDetach = editPopover?.onTriggerDetach
+  const editHandle = editPopover?.handle
   const editTriggerRef = useCallback(
     (trigger: HTMLElement | null) => {
-      if (!trigger || !onTriggerDetach) return
+      if (!trigger || !editHandle) return
 
       return () => {
         queueMicrotask(() => {
-          if (!trigger.isConnected) onTriggerDetach(trigger)
+          if (!trigger.isConnected && trigger.getAttribute('aria-expanded') === 'true')
+            editHandle.close()
         })
       }
     },
-    [onTriggerDetach],
+    [editHandle],
   )
   const selected = getAgentOutputTypeOption(outputType)
   const [draftName, setDraftName] = useState(name)
