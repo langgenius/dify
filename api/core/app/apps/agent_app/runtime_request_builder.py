@@ -30,6 +30,7 @@ from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 from dify_agent.protocol.snapshot import SessionSnapshot
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from clients.agent_backend import (
     AgentBackendAgentAppRunInput,
     AgentBackendModelConfig,
@@ -41,7 +42,7 @@ from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
-from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
+from core.workflow.file_reference import build_file_reference, is_canonical_file_reference, resolve_file_record_id
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolLayersBuilder,
     WorkflowAgentDifyToolsBuilder,
@@ -110,12 +111,13 @@ class AgentAppRuntimeRequest:
     native-only requests and retain compatibility with internal constructors.
     """
 
-    request: CreateRunRequest
+    request: CreateRunRequest = field(repr=False)
     redacted_request: dict[str, Any]
     metadata: dict[str, Any]
     binding_id: str
     available_tools: tuple[AgentAppRuntimeToolDefinition, ...] = ()
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    delegation: AgentCallLaunch | None = None
 
 
 class AgentAppRuntimeRequestBuilder:
@@ -126,9 +128,11 @@ class AgentAppRuntimeRequestBuilder:
         *,
         request_builder: AgentBackendRunRequestBuilder | None = None,
         dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
+        call_launch: AgentCallLaunchGateway | None = None,
     ) -> None:
         self._request_builder = request_builder or AgentBackendRunRequestBuilder()
         self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
+        self._call_launch = call_launch
 
     def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
         """Prepare one admitted turn's native input and detached display labels.
@@ -201,6 +205,21 @@ class AgentAppRuntimeRequestBuilder:
 
         tracing_hooks = application_tracing_hooks()
         shell_config = build_shell_layer_config(agent_soul)
+        delegation = (
+            self._call_launch.agent_app(
+                context,
+                granted_upload_ids=frozenset(
+                    record_id
+                    for file in context.files
+                    if file.transfer_method == FileTransferMethod.LOCAL_FILE
+                    and (record_id := resolve_file_record_id(file.reference)) is not None
+                ),
+            )
+            if self._call_launch is not None
+            else None
+        )
+        if delegation is not None:
+            soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
                 model=AgentBackendModelConfig(
@@ -247,11 +266,14 @@ class AgentAppRuntimeRequestBuilder:
             )
         )
         redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
+        if delegation is not None:
+            request.composition.layers.append(delegation.layer)
         return AgentAppRuntimeRequest(
             request=request,
             redacted_request=redacted,
             metadata=metadata,
             binding_id=context.binding_id,
+            delegation=delegation,
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
             available_tools=(
                 build_runtime_tool_definitions(

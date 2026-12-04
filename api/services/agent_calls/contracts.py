@@ -48,6 +48,21 @@ class MessageKind(StrEnum):
     NEEDS_INPUT = "needs_input"
 
 
+class OutputFormat(StrEnum):
+    TEXT = "text"
+    JSON_OBJECT = "json_object"
+    JSON_ARRAY = "json_array"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+
+
+class DeliveryKind(StrEnum):
+    PENDING = "pending"
+    ACTIONABLE = "actionable"
+    TERMINAL = "terminal"
+    CLOSED = "closed"
+
+
 @dataclass(frozen=True, slots=True)
 class ParentScope:
     """Authority derived from the authenticated runtime and its actual Parent execution."""
@@ -102,6 +117,7 @@ class AdmissionRequest:
     input_data: JsonValue
     material_ids: tuple[str, ...] = ()
     previous_call_id: str | None = None
+    output_format: OutputFormat | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +178,7 @@ class CallView:
     delivery_offered_at: datetime | None
     delivery_consumed_at: datetime | None
     parent_closed_at: datetime | None
+    output_format: OutputFormat | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +195,27 @@ class ResultOffer:
     call_id: str
     delivery_token: str
     result: TerminalResult
+
+
+@dataclass(frozen=True, slots=True)
+class CallEventPage:
+    call_id: str
+    items: tuple[CallMessage, ...]
+    next_sequence: int
+    has_more: bool
+    closed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CallDelivery:
+    """One exact Call observation; an offer remains unconsumed until durable checkpoint acknowledgement."""
+
+    kind: DeliveryKind
+    call_id: str
+    sequence: int
+    message: CallMessage | None = None
+    offer: ResultOffer | None = None
+    consumed: bool = False
 
 
 class AgentCallError(Exception):

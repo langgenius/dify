@@ -1,0 +1,356 @@
+"""Persistent matching delivery, cursor channels and output contracts using real transactions."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+from pydantic import JsonValue
+from sqlalchemy.orm import Session, sessionmaker
+
+from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
+from models.base import TypeBase
+from repositories.agent_calls import SqlAlchemyAgentCallRepository
+from services.agent_calls.contracts import (
+    AdmissionReceipt,
+    AdmissionRequest,
+    CallNotFoundError,
+    CallStatus,
+    DeliveryKind,
+    DispatchPermit,
+    IdempotencyConflictError,
+    InvalidCallStateError,
+    MessageKind,
+    OutputFormat,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    Target,
+    TargetKind,
+    TerminalResult,
+)
+from services.agent_calls.service import AgentCallService
+
+_NOW = datetime(2026, 12, 4)
+_TABLES = (AgentCallParentRun, AgentCallContext, AgentCall, AgentCallMessage)
+
+
+def _id() -> str:
+    return str(uuid4())
+
+
+@dataclass
+class _Clock:
+    now: datetime = _NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@dataclass
+class _Policy:
+    snapshot: str = field(default_factory=_id)
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        _ = scope, request
+        return PolicyDecision(True, pinned_snapshot_id or self.snapshot)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        _ = scope
+        return PolicyDecision(True, queued.pinned_snapshot_id or self.snapshot)
+
+
+@dataclass(frozen=True)
+class _Running:
+    request: AdmissionRequest
+    receipt: AdmissionReceipt
+    permit: DispatchPermit
+
+
+@dataclass(frozen=True)
+class _Delivery:
+    sessions: sessionmaker[Session]
+    repository: SqlAlchemyAgentCallRepository
+    service: AgentCallService
+    clock: _Clock
+    scope: ParentScope
+    deadline: datetime
+
+    def running(self, kind: TargetKind = TargetKind.DIFY, output_format: OutputFormat | None = None) -> _Running:
+        request = AdmissionRequest(_id(), Target(kind, _id()), {"input": "Original"}, output_format=output_format)
+        receipt = self.service.admit(self.scope, request)
+        permit = self.service.dispatch(self.scope, receipt.call_id)
+        assert permit is not None
+        self.service.record_started(self.scope, receipt.call_id, permit.dispatch_token, _id())
+        return _Running(request, receipt, permit)
+
+    def question(self, running: _Running, key: str = "question") -> None:
+        self.service.append_child_message(
+            self.scope,
+            running.receipt.call_id,
+            running.permit.dispatch_token,
+            key,
+            MessageKind.NEEDS_INPUT,
+            {"question": "Which date?", "artifacts": [{"name": "partial result"}]},
+        )
+
+
+@pytest.fixture(params=list(ParentSurface))
+def delivery(request: pytest.FixtureRequest) -> Iterator[_Delivery]:
+    surface = ParentSurface(request.param)
+    engine = sa.create_engine("sqlite://")
+    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in _TABLES])
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    clock, run = _Clock(), _id()
+    repository = SqlAlchemyAgentCallRepository(sessions, clock=clock)
+    service = AgentCallService(repository, _Policy(), clock=clock)
+    scope = ParentScope(
+        tenant_id=_id(),
+        app_id=_id(),
+        root_run_id=run if surface == ParentSurface.AGENT_APP else _id(),
+        parent_run_id=run,
+        parent_agent_id=_id(),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id=_id(),
+        surface=surface,
+        conversation_id=_id() if surface == ParentSurface.AGENT_APP else None,
+        workflow_run_id=_id() if surface == ParentSurface.WORKFLOW else None,
+        parent_node_execution_id=_id() if surface == ParentSurface.WORKFLOW else None,
+    )
+    deadline = _NOW + timedelta(minutes=10)
+    service.register_parent(ParentRegistration(scope, deadline))
+    try:
+        yield _Delivery(sessions, repository, service, clock, scope, deadline)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.EXTERNAL])
+def test_wait_matches_only_actionable_requests_from_the_selected_call(delivery: _Delivery, kind: TargetKind) -> None:
+    a, b = delivery.running(kind), delivery.running(kind)
+    delivery.question(b)
+    delivery.service.append_child_message(
+        delivery.scope,
+        a.receipt.call_id,
+        a.permit.dispatch_token,
+        "progress",
+        MessageKind.PROGRESS,
+        {"question": "Progress is not an actionable request"},
+    )
+    assert delivery.service.peek_delivery(delivery.scope, a.receipt.call_id).kind == DeliveryKind.PENDING
+    delivery.service.finish_call(
+        delivery.scope,
+        b.receipt.call_id,
+        b.permit.dispatch_token,
+        TerminalResult("b-done", CallStatus.SUCCEEDED, "B output"),
+    )
+    assert delivery.service.peek_delivery(delivery.scope, a.receipt.call_id).kind == DeliveryKind.PENDING
+    delivery.question(a)
+    action = delivery.service.peek_delivery(delivery.scope, a.receipt.call_id)
+    assert action.kind == DeliveryKind.ACTIONABLE
+    assert action.offer is None
+    assert action.message is not None
+    assert action.message.payload == {"question": "Which date?", "artifacts": [{"name": "partial result"}]}
+    assert action.message.sequence == action.sequence
+    assert (
+        delivery.service.peek_delivery(delivery.scope, a.receipt.call_id, action.sequence).kind == DeliveryKind.PENDING
+    )
+    assert delivery.service.get_call(delivery.scope, a.receipt.call_id).status == CallStatus.RUNNING
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.EXTERNAL])
+def test_terminal_wins_over_buffered_action_and_is_independently_reserved(
+    delivery: _Delivery, kind: TargetKind
+) -> None:
+    running = delivery.running(kind)
+    delivery.question(running)
+    terminal = TerminalResult("done", CallStatus.SUCCEEDED, {"result": "kept"})
+    delivery.service.finish_call(delivery.scope, running.receipt.call_id, running.permit.dispatch_token, terminal)
+    observed = delivery.service.peek_delivery(delivery.scope, running.receipt.call_id)
+    assert observed.kind == DeliveryKind.TERMINAL
+    assert observed.message is None
+    assert observed.offer is not None
+    assert observed.offer.result == terminal
+    assert not observed.consumed
+    assert delivery.service.pending_result_offers(delivery.scope) == (observed.offer,)
+    assert delivery.service.peek_delivery(delivery.scope, running.receipt.call_id, 1000).offer == observed.offer
+    assert [
+        message.kind for message in delivery.service.read_events(delivery.scope, running.receipt.call_id).items
+    ] == [MessageKind.NEEDS_INPUT]
+
+
+def test_parent_close_or_deadline_suppresses_undelivered_actions_and_terminals(delivery: _Delivery) -> None:
+    running = delivery.running()
+    delivery.question(running)
+    delivery.clock.now = delivery.deadline
+    assert delivery.service.peek_delivery(delivery.scope, running.receipt.call_id).kind == DeliveryKind.CLOSED
+    delivery.service.close_parent(delivery.scope)
+    delivery.service.finish_call(
+        delivery.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        TerminalResult("late", CallStatus.SUCCEEDED, "Retained history"),
+    )
+    assert delivery.service.peek_delivery(delivery.scope, running.receipt.call_id).kind == DeliveryKind.CLOSED
+    assert delivery.service.pending_result_offers(delivery.scope) == ()
+    view = delivery.service.get_call(delivery.scope, running.receipt.call_id)
+    assert view.output_data == "Retained history"
+    assert view.delivery_offered_at is None
+    assert delivery.service.read_events(delivery.scope, running.receipt.call_id).items
+
+
+def test_invalid_or_no_longer_feedable_questions_stay_history_only(delivery: _Delivery) -> None:
+    running = delivery.running()
+    delivery.service.append_child_message(
+        delivery.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        "bad-question",
+        MessageKind.NEEDS_INPUT,
+        {"question": " "},
+    )
+    assert delivery.service.peek_delivery(delivery.scope, running.receipt.call_id).kind == DeliveryKind.PENDING
+    delivery.question(running)
+    delivery.service.request_stop(delivery.scope, running.receipt.call_id)
+    assert delivery.service.peek_delivery(delivery.scope, running.receipt.call_id).kind == DeliveryKind.PENDING
+    assert len(delivery.service.read_events(delivery.scope, running.receipt.call_id).items) == 2
+
+
+def test_cursor_history_and_child_material_delivery_preserve_original_input_and_order(delivery: _Delivery) -> None:
+    running = delivery.running()
+    delivery.service.append_child_message(
+        delivery.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        "progress",
+        MessageKind.PROGRESS,
+        "progress",
+    )
+    first = delivery.service.append_supplement(delivery.scope, running.receipt.call_id, "one", {"material": 1})
+    second = delivery.service.append_supplement(delivery.scope, running.receipt.call_id, "two", {"material": 2})
+    page = delivery.service.read_events(delivery.scope, running.receipt.call_id, limit=1)
+    assert page.has_more
+    assert page.next_sequence == 1
+    assert len(page.items) == 1
+    assert page.items[0].kind == MessageKind.PROGRESS
+    feed = delivery.service.read_supplements(
+        delivery.scope, running.receipt.call_id, running.permit.dispatch_token, limit=1
+    )
+    assert feed.items == (first,)
+    assert feed.has_more
+    next_page = delivery.service.read_supplements(
+        delivery.scope, running.receipt.call_id, running.permit.dispatch_token, feed.next_sequence
+    )
+    assert next_page.items == (second,)
+    assert not next_page.has_more
+    assert delivery.service.get_call(delivery.scope, running.receipt.call_id).input_data == running.request.input_data
+    with pytest.raises(InvalidCallStateError, match="dispatch_claim_lost"):
+        delivery.service.read_supplements(delivery.scope, running.receipt.call_id, _id())
+    delivery.service.finish_call(
+        delivery.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED),
+    )
+    closed = delivery.service.read_supplements(delivery.scope, running.receipt.call_id, running.permit.dispatch_token)
+    assert closed.closed
+    assert closed.items == ()
+    assert len(delivery.service.read_events(delivery.scope, running.receipt.call_id).items) == 3
+
+
+def test_wait_and_auto_reuse_unacknowledged_token_without_claiming_consumption(delivery: _Delivery) -> None:
+    running = delivery.running()
+    delivery.service.finish_call(
+        delivery.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED, "output"),
+    )
+    first = delivery.service.offer_result(delivery.scope, running.receipt.call_id)
+    assert first is not None
+    assert delivery.service.offer_result(delivery.scope, running.receipt.call_id) is None
+    assert delivery.service.peek_delivery(delivery.scope, running.receipt.call_id).offer == first
+    assert delivery.service.pending_result_offers(delivery.scope) == (first,)
+    restarted = AgentCallService(
+        SqlAlchemyAgentCallRepository(delivery.sessions, clock=delivery.clock), _Policy(), clock=delivery.clock
+    )
+    assert restarted.peek_delivery(delivery.scope, running.receipt.call_id).offer == first
+    assert restarted.get_call(delivery.scope, running.receipt.call_id).delivery_consumed_at is None
+    delivery.service.ack_result(delivery.scope, running.receipt.call_id, first.delivery_token, "durable-checkpoint")
+    consumed = delivery.service.peek_delivery(delivery.scope, running.receipt.call_id)
+    assert consumed.kind == DeliveryKind.TERMINAL
+    assert consumed.consumed
+    assert consumed.offer is None
+    assert delivery.service.pending_result_offers(delivery.scope) == ()
+    delivery.service.close_parent(delivery.scope)
+    delivery.service.ack_result(delivery.scope, running.receipt.call_id, first.delivery_token, "durable-checkpoint")
+    with pytest.raises(IdempotencyConflictError):
+        delivery.service.ack_result(delivery.scope, running.receipt.call_id, first.delivery_token, "another-checkpoint")
+
+
+def test_other_parent_and_same_root_branch_cannot_poll_or_reserve(delivery: _Delivery) -> None:
+    running = delivery.running()
+    delivery.service.finish_call(
+        delivery.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED, "private output"),
+    )
+    sibling = replace(delivery.scope, parent_run_id=_id())
+    delivery.service.register_parent(ParentRegistration(sibling, delivery.deadline))
+    for owner in (sibling, replace(delivery.scope, tenant_id=_id())):
+        with pytest.raises(CallNotFoundError):
+            delivery.service.peek_delivery(owner, running.receipt.call_id)
+        with pytest.raises(CallNotFoundError):
+            delivery.service.read_events(owner, running.receipt.call_id)
+        with pytest.raises(CallNotFoundError):
+            delivery.service.read_supplements(owner, running.receipt.call_id, running.permit.dispatch_token)
+    assert delivery.service.pending_result_offers(sibling) == ()
+    assert delivery.service.get_call(delivery.scope, running.receipt.call_id).delivery_offered_at is None
+
+
+@pytest.mark.parametrize(
+    ("format", "value", "valid"),
+    [
+        (OutputFormat.TEXT, "", True),
+        (OutputFormat.TEXT, {}, False),
+        (OutputFormat.JSON_OBJECT, {"artifacts": [{"name": "kept"}]}, True),
+        (OutputFormat.JSON_OBJECT, "{}", False),
+        (OutputFormat.JSON_ARRAY, [], True),
+        (OutputFormat.JSON_ARRAY, "[]", False),
+        (OutputFormat.NUMBER, 1.5, True),
+        (OutputFormat.NUMBER, True, False),
+        (OutputFormat.BOOLEAN, False, True),
+        (OutputFormat.BOOLEAN, 0, False),
+    ],
+)
+def test_output_contract_checks_representation_and_retains_raw_terminal_replay(
+    delivery: _Delivery, format: OutputFormat, value: JsonValue, valid: bool
+) -> None:
+    running = delivery.running(output_format=format)
+    delivery.service.append_child_message(
+        delivery.scope,
+        running.receipt.call_id,
+        running.permit.dispatch_token,
+        "artifact",
+        MessageKind.PROGRESS,
+        {"artifact": "kept history"},
+    )
+    terminal = TerminalResult("provider-terminal", CallStatus.SUCCEEDED, value)
+    delivery.service.finish_call(delivery.scope, running.receipt.call_id, running.permit.dispatch_token, terminal)
+    delivery.service.finish_call(delivery.scope, running.receipt.call_id, running.permit.dispatch_token, terminal)
+    view = delivery.service.get_call(delivery.scope, running.receipt.call_id)
+    assert view.output_format == format
+    assert view.status == (CallStatus.SUCCEEDED if valid else CallStatus.FAILED)
+    assert view.terminal_reason == (None if valid else "output_format_invalid")
+    assert view.output_data == value
+    assert len(delivery.service.read_events(delivery.scope, running.receipt.call_id).items) == 1
+    with pytest.raises(IdempotencyConflictError):
+        delivery.service.admit(delivery.scope, replace(running.request, output_format=None))

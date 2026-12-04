@@ -344,8 +344,10 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
     @staticmethod
     def _build_runner() -> AgentAppRunner:
+        from extensions.ext_application_services import application_agent_call_launch
+
         return AgentAppRunner(
-            request_builder=AgentAppRuntimeRequestBuilder(),
+            request_builder=AgentAppRuntimeRequestBuilder(call_launch=application_agent_call_launch()),
             agent_backend_client=create_agent_backend_run_client(
                 base_url=dify_config.AGENT_BACKEND_BASE_URL,
                 api_token=dify_config.AGENT_BACKEND_API_TOKEN,

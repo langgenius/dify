@@ -18,7 +18,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
@@ -30,17 +30,21 @@ from services.agent_calls.contracts import (
     AdmissionDeniedError,
     AdmissionReceipt,
     AdmissionRequest,
+    CallDelivery,
+    CallEventPage,
     CallMessage,
     CallNotFoundError,
     CallPolicyUnavailableError,
     CallStatus,
     CallView,
     ContextBusyError,
+    DeliveryKind,
     DispatchPermit,
     IdempotencyConflictError,
     InvalidAgentCallError,
     InvalidCallStateError,
     MessageKind,
+    OutputFormat,
     ParentCallConfig,
     ParentEntryPoint,
     ParentNotActiveError,
@@ -210,15 +214,16 @@ def _fingerprint(value: object) -> str:
 
 
 def _request_fingerprint(request: AdmissionRequest) -> str:
-    return _fingerprint(
-        {
-            "target_kind": request.target.kind.value,
-            "target_id": request.target.id,
-            "input": request.input_data,
-            "materials": request.material_ids,
-            "previous_call_id": request.previous_call_id,
-        }
-    )
+    payload: dict[str, object] = {
+        "target_kind": request.target.kind.value,
+        "target_id": request.target.id,
+        "input": request.input_data,
+        "materials": request.material_ids,
+        "previous_call_id": request.previous_call_id,
+    }
+    if request.output_format is not None:
+        payload["output_format"] = request.output_format.value
+    return _fingerprint(payload)
 
 
 def _scope_filters(scope: ParentScope) -> tuple[ColumnElement[bool], ...]:
@@ -376,11 +381,93 @@ def _view(parent: AgentCallParentRun, call: AgentCall) -> CallView:
         call.delivery_offered_at,
         call.delivery_consumed_at,
         parent.closed_at,
+        OutputFormat(call.output_format) if call.output_format is not None else None,
     )
 
 
 def _message(row: AgentCallMessage) -> CallMessage:
     return CallMessage(row.sequence, row.message_key, MessageKind(row.kind), deepcopy(row.payload), row.created_at)
+
+
+def _parent_is_active(parent: AgentCallParentRun, now: datetime) -> bool:
+    return parent.closed_at is None and _time(now) < parent.deadline_at
+
+
+def _is_feedable(call: AgentCall, context: AgentCallContext | None) -> bool:
+    return (
+        call.status in _ACTIVE
+        and call.terminal_at is None
+        and call.stop_requested_at is None
+        and (
+            (context is None and call.target_kind == TargetKind.EXTERNAL and call.context_id is None)
+            or (
+                context is not None
+                and context.active_call_id == call.id
+                and context.generation == call.context_generation
+            )
+        )
+    )
+
+
+def _event_page(
+    session: Session,
+    call: AgentCall,
+    after_sequence: int,
+    limit: int,
+    *,
+    closed: bool,
+    supplements_only: bool = False,
+) -> CallEventPage:
+    """Read one exact Call's append-only cursor page; no delivery acknowledgement is implied."""
+    statement = select(AgentCallMessage).where(
+        AgentCallMessage.tenant_id == call.tenant_id,
+        AgentCallMessage.call_id == call.id,
+        AgentCallMessage.sequence > after_sequence,
+    )
+    if supplements_only:
+        statement = statement.where(AgentCallMessage.kind == MessageKind.SUPPLEMENT.value)
+    rows = tuple(session.scalars(statement.order_by(AgentCallMessage.sequence).limit(limit + 1)))
+    items = tuple(_message(row) for row in rows[:limit])
+    return CallEventPage(call.id, items, items[-1].sequence if items else after_sequence, len(rows) > limit, closed)
+
+
+def _terminal_offer(call: AgentCall, now: datetime, *, replay: bool) -> ResultOffer | None:
+    """Reserve once and optionally replay the identical unacknowledged result identity."""
+    if call.terminal_at is None or call.delivery_consumed_at is not None:
+        return None
+    if call.terminal_key is None or call.status not in _KNOWN_TERMINAL:
+        raise InvalidCallStateError("terminal_identity_missing")
+    token = call.delivery_token
+    if token is not None and not replay:
+        return None
+    if token is None:
+        token = str(uuidv7())
+        call.delivery_token = token
+        call.delivery_offered_at = _time(now)
+    return ResultOffer(
+        call.id,
+        token,
+        TerminalResult(call.terminal_key, CallStatus(call.status), deepcopy(call.output_data), call.terminal_reason),
+    )
+
+
+def _matches_output_format(value: JsonValue, expected: str | None) -> bool:
+    """Validate declared representation only; preserve business meaning and original exchanged content."""
+    match expected:
+        case None:
+            return True
+        case OutputFormat.TEXT:
+            return isinstance(value, str)
+        case OutputFormat.JSON_OBJECT:
+            return isinstance(value, dict)
+        case OutputFormat.JSON_ARRAY:
+            return isinstance(value, list)
+        case OutputFormat.NUMBER:
+            return isinstance(value, int | float) and not isinstance(value, bool)
+        case OutputFormat.BOOLEAN:
+            return isinstance(value, bool)
+        case _:
+            return False
 
 
 def _message_replay(
@@ -767,6 +854,7 @@ class SqlAlchemyAgentCallRepository:
                     input_data=deepcopy(request.input_data),
                     material_ids=list(request.material_ids),
                     status=CallStatus.QUEUED.value,
+                    output_format=request.output_format.value if request.output_format is not None else None,
                     created_at=_time(now),
                 )
             )
@@ -853,6 +941,87 @@ class SqlAlchemyAgentCallRepository:
                 .order_by(AgentCallMessage.sequence)
             )
             return tuple(_message(row) for row in rows)
+
+    def read_events(self, scope: ParentScope, call_id: str, after_sequence: int, limit: int) -> CallEventPage:
+        """Return scoped history after a persistent cursor, including late events after Parent closure."""
+        with self._sessions() as session:
+            parent, call, context = _call(session, scope, call_id, lock=False)
+            closed = not _parent_is_active(parent, self._now(self._clock())) or not _is_feedable(call, context)
+            return _event_page(session, call, after_sequence, limit, closed=closed)
+
+    def read_supplements(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int, limit: int, now: datetime
+    ) -> CallEventPage:
+        """Give material to the original live dispatch only; a winning terminal retains history without delivery."""
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if not _parent_is_active(parent, self._now(now)) or not _is_feedable(call, context):
+                return CallEventPage(call.id, (), after_sequence, False, True)
+            return _event_page(session, call, after_sequence, limit, closed=False, supplements_only=True)
+
+    def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery:
+        """Poll exactly one Call under its Parent mutex; closure/terminal suppresses stale action events."""
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            now = self._now(now)
+            if not _parent_is_active(parent, now):
+                return CallDelivery(DeliveryKind.CLOSED, call.id, after_sequence)
+            if call.terminal_at is not None:
+                return CallDelivery(
+                    DeliveryKind.TERMINAL,
+                    call.id,
+                    after_sequence,
+                    offer=_terminal_offer(call, now, replay=True),
+                    consumed=call.delivery_consumed_at is not None,
+                )
+            if not _is_feedable(call, context):
+                return CallDelivery(DeliveryKind.PENDING, call.id, after_sequence)
+            page = _event_page(session, call, after_sequence, 100, closed=False)
+            for message in page.items:
+                payload = message.payload
+                if message.kind == MessageKind.NEEDS_INPUT and isinstance(payload, dict):
+                    question = payload.get("question")
+                    if isinstance(question, str) and question.strip():
+                        return CallDelivery(DeliveryKind.ACTIONABLE, call.id, message.sequence, message=message)
+            return CallDelivery(DeliveryKind.PENDING, call.id, page.next_sequence)
+
+    def pending_result_offers(
+        self, scope: ParentScope, limit: int, now: datetime, *, after_call_id: str | None = None
+    ) -> tuple[ResultOffer, ...]:
+        """Reserve or recover this Parent's unacknowledged terminal set before a natural model request."""
+        with self._sessions.begin() as session:
+            parent = _parent(session, scope, lock=True)
+            now = self._now(now)
+            if not _parent_is_active(parent, now):
+                return ()
+            owner = (
+                AgentCall.tenant_id == scope.tenant_id,
+                AgentCall.parent_run_id == scope.parent_run_id,
+                AgentCall.root_run_id == scope.root_run_id,
+            )
+            statement = select(AgentCall).where(
+                *owner, AgentCall.terminal_at.is_not(None), AgentCall.delivery_consumed_at.is_(None)
+            )
+            if after_call_id is not None:
+                anchor = session.scalar(select(AgentCall.terminal_at).where(*owner, AgentCall.id == after_call_id))
+                if anchor is None:
+                    raise CallNotFoundError("delivery_cursor_unavailable")
+                statement = statement.where(
+                    or_(
+                        AgentCall.terminal_at > anchor,
+                        and_(AgentCall.terminal_at == anchor, AgentCall.id > after_call_id),
+                    )
+                )
+            calls = tuple(
+                session.scalars(
+                    statement.order_by(AgentCall.terminal_at, AgentCall.id)
+                    .limit(limit)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            )
+            return tuple(offer for call in calls if (offer := _terminal_offer(call, now, replay=True)) is not None)
 
     def append_supplement(
         self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue, now: datetime
@@ -956,10 +1125,13 @@ class SqlAlchemyAgentCallRepository:
             if terminal.status not in (CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED):
                 raise InvalidAgentCallError("invalid_terminal_status")
             _require_claim(call, context)
-            call.status = terminal.status.value
+            format_invalid = terminal.status == CallStatus.SUCCEEDED and not _matches_output_format(
+                terminal.output_data, call.output_format
+            )
+            call.status = CallStatus.FAILED.value if format_invalid else terminal.status.value
             call.terminal_key = terminal.key
             call.terminal_fingerprint = fingerprint
-            call.terminal_reason = terminal.reason
+            call.terminal_reason = "output_format_invalid" if format_invalid else terminal.reason
             call.output_data = deepcopy(terminal.output_data)
             call.terminal_at = _time(now)
             if terminal.status == CallStatus.STOPPED:
@@ -971,22 +1143,9 @@ class SqlAlchemyAgentCallRepository:
         with self._sessions.begin() as session:
             parent, call, _ = _call(session, scope, call_id, lock=True)
             now = self._now(now)
-            if parent.closed_at is not None or now >= parent.deadline_at:
+            if not _parent_is_active(parent, now):
                 return None
-            if call.terminal_at is None or call.delivery_token is not None:
-                return None
-            if call.terminal_key is None:
-                raise InvalidCallStateError("terminal_identity_missing")
-            token = str(uuidv7())
-            call.delivery_token = token
-            call.delivery_offered_at = now
-            return ResultOffer(
-                call.id,
-                token,
-                TerminalResult(
-                    call.terminal_key, CallStatus(call.status), deepcopy(call.output_data), call.terminal_reason
-                ),
-            )
+            return _terminal_offer(call, now, replay=False)
 
     def ack_result(self, scope: ParentScope, call_id: str, delivery_token: str, checkpoint: str, now: datetime) -> None:
         """Acknowledge only the original offer after a trusted Parent checkpoint has persisted.

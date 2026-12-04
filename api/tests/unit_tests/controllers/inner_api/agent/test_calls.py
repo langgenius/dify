@@ -1,0 +1,220 @@
+"""Authorize the actual inner transport and its one-run Call capability."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from uuid import uuid4
+
+import pytest
+from dify_agent.protocol.snapshot import SessionSnapshot
+from flask import Flask
+from flask.testing import FlaskClient
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.test import TestResponse
+
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from controllers.inner_api import bp
+from controllers.inner_api.agent import calls as calls_module
+from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from models.agent_config_entities import AgentSoulConfig
+from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from services.agent_call_targets.service import RuntimeTargetResolver
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    MessageKind,
+    ParentScope,
+    PolicyDecision,
+    QueuedCall,
+    Target,
+    TerminalResult,
+)
+from services.agent_calls.service import AgentCallService
+from tests.helpers.unit.config_override import config_overrides_context
+
+_URL = "/inner/api/agent-call/runtime"
+_HEADERS = {"X-Inner-Api-Key": "runtime-transport-key"}
+
+
+def _id() -> str:
+    return str(uuid4())
+
+
+class _Policy:
+    def can_use(self, scope: ParentScope, target: Target) -> bool:
+        return bool(scope.principal_id and target.id)
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        assert scope.parent_run_id
+        assert request.idempotency_key
+        return PolicyDecision(True, pinned_snapshot_id or "test-snapshot")
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        assert scope.parent_run_id
+        return PolicyDecision(True, queued.pinned_snapshot_id)
+
+
+@dataclass(frozen=True)
+class _Services:
+    agent_calls: AgentCallService
+    agent_call_launch: AgentCallLaunchGateway
+
+
+@dataclass(frozen=True)
+class _Transport:
+    client: FlaskClient
+    services: _Services
+
+    def launch(self) -> AgentCallLaunch:
+        context = AgentAppRuntimeBuildContext(
+            dify_context=DifyRunContext(
+                tenant_id=_id(),
+                app_id=_id(),
+                user_id=_id(),
+                user_from=UserFrom.ACCOUNT,
+                invoke_from=InvokeFrom.DEBUGGER,
+            ),
+            agent_id=_id(),
+            agent_config_snapshot_id=_id(),
+            agent_soul=AgentSoulConfig(allow_temporary_agents=True),
+            conversation_id=_id(),
+            user_query="Parent",
+            idempotency_key=_id(),
+            binding_id=_id(),
+            backend_binding_ref="runtime-fixture",
+        )
+        launch = self.services.agent_call_launch.agent_app(context, granted_upload_ids=frozenset())
+        assert launch is not None
+        return launch
+
+    def post(self, launch: AgentCallLaunch, run_id: str, action: str, **fields: object) -> TestResponse:
+        return self.client.post(
+            _URL,
+            headers=_HEADERS,
+            json={"capability": launch.layer.config["capability"], "run_id": run_id, "action": action, **fields},
+        )
+
+
+@pytest.fixture
+def transport(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Iterator[_Transport]:
+    repository = SqlAlchemyAgentCallRepository(sqlite_session_factory)
+    policy = _Policy()
+    service = AgentCallService(repository, policy)
+    gateway = AgentCallLaunchGateway(
+        calls=service,
+        parents=AgentCallParentRuntime(service),
+        configurations=repository,
+        registrations=AgentCallRuntimeRegistration(sqlite_session_factory),
+        targets=RuntimeTargetResolver(
+            store=SQLAlchemyAgentCallTargetStore(session_factory=sqlite_session_factory), access=policy
+        ),
+        secret="runtime-signing-secret",
+        app_timeout=120,
+        workflow_timeout=120,
+    )
+    services = _Services(service, gateway)
+    monkeypatch.setattr(calls_module, "application_services", lambda: services)
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    with config_overrides_context(PLUGIN_DAEMON_KEY="fixture", INNER_API_KEY_FOR_PLUGIN=_HEADERS["X-Inner-Api-Key"]):
+        yield _Transport(app.test_client(), services)
+
+
+def test_runtime_transport_requires_private_key_and_rejects_run_substitution(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    body = {"capability": launch.layer.config["capability"], "run_id": run, "action": "pending"}
+    assert transport.client.post(_URL, json=body).status_code == 404
+    response = transport.client.post(_URL, headers=_HEADERS, json={**body, "principal_id": _id()})
+    assert response.status_code == 400
+    assert str(body["capability"]) not in response.get_data(as_text=True)
+    assert transport.client.post(_URL, headers=_HEADERS, json={**body, "capability": "a" * 101}).status_code == 404
+    assert transport.post(launch, run, "pending").get_json() == {"results": []}
+    assert transport.post(launch, uuid4().hex, "pending").status_code == 404
+    assert transport.post(transport.launch(), run, "pending").status_code == 404
+
+
+def test_inner_calls_share_and_acknowledge_the_same_terminal_after_matching_checkpoint(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    created = transport.post(
+        launch, run, "start", target_id=_id(), target_kind="temporary", idempotency_key="once", input="original"
+    ).get_json()
+    call_id = created["call_id"]
+    service = transport.services.agent_calls
+    grant = service.dispatch(launch.scope, call_id)
+    assert grant is not None
+    service.record_started(launch.scope, call_id, grant.dispatch_token, _id())
+    for index in range(100):
+        service.append_child_message(
+            launch.scope, call_id, grant.dispatch_token, f"progress-{index}", MessageKind.PROGRESS, "progress"
+        )
+    service.append_child_message(
+        launch.scope, call_id, grant.dispatch_token, "question", MessageKind.NEEDS_INPUT, {"question": "Which one?"}
+    )
+    progress = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert progress == {"kind": "pending", "call_id": call_id, "sequence": 100}
+    action = transport.post(launch, run, "wait", call_id=call_id, after_sequence=progress["sequence"]).get_json()
+    assert action["kind"] == "actionable"
+    assert action["payload"] == {"question": "Which one?"}
+    assert (
+        transport.post(
+            launch, run, "supplement", call_id=call_id, input="one", idempotency_key="supplement"
+        ).get_json()["kind"]
+        == "accepted"
+    )
+    service.finish_call(launch.scope, call_id, grant.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "ok"))
+    terminal = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert terminal == transport.post(launch, run, "pending").get_json()["results"][0]
+    foreign = transport.launch()
+    assert transport.post(foreign, uuid4().hex, "wait", call_id=call_id).get_json() == {
+        "kind": "error",
+        "reason": "call_unavailable",
+    }
+    query = transport.post(launch, run, "query", call_id=call_id).get_json()
+    assert query["input"] == "original"
+    assert not query["consumed"]
+    assert "delivery_token" not in query
+    snapshot = SessionSnapshot(
+        layers={
+            "agent_call": {
+                "run_id": run,
+                "receipts": [{"call_id": call_id, "delivery_token": terminal["delivery_token"]}],
+            }
+        }
+    )
+    launch.acknowledge(uuid4().hex, snapshot)
+    assert not transport.post(launch, run, "query", call_id=call_id).get_json()["consumed"]
+    launch.acknowledge(run, snapshot)
+    assert transport.post(launch, run, "query", call_id=call_id).get_json()["consumed"]
+    assert transport.post(launch, run, "wait", call_id=call_id).get_json()["kind"] == "already_in_context"
+    assert transport.post(launch, run, "pending").get_json() == {"results": []}
+
+
+def test_pending_offer_pages_use_an_owned_stable_terminal_cursor(transport: _Transport) -> None:
+    launch = transport.launch()
+    run = uuid4().hex
+    service = transport.services.agent_calls
+    for number in range(2):
+        receipt = transport.post(
+            launch, run, "start", target_id=_id(), target_kind="temporary", idempotency_key=f"page-{number}"
+        ).get_json()
+        grant = service.dispatch(launch.scope, receipt["call_id"])
+        assert grant is not None
+        service.finish_call(
+            launch.scope, grant.call_id, grant.dispatch_token, TerminalResult(f"done-{number}", CallStatus.SUCCEEDED)
+        )
+
+    (head,) = service.pending_result_offers(launch.scope, limit=1)
+    (tail,) = service.pending_result_offers(launch.scope, limit=1, after_call_id=head.call_id)
+    assert head.call_id != tail.call_id
+    assert service.pending_result_offers(launch.scope, after_call_id=tail.call_id) == ()
+    foreign = transport.launch()
+    response = transport.post(foreign, uuid4().hex, "pending", after_call_id=head.call_id)
+    assert response.get_json() == {"kind": "error", "reason": "call_unavailable"}

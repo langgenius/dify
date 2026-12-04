@@ -33,7 +33,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     """Load route modules after their namespace exists."""
 
     from . import datasource_credentials, mail, runtime_credentials
-    from .agent import files, knowledge, llm, runtime_usage, tools, tracing
+    from .agent import calls, files, knowledge, llm, runtime_usage, tools, tracing
     from .app import app, dsl, file_grants
     from .knowledge import retrieval
     from .knowledge_fs import background, storage, texts, vectors
@@ -44,6 +44,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         datasource_credentials,
         mail,
         runtime_credentials,
+        calls,
         files,
         knowledge,
         llm,
@@ -69,6 +70,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _datasource_credentials,
     _mail,
     _runtime_credentials,
+    _agent_calls,
     _agent_files,
     _agent_knowledge,
     _agent_llm,
@@ -93,6 +95,7 @@ api.add_namespace(inner_api_ns)
 
 __all__ = [
     "_agent_config",
+    "_agent_calls",
     "_agent_files",
     "_agent_knowledge",
     "_agent_llm",

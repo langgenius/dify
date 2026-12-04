@@ -41,6 +41,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import OperationalError
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from clients.agent_backend import (
     AgentBackendModelConfig,
     AgentBackendOutputConfig,
@@ -50,6 +51,7 @@ from clients.agent_backend import (
 )
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
+from core.app.file_access.scope import get_current_file_access_scope
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
@@ -152,7 +154,7 @@ class WorkflowAgentRuntimeBuildContext:
 
 @dataclass(frozen=True, slots=True)
 class WorkflowAgentRuntimeRequest:
-    request: CreateRunRequest
+    request: CreateRunRequest = field(repr=False)
     redacted_request: dict[str, Any]
     agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
@@ -160,6 +162,7 @@ class WorkflowAgentRuntimeRequest:
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
     # Display labels belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    delegation: AgentCallLaunch | None = None
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -173,9 +176,11 @@ class WorkflowAgentRuntimeRequestBuilder:
         *,
         request_builder: AgentBackendRunRequestBuilder | None = None,
         dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
+        call_launch: AgentCallLaunchGateway | None = None,
     ) -> None:
         self._request_builder = request_builder or AgentBackendRunRequestBuilder()
         self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
+        self._call_launch = call_launch
 
     def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
         """Prepare a validated node invocation and its detached display labels.
@@ -235,7 +240,6 @@ class WorkflowAgentRuntimeRequestBuilder:
             agent_soul,
             runtime_config_skills=runtime_config_skills,
         )
-        soul_prompt = expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
         try:
             knowledge_fs_config = build_knowledge_fs_layer_config(agent_soul, run_context=context.dify_context)
         except KnowledgeFsError as exc:
@@ -251,6 +255,23 @@ class WorkflowAgentRuntimeRequestBuilder:
         )
         shell_config = build_shell_layer_config(agent_soul)
 
+        file_scope = get_current_file_access_scope()
+        upload_grants = (
+            file_scope.granted_upload_file_ids
+            if file_scope is not None
+            and file_scope.tenant_id == context.dify_context.tenant_id
+            and file_scope.user_id == context.dify_context.user_id
+            and file_scope.user_from == context.dify_context.user_from
+            else frozenset()
+        )
+        delegation = (
+            self._call_launch.workflow(context, soul=agent_soul, granted_upload_ids=upload_grants)
+            if self._call_launch is not None
+            else None
+        )
+        if delegation is not None:
+            soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
+        soul_prompt = expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
         tracing_hooks = application_tracing_hooks()
         request = self._request_builder.build_for_workflow_node(
             AgentBackendWorkflowNodeRunInput(
@@ -317,12 +338,15 @@ class WorkflowAgentRuntimeRequestBuilder:
             )
         )
         redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
+        if delegation is not None:
+            request.composition.layers.append(delegation.layer)
         return WorkflowAgentRuntimeRequest(
             request=request,
             redacted_request=redacted,
             agent_soul=agent_soul,
             node_job=node_job,
             metadata=metadata,
+            delegation=delegation,
             available_tools=(
                 build_runtime_tool_definitions(
                     tool_layers=tool_layers,

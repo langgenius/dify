@@ -12,10 +12,11 @@ from typing import cast
 from uuid import uuid4
 
 import httpx
-from flask import Flask, current_app
+from flask import Flask, current_app, has_app_context
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_launch import AgentCallLaunchGateway
 from adapters.agent_call_material_access import RuntimeCallMaterialAccess
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from adapters.agent_call_runtime_access import RuntimeAgentCallAccess
@@ -88,6 +89,7 @@ from repositories.account_activation_repository import SQLAlchemyAccountActivati
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -430,6 +432,7 @@ class ApplicationServices:
     call_target_catalog: CallTargetCatalog
     agent_calls: AgentCallService
     agent_call_parents: AgentCallParentRuntime
+    agent_call_launch: AgentCallLaunchGateway
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
@@ -761,14 +764,26 @@ def build_application_services(
         rbac_enabled=dify_config.RBAC_ENABLED,
         external_enabled=dify_config.EXTERNAL_AGENTS_ENABLED,
     )
+    call_targets = RuntimeTargetResolver(store=call_target_store, access=call_access)
     agent_calls = AgentCallService(
         call_repository,
         RuntimeAgentCallPolicy(
             parents=call_repository,
             access=call_access,
-            targets=RuntimeTargetResolver(store=call_target_store, access=call_access),
+            targets=call_targets,
             materials=RuntimeCallMaterialAccess(session_factory=database_client),
         ),
+    )
+    call_parents = AgentCallParentRuntime(agent_calls)
+    call_launch = AgentCallLaunchGateway(
+        calls=agent_calls,
+        parents=call_parents,
+        configurations=call_repository,
+        registrations=AgentCallRuntimeRegistration(database_client),
+        targets=call_targets,
+        secret=dify_config.SECRET_KEY,
+        app_timeout=60 * 60,
+        workflow_timeout=dify_config.WORKFLOW_MAX_EXECUTION_TIME,
     )
     remote_file_service = RemoteFileService(files=file_service)
     passwords = DefaultAccountPasswordHasher()
@@ -1016,7 +1031,8 @@ def build_application_services(
             ),
         ),
         agent_calls=agent_calls,
-        agent_call_parents=AgentCallParentRuntime(agent_calls),
+        agent_call_parents=call_parents,
+        agent_call_launch=call_launch,
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(
@@ -1352,3 +1368,11 @@ def init_app(app: Flask) -> None:
 def application_services() -> ApplicationServices:
     """Return the application services bound to the current Flask app."""
     return cast(ApplicationServices, current_app.extensions[_EXTENSION_KEY])
+
+
+def application_agent_call_launch() -> AgentCallLaunchGateway | None:
+    """Resolve the actual runtime wiring without requiring an app in standalone builders."""
+    if not has_app_context() or dify_config.AGENT_BACKEND_USE_FAKE:
+        return None
+    services = current_app.extensions.get(_EXTENSION_KEY)
+    return services.agent_call_launch if isinstance(services, ApplicationServices) else None

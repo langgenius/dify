@@ -10,12 +10,15 @@ from .contracts import (
     AdmissionDeniedError,
     AdmissionReceipt,
     AdmissionRequest,
+    CallDelivery,
+    CallEventPage,
     CallMessage,
     CallStatus,
     CallView,
     DispatchPermit,
     InvalidAgentCallError,
     MessageKind,
+    OutputFormat,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -81,6 +84,8 @@ class AgentCallService:
         _validate_id(request.target.id)
         if not isinstance(request.target.kind, TargetKind):
             raise InvalidAgentCallError("invalid_target_kind")
+        if request.output_format is not None and not isinstance(request.output_format, OutputFormat):
+            raise InvalidAgentCallError("invalid_output_format")
         if request.previous_call_id is not None:
             _validate_id(request.previous_call_id)
         now = self._now()
@@ -131,6 +136,36 @@ class AgentCallService:
         """Return the owning Parent's ordered history, including after its run ends."""
         _validate_id(call_id)
         return self._repository.list_messages(scope, call_id)
+
+    def read_events(self, scope: ParentScope, call_id: str, after_sequence: int = 0, limit: int = 100) -> CallEventPage:
+        """Read scoped durable history without registering a waiter or advancing consumption."""
+        _validate_id(call_id)
+        _validate_cursor(after_sequence, limit)
+        return self._repository.read_events(scope, call_id, after_sequence, limit)
+
+    def read_supplements(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int = 0, limit: int = 100
+    ) -> CallEventPage:
+        """Expose ordered Parent material only to the original active dispatch; terminal history stays retained."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_cursor(after_sequence, limit)
+        return self._repository.read_supplements(scope, call_id, dispatch_token, after_sequence, limit, self._now())
+
+    def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int = 0) -> CallDelivery:
+        """Poll one exact Call, selecting an actionable request or reserving/replaying its saved terminal."""
+        _validate_id(call_id)
+        _validate_cursor(after_sequence, 100)
+        return self._repository.peek_delivery(scope, call_id, after_sequence, self._now())
+
+    def pending_result_offers(
+        self, scope: ParentScope, limit: int = 100, *, after_call_id: str | None = None
+    ) -> tuple[ResultOffer, ...]:
+        """Reserve/recover saved terminals before a natural model request without acknowledging any result."""
+        _validate_cursor(0, limit)
+        if after_call_id is not None:
+            _validate_id(after_call_id)
+        return self._repository.pending_result_offers(scope, limit, self._now(), after_call_id=after_call_id)
 
     def append_supplement(self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue) -> CallMessage:
         """Append or replay supplement input while the owning Parent and Call can accept it."""
@@ -238,3 +273,10 @@ def _validate_text(value: str, *, limit: int = 255) -> None:
     """Reject invalid text before reading or writing durable state."""
     if not _valid_text(value, limit=limit):
         raise InvalidAgentCallError("invalid_text")
+
+
+def _validate_cursor(sequence: int, limit: int) -> None:
+    if type(sequence) is not int or not 0 <= sequence <= 2_147_483_647:
+        raise InvalidAgentCallError("invalid_event_cursor")
+    if type(limit) is not int or not 1 <= limit <= 200:
+        raise InvalidAgentCallError("invalid_event_limit")

@@ -1,0 +1,249 @@
+"""Prepare private Agent Call capabilities from actual API runtime contexts."""
+
+from __future__ import annotations
+
+import hmac
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from functools import partial
+from typing import TYPE_CHECKING, Protocol
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from dify_agent.protocol import RunLayerSpec
+from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import BaseModel, Field, JsonValue
+
+from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from libs.datetime_utils import naive_utc_now
+from models.agent_config_entities import AgentSoulConfig
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from services.agent.prompt_mentions import MentionKind, MentionResolver, PromptMention, agent_mention_ids
+from services.agent_call_targets.contracts import TargetState
+from services.agent_call_targets.service import RuntimeTargetResolver
+from services.agent_calls.contracts import (
+    CallNotFoundError,
+    IdempotencyConflictError,
+    ParentScope,
+)
+from services.agent_calls.ports import ParentCallConfigReader
+from services.agent_calls.service import AgentCallService
+
+if TYPE_CHECKING:
+    from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
+    from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeBuildContext
+
+logger = logging.getLogger(__name__)
+AGENT_CALL_LAYER = "agent_call"
+
+
+class _DeliveryReceipt(BaseModel):
+    call_id: str
+    delivery_token: str = Field(repr=False)
+
+
+class _DeliveryCheckpoint(BaseModel):
+    run_id: str | None = None
+    receipts: list[_DeliveryReceipt] = Field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentCallLaunch:
+    """Private config plus the exact API-owned Parent and model-visible aliases."""
+
+    scope: ParentScope
+    calls: AgentCallService = field(repr=False)
+    layer: RunLayerSpec = field(repr=False)
+    names: dict[str, str] = field(repr=False)
+
+    def mention_resolver(self, fallback: MentionResolver) -> MentionResolver:
+        """Resolve an Agent mention by stored identity and current authorized Card."""
+
+        def resolve(mention: PromptMention) -> str | None:
+            if mention.kind != MentionKind.AGENT:
+                return fallback(mention)
+            ids = agent_mention_ids(mention.raw)
+            target_id = ids[0] if ids else ""
+            if target_id not in self.names:
+                return "[Unavailable Call Agent]"
+            return f"{self.names[target_id]} (call_agent selector={target_id})"
+
+        return resolve
+
+    def acknowledge(self, native_run_id: str, snapshot: SessionSnapshot | None) -> None:
+        """Confirm model delivery after the caller durably saves this run's session state."""
+        try:
+            checkpoint = _DeliveryCheckpoint.model_validate(
+                snapshot.layers.get(AGENT_CALL_LAYER, {}) if snapshot is not None else {}
+            )
+            if checkpoint.run_id == native_run_id:
+                for receipt in checkpoint.receipts:
+                    self.calls.ack_result(
+                        self.scope, receipt.call_id, receipt.delivery_token, f"native-session:{native_run_id}"
+                    )
+        except Exception:
+            logger.warning("Could not acknowledge Agent Call delivery for parent %s", self.scope.parent_run_id)
+
+    def close(self) -> None:
+        """End delivery to the Parent while retaining known Call history."""
+        try:
+            self.calls.close_parent(self.scope)
+        except Exception:
+            logger.exception("Could not close Agent Call parent %s", self.scope.parent_run_id)
+
+
+class _RegisterParent(Protocol):
+    def __call__(self, *, deadline_at: datetime) -> ParentScope: ...
+
+
+class AgentCallLaunchGateway:
+    """Make private launch capabilities, resolve current model Cards and settle consumption."""
+
+    def __init__(
+        self,
+        *,
+        calls: AgentCallService,
+        parents: AgentCallParentRuntime,
+        configurations: ParentCallConfigReader,
+        registrations: AgentCallRuntimeRegistration,
+        targets: RuntimeTargetResolver,
+        secret: str,
+        app_timeout: float,
+        workflow_timeout: float,
+    ) -> None:
+        self._calls = calls
+        self._parents = parents
+        self._configurations = configurations
+        self._registrations = registrations
+        self._targets = targets
+        self._secret = secret.encode()
+        self._app_timeout = app_timeout
+        self._workflow_timeout = workflow_timeout
+
+    def agent_app(
+        self, context: AgentAppRuntimeBuildContext, *, granted_upload_ids: frozenset[str]
+    ) -> AgentCallLaunch | None:
+        """Use the actual server-owned conversation turn as the stable launch namespace."""
+        if not self._secret or not (context.agent_soul.call_agents or context.agent_soul.allow_temporary_agents):
+            return None
+        launch_id = _launch_id("app", context.dify_context.app_id, context.idempotency_key)
+        register = partial(
+            self._parents.register_agent_app,
+            context,
+            backend_run_id=launch_id,
+            granted_upload_ids=granted_upload_ids,
+        )
+        return self._prepare(launch_id, register, self._app_timeout)
+
+    def workflow(
+        self, context: WorkflowAgentRuntimeBuildContext, *, soul: AgentSoulConfig, granted_upload_ids: frozenset[str]
+    ) -> AgentCallLaunch | None:
+        """Give every actual Workflow Agent attempt a separate call owner."""
+        if not self._secret or context.workflow_run_id is None:
+            return None
+        if not (soul.call_agents or soul.allow_temporary_agents):
+            return None
+        launch_id = _launch_id("workflow", context.workflow_run_id, context.node_execution_id, str(context.attempt))
+        started_at = self._registrations.workflow_started_at(
+            tenant_id=context.dify_context.tenant_id,
+            app_id=context.dify_context.app_id,
+            workflow_run_id=context.workflow_run_id,
+        )
+        return self._prepare(
+            launch_id,
+            partial(
+                self._parents.register_workflow,
+                context,
+                backend_run_id=launch_id,
+                granted_upload_ids=granted_upload_ids,
+            ),
+            self._workflow_timeout,
+            started_at=started_at,
+        )
+
+    def _prepare(
+        self, launch_id: str, register: _RegisterParent, timeout: float, *, started_at: datetime | None = None
+    ) -> AgentCallLaunch:
+        """Use the original deadline for exact request replays and expose only usable Cards."""
+        deadline = self._registrations.find_deadline(launch_id) or (started_at or naive_utc_now()) + timedelta(
+            seconds=timeout
+        )
+        try:
+            scope = register(deadline_at=deadline)
+        except IdempotencyConflictError:
+            existing_deadline = self._registrations.find_deadline(launch_id)
+            if existing_deadline is None or existing_deadline == deadline:
+                raise
+            scope = register(deadline_at=existing_deadline)
+        config = self._configurations.get_parent_config(scope)
+        if config is None:
+            raise CallNotFoundError("parent_unavailable")
+        candidates: list[JsonValue] = []
+        names: dict[str, str] = {}
+        for target in sorted(config.configured_targets, key=lambda item: (item.kind.value, item.id)):
+            found = self._targets.resolve(scope, target, configured_targets=config.configured_targets)
+            card = found.card
+            if found.state == TargetState.AVAILABLE and card is not None:
+                names[target.id] = card.name
+                candidates.append(
+                    {
+                        "target_id": target.id,
+                        "target_kind": target.kind.value,
+                        "name": card.name,
+                        "description": card.description,
+                        "version_id": card.version_id,
+                        "input_modes": list(card.input_modes),
+                        "output_modes": list(card.output_modes),
+                        "inputs": [
+                            {"name": item.name, "type": item.type, "required": item.required, "label": item.label}
+                            for item in card.inputs
+                        ],
+                        "skills": [
+                            {
+                                "id": skill.id,
+                                "name": skill.name,
+                                "description": skill.description,
+                                "examples": list(skill.examples),
+                                "input_modes": list(skill.input_modes),
+                                "output_modes": list(skill.output_modes),
+                            }
+                            for skill in card.skills
+                        ],
+                    }
+                )
+        return AgentCallLaunch(
+            scope,
+            self._calls,
+            RunLayerSpec(
+                name=AGENT_CALL_LAYER,
+                config={
+                    "capability": self._sign(launch_id),
+                    "candidates": candidates,
+                    "allow_temporary": config.allow_temporary,
+                },
+            ),
+            names,
+        )
+
+    def open(self, capability: str, run_id: str) -> ParentScope:
+        """Verify the private capability and bind it to the authenticated native runner."""
+        try:
+            launch_id, _, _ = capability.partition(".")
+            if not self._secret or str(UUID(launch_id)) != launch_id:
+                raise ValueError
+            if not hmac.compare_digest(self._sign(launch_id), capability):
+                raise ValueError
+            native_run_id = str(UUID(run_id))
+        except (ValueError, TypeError) as exc:
+            raise CallNotFoundError("parent_unavailable") from exc
+        return self._registrations.bind_native_run(launch_id, native_run_id)
+
+    def _sign(self, launch_id: str) -> str:
+        """Scope signatures exclusively to the internal Agent Call runtime."""
+        signature = hmac.digest(self._secret, f"agent-call-launch-v1:{launch_id}".encode(), "sha256").hex()
+        return f"{launch_id}.{signature}"
+
+
+def _launch_id(*parts: str) -> str:
+    """Use a deterministic, surface-separated UUID for the same accepted API invocation."""
+    return str(uuid5(NAMESPACE_URL, "dify:agent-call:" + ":".join(parts)))

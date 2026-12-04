@@ -25,6 +25,7 @@ class AgentCallParentRun(TypeBase, kw_only=True):
 
     __tablename__ = "agent_call_parent_runs"
     __table_args__ = (
+        sa.Index("agent_call_parent_native_run_uq", "native_run_id", unique=True),
         sa.Index("agent_call_parent_root_idx", "tenant_id", "root_run_id"),
         sa.Index("agent_call_parent_ancestor_idx", "tenant_id", "parent_call_id"),
     )
@@ -44,6 +45,7 @@ class AgentCallParentRun(TypeBase, kw_only=True):
     parent_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     closed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     config: Mapped[dict[str, JsonValue] | None] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
+    native_run_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
 
 
 class AgentCallContext(TypeBase, kw_only=True):
@@ -97,6 +99,7 @@ class AgentCall(TypeBase, kw_only=True):
     previous_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     snapshot_id: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     input_data: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
+    output_format: Mapped[str | None] = mapped_column(sa.String(32), default=None)
     material_ids: Mapped[list[str]] = mapped_column(AdjustedJSON(), default_factory=list, repr=False)
     dispatch_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
     execution_ref: Mapped[str | None] = mapped_column(sa.String(255), default=None)
