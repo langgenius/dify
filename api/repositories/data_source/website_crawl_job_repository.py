@@ -9,10 +9,12 @@ import datetime
 import json
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from hashlib import sha256
+from itertools import islice
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
@@ -50,8 +52,15 @@ class KeyValueCache(Protocol):
 class _StoredJobRef(BaseModel):
     tenant_id: str
     provider: str
-    provider_instance_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    provider_instance_id: str
     job_id: str
+
+    @field_validator("provider_instance_id")
+    @classmethod
+    def require_provider_instance_id(cls, value: str) -> str:
+        if not is_provider_instance_id(value):
+            raise ValueError("Invalid provider instance ID")
+        return value
 
 
 class _StoredReceipt(BaseModel):
@@ -184,41 +193,34 @@ class WebsiteCrawlJobRepository:
             keys = self._storage.scan(prefix)
         except FileNotFoundError:
             return ()
-        expired: list[WebsiteJobRef] = []
-        for key in keys:
-            if not key.startswith(prefix) or not key.endswith(_RECEIPT_SUFFIX):
-                continue
-            try:
-                receipt = _StoredReceipt.model_validate_json(self._storage.load_once(key))
-            except FileNotFoundError:
-                continue
-            except (ValueError, TypeError):
-                logger.warning("Ignoring invalid website crawl receipt key=%s", key, exc_info=True)
-                continue
-            stored = receipt.job_ref
-            if (
-                stored.tenant_id != tenant_id
-                or stored.provider != provider.value
-                or stored.provider_instance_id != provider_instance_id
-                or not stored.job_id
-            ):
-                logger.warning("Ignoring website crawl receipt whose identity does not match key=%s", key)
-                continue
-            ref = WebsiteJobRef(
-                tenant_id=tenant_id,
-                provider=provider,
-                provider_instance_id=provider_instance_id,
-                job_id=stored.job_id,
-            )
-            if _receipt_key(ref) != key:
-                logger.warning("Ignoring website crawl receipt whose identity does not match key=%s", key)
-                continue
-            if receipt.created_at > cutoff:
-                continue
-            expired.append(ref)
-            if len(expired) >= limit:
-                break
-        return tuple(expired)
+        owner = WebsiteJobRef(
+            tenant_id=tenant_id, provider=provider, provider_instance_id=provider_instance_id, job_id=""
+        )
+        expired = (
+            ref
+            for key in keys
+            if key.startswith(prefix) and key.endswith(_RECEIPT_SUFFIX)
+            if (ref := self._expired_receipt_ref(key, owner=owner, cutoff=cutoff)) is not None
+        )
+        # Lazy, so receipts past the limit are never loaded.
+        return tuple(islice(expired, limit))
+
+    def _expired_receipt_ref(
+        self, key: str, *, owner: WebsiteJobRef, cutoff: datetime.datetime
+    ) -> WebsiteJobRef | None:
+        """Return the job a stored receipt records when it belongs to ``owner`` and is older than ``cutoff``."""
+        try:
+            receipt = _StoredReceipt.model_validate_json(self._storage.load_once(key))
+        except FileNotFoundError:
+            return None
+        except (ValueError, TypeError):
+            logger.warning("Ignoring invalid website crawl receipt key=%s", key, exc_info=True)
+            return None
+        ref = replace(owner, job_id=receipt.job_ref.job_id)
+        if not ref.job_id or not receipt.names(ref) or _receipt_key(ref) != key:
+            logger.warning("Ignoring website crawl receipt whose identity does not match key=%s", key)
+            return None
+        return ref if receipt.created_at <= cutoff else None
 
     def delete_job_records(self, ref: WebsiteJobRef) -> None:
         keys = [_retained_results_key(ref)] if ref.provider.retains_completed_results else []

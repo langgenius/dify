@@ -257,6 +257,9 @@ class WebsiteSourceReferenceQuery(Protocol):
         *,
         dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,
-    ) -> tuple[StoredWebsiteSource, ...]:
-        """Return the job references of the workspace's website documents, optionally for or outside one dataset."""
+    ) -> frozenset[StoredWebsiteSource]:
+        """Return the distinct job references of the workspace's website documents.
+
+        Optionally limited to one dataset, or to every dataset but one.
+        """
         ...

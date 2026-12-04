@@ -61,7 +61,7 @@ class CrawlWorld:
             jobs=self.job_store,
             clock=self.clock,
         )
-        self.retention = WebsiteCrawlRetentionService(jobs=self.job_store, references=self.references, clock=self.clock)
+        self.retention = WebsiteCrawlRetentionService(jobs=self.job_store, references=self.references)
         self.crawling = WebsiteCrawlService(
             jobs=self.jobs,
             gateways=self.gateways,

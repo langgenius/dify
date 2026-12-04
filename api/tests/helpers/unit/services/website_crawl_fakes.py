@@ -206,8 +206,8 @@ class InMemorySourceReferences:
         *,
         dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,
-    ) -> tuple[StoredWebsiteSource, ...]:
-        return tuple(
+    ) -> frozenset[StoredWebsiteSource]:
+        return frozenset(
             document.source
             for document in self.by_tenant.get(tenant_id, [])
             if (dataset_id is None or document.dataset_id == dataset_id)

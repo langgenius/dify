@@ -184,7 +184,7 @@ def build_website_crawl_services(
         jobs=job_store,
         clock=utc_now,
     )
-    retention = WebsiteCrawlRetentionService(jobs=job_store, references=documents, clock=utc_now)
+    retention = WebsiteCrawlRetentionService(jobs=job_store, references=documents)
     return WebsiteCrawlServices(
         crawling=WebsiteCrawlService(
             jobs=jobs, gateways=gateways, job_store=job_store, retention=retention, clock=utc_now

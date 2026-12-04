@@ -863,11 +863,12 @@ class SQLAlchemyDocumentRepository:
         *,
         dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,
-    ) -> tuple[StoredWebsiteSource, ...]:
-        """Return the crawl jobs referenced by a workspace's website documents.
+    ) -> frozenset[StoredWebsiteSource]:
+        """Return the distinct crawl jobs referenced by a workspace's website documents.
 
         Scoped to ``tenant_id``, and optionally to one dataset or to every dataset but one. Documents whose
-        stored source does not name a job are skipped.
+        stored source does not name a job are skipped. Rows are streamed, so memory holds one entry per
+        referenced job rather than one per document.
         """
         statement = select(Document.data_source_info).where(
             Document.tenant_id == tenant_id,
@@ -877,19 +878,12 @@ class SQLAlchemyDocumentRepository:
             statement = statement.where(Document.dataset_id == dataset_id)
         if excluding_dataset_id is not None:
             statement = statement.where(Document.dataset_id != excluding_dataset_id)
-        refs: list[StoredWebsiteSource] = []
         with self._session_factory() as session:
-            for info in session.scalars(statement.execution_options(yield_per=500)):
-                if not info:
-                    continue
-                try:
-                    decoded = json.loads(info)
-                except ValueError:
-                    continue
-                source = StoredWebsiteSource.parse(decoded)
-                if source is not None:
-                    refs.append(source)
-        return tuple(refs)
+            return frozenset(
+                source
+                for info in session.scalars(statement.execution_options(yield_per=500))
+                if (source := _stored_website_source(info)) is not None
+            )
 
     def get_hit_testing_document_filter(self, ref: DatasetRef, conditions: dict[str, object]) -> list[str]:
         """Resolve manual metadata filters only within the active owned document set."""
@@ -1906,3 +1900,14 @@ class SQLAlchemyDocumentRepository:
             if isinstance(page_id, str) and page_id:
                 page_ids.add(page_id)
         return frozenset(page_ids)
+
+
+def _stored_website_source(data_source_info: str | None) -> StoredWebsiteSource | None:
+    """Parse a document's stored source, or return None when it does not name a crawl job."""
+    if not data_source_info:
+        return None
+    try:
+        decoded = json.loads(data_source_info)
+    except ValueError:
+        return None
+    return StoredWebsiteSource.parse(decoded)

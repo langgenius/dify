@@ -111,20 +111,23 @@ class FirecrawlGateway:
         """
         total: int = first_page.get("total") or 0
         pages: list[CrawledPage] = []
-        current_page = first_page
+        current_page: dict[str, Any] | None = first_page
         pages_processed = 0
-        while True:
-            for item in current_page.get("data", []):
-                if isinstance(item, dict) and "metadata" in item and "markdown" in item:
-                    pages.append(_page(item))
+        while current_page is not None:
+            pages.extend(
+                _page(item)
+                for item in current_page.get("data", [])
+                if isinstance(item, dict) and "metadata" in item and "markdown" in item
+            )
             next_url: str | None = current_page.get("next")
             pages_processed += 1
-            if not next_url or pages_processed >= total:
-                break
-            response = self._get(next_url, credential)
-            if response.status_code != 200:
-                _raise_rejection(response, "fetch next crawl page")
-            current_page = response.json()
+            if next_url and pages_processed < total:
+                response = self._get(next_url, credential)
+                if response.status_code != 200:
+                    _raise_rejection(response, "fetch next crawl page")
+                current_page = response.json()
+            else:
+                current_page = None
         return tuple(pages)
 
     def _post(self, url: str, data: dict[str, Any], credential: ProviderCredential) -> httpx.Response:
@@ -142,12 +145,12 @@ class FirecrawlGateway:
     def _with_retries(self, send: Callable[[], httpx.Response]) -> httpx.Response:
         """Retry a bad-gateway answer with backoff; return the last response when retries run out."""
         response = send()
-        for attempt in range(_RETRIES):
-            if response.status_code != 502:
-                break
+        attempt = 0
+        while response.status_code == 502 and attempt < _RETRIES:
             self._sleep(_BACKOFF_FACTOR * (2**attempt))
             if attempt < _RETRIES - 1:
                 response = send()
+            attempt += 1
         return response
 
 

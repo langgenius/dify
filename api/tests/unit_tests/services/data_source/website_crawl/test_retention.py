@@ -28,22 +28,16 @@ def _has_records(world: CrawlWorld, ref: WebsiteJobRef) -> bool:
     return world.job_store.find_evidence(ref) is not None
 
 
-class TestCleanupExpiredReceipts:
-    def _cleanup(self, world: CrawlWorld, **overrides: object) -> int:
-        arguments: dict[str, object] = {
-            "tenant_id": TENANT,
-            "provider": FIRECRAWL,
-            "provider_instance_id": INSTANCE,
-        } | overrides
-        return world.retention.cleanup_expired_receipts(**arguments)  # type: ignore[arg-type]
+class TestCleanupAfterCrawlStart:
+    def _cleanup(self, world: CrawlWorld) -> None:
+        world.retention.cleanup_after_crawl_start(world.ref(FIRECRAWL, "trigger"), now=NOW)
 
     def test_deletes_the_records_of_expired_unreferenced_jobs(self, world: CrawlWorld) -> None:
         expired = _record(world, world.ref(FIRECRAWL, "expired"))
         recent = _record(world, world.ref(FIRECRAWL, "recent"), created_at=NOW - datetime.timedelta(hours=47))
 
-        deleted = self._cleanup(world)
+        self._cleanup(world)
 
-        assert deleted == 1
         assert not _has_records(world, expired)
         assert world.job_store.find_evidence(recent) is JobEvidence.RECEIPT
         assert world.job_store.load_retained_results(recent) == PAGES
@@ -54,14 +48,16 @@ class TestCleanupExpiredReceipts:
             dataset_id="dataset-1", provider=FIRECRAWL, job_id="referenced", provider_instance_id=INSTANCE
         )
 
-        assert self._cleanup(world) == 0
+        self._cleanup(world)
+
         assert _has_records(world, referenced)
 
     def test_a_reference_stored_without_its_endpoint_protects_the_job(self, world: CrawlWorld) -> None:
         referenced = _record(world, world.ref(FIRECRAWL, "referenced"))
         world.references.add(dataset_id="dataset-1", provider=FIRECRAWL, job_id="referenced", provider_instance_id=None)
 
-        assert self._cleanup(world) == 0
+        self._cleanup(world)
+
         assert _has_records(world, referenced)
 
     @pytest.mark.parametrize(
@@ -84,7 +80,8 @@ class TestCleanupExpiredReceipts:
             provider_instance_id=instance,
         )
 
-        assert self._cleanup(world) == 1
+        self._cleanup(world)
+
         assert not _has_records(world, expired)
 
     def test_leaves_other_workspaces_and_endpoints_untouched(self, world: CrawlWorld) -> None:
@@ -92,40 +89,25 @@ class TestCleanupExpiredReceipts:
         other_endpoint = _record(world, world.ref(FIRECRAWL, "job-1", base_url=SELF_HOSTED))
         other_provider = _record(world, world.ref(WATERCRAWL, "job-1"))
 
-        assert self._cleanup(world) == 0
+        self._cleanup(world)
+
         assert _has_records(world, other_tenant)
         assert _has_records(world, other_endpoint)
         assert _has_records(world, other_provider)
 
-    def test_deletes_at_most_the_limit(self, world: CrawlWorld) -> None:
-        for index in range(3):
-            _record(world, world.ref(FIRECRAWL, f"job-{index}"))
+    def test_deletes_at_most_one_batch_per_turn(self, world: CrawlWorld) -> None:
+        jobs = [_record(world, world.ref(FIRECRAWL, f"job-{index}")) for index in range(101)]
 
-        assert self._cleanup(world, limit=2) == 2
+        self._cleanup(world)
 
-    def test_rejects_a_limit_below_one(self, world: CrawlWorld) -> None:
-        with pytest.raises(ValueError, match="Receipt cleanup limit must be positive"):
-            self._cleanup(world, limit=0)
+        assert sum(_has_records(world, job) for job in jobs) == 1
 
-    def test_rejects_a_naive_time(self, world: CrawlWorld) -> None:
-        with pytest.raises(ValueError, match="Receipt cleanup time must be timezone-aware"):
-            self._cleanup(world, now=datetime.datetime(2026, 3, 1))
-
-    def test_a_storage_failure_propagates_to_a_direct_caller(self, world: CrawlWorld) -> None:
-        _record(world, world.ref(FIRECRAWL, "expired"))
-        world.storage.fail_on["delete"] = OSError("storage down")
-
-        with pytest.raises(OSError, match="storage down"):
-            self._cleanup(world)
-
-
-class TestCleanupAfterCrawlStart:
     def test_runs_once_per_cleanup_turn(self, world: CrawlWorld) -> None:
         first = _record(world, world.ref(FIRECRAWL, "first"))
-        world.retention.cleanup_after_crawl_start(world.ref(FIRECRAWL, "trigger"), now=NOW)
+        self._cleanup(world)
         second = _record(world, world.ref(FIRECRAWL, "second"))
 
-        world.retention.cleanup_after_crawl_start(world.ref(FIRECRAWL, "trigger"), now=NOW)
+        self._cleanup(world)
 
         assert not _has_records(world, first)
         assert _has_records(world, second)
@@ -134,7 +116,7 @@ class TestCleanupAfterCrawlStart:
         expired = _record(world, world.ref(FIRECRAWL, "expired"))
         world.storage.fail_on["delete"] = OSError("storage down")
 
-        world.retention.cleanup_after_crawl_start(world.ref(FIRECRAWL, "trigger"), now=NOW)
+        self._cleanup(world)
 
         world.storage.fail_on.clear()
         assert _has_records(world, expired)
@@ -143,7 +125,7 @@ class TestCleanupAfterCrawlStart:
         expired = _record(world, world.ref(FIRECRAWL, "expired"))
         world.cache.unavailable = True
 
-        world.retention.cleanup_after_crawl_start(world.ref(FIRECRAWL, "trigger"), now=NOW)
+        self._cleanup(world)
 
         world.cache.unavailable = False
         assert _has_records(world, expired)

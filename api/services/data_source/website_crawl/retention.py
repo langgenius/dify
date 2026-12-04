@@ -2,7 +2,6 @@
 
 import datetime
 import logging
-from collections.abc import Callable
 
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
@@ -21,11 +20,9 @@ class WebsiteCrawlRetentionService:
         *,
         jobs: WebsiteCrawlJobStore,
         references: WebsiteSourceReferenceQuery,
-        clock: Callable[[], datetime.datetime],
     ) -> None:
         self._jobs = jobs
         self._references = references
-        self._clock = clock
 
     def cleanup_after_crawl_start(self, ref: WebsiteJobRef, *, now: datetime.datetime) -> None:
         """Opportunistically clean the job's provider instance, at most once per cleanup turn.
@@ -37,7 +34,7 @@ class WebsiteCrawlRetentionService:
         ):
             return
         try:
-            self.cleanup_expired_receipts(
+            self._cleanup_expired_receipts(
                 tenant_id=ref.tenant_id,
                 provider=ref.provider,
                 provider_instance_id=ref.provider_instance_id,
@@ -52,35 +49,28 @@ class WebsiteCrawlRetentionService:
                 exc_info=True,
             )
 
-    def cleanup_expired_receipts(
+    def _cleanup_expired_receipts(
         self,
         *,
         tenant_id: str,
         provider: WebsiteCrawlProvider,
         provider_instance_id: str,
-        now: datetime.datetime | None = None,
-        limit: int = _CLEANUP_BATCH_SIZE,
-    ) -> int:
+        now: datetime.datetime,
+    ) -> None:
         """Delete expired records of jobs that no document references, within one provider instance.
 
         A job referenced by a document keeps its records beyond the retention window. A reference stored
         without a provider instance protects every matching job, because its instance is ambiguous.
-        Returns the number of jobs whose records were deleted.
         """
-        if limit < 1:
-            raise ValueError("Receipt cleanup limit must be positive")
-        current_time = now or self._clock()
-        if current_time.tzinfo is None or current_time.utcoffset() is None:
-            raise ValueError("Receipt cleanup time must be timezone-aware")
         expired = self._jobs.list_receipts_created_before(
             tenant_id=tenant_id,
             provider=provider,
             provider_instance_id=provider_instance_id,
-            cutoff=current_time.astimezone(datetime.UTC) - RECEIPT_RETENTION,
-            limit=limit,
+            cutoff=now - RECEIPT_RETENTION,
+            limit=_CLEANUP_BATCH_SIZE,
         )
         if not expired:
-            return 0
+            return
         expired_job_ids = {ref.job_id for ref in expired}
         protected_job_ids = {
             source.job_id
@@ -89,13 +79,9 @@ class WebsiteCrawlRetentionService:
             and source.job_id in expired_job_ids
             and (source.provider_instance_id is None or source.provider_instance_id == provider_instance_id)
         }
-        deleted = 0
         for ref in expired:
-            if ref.job_id in protected_job_ids:
-                continue
-            self._jobs.delete_job_records(ref)
-            deleted += 1
-        return deleted
+            if ref.job_id not in protected_job_ids:
+                self._jobs.delete_job_records(ref)
 
     def cleanup_dataset(self, tenant_id: str, dataset_id: str) -> None:
         """Delete the crawl records only this dataset references, before its documents are deleted.

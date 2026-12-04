@@ -73,11 +73,8 @@ class WaterCrawlGateway:
         """Scrape one page synchronously. WaterCrawl applies its own main-content default."""
         with provider_failures():
             created = self._create_crawl_request(credential, url, {}, {})
-            result = None
-            for event in self._monitor(credential, created["uuid"]):
-                if event["type"] == "result":
-                    result = event["data"]
-                    break
+            events = self._monitor(credential, created["uuid"])
+            result = next((event["data"] for event in events if event["type"] == "result"), None)
             if not isinstance(result, dict):
                 raise WebsiteCrawlProviderError("Invalid scrape response. Expected a JSON dictionary.")
             return _page(result)
@@ -120,7 +117,8 @@ class WaterCrawlGateway:
 
     def _results(self, credential: ProviderCredential, job_id: str, query: dict[str, Any]) -> Generator[CrawledPage]:
         page_number = 0
-        while True:
+        has_more = True
+        while has_more:
             page_number += 1
             response = self._json(
                 self._request(
@@ -130,12 +128,10 @@ class WaterCrawlGateway:
                     params={**query, "prefetched": "true", "page": page_number, "page_size": _RESULTS_PAGE_SIZE},
                 )
             )
-            if not response["results"]:
-                break
-            for result in response["results"]:
+            results = response["results"]
+            for result in results:
                 yield _page(result)
-            if response["next"] is None:
-                break
+            has_more = bool(results) and response["next"] is not None
 
     def _create_crawl_request(
         self,
