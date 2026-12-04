@@ -301,6 +301,7 @@ export const catalogedRequestErrorCodes = [
   'repeat_password_not_match',
   'roster_agent_package_import_failed',
   'roster_agent_package_resource_unavailable',
+  'secret_variable_reset_unsupported',
   'speech_to_text_disabled',
   'trace_config_already_exists',
   'trace_config_not_found',

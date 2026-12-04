@@ -91,7 +91,7 @@ from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import VariablePool
 from graphon.variable_loader import load_into_variable_pool
-from graphon.variables import VariableBase
+from graphon.variables import SecretSegment, VariableBase
 from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
@@ -1637,8 +1637,10 @@ class WorkflowService:
         *,
         knowledge_retrieval: "KnowledgeRetriever",
     ) -> WorkflowNodeExecutionModel:
-        """
-        Run draft workflow node
+        """Run a node of the app's draft workflow with the supplied debug inputs.
+
+        Return its recorded execution. Save Secret outputs from the runtime result so
+        the draft retains their type and value while execution outputs stay masked.
         """
         from services.workflow_test_execution import require_workflow_test_credentials
 
@@ -1820,6 +1822,11 @@ class WorkflowService:
         with sessionmaker(db.engine).begin() as session:
             outputs = workflow_node_execution.load_full_outputs(session, storage)
 
+        draft_outputs = dict(outputs or {})
+        for name, value in (node_execution.outputs or {}).items():
+            if isinstance(value, SecretSegment):
+                draft_outputs[name] = value
+
         with draft_variable_sessions.begin() as session:
             draft_var_saver = DraftVariableSaver(
                 session=session,
@@ -1832,7 +1839,7 @@ class WorkflowService:
                 user=account,
                 files=file_creator,
             )
-            draft_var_saver.save(process_data=node_execution.process_data, outputs=outputs)
+            draft_var_saver.save(process_data=node_execution.process_data, outputs=draft_outputs)
 
         enqueue_draft_node_execution_trace(
             execution=workflow_node_execution,

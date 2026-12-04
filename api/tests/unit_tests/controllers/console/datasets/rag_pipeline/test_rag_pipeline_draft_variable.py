@@ -378,14 +378,12 @@ class TestRagPipelineVariableResetApi:
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService",
                 return_value=srv,
             ),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.dump_response",
-                return_value={"id": "v1"},
-            ),
         ):
-            result = method(api, sqlite_db.session(), editor_user, pipeline, "v1")
+            result = method(api, sqlite_db.session(), editor_user, pipeline, variable.id)
 
-        assert result == {"id": "v1"}
+        assert result["id"] == variable.id
+        assert result["value"] == "value"
+        assert result["edited"] is False
 
 
 class TestSystemAndEnvironmentVariablesApi:
