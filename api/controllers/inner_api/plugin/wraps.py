@@ -12,37 +12,44 @@ from extensions.ext_database import db
 from libs.login import current_user
 from models.account import Tenant
 from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
-from models.model import EndUser
+from models.model import App, EndUser
 
 
 class TenantUserPayload(BaseModel):
     tenant_id: str
     user_id: str
+    app_id: str | None = None
 
 
-def get_user(tenant_id: str, user_id: str | None) -> EndUser:
+def get_user(tenant_id: str, user_id: str | None, app_id: str | None = None) -> EndUser:
     """
     Get current user.
 
     NOTE: user_id is not trusted, it could be maliciously set to any value.
     As a result, it could only be considered as an end user id. Even when a
-    concrete end-user ID is supplied, lookups must stay tenant-scoped so one
-    tenant cannot bind another tenant's user record into the plugin request
-    context.
+    concrete end-user ID is supplied, lookups must stay tenant-scoped. When an
+    app is supplied, the app must belong to the tenant and the end-user lookup
+    and creation are additionally scoped to that app.
     """
     if not user_id:
         user_id = DEFAULT_END_USER_SESSION_ID
     is_anonymous = user_id == DEFAULT_END_USER_SESSION_ID
     try:
         with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
+            if app_id and session.scalar(select(App.id).where(App.id == app_id, App.tenant_id == tenant_id)) is None:
+                raise ValueError("app not found")
+
             user_model = None
+            owner_filters = [EndUser.tenant_id == tenant_id]
+            if app_id:
+                owner_filters.append(EndUser.app_id == app_id)
 
             if is_anonymous:
                 user_model = session.scalar(
                     select(EndUser)
                     .where(
                         EndUser.session_id == user_id,
-                        EndUser.tenant_id == tenant_id,
+                        *owner_filters,
                     )
                     .limit(1)
                 )
@@ -61,16 +68,24 @@ def get_user(tenant_id: str, user_id: str | None) -> EndUser:
                         select(EndUser)
                         .where(
                             EndUser.id == user_id,
-                            EndUser.tenant_id == tenant_id,
+                            *owner_filters,
                         )
                         .limit(1)
                     )
+                    if user_model is None and app_id:
+                        user_exists_in_tenant = session.scalar(
+                            select(EndUser.id)
+                            .where(EndUser.id == user_id, EndUser.tenant_id == tenant_id)
+                            .limit(1)
+                        )
+                        if user_exists_in_tenant is not None:
+                            raise ValueError("user does not belong to app")
                 if user_model is None:
                     user_model = session.scalar(
                         select(EndUser)
                         .where(
                             EndUser.session_id == user_id,
-                            EndUser.tenant_id == tenant_id,
+                            *owner_filters,
                         )
                         .limit(1)
                     )
@@ -78,6 +93,7 @@ def get_user(tenant_id: str, user_id: str | None) -> EndUser:
             if not user_model:
                 user_model = EndUser(
                     tenant_id=tenant_id,
+                    app_id=app_id,
                     type=EndUserType.SERVICE_API,
                     _is_anonymous=is_anonymous,
                     session_id=user_id,
@@ -86,6 +102,8 @@ def get_user(tenant_id: str, user_id: str | None) -> EndUser:
                 session.flush()
                 session.refresh(user_model)
 
+    except ValueError:
+        raise
     except Exception as e:
         raise ValueError("user not found") from e
 
@@ -121,7 +139,7 @@ def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
 
         kwargs["tenant_model"] = tenant_model
 
-        user = get_user(tenant_id, user_id)
+        user = get_user(tenant_id, user_id, payload.app_id)
         kwargs["user_model"] = user
 
         current_app.login_manager._update_request_context_with_user(user)  # type: ignore

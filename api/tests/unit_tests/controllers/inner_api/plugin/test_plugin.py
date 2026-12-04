@@ -38,10 +38,12 @@ from controllers.inner_api.plugin.plugin import (
     PluginUploadFileRequestApi,
 )
 from core.datasource.entities.datasource_entities import DatasourceProviderType
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.entities.request import (
     RequestInvokeApp,
     RequestInvokeDatasource,
     RequestInvokeTextEmbedding,
+    RequestInvokeTool,
     RequestListModels,
 )
 from core.workflow.file_reference import build_file_reference
@@ -49,7 +51,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from models import Account, Tenant
 from services.plugin.app_invocation import PluginAppInvocationService
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_tenant
+from tests.helpers.unit.model_factories import make_end_user, make_tenant
 
 
 def _tenant() -> Tenant:
@@ -386,6 +388,59 @@ class TestPluginInvokeAppApi:
         assert "knowledge_retrieval" not in invoke_app.call_args.kwargs
         convert_to_event_stream.assert_called_once_with(response)
         encode.assert_called_once_with(0xF, event_stream)
+
+
+class TestPluginInvokeToolApi:
+    def test_post_forwards_validated_app_and_invocation_context(self, app: Flask) -> None:
+        session = create_autospec(Session, instance=True, spec_set=True)
+        plugin_tools = MagicMock()
+        plugin_tools.invoke_tool.return_value = iter(())
+        services = MagicMock(plugin_tools=plugin_tools)
+        user = make_end_user(end_user_id="resolved-user", tenant_id="tenant-id", app_id="app-id")
+        payload = RequestInvokeTool(
+            tool_type="mcp",
+            provider="provider-id",
+            tool="remote-tool",
+            tool_parameters={},
+            app_id="app-id",
+            invoke_from=InvokeFrom.WEB_APP,
+        )
+        event_stream = iter([b"event"])
+        encoded_response = object()
+
+        with (
+            patch.object(plugin_module, "application_services", return_value=services),
+            patch.object(
+                plugin_module.BaseBackwardsInvocation,
+                "convert_to_event_stream",
+                return_value=event_stream,
+            ),
+            patch.object(plugin_module, "length_prefixed_response", return_value=encoded_response) as encode,
+        ):
+            raw_post = inspect.unwrap(PluginInvokeToolApi.post)
+            result = raw_post(
+                PluginInvokeToolApi(),
+                session=session,
+                user_model=user,
+                tenant_model=_tenant(),
+                payload=payload,
+            )
+            list(encode.call_args.args[1])
+
+        assert result is encoded_response
+        plugin_tools.invoke_tool.assert_called_once_with(
+            session=session,
+            tenant_id="tenant-id",
+            user_id="resolved-user",
+            tool_type="mcp",
+            provider="provider-id",
+            tool_name="remote-tool",
+            tool_parameters={},
+            credential_id=None,
+            callback_user_id="resolved-user",
+            app_id="app-id",
+            invoke_from=InvokeFrom.WEB_APP,
+        )
 
 
 class TestPluginInvokeEncryptApi:

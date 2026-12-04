@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.entities.mcp_provider import IdentityMode
 from core.mcp.types import (
     AudioContent,
@@ -336,6 +336,27 @@ class TestMcpToolCases:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
         with pytest.raises(ToolInvokeError, match="no end-user context"):
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
+
+    @staticmethod
+    def test_invoke_remote_mcp_tool_fails_closed_when_app_id_missing(config_overrides: Callable[..., None]) -> None:
+        tool = _build_forwarding_tool()
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+
+        with pytest.raises(ToolInvokeError, match="no application context"):
+            tool.invoke_remote_mcp_tool({}, user_id="user-1", app_id=None)
+
+    @staticmethod
+    def test_dify_run_context_preserves_end_user_identity_type() -> None:
+        tool = _build_forwarding_tool()
+        tool.runtime.dify_run_context = DifyRunContext(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            user_id="user-1",
+            user_from=UserFrom.END_USER,
+            invoke_from=InvokeFrom.DEBUGGER,
+        )
+
+        assert tool._resolve_user_type() == "end_user"
 
     @staticmethod
     def test_invoke_skips_forwarding_outside_enterprise_edition(config_overrides: Callable[..., None]) -> None:
