@@ -99,7 +99,7 @@ def test_postgres_fixture_uses_mysql_container_when_test_db_type_is_mysql(
             return None
 
         def execute(self, sql: str) -> None:
-            captured["sql"] = sql
+            captured.setdefault("sql", []).append(sql)
 
     class _FakeConnection:
         def cursor(self) -> _FakeCursor:
@@ -119,7 +119,10 @@ def test_postgres_fixture_uses_mysql_container_when_test_db_type_is_mysql(
 
     assert captured["image"] == "mysql:8.4"
     assert captured["dialect"] == "pymysql"
-    assert captured["sql"] == "CREATE DATABASE IF NOT EXISTS dify_plugin;"
+    assert captured["sql"] == [
+        "CREATE DATABASE IF NOT EXISTS dify_plugin;",
+        "SET GLOBAL transaction_isolation = 'READ-COMMITTED';",
+    ]
     assert captured["closed"] is True
     assert os.environ["DB_TYPE"] == "mysql"
     assert os.environ["DB_PORT"] == "3306"
