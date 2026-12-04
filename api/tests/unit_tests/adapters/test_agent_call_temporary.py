@@ -30,13 +30,23 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.agent_call_temporary import TemporaryAgentCallAdapter, TemporaryRunPreparer
 from clients.agent_backend.client import DifyAgentBackendRunClient
 from core.workflow.file_reference import resolve_file_record_id
+from graphon.enums import WorkflowExecutionStatus
 from graphon.file import File
 from libs.datetime_utils import naive_utc_now
-from models.agent import Agent, AgentWorkspace, AgentWorkspaceBinding, AgentWorkspaceOwnerType
+from models.agent import (
+    Agent,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
+)
 from models.agent_call import AgentCallContext
-from models.enums import CreatorUserRole
-from models.model import App, Conversation, Message
+from models.enums import ConversationFromSource, CreatorUserRole
+from models.model import App, AppMode, Conversation, Message
+from models.workflow import WorkflowRun, WorkflowRunTriggeredFrom, WorkflowType
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.conversation.lifecycle import retire_conversation
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
@@ -147,6 +157,7 @@ class _Temporary:
     configuration_id: str
     allocations: list[CreateExecutionBindingRequest]
     requests: list[CreateRunRequest]
+    during_allocation: list[Callable[[], None]]
 
     def attempt(self, *, previous: str | None = None, materials: tuple[str, ...] = ()) -> DispatchInput:
         accepted = self.calls.admit(
@@ -178,6 +189,45 @@ def temporary(sqlite_session_factory: sessionmaker[Session], request: pytest.Fix
         workflow_run_id=_id() if surface == ParentSurface.WORKFLOW else None,
         parent_node_execution_id=_id() if surface == ParentSurface.WORKFLOW else None,
     )
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            App(
+                id=scope.app_id,
+                tenant_id=scope.tenant_id,
+                name="Source Parent",
+                mode=AppMode.AGENT if surface == ParentSurface.AGENT_APP else AppMode.WORKFLOW,
+                enable_api=True,
+                enable_site=True,
+            )
+        )
+        if surface == ParentSurface.AGENT_APP:
+            assert scope.conversation_id is not None
+            session.add(
+                Conversation(
+                    id=scope.conversation_id,
+                    app_id=scope.app_id,
+                    mode=AppMode.AGENT,
+                    name="Source conversation",
+                    from_source=ConversationFromSource.API,
+                    from_end_user_id=scope.principal_id,
+                )
+            )
+        else:
+            assert scope.workflow_run_id is not None
+            session.add(
+                WorkflowRun(
+                    id=scope.workflow_run_id,
+                    tenant_id=scope.tenant_id,
+                    app_id=scope.app_id,
+                    workflow_id=_id(),
+                    type=WorkflowType.WORKFLOW,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version="draft",
+                    status=WorkflowExecutionStatus.RUNNING,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by=scope.principal_id,
+                )
+            )
     configuration_id = _id()
     capture = TemporaryCallConfiguration(configuration_id, "snapshot", {"fixture": "trusted-reference-only"})
     calls = AgentCallService(SqlAlchemyAgentCallRepository(sqlite_session_factory), _Policy(scope.parent_run_id))
@@ -190,11 +240,14 @@ def temporary(sqlite_session_factory: sessionmaker[Session], request: pytest.Fix
     )
     allocations: list[CreateExecutionBindingRequest] = []
     requests: list[CreateRunRequest] = []
+    during_allocation: list[Callable[[], None]] = []
 
     def respond(incoming: httpx.Request) -> httpx.Response:
         if incoming.url.path == "/execution-bindings":
             allocation = CreateExecutionBindingRequest.model_validate_json(incoming.content)
             allocations.append(allocation)
+            for callback in during_allocation:
+                callback()
             return httpx.Response(
                 201,
                 json=CreateExecutionBindingResponse(
@@ -227,10 +280,14 @@ def temporary(sqlite_session_factory: sessionmaker[Session], request: pytest.Fix
             configuration_id,
             allocations,
             requests,
+            during_allocation,
         )
 
 
 def test_temporary_start_owns_empty_isolated_workspace_without_any_asset_or_logs(temporary: _Temporary) -> None:
+    if temporary.scope.surface == ParentSurface.WORKFLOW:
+        with temporary.sessions.begin() as session:
+            session.get_one(WorkflowRun, temporary.scope.workflow_run_id).status = WorkflowExecutionStatus.PAUSED
     first = temporary.attempt()
     second = temporary.attempt()
     temporary.start(first)
@@ -256,8 +313,12 @@ def test_temporary_start_owns_empty_isolated_workspace_without_any_asset_or_logs
         assert {owner.owner_type for owner in owners} == {AgentWorkspaceOwnerType.AGENT_CALL_CONTEXT}
         assert {owner.owner_id for owner in owners} == {first.permit.context_id, second.permit.context_id}
         assert {owner.app_id for owner in owners} == {temporary.scope.app_id}
-        for model in (Agent, App, Conversation, Message):
+        for model in (Agent, Message):
             assert session.scalar(select(func.count()).select_from(model)) == 0
+        assert session.scalar(select(func.count()).select_from(App)) == 1
+        assert session.scalar(select(func.count()).select_from(Conversation)) == (
+            1 if temporary.scope.conversation_id else 0
+        )
 
 
 def test_failed_temporary_history_continues_same_binding_and_late_old_terminal_cannot_overwrite(
@@ -387,3 +448,68 @@ def test_parent_closed_still_retains_fenced_late_failure_history_without_deliver
         binding = session.get_one(AgentWorkspaceBinding, temporary.prepare.inputs[0].binding_id)
         assert SessionSnapshot.model_validate_json(binding.session_snapshot or "{}") == partial
         assert session.scalar(select(func.count()).select_from(Message)) == 0
+
+
+def _retire_source(temporary: _Temporary) -> None:
+    """Commit the real product cleanup path while the worker is delayed."""
+    with temporary.sessions.begin() as session:
+        if temporary.scope.surface == ParentSurface.AGENT_APP:
+            app = session.get_one(App, temporary.scope.app_id)
+            conversation = session.get_one(Conversation, temporary.scope.conversation_id)
+            retire_conversation(app_model=app, conversation=conversation, session=session)
+        else:
+            assert temporary.scope.workflow_run_id is not None
+            AgentWorkspaceRepository(session=session).retire_workflow_run(
+                tenant_id=temporary.scope.tenant_id,
+                app_id=temporary.scope.app_id,
+                workflow_run_id=temporary.scope.workflow_run_id,
+            )
+            session.get_one(WorkflowRun, temporary.scope.workflow_run_id).status = WorkflowExecutionStatus.SUCCEEDED
+
+
+@pytest.mark.parametrize("when", ["before_allocation", "during_allocation", "before_submit"])
+def test_source_cleanup_wins_against_delayed_temporary_dispatch(temporary: _Temporary, when: str) -> None:
+    attempt = temporary.attempt()
+    if when == "before_allocation":
+        _retire_source(temporary)
+    elif when == "during_allocation":
+        temporary.during_allocation.append(lambda: _retire_source(temporary))
+    else:
+        temporary.prepare.before_return = lambda: _retire_source(temporary)
+    with pytest.raises(NativeChildUnavailableError, match="temporary_source_unavailable"):
+        temporary.adapter.start(attempt)
+    assert temporary.requests == []
+    assert len(temporary.allocations) == (0 if when == "before_allocation" else 1)
+    with temporary.sessions() as session:
+        rows = list(session.scalars(select(AgentWorkspace)))
+        if when == "before_submit":
+            assert len(rows) == 1
+            assert rows[0].status == AgentWorkingResourceStatus.RETIRED
+        else:
+            assert rows == []
+
+
+@pytest.mark.parametrize("invalid", ["missing", "other_app", "other_tenant"])
+def test_temporary_owner_must_exist_in_the_exact_source_scope(temporary: _Temporary, invalid: str) -> None:
+    attempt = temporary.attempt()
+    with temporary.sessions.begin() as session:
+        if temporary.scope.surface == ParentSurface.AGENT_APP:
+            conversation = session.get_one(Conversation, temporary.scope.conversation_id)
+            if invalid == "missing":
+                session.delete(conversation)
+            elif invalid == "other_app":
+                conversation.app_id = _id()
+            else:
+                session.get_one(App, temporary.scope.app_id).tenant_id = _id()
+        else:
+            workflow = session.get_one(WorkflowRun, temporary.scope.workflow_run_id)
+            if invalid == "missing":
+                session.delete(workflow)
+            elif invalid == "other_app":
+                workflow.app_id = _id()
+            else:
+                workflow.tenant_id = _id()
+    with pytest.raises(NativeChildUnavailableError, match="temporary_source_unavailable"):
+        temporary.adapter.start(attempt)
+    assert temporary.allocations == []
+    assert temporary.requests == []

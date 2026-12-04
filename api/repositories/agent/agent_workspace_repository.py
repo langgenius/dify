@@ -398,7 +398,8 @@ class AgentWorkspaceRepository:
         IDs so callers can retry collection after committing the transaction.
         """
         workspaces = self._session.scalars(
-            select(AgentWorkspace).where(
+            select(AgentWorkspace)
+            .where(
                 AgentWorkspace.tenant_id == tenant_id,
                 or_(
                     and_(
@@ -415,6 +416,10 @@ class AgentWorkspaceRepository:
                 ),
                 AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
             )
+            # Use a current read after waiting on the lifecycle owner's lock,
+            # including when the database has already established a snapshot.
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
         retired: list[str] = []
         for workspace in workspaces:
@@ -437,7 +442,8 @@ class AgentWorkspaceRepository:
         if not conversation_ids:
             return []
         workspaces = self._session.scalars(
-            select(AgentWorkspace).where(
+            select(AgentWorkspace)
+            .where(
                 AgentWorkspace.tenant_id == tenant_id,
                 AgentWorkspace.app_id == app_id,
                 or_(
@@ -454,6 +460,10 @@ class AgentWorkspaceRepository:
                 ),
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
             )
+            # Use a current read after waiting on the lifecycle owner's lock,
+            # including when the database has already established a snapshot.
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
         retired: list[str] = []
         for workspace in workspaces:
