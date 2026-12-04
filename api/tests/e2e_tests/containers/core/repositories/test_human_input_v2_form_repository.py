@@ -14,9 +14,7 @@ from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
 from repositories.human_input_v2.form_repository import Form, FormCreateParams, FormSubmissionFailure
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
-from tests.helpers.db_containers import skip_on_mysql
-
-pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout")
+from tests.helpers.db_containers import set_lock_timeout
 
 
 def _params() -> FormCreateParams:
@@ -62,7 +60,7 @@ def test_waiting_form_discovery_does_not_wait_for_form_locks(db_session_with_con
         with Session(engine) as reader, reader.begin():
             # Discovery must read committed facts even while a form is locked;
             # only its eventual state transition needs to wait for that lock.
-            reader.execute(sa.text("SET LOCAL lock_timeout = '1s'"))
+            set_lock_timeout(reader, seconds=1)
             batch = SQLAlchemyFormRepository(reader, tenant_id, app_id).list_waiting_forms_for_run(
                 params.workflow_run_id
             )

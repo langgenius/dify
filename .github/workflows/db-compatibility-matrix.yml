@@ -76,8 +76,10 @@ jobs:
           DEBUG: true
         run: uv run --directory api flask upgrade-db
 
-      - name: Stop migration middleware before pytest stack
-        run: docker compose -f docker/docker-compose.middleware.yaml down -v
+      - name: Clean up migration middleware and config before container tests
+        run: |
+          docker compose -f docker/docker-compose.middleware.yaml down -v
+          rm -f api/.env
 
       - name: Run PostgreSQL Container Integration Tests
         run: |
@@ -187,8 +189,10 @@ jobs:
             --junitxml=test-results/mysql-${{ matrix.mysql-version }}-tx.xml \
             api/tests/mysql_integration_tests
 
-      - name: Stop migration middleware before pytest stack
-        run: docker compose -f docker/docker-compose.middleware.yaml --profile mysql down -v
+      - name: Clean up migration middleware and config before container tests
+        run: |
+          docker compose -f docker/docker-compose.middleware.yaml --profile mysql down -v
+          rm -f api/.env
 
       - name: Run MySQL Container Integration Tests
         run: |

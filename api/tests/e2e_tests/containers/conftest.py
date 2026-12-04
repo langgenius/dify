@@ -18,6 +18,8 @@ import httpx
 import psycopg2
 import pymysql
 import pytest
+from alembic import command as alembic_command
+from alembic.config import Config as AlembicConfig
 from flask import Flask
 from flask.testing import FlaskClient
 from sqlalchemy import Engine, text
@@ -457,7 +459,13 @@ def _create_app_with_containers() -> Flask:
         if db.engine.dialect.name == "postgresql":
             with db.engine.connect() as conn, conn.begin():
                 conn.execute(text(_UUIDv7SQL))
-        db.create_all()
+            db.create_all()
+        else:
+            migration_dir = _get_migration_dir()
+            alembic_config = AlembicConfig(str(migration_dir / "alembic.ini"))
+            alembic_config.set_main_option("sqlalchemy.url", _get_engine_url(db.engine))
+            alembic_config.set_main_option("script_location", str(migration_dir))
+            alembic_command.upgrade(config=alembic_config, revision="head")
         # migration_dir = _get_migration_dir()
         # alembic_config = Config()
         # alembic_config.config_file_name = str(migration_dir / "alembic.ini")

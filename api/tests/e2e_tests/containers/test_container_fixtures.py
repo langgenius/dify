@@ -62,6 +62,7 @@ class _FakePostgresContainer:
 def test_postgres_fixture_stops_container_when_database_initialization_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv("TEST_DB_TYPE", raising=False)
     postgres = _FakePostgresContainer()
     monkeypatch.setattr(container_conftest, "PostgresContainer", lambda **_: postgres)
 

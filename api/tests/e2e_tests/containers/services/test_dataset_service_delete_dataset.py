@@ -24,9 +24,6 @@ from services.auth.api_key_contracts import ApiKeyRecord, ApiKeyResourceNotFound
 from services.knowledge.api_key_service import UnknownDatasetIdsError
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.resource_scope import DatasetRef
-from tests.helpers.db_containers import skip_on_mysql
-
-pytestmark = skip_on_mysql("Inspects psycopg2 serialization error pgcode")
 
 
 class DatasetDeleteIntegrationDataFactory:

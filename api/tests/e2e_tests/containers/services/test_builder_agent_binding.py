@@ -10,8 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import pytest
-from psycopg2 import Error as Psycopg2Error
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -31,9 +30,7 @@ from tests.e2e_tests.containers.core.workflow.test_builder_restricted_native imp
 from tests.e2e_tests.containers.core.workflow.test_builder_restricted_native import (
     native_owner as native_owner,  # noqa: PLC0414 - shared fixture
 )
-from tests.helpers.db_containers import skip_on_mysql
-
-pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout and psycopg2 errors")
+from tests.helpers.db_containers import is_lock_timeout_error, set_lock_timeout
 
 
 def _require_instance[T](value: object, expected: type[T]) -> T:
@@ -159,7 +156,7 @@ def test_publication_pointer_cannot_change_between_prepare_and_native_sync(bindi
 
     def publish_while_locked() -> None:
         with factory.begin() as session:
-            session.execute(text("SET LOCAL lock_timeout = '150ms'"))
+            set_lock_timeout(session, seconds=1)
             entered.set()
             session.execute(
                 update(Agent)
@@ -183,8 +180,7 @@ def test_publication_pointer_cannot_change_between_prepare_and_native_sync(bindi
             assert entered.wait(timeout=5)
             with pytest.raises(DBAPIError) as error:
                 attempted.result(timeout=5)
-            assert isinstance(error.value.orig, Psycopg2Error)
-            assert error.value.orig.pgcode == "55P03"
+            assert is_lock_timeout_error(error.value)
         assert workflow is not None
         graph = workflow.graph_dict
         graph["nodes"].append({"id": "review", "data": data})

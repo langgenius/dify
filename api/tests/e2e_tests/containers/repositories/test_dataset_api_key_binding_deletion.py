@@ -5,7 +5,7 @@ from threading import Event
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import Tenant
@@ -13,9 +13,7 @@ from models.enums import ApiTokenBindingResourceType, ApiTokenType
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.model import ApiToken, DatasetApiTokenBinding
 from repositories.knowledge import dataset_api_key_bindings
-from tests.helpers.db_containers import skip_on_mysql
-
-pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout")
+from tests.helpers.db_containers import set_lock_timeout
 
 
 def test_concurrent_space_deletions_revoke_the_last_scoped_key(db_session_with_containers: Session) -> None:
@@ -53,7 +51,7 @@ def test_concurrent_space_deletions_revoke_the_last_scoped_key(db_session_with_c
 
     def delete_second_space() -> None:
         with sessions.begin() as concurrent:
-            concurrent.execute(text("SET LOCAL lock_timeout = '5s'"))
+            set_lock_timeout(concurrent, seconds=5)
             scope = dataset_api_key_bindings.get_active_key_scope(
                 concurrent, api_token_id=token_id, tenant_id=tenant_id
             )

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import delete, event, select, text, update
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction, sessionmaker
@@ -21,14 +21,12 @@ from models.workflow import Workflow
 from repositories.installed_app_connection_repository import SQLAlchemyInstalledConnectionRepository
 from services.end_user_connections.errors import ConnectionIdentityError, ConnectionRevisionChangedError
 from services.installed_app_connections import InstalledConnectionConfiguration
-from tests.helpers.db_containers import skip_on_mysql
+from tests.helpers.db_containers import set_lock_timeout, set_statement_timeout
 from tests.helpers.installed_app_connections import (
     InstalledConnectionData,
     member_conversation,
     seed_installed_connections,
 )
-
-pytestmark = skip_on_mysql("Uses PostgreSQL SET LOCAL lock_timeout/statement_timeout")
 
 type _InstalledConnectionCases = tuple[sessionmaker[Session], InstalledConnectionData, InstalledConnectionData]
 
@@ -40,8 +38,8 @@ def cases(flask_app_with_containers: Flask) -> Iterator[_InstalledConnectionCase
         sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
 
     def bound_lock_wait(_session: Session, _transaction: SessionTransaction, connection: Connection) -> None:
-        connection.execute(text("SET LOCAL lock_timeout = '2s'"))
-        connection.execute(text("SET LOCAL statement_timeout = '5s'"))
+        set_lock_timeout(connection, seconds=2)
+        set_statement_timeout(connection, seconds=5)
 
     event.listen(sessions, "after_begin", bound_lock_wait)
     first = seed_installed_connections(sessions)
@@ -161,7 +159,7 @@ def test_same_scope_waits_for_its_configuration_writer(cases: _InstalledConnecti
         with sessions.begin() as session:
             repository._save(session, first.scope, graph, first.configuration, None)
             future = executor.submit(repository.save, first.scope, graph, first.configuration, None)
-            with pytest.raises(OperationalError, match="lock timeout"):
+            with pytest.raises(OperationalError, match="lock timeout|Lock wait timeout exceeded"):
                 future.result(timeout=8)
     assert repository.configuration(first.scope, None) == first.configuration
 
@@ -187,7 +185,7 @@ def test_invalidation_waits_for_configuration_commit(cases: _InstalledConnection
     with ThreadPoolExecutor(max_workers=1) as executor:
         with sessions.begin() as session:
             repository._save(session, first.scope, graph, first.configuration, None)
-            with pytest.raises(OperationalError, match="lock timeout"):
+            with pytest.raises(OperationalError, match="lock timeout|Lock wait timeout exceeded"):
                 executor.submit(invalidate).result(timeout=8)
     assert repository.configuration(first.scope, None) == first.configuration
     invalidate()
