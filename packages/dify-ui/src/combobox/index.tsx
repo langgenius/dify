@@ -522,6 +522,7 @@ function ComboboxChip({ className, ...props }: ComboboxChipProps) {
       className={(state) =>
         cn(
           'inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-state-base-hover px-1.5 py-0.5 system-xs-medium text-text-secondary',
+          insetFocusRingClassName,
           resolveClassName(className, state),
         )
       }

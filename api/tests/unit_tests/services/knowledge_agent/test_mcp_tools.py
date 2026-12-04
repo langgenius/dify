@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from core.mcp import types as mcp_types
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
@@ -35,6 +35,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCatResponse,
     KnowledgeFSDocumentChunkListResponse,
     KnowledgeFSDocumentOutlineResponse,
+    KnowledgeFSGrepMatchResponse,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
@@ -467,10 +468,15 @@ def test_search_sends_the_query_and_mode_and_cites_each_passage(harness: Harness
             },
         ],
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "retrieve_evidence"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["payload"] == KnowledgeFSRetrievalTestPayload(query="refund deadline", mode="deep", include_text=True)
+    assert harness.facade.calls == [
+        (
+            "retrieve_evidence",
+            {
+                **SCOPE,
+                "payload": KnowledgeFSRetrievalTestPayload(query="refund deadline", mode="deep", include_text=True),
+            },
+        ),
+    ]
     assert harness.events[-1]["knowledge_base_id"] == KB
 
 
@@ -500,22 +506,24 @@ def test_search_cuts_long_passages_and_stops_at_the_shared_text_budget(harness: 
 # -- grep --------------------------------------------------------------------------------------------
 
 
-def _match(path: str, snippet: str, node_id: str | None = None) -> dict[str, object]:
-    return {
-        "endOffset": 9,
-        "kind": "node",
-        "metadata": {},
-        "nodeId": node_id,
-        "path": path,
-        "snippet": snippet,
-        "startOffset": 3,
-    }
-
-
-def _grep(matches: list[dict[str, object]], *, next_cursor: str | None = None, truncated: bool = False) -> object:
-    return KnowledgeFSGrepResponse.model_validate(
-        {"matches": matches, "nextCursor": next_cursor, "path": "/knowledge", "truncated": truncated}
+def _match(path: str, snippet: str, node_id: str | None = None) -> KnowledgeFSGrepMatchResponse:
+    """Build a node match for the given path and snippet, with an optional openable node ID."""
+    return KnowledgeFSGrepMatchResponse(
+        end_offset=9,
+        kind="node",
+        metadata={},
+        node_id=node_id,
+        path=path,
+        snippet=snippet,
+        start_offset=3,
     )
+
+
+def _grep(
+    matches: list[KnowledgeFSGrepMatchResponse], *, next_cursor: str | None = None, truncated: bool = False
+) -> KnowledgeFSGrepResponse:
+    """Build a grep page from the given matches and pagination state."""
+    return KnowledgeFSGrepResponse(matches=matches, next_cursor=next_cursor, path="/knowledge", truncated=truncated)
 
 
 def test_grep_searches_the_documents_by_default_and_returns_openable_matches(harness: Harness) -> None:
@@ -528,10 +536,9 @@ def test_grep_searches_the_documents_by_default_and_returns_openable_matches(har
             {"path": "/knowledge/faq.md", "snippet": "see E-1001"},
         ]
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "grep_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001")
+    assert harness.facade.calls == [
+        ("grep_knowledge_fs", {**SCOPE, "query": KnowledgeFSGrepQuery(path="/knowledge", limit=20, query="E-1001")}),
+    ]
 
 
 def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: Harness) -> None:
@@ -581,10 +588,9 @@ def test_browse_lists_the_documents_folder_by_default(harness: Harness) -> None:
             {"kind": "resource", "name": "handbook.md", "path": "/knowledge/handbook.md", "resourceType": "document"},
         ],
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "list_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSListQuery(path="/knowledge", limit=50)
+    assert harness.facade.calls == [
+        ("list_knowledge_fs", {**SCOPE, "query": KnowledgeFSListQuery(path="/knowledge", limit=50)}),
+    ]
 
 
 def test_browse_pages_through_a_folder(harness: Harness) -> None:
@@ -622,10 +628,9 @@ def test_read_path_returns_the_file_text_with_its_type(harness: Harness) -> None
         "contentType": "text/markdown",
         "text": "# Handbook\nBe kind.",
     }
-    name, sent = harness.facade.calls[0]
-    assert name == "cat_knowledge_fs"
-    assert {key: sent[key] for key in SCOPE} == SCOPE
-    assert sent["query"] == KnowledgeFSCatQuery(path="/knowledge/handbook.md")
+    assert harness.facade.calls == [
+        ("cat_knowledge_fs", {**SCOPE, "query": KnowledgeFSCatQuery(path="/knowledge/handbook.md")}),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -918,7 +923,7 @@ def test_read_chunk_opens_a_passage_with_its_location(harness: Harness) -> None:
     ],
 )
 def test_read_chunk_answers_an_empty_passage_for_a_shape_it_does_not_know(
-    harness: Harness, answer: object, kind: str | None
+    harness: Harness, answer: JsonValue, kind: str | None
 ) -> None:
     harness.facade.answers["open_knowledge_fs_node"] = answer
     assert harness.read("read_chunk", {"nodeId": "node-1"}) == {

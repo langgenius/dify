@@ -541,6 +541,44 @@ describe('Combobox wrappers', () => {
         .not.toBe(restingOutlineStyle)
     })
 
+    it('should transfer the focus ring from the input group to a chip on ArrowLeft', async () => {
+      const screen = await renderWithSafeViewport(
+        <Combobox multiple defaultValue={['maya', 'nora']} items={['maya', 'nora']}>
+          <ComboboxInputGroup data-testid="input-group">
+            <ComboboxValue<string, true>>
+              {(selectedValue) => (
+                <ComboboxChips>
+                  {selectedValue?.map((item) => (
+                    <ComboboxChip key={item} data-testid={`chip-${item}`}>
+                      <span>{item}</span>
+                      <ComboboxChipRemove aria-label={`Remove ${item}`} />
+                    </ComboboxChip>
+                  ))}
+                  <ComboboxInput aria-label="Reviewers" data-testid="input" />
+                </ComboboxChips>
+              )}
+            </ComboboxValue>
+          </ComboboxInputGroup>
+        </Combobox>,
+      )
+      const inputGroup = screen.getByTestId('input-group')
+      const input = screen.getByTestId('input')
+      const chip = screen.getByTestId('chip-nora')
+      const restingGroupOutlineStyle = getComputedStyle(inputGroup.element()).outlineStyle
+
+      await userEvent.keyboard('{Tab}')
+      await expect.element(input).toHaveFocus()
+      await expect.poll(() => getComputedStyle(inputGroup.element()).outlineStyle).toBe('solid')
+
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect.element(chip).toHaveFocus()
+      await expect
+        .poll(() => getComputedStyle(inputGroup.element()).outlineStyle)
+        .toBe(restingGroupOutlineStyle)
+      await expect.poll(() => getComputedStyle(chip.element()).outlineStyle).toBe('solid')
+      await expect.poll(() => getComputedStyle(chip.element()).outlineOffset).toBe('-2px')
+    })
+
     it('should expose a controlled null value to a typed multiple value renderer', async () => {
       const screen = await renderWithSafeViewport(
         <Combobox<string, true> multiple value={null}>
