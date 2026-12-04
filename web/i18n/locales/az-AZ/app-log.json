@@ -59,7 +59,7 @@
   "export.cancel": "İxracı ləğv et",
   "export.cancelFailed": "İxracı ləğv etmək mümkün olmadı. Yenidən cəhd edin.",
   "export.canceled": "İxrac ləğv edildi.",
-  "export.clearIdentities": "{{label}} təmizlə",
+  "export.clearFilter": "{{label}} təmizlə",
   "export.downloadExpired": "Bu ixrac faylının müddəti bitib və ya artıq əlçatan deyil.",
   "export.downloadFailed": "İxrac yüklənə bilmədi. Zəhmət olmasa yenidən cəhd edin.",
   "export.downloadForbidden": "Bu ixracı yükləmək icazəniz yoxdur.",

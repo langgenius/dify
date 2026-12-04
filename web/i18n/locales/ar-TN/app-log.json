@@ -59,7 +59,7 @@
   "export.cancel": "إلغاء التصدير",
   "export.cancelFailed": "تعذّر إلغاء التصدير. حاول مجددًا.",
   "export.canceled": "تم إلغاء التصدير.",
-  "export.clearIdentities": "مسح {{label}}",
+  "export.clearFilter": "مسح {{label}}",
   "export.downloadExpired": "انتهت صلاحية ملف التصدير هذا أو لم يعد متاحاً.",
   "export.downloadFailed": "تعذر تنزيل التصدير. يرجى المحاولة مرة أخرى.",
   "export.downloadForbidden": "ليس لديك إذن لتنزيل هذا التصدير.",

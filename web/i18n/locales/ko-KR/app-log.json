@@ -59,7 +59,7 @@
   "export.cancel": "내보내기 취소",
   "export.cancelFailed": "내보내기를 취소하지 못했습니다. 다시 시도해 주세요.",
   "export.canceled": "내보내기가 취소되었습니다.",
-  "export.clearIdentities": "{{label}} 지우기",
+  "export.clearFilter": "{{label}} 지우기",
   "export.downloadExpired": "이 내보내기 파일이 만료되었거나 더 이상 사용할 수 없습니다.",
   "export.downloadFailed": "내보내기 파일을 다운로드하지 못했습니다. 다시 시도해 주세요.",
   "export.downloadForbidden": "이 내보내기 파일을 다운로드할 권한이 없습니다.",

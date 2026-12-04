@@ -27,7 +27,7 @@ import { logDayjs } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
 import { AgentLogSourcePicker } from './components/source-picker'
-import { agentLogPeriods, toAgentLogQuery } from './log-filters'
+import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-filters'
 
 const exportsApi = consoleQuery.agent.byAgentId.logExports
 const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
@@ -59,7 +59,11 @@ function AgentLogExportFilters({
   onOpenProgress: (task: LogExportTaskStatus) => void
 }) {
   const { t } = useTranslation(['appLog', 'agentV2'])
-  const [selection, setSelection] = useState(currentFilters)
+  const [selection, setSelection] = useState<AgentLogFilters>(() => ({
+    ...currentFilters,
+    period: defaultAgentLogFilters.period,
+    customRange: undefined,
+  }))
   const [openedAt] = useState(() => Date.now())
   const params = { agent_id: agentId }
   const query = toAgentLogQuery(selection, timezone, openedAt)
@@ -148,6 +152,7 @@ function AgentLogExportFilters({
       <LogTimeRangePicker
         variant="field"
         value={selection}
+        clearedPeriod={defaultAgentLogFilters.period}
         options={agentLogPeriods.map((period) => ({
           value: period,
           label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),

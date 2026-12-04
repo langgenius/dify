@@ -59,7 +59,7 @@
   "export.cancel": "Export annuleren",
   "export.cancelFailed": "De export kon niet worden geannuleerd. Probeer het opnieuw.",
   "export.canceled": "Export geannuleerd.",
-  "export.clearIdentities": "{{label}} wissen",
+  "export.clearFilter": "{{label}} wissen",
   "export.downloadExpired": "Dit exportbestand is verlopen of niet meer beschikbaar.",
   "export.downloadFailed": "Kan de export niet downloaden. Probeer het opnieuw.",
   "export.downloadForbidden": "Je hebt geen toestemming om deze export te downloaden.",

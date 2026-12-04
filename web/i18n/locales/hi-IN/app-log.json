@@ -59,7 +59,7 @@
   "export.cancel": "निर्यात रद्द करें",
   "export.cancelFailed": "निर्यात रद्द नहीं हो सका। फिर से कोशिश करें।",
   "export.canceled": "निर्यात रद्द कर दिया गया।",
-  "export.clearIdentities": "{{label}} साफ़ करें",
+  "export.clearFilter": "{{label}} साफ़ करें",
   "export.downloadExpired": "यह निर्यात फ़ाइल समाप्त हो गई है या अब उपलब्ध नहीं है।",
   "export.downloadFailed": "निर्यात डाउनलोड नहीं किया जा सका। कृपया पुनः प्रयास करें।",
   "export.downloadForbidden": "आपको इस निर्यात को डाउनलोड करने की अनुमति नहीं है।",

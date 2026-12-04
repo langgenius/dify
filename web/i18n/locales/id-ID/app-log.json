@@ -59,7 +59,7 @@
   "export.cancel": "Batalkan ekspor",
   "export.cancelFailed": "Ekspor tidak dapat dibatalkan. Coba lagi.",
   "export.canceled": "Ekspor dibatalkan.",
-  "export.clearIdentities": "Hapus {{label}}",
+  "export.clearFilter": "Hapus {{label}}",
   "export.downloadExpired": "File ekspor ini telah kedaluwarsa atau tidak lagi tersedia.",
   "export.downloadFailed": "Tidak dapat mengunduh ekspor. Silakan coba lagi.",
   "export.downloadForbidden": "Anda tidak memiliki izin untuk mengunduh ekspor ini.",

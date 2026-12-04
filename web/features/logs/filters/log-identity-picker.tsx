@@ -207,7 +207,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
           </ComboboxTrigger>
           {hasSelection && (
             <ComboboxClear
-              aria-label={t(($) => $['export.clearIdentities'], { ns: 'appLog', label })}
+              aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
             />
           )}
         </div>

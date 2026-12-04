@@ -159,7 +159,18 @@ it('keeps identities selectable after narrowing the list and exports both select
       status: 'success',
     },
   ]
-  const { logs: logApi, logExports: exportApi } = fake.console.agent.byAgentId
+  const { logs: logApi, logExports: exportApi, logSources } = fake.console.agent.byAgentId
+  const sourceAppId = '61a8b861-3590-4180-b489-582ce838c8d9'
+  const source = {
+    id: `webapp:${sourceAppId}`,
+    type: 'webapp' as const,
+    app_id: sourceAppId,
+    app_name: 'Customer portal',
+  }
+  logSources.get.mockResolvedValue({
+    data: [source],
+    groups: [{ type: 'webapp', label: 'Webapp', sources: [source] }],
+  })
   logApi.get.mockImplementation(({ query }) => {
     const endUserIds = query?.end_user_ids ?? []
     const accountIds = query?.account_ids ?? []
@@ -208,12 +219,45 @@ it('keeps identities selectable after narrowing the list and exports both select
     await screen.getByRole('option', { name: accountId }).click()
     await userEvent.keyboard('{Escape}')
     const identities = { end_user_ids: [endUserId], account_ids: [accountId] }
+    await screen.getByRole('combobox', { name: 'Last 7 days' }).click()
+    await page.getByRole('option', { name: 'All time' }).click()
+    await screen.getByRole('combobox', { name: 'Log source' }).click()
+    await page.getByRole('option', { name: 'Customer portal' }).click()
+    await userEvent.keyboard('{Escape}')
+    const listQuery = () => logApi.get.mock.lastCall?.[0].query
+    await expect.poll(listQuery).toMatchObject({ ...identities, sources: [source.id] })
+    expect(listQuery()).not.toHaveProperty('start')
+    expect(listQuery()).not.toHaveProperty('end')
+    const listFilters = listQuery()
     await exportButton.click()
-    await expect.poll(() => logApi.get.mock.lastCall?.[0].query).toMatchObject(identities)
 
     const dialog = screen.getByRole('dialog', { name: 'Export logs' })
     await expect.element(dialog.getByRole('status')).toHaveTextContent('1 log · 3 CSV rows')
-    expect(exportApi.preview.get.mock.lastCall?.[0].query).toMatchObject(identities)
+    const previewQuery = () => exportApi.preview.get.mock.lastCall?.[0].query
+    const defaultPreview = previewQuery()
+    expect(defaultPreview).toMatchObject({
+      ...identities,
+      sources: [source.id],
+      start: expect.any(String),
+      end: expect.any(String),
+    })
+    const timeRange = dialog.getByRole('combobox', { name: 'Time range' })
+    await expect.element(timeRange).toHaveTextContent('Last 7 days')
+    await timeRange.click()
+    await page.getByRole('option', { name: 'All time' }).click()
+    await expect.poll(previewQuery).not.toHaveProperty('start')
+
+    await dialog.getByRole('button', { name: 'Clear Time range' }).click()
+    await expect.element(timeRange).toHaveTextContent('Last 7 days')
+    await expect.poll(previewQuery).toEqual(defaultPreview)
+
+    const sourceFilter = dialog.getByRole('combobox', { name: 'Log source' })
+    await dialog.getByRole('button', { name: 'Clear Log source' }).click()
+    await expect.element(sourceFilter).toHaveTextContent('All')
+    await expect.poll(previewQuery).not.toHaveProperty('sources')
+    expect(listQuery()).toEqual(listFilters)
+    expect(exportApi.post).not.toHaveBeenCalled()
+
     await dialog.getByRole('button', { name: 'Export as CSV' }).click()
     await expect
       .poll(() => exportApi.post.mock.lastCall?.[0].body)

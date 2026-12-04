@@ -59,7 +59,7 @@
   "export.cancel": "لغو خروجی",
   "export.cancelFailed": "لغو خروجی ممکن نشد. دوباره تلاش کنید.",
   "export.canceled": "خروجی لغو شد.",
-  "export.clearIdentities": "پاک کردن {{label}}",
+  "export.clearFilter": "پاک کردن {{label}}",
   "export.downloadExpired": "این فایل خروجی منقضی شده یا دیگر در دسترس نیست.",
   "export.downloadFailed": "بارگیری خروجی ناموفق بود. لطفاً دوباره تلاش کنید.",
   "export.downloadForbidden": "شما اجازه بارگیری این خروجی را ندارید.",

@@ -59,7 +59,7 @@
   "export.cancel": "ຍົກເລີກການສົ່ງອອກ",
   "export.cancelFailed": "ບໍ່ສາມາດຍົກເລີກການສົ່ງອອກໄດ້. ກະລຸນາລອງອີກຄັ້ງ.",
   "export.canceled": "ຍົກເລີກການສົ່ງອອກແລ້ວ.",
-  "export.clearIdentities": "ລ້າງ {{label}}",
+  "export.clearFilter": "ລ້າງ {{label}}",
   "export.downloadExpired": "ໄຟລ໌ສົ່ງອອກນີ້ໝົດອາຍຸແລ້ວ ຫຼື ບໍ່ສາມາດໃຊ້ງານໄດ້ແລ້ວ.",
   "export.downloadFailed": "ບໍ່ສາມາດດາວໂຫຼດການສົ່ງອອກໄດ້. ກະລຸນາລອງໃໝ່.",
   "export.downloadForbidden": "ທ່ານບໍ່ມີສິດໃນການດາວໂຫຼດການສົ່ງອອກນີ້.",

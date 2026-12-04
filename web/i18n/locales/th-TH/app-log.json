@@ -59,7 +59,7 @@
   "export.cancel": "ยกเลิกการส่งออก",
   "export.cancelFailed": "ไม่สามารถยกเลิกการส่งออกได้ โปรดลองอีกครั้ง",
   "export.canceled": "ยกเลิกการส่งออกแล้ว",
-  "export.clearIdentities": "ล้าง {{label}}",
+  "export.clearFilter": "ล้าง {{label}}",
   "export.downloadExpired": "ไฟล์ส่งออกนี้หมดอายุแล้วหรือไม่สามารถใช้งานได้อีกต่อไป",
   "export.downloadFailed": "ไม่สามารถดาวน์โหลดไฟล์ส่งออกได้ โปรดลองอีกครั้ง",
   "export.downloadForbidden": "คุณไม่มีสิทธิ์ดาวน์โหลดไฟล์ส่งออกนี้",

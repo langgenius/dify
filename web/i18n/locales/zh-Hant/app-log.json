@@ -59,7 +59,7 @@
   "export.cancel": "取消匯出",
   "export.cancelFailed": "無法取消匯出，請再試一次。",
   "export.canceled": "匯出已取消。",
-  "export.clearIdentities": "清除{{label}}",
+  "export.clearFilter": "清除{{label}}",
   "export.downloadExpired": "此匯出檔案已過期或不再可用。",
   "export.downloadFailed": "無法下載匯出檔案，請再試一次。",
   "export.downloadForbidden": "您沒有權限下載此匯出檔案。",

@@ -107,7 +107,11 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   await screen.getByRole('button', { name: appLog['export.title'] }).click()
   const dialog = page.getByRole('dialog', { name: appLog['export.title'] })
   const period = dialog.getByRole('combobox', { name: appLog['export.timeRange'] })
-  await expect.element(period).toBeVisible()
+  const clearPeriod = dialog.getByRole('button', {
+    name: appLog['export.clearFilter'].replace('{{label}}', appLog['export.timeRange']),
+  })
+  await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
+  await expect.element(clearPeriod).not.toBeInTheDocument()
 
   await period.click()
   await page.getByRole('option', { name: appLog['filter.period.custom'] }).click()
@@ -129,4 +133,23 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   expect(startDate.element().getBoundingClientRect().right).toBeLessThan(
     endDate.element().getBoundingClientRect().left,
   )
+
+  await status.click()
+  const notAnnotated = appLog['filter.annotation.not_annotated']
+  await page.getByRole('option', { name: notAnnotated, exact: true }).click()
+  await expect.element(status).toHaveTextContent(notAnnotated)
+  await clearPeriod.click()
+  await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
+  await expect.element(period).toHaveFocus()
+  await expect.element(startDate).not.toBeInTheDocument()
+  await expect.element(endDate).not.toBeInTheDocument()
+  await expect.element(clearPeriod).not.toBeInTheDocument()
+  await expect.element(status).toHaveTextContent(notAnnotated)
+
+  const clearStatus = dialog.getByRole('button', {
+    name: appLog['export.clearFilter'].replace('{{label}}', appLog['export.annotationStatus']),
+  })
+  await clearStatus.click()
+  await expect.element(status).toHaveTextContent(appLog['filter.annotation.all'])
+  await expect.element(clearStatus).not.toBeInTheDocument()
 })

@@ -59,7 +59,7 @@
   "export.cancel": "Скасувати експорт",
   "export.cancelFailed": "Не вдалося скасувати експорт. Спробуйте ще раз.",
   "export.canceled": "Експорт скасовано.",
-  "export.clearIdentities": "Очистити {{label}}",
+  "export.clearFilter": "Очистити {{label}}",
   "export.downloadExpired": "Термін дії файлу експорту минув або він більше недоступний.",
   "export.downloadFailed": "Не вдалося завантажити експорт. Спробуйте ще раз.",
   "export.downloadForbidden": "У вас немає дозволу на завантаження цього експорту.",

@@ -1,16 +1,6 @@
 'use client'
 
 import type { LogCustomDateRange } from './log-time-range'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectItemIndicator,
-  SelectItemText,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import Chip from '@/app/components/base/chip'
@@ -22,18 +12,21 @@ import {
   DatePickerValue,
 } from '@/app/components/base/date-time-picker/date-picker'
 import { formatToLocalTime } from '@/utils/format'
+import { LogSelectField } from './log-select-field'
 import { logDayjs } from './log-time-range'
 
 type LogTimeSelection<T extends string> = { period: T | 'custom'; customRange?: LogCustomDateRange }
 
 type LogTimeRangePickerProps<T extends string> = {
+  variant: 'field' | 'toolbar'
   value: LogTimeSelection<T>
   options: { value: T; label: string }[]
   onChange: (value: LogTimeSelection<T>) => void
   timezone: string
   disabled?: boolean
   allowCustom?: boolean
-} & ({ variant: 'field'; clearedPeriod?: never } | { variant: 'toolbar'; clearedPeriod: T })
+  clearedPeriod: T
+}
 
 export function LogTimeRangePicker<T extends string>({
   variant,
@@ -101,27 +94,14 @@ export function LogTimeRangePicker<T extends string>({
   return (
     <div className={isField ? 'space-y-2' : 'flex flex-wrap items-center gap-2'}>
       {isField ? (
-        <Select<T | 'custom'>
+        <LogSelectField<T | 'custom'>
+          label={label}
           value={value.period}
+          clearedValue={clearedPeriod}
           items={items}
-          onValueChange={(next) => next && selectPeriod(next)}
+          onChange={selectPeriod}
           disabled={disabled}
-        >
-          <div className="flex flex-col gap-1.5">
-            <SelectLabel>{label}</SelectLabel>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-          </div>
-          <SelectContent>
-            {items.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                <SelectItemText>{option.label}</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
       ) : (
         <Chip
           className={range ? undefined : 'min-w-37.5'}

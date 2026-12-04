@@ -30,6 +30,7 @@ import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogSelectField } from '@/features/logs/filters/log-select-field'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
+import { defaultLogQueryParams } from './list-query'
 import { toLogFilters } from './log-filters'
 
 const exportsApi = consoleQuery.apps.byAppId.conversationLogExports
@@ -62,7 +63,11 @@ function ConversationLogExportFilters({
   onOpenProgress: (task: LogExportTaskStatus) => void
 }) {
   const { t } = useTranslation(['appLog'])
-  const [selection, setSelection] = useState(currentQueryParams)
+  const [selection, setSelection] = useState<QueryParam>(() => ({
+    ...currentQueryParams,
+    period: defaultLogQueryParams.period,
+    customRange: undefined,
+  }))
   const { period, customRange, annotation_status, identities, sort_by } = selection
   const params = { app_id: appId }
   const query = toLogFilters(
@@ -167,6 +172,7 @@ function ConversationLogExportFilters({
         variant="field"
         value={selection}
         options={filterOptions.periods}
+        clearedPeriod={defaultLogQueryParams.period}
         onChange={(timeRange) => setSelection((previous) => ({ ...previous, ...timeRange }))}
         timezone={timezone}
         disabled={disabled}
@@ -174,6 +180,7 @@ function ConversationLogExportFilters({
       <LogSelectField
         label={t(($) => $['export.annotationStatus'], { ns: 'appLog' })}
         value={annotation_status ?? 'all'}
+        clearedValue="all"
         items={filterOptions.annotations}
         onChange={(nextStatus) =>
           setSelection((previous) => ({ ...previous, annotation_status: nextStatus }))

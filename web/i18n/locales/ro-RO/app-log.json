@@ -59,7 +59,7 @@
   "export.cancel": "Anulează exportul",
   "export.cancelFailed": "Exportul nu a putut fi anulat. Încearcă din nou.",
   "export.canceled": "Export anulat.",
-  "export.clearIdentities": "Șterge {{label}}",
+  "export.clearFilter": "Șterge {{label}}",
   "export.downloadExpired": "Acest fișier de export a expirat sau nu mai este disponibil.",
   "export.downloadFailed": "Exportul nu a putut fi descărcat. Încearcă din nou.",
   "export.downloadForbidden": "Nu ai permisiunea să descarci acest export.",

@@ -59,7 +59,7 @@
   "export.cancel": "Prekliči izvoz",
   "export.cancelFailed": "Izvoza ni bilo mogoče preklicati. Poskusite znova.",
   "export.canceled": "Izvoz je bil preklican.",
-  "export.clearIdentities": "Počisti {{label}}",
+  "export.clearFilter": "Počisti {{label}}",
   "export.downloadExpired": "Ta izvozna datoteka je potekla ali ni več na voljo.",
   "export.downloadFailed": "Izvoza ni bilo mogoče prenesti. Poskusite znova.",
   "export.downloadForbidden": "Nimate dovoljenja za prenos tega izvoza.",

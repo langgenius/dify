@@ -294,7 +294,7 @@ it('defaults the list to all identities and clears specific selections from the 
   const label = 'appLog.table.header.endUser'
   const listIdentity = screen.getByRole('combobox', { name: label })
   const clear = screen.getByRole('button', {
-    name: `appLog.export.clearIdentities:${JSON.stringify({ label })}`,
+    name: `appLog.export.clearFilter:${JSON.stringify({ label })}`,
   })
 
   await expect.element(listIdentity.getByText('appLog.status.all', { exact: true })).toBeVisible()
@@ -410,7 +410,7 @@ it('keeps the export dialog height stable while recounting after an identity cha
   expect(dialogHeight()).toBe(initialHeight)
 })
 
-it('shares the Chatflow list filters with export while keeping a separate export draft', async () => {
+it('starts Chatflow exports at seven days and copies the list identity filters', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations, conversationLogExports } = fake.console.apps.byAppId
   const identityLabel = 'appLog.table.header.endUser'
@@ -423,27 +423,31 @@ it('shares the Chatflow list filters with export while keeping a separate export
     .poll(() => chatConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ end_user_ids: [endUserId] })
 
+  await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
+  await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
+  await expect.poll(() => chatConversations.get.mock.lastCall?.[0].query?.start).toBeUndefined()
+
   await trigger.click()
   const exportIdentity = dialog.getByRole('combobox', { name: identityLabel })
+  const exportPeriod = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.last7days')
   await expect
     .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query)
     .toMatchObject({
       end_user_ids: [endUserId],
+      start: expect.any(String),
+      end: expect.any(String),
     })
 
-  await dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }).click()
-  await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
-  await expect
-    .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query?.start)
-    .toBeUndefined()
-  expect(chatConversations.get.mock.lastCall?.[0].query?.start).toEqual(expect.any(String))
+  await exportPeriod.click()
+  await page.getByRole('option', { name: 'appLog.filter.period.today' }).click()
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.today')
+  expect(chatConversations.get.mock.lastCall?.[0].query?.start).toBeUndefined()
 
   await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   await trigger.click()
-  await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
-    .toHaveTextContent('appLog.filter.period.last7days')
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.last7days')
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
 })

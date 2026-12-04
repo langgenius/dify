@@ -59,7 +59,7 @@
   "export.cancel": "Hủy xuất dữ liệu",
   "export.cancelFailed": "Không thể hủy xuất dữ liệu. Vui lòng thử lại.",
   "export.canceled": "Đã hủy xuất dữ liệu.",
-  "export.clearIdentities": "Xóa {{label}}",
+  "export.clearFilter": "Xóa {{label}}",
   "export.downloadExpired": "Tệp xuất này đã hết hạn hoặc không còn khả dụng.",
   "export.downloadFailed": "Không thể tải xuống tệp xuất. Vui lòng thử lại.",
   "export.downloadForbidden": "Bạn không có quyền tải xuống tệp xuất này.",

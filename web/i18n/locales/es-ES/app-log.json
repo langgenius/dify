@@ -59,7 +59,7 @@
   "export.cancel": "Cancelar exportación",
   "export.cancelFailed": "No se pudo cancelar la exportación. Inténtalo de nuevo.",
   "export.canceled": "Exportación cancelada.",
-  "export.clearIdentities": "Borrar {{label}}",
+  "export.clearFilter": "Borrar {{label}}",
   "export.downloadExpired": "Este archivo de exportación ha caducado o ya no está disponible.",
   "export.downloadFailed": "No se pudo descargar la exportación. Inténtalo de nuevo.",
   "export.downloadForbidden": "No tienes permiso para descargar esta exportación.",
