@@ -1,4 +1,5 @@
 import inspect
+from collections.abc import Callable
 from datetime import UTC, datetime
 from importlib import import_module
 from types import SimpleNamespace
@@ -8,7 +9,9 @@ import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden, NotFound
+from werkzeug.local import LocalProxy
 
+from controllers.console import bp as console_bp
 from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline.datasource_auth import (
     DatasourceAuth,
@@ -30,11 +33,18 @@ from controllers.console.datasets.rag_pipeline.datasource_auth import (
 )
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.plugin.impl.oauth import OAuthHandler
+from enums import DeploymentEdition
 from extensions.application_services.data_sources import build_data_source_credentials
-from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
-from models.account import Account
+from libs.login import AccountWithTenant
+from models.account import Account, TenantAccountRole
 from repositories.credentials.query_repository import CredentialQueryRepository
-from services.data_source.provider_service import DatasourceProviderService
+from services.data_source.provider_service import (
+    DatasourceCredentialRateLimitedError,
+    DatasourceCredentialRejectedError,
+    DatasourceCredentialValidationError,
+    DatasourceCredentialValidationUnavailableError,
+    DatasourceProviderService,
+)
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.plugin.oauth_service import OAuthProxyService
 from tests.helpers.unit.model_factories import make_account
@@ -55,6 +65,78 @@ def credential_query_dependency(monkeypatch: pytest.MonkeyPatch, sqlite_session_
 
 def _account() -> Account:
     return make_account(account_id="user-1", name="Datasource Auth Tester", email="datasource-auth@example.com")
+
+
+@pytest.fixture(scope="module")
+def credential_console_app() -> Flask:
+    flask_app = Flask(__name__)
+    flask_app.register_blueprint(console_bp)
+    return flask_app
+
+
+@pytest.mark.parametrize(
+    ("suffix", "service_method"),
+    [("", "add_datasource_api_key_provider"), ("/update", "update_datasource_credentials")],
+)
+@pytest.mark.parametrize(
+    ("make_error", "status", "code", "message"),
+    [
+        (
+            lambda: DatasourceCredentialRejectedError("API key is required"),
+            400,
+            "data_source_credential_validation_failed",
+            "Failed to validate credentials. Check the credentials and try again.",
+        ),
+        (
+            DatasourceCredentialRateLimitedError,
+            429,
+            "data_source_credential_validation_rate_limited",
+            "The provider rate limited credential validation. Try again later.",
+        ),
+        (
+            DatasourceCredentialValidationUnavailableError,
+            502,
+            "data_source_credential_validation_unavailable",
+            "Credential validation is temporarily unavailable. Try again later.",
+        ),
+    ],
+    ids=["rejected", "rate-limited", "unavailable"],
+)
+def test_credential_validation_error_http_contract(
+    credential_console_app: Flask,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    service_method: str,
+    make_error: Callable[[], DatasourceCredentialValidationError],
+    status: int,
+    code: str,
+    message: str,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+    account = make_account(role=TenantAccountRole.EDITOR)
+    monkeypatch.setattr("libs.login.current_user", LocalProxy(lambda: account))
+    monkeypatch.setattr(
+        "controllers.console.wraps.current_account_with_tenant", lambda: AccountWithTenant(account, "tenant-1")
+    )
+    monkeypatch.setattr(
+        import_module("controllers.console.datasets.rag_pipeline.datasource_auth"),
+        "get_request_id",
+        lambda: "a1b2c3d4e5",
+    )
+    error = make_error()
+    payload: dict[str, object] = {"credentials": {"api_key": "test-credential"}}
+    if suffix:
+        payload["credential_id"] = "cred-1"
+    with patch.object(DatasourceProviderService, service_method, side_effect=error):
+        response = credential_console_app.test_client().post(
+            f"/console/api/auth/plugin/datasource/{_PROVIDER_ID}{suffix}", json=payload
+        )
+    details = {"request_id": "a1b2c3d4e5"}
+    if status == 400:
+        details["provider_message"] = "API key is required"
+    assert response.status_code == status
+    assert response.get_json() == {"code": code, "message": message, "status": status, "details": details}
 
 
 def _i18n(text: str) -> dict[str, str]:
@@ -492,24 +574,6 @@ class TestDatasourceAuth:
         assert str(add_api_key_provider.call_args.kwargs["provider_id"]) == _PROVIDER_ID
         assert add_api_key_provider.call_args.kwargs["credentials"] == payload["credentials"]
         assert add_api_key_provider.call_args.kwargs["name"] == "Engineering Notion"
-
-    def test_post_invalid_credentials(self, app: Flask) -> None:
-        api = DatasourceAuth()
-        method = inspect.unwrap(api.post)
-
-        payload = {"credentials": {"key": "bad"}}
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch.object(
-                DatasourceProviderService,
-                "add_datasource_api_key_provider",
-                side_effect=CredentialsValidateFailedError("invalid"),
-            ),
-        ):
-            with pytest.raises(ValueError, match="invalid"):
-                method(api, DatasourceCredentialPayload.model_validate(payload), "tenant-1", "notion")
 
     def test_get_success(self, app: Flask) -> None:
         api = DatasourceAuth()
