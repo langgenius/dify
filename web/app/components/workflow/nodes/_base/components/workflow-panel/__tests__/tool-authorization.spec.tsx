@@ -584,7 +584,7 @@ describe('Workflow tool authorization persistence', () => {
     document.addEventListener('workflow:select-node', onSelect, { once: true })
     await user.click(screen.getByRole('button', { name: locateLabel }))
     expect(onSelect).toHaveBeenCalledOnce()
-    expect((onSelect.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
+    expect((onSelect.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual({
       nodeId: 'source',
       focus: true,
     })

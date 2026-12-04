@@ -8,13 +8,16 @@ const stubFetch = (): ReturnType<typeof vi.fn> => {
   return fetchMock
 }
 
+const toHeaderRecord = (headers: HeadersInit | undefined): Record<string, string> =>
+  Object.fromEntries(new Headers(headers).entries())
+
 const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
   new Response(JSON.stringify(body), {
     status: 200,
     ...init,
     headers: {
       'content-type': 'application/json',
-      ...init.headers,
+      ...toHeaderRecord(init.headers),
     },
   })
 

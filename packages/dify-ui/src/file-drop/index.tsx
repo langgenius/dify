@@ -14,13 +14,30 @@ import { expandDataTransferItems, extractDroppedFiles, matchesAccept } from './u
 type FileDropEventReason = 'drop' | 'input-change'
 
 type FileDropEventDetails =
-  | { reason: 'drop'; event: DragEvent }
+  | {
+      /**
+       * What delivered the files: a drop, or a change of the native file picker.
+       */
+      reason: 'drop'
+      /**
+       * The native event that delivered the files.
+       */
+      event: DragEvent
+    }
   | { reason: 'input-change'; event: Event }
 
 type FileDropRejectionReason = 'type' | 'count'
 
 type FileDropRejection = {
+  /**
+   * The rejected file.
+   */
   file: File
+  /**
+   * Why the file was rejected.
+   * - `'type'`: the file does not match `accept`.
+   * - `'count'`: the selection exceeds the allowed number of files.
+   */
   reason: FileDropRejectionReason
 }
 
@@ -32,18 +49,35 @@ type FileDropState = {
 type FileDropSharedProps = Omit<BaseUIComponentProps<'div', FileDropState>, 'onDrop'> & {
   /** Configures the native file picker and, unless `validate={false}`, filters selected files using `<input accept>` syntax. */
   accept?: string
+  /**
+   * Whether the component should ignore drops and file picker activation.
+   * @default false
+   */
   disabled?: boolean
   /** Replaces each dropped folder with the files inside it, recursively. */
   expandDirectories?: boolean
 }
 
 type FileDropSingleProps = {
+  /**
+   * Whether more than one file can be selected.
+   * @default false
+   */
   multiple?: false
   maxFiles?: never
+  /**
+   * Whether selected files are filtered by `accept` and file count.
+   * When `false`, every dropped or picked file goes to `onFilesSelect`; `accept` and `multiple`
+   * still configure the native file picker.
+   * @default true
+   */
   validate?: true
   /** Receives exactly one file. Any multi-file selection is rejected as a whole with `count`. */
   onFileSelect: (file: File, eventDetails: FileDropEventDetails) => void
   onFilesSelect?: never
+  /**
+   * Receives the files rejected by `accept` or the file count.
+   */
   onFilesReject?: (rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void
 }
 
@@ -53,6 +87,9 @@ type FileDropMultipleProps = {
   maxFiles?: number
   validate?: true
   onFileSelect?: never
+  /**
+   * Receives the accepted files.
+   */
   onFilesSelect: (files: File[], eventDetails: FileDropEventDetails) => void
   onFilesReject?: (rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void
 }
@@ -60,10 +97,6 @@ type FileDropMultipleProps = {
 type FileDropUnvalidatedProps = {
   multiple?: boolean
   maxFiles?: never
-  /**
-   * Passes every dropped or picked file through `onFilesSelect` without `accept` or count filtering.
-   * `accept` and `multiple` still configure the native file picker.
-   */
   validate: false
   onFileSelect?: never
   onFilesSelect: (files: File[], eventDetails: FileDropEventDetails) => void
@@ -112,8 +145,12 @@ function isOwnFileDrag<
 }
 
 /**
- * Receives files dropped on it or chosen from the system file picker.
- * Drags that carry no files, such as selected text, pass through untouched.
+ * Receives local files via drag-and-drop or the system file picker, letting non-file drags pass
+ * through untouched.
+ * Renders a `<div>` element.
+ *
+ * Exposes `data-dragging` and `data-disabled` without imposing surface styles; validates `accept`
+ * and file counts unless `validate={false}`.
  */
 function FileDrop({
   render,
@@ -286,7 +323,10 @@ function FileDrop({
 
 type FileDropTriggerProps = NativeButtonProps & BaseUIComponentProps<'button', FileDropState>
 
-/** Opens the system file picker. It is the keyboard and screen reader path to the drop area. */
+/**
+ * Opens the system file picker as the keyboard and screen-reader path to the drop area.
+ * Renders a `<button>` element.
+ */
 function FileDropTrigger({
   render,
   className,

@@ -214,7 +214,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                         aria-label={t(($) => $['generate.optimizePromptTooltip'], {
                           ns: 'appGeneration',
                         })}
-                        className="rounded-md p-1 hover:bg-state-accent-active focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                        className="rounded-md p-1 hover:bg-state-accent-active focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                         onClick={handleShowPromptGenerator}
                       >
                         <span

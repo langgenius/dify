@@ -22,7 +22,7 @@ export function TextLink({ className, render, children, ...props }: TextLinkProp
     props: mergeProps<'a'>(
       {
         className: cn(
-          'rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          'rounded-sm text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           className,
         ),
         rel: external ? 'noopener noreferrer' : undefined,

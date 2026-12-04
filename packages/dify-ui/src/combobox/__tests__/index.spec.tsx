@@ -1,6 +1,12 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { Button } from '../../button'
+import { useDirection } from '../../direction-provider'
+import { Field, FieldDescription, FieldLabel } from '../../field'
+import { expectA11yThemes } from '../../internal/a11y-test'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
 import {
   Combobox,
   ComboboxChip,
@@ -10,6 +16,7 @@ import {
   ComboboxCollection,
   ComboboxEmpty,
   ComboboxGroup,
+  ComboboxIcon,
   ComboboxInput,
   ComboboxInputGroup,
   ComboboxInputTrigger,
@@ -208,14 +215,14 @@ describe('Combobox wrappers', () => {
       const screen = await renderInputCombobox()
       const inputGroup = screen.getByTestId('input-group')
       const input = screen.getByTestId('input')
-      const restingBoxShadow = getComputedStyle(inputGroup.element()).boxShadow
+      const restingOutlineStyle = getComputedStyle(inputGroup.element()).outlineStyle
 
       await userEvent.keyboard('{Tab}')
 
       await expect.element(input).toHaveFocus()
       await expect
-        .poll(() => getComputedStyle(inputGroup.element()).boxShadow)
-        .not.toBe(restingBoxShadow)
+        .poll(() => getComputedStyle(inputGroup.element()).outlineStyle)
+        .not.toBe(restingOutlineStyle)
     })
 
     it('should disable autocomplete and expose placeholder and required state', async () => {
@@ -524,14 +531,52 @@ describe('Combobox wrappers', () => {
       )
       const inputGroup = screen.getByTestId('input-group')
       const input = screen.getByTestId('input')
-      const restingBoxShadow = getComputedStyle(inputGroup.element()).boxShadow
+      const restingOutlineStyle = getComputedStyle(inputGroup.element()).outlineStyle
 
       await userEvent.keyboard('{Tab}')
 
       await expect.element(input).toHaveFocus()
       await expect
-        .poll(() => getComputedStyle(inputGroup.element()).boxShadow)
-        .not.toBe(restingBoxShadow)
+        .poll(() => getComputedStyle(inputGroup.element()).outlineStyle)
+        .not.toBe(restingOutlineStyle)
+    })
+
+    it('should transfer the focus ring from the input group to a chip on ArrowLeft', async () => {
+      const screen = await renderWithSafeViewport(
+        <Combobox multiple defaultValue={['maya', 'nora']} items={['maya', 'nora']}>
+          <ComboboxInputGroup data-testid="input-group">
+            <ComboboxValue<string, true>>
+              {(selectedValue) => (
+                <ComboboxChips>
+                  {selectedValue?.map((item) => (
+                    <ComboboxChip key={item} data-testid={`chip-${item}`}>
+                      <span>{item}</span>
+                      <ComboboxChipRemove aria-label={`Remove ${item}`} />
+                    </ComboboxChip>
+                  ))}
+                  <ComboboxInput aria-label="Reviewers" data-testid="input" />
+                </ComboboxChips>
+              )}
+            </ComboboxValue>
+          </ComboboxInputGroup>
+        </Combobox>,
+      )
+      const inputGroup = screen.getByTestId('input-group')
+      const input = screen.getByTestId('input')
+      const chip = screen.getByTestId('chip-nora')
+      const restingGroupOutlineStyle = getComputedStyle(inputGroup.element()).outlineStyle
+
+      await userEvent.keyboard('{Tab}')
+      await expect.element(input).toHaveFocus()
+      await expect.poll(() => getComputedStyle(inputGroup.element()).outlineStyle).toBe('solid')
+
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect.element(chip).toHaveFocus()
+      await expect
+        .poll(() => getComputedStyle(inputGroup.element()).outlineStyle)
+        .toBe(restingGroupOutlineStyle)
+      await expect.poll(() => getComputedStyle(chip.element()).outlineStyle).toBe('solid')
+      await expect.poll(() => getComputedStyle(chip.element()).outlineOffset).toBe('-2px')
     })
 
     it('should expose a controlled null value to a typed multiple value renderer', async () => {
@@ -605,6 +650,417 @@ describe('Combobox wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Remove Maya' }))
         .not.toHaveAttribute('aria-label')
+    })
+  })
+
+  describe('Interactive flows', () => {
+    type DemoOption = {
+      value: string
+      label: string
+      meta?: string
+    }
+
+    const dataSourceOptions: DemoOption[] = [
+      { value: 'knowledge-base', label: 'Knowledge Base', meta: 'Vector index' },
+      { value: 'notion', label: 'Notion', meta: 'Synced pages' },
+      { value: 'website', label: 'Website crawler', meta: 'Public URLs' },
+      { value: 's3', label: 'S3 bucket', meta: 'Private files' },
+    ]
+
+    const reviewerOptions: DemoOption[] = [
+      { value: 'maya', label: 'Maya Chen', meta: 'Product owner' },
+      { value: 'liam', label: 'Liam Brooks', meta: 'Prompt engineer' },
+      { value: 'nora', label: 'Nora Park', meta: 'Data steward' },
+    ]
+
+    const tagOptions: DemoOption[] = [
+      { value: 'rag', label: 'RAG' },
+      { value: 'production', label: 'Production' },
+      { value: 'finance', label: 'Finance' },
+    ]
+    const tagItems = createComboboxItems(tagOptions, {
+      getValue: (option) => option.value,
+      getLabel: (option) => option.label,
+    })
+
+    const renderRichOption = (option: DemoOption) => (
+      <ComboboxItem key={option.value} value={option}>
+        <ComboboxItemText className="flex items-center gap-2">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate system-sm-medium text-text-secondary">
+              {option.label}
+            </span>
+            {option.meta && (
+              <span className="block truncate system-xs-regular text-text-tertiary">
+                {option.meta}
+              </span>
+            )}
+          </span>
+        </ComboboxItemText>
+        <ComboboxItemIndicator />
+      </ComboboxItem>
+    )
+
+    it('filters options by typing and commits a selection with ArrowDown and Enter', async () => {
+      const screen = await render(
+        <Field name="dataSource">
+          <FieldLabel>Connect source</FieldLabel>
+          <Combobox items={dataSourceOptions} defaultValue={dataSourceOptions[0]}>
+            <ComboboxInputGroup>
+              <ComboboxInput placeholder="Search data sources…" />
+              <ComboboxClear />
+              <ComboboxInputTrigger />
+            </ComboboxInputGroup>
+            <ComboboxPortal>
+              <ComboboxPositioner>
+                <ComboboxPopup>
+                  <ComboboxList<DemoOption>>
+                    {(option) => (
+                      <ComboboxItem key={option.value} value={option}>
+                        <ComboboxItemText>{option.label}</ComboboxItemText>
+                        <ComboboxItemIndicator />
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxPopup>
+              </ComboboxPositioner>
+            </ComboboxPortal>
+          </Combobox>
+        </Field>,
+      )
+
+      const input = screen.getByRole('combobox', { name: 'Connect source' })
+      await expect.element(input).toHaveValue('Knowledge Base')
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Notion')
+      await expect.element(screen.getByRole('option', { name: 'Notion' })).toBeVisible()
+
+      await userEvent.keyboard('{ArrowDown}{Enter}')
+      await expect.element(input).toHaveValue('Notion')
+      await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+    })
+
+    it('opens a select-like trigger popup with search input and updates the trigger on selection', async () => {
+      const screen = await render(
+        <Combobox items={dataSourceOptions} defaultValue={dataSourceOptions[1]}>
+          <ComboboxLabel>Data source</ComboboxLabel>
+          <ComboboxTrigger>
+            <ComboboxValue placeholder="Choose source" />
+            <ComboboxIcon />
+          </ComboboxTrigger>
+          <ComboboxPortal>
+            <ComboboxPositioner>
+              <ComboboxPopup aria-label="Data source">
+                <ComboboxInputGroup>
+                  <ComboboxInput aria-label="Search data sources" placeholder="Search sources…" />
+                </ComboboxInputGroup>
+                <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
+              </ComboboxPopup>
+            </ComboboxPositioner>
+          </ComboboxPortal>
+        </Combobox>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'Data source' })
+      await trigger.click()
+      const popup = screen.getByRole('dialog', { name: 'Data source' })
+      await expect.element(popup).toBeVisible()
+      await userEvent.type(popup.getByRole('combobox', { name: 'Search data sources' }), 'Website')
+      await popup.getByRole('option', { name: /Website crawler/ }).click()
+
+      await expect.element(trigger).toHaveTextContent('Website crawler')
+      await expect
+        .element(screen.getByRole('dialog', { name: 'Data source' }))
+        .not.toBeInTheDocument()
+    })
+
+    it('coordinates inline mode inside an external Popover and resets search input on reopen', async () => {
+      function InlinePopoverExample() {
+        const [open, setOpen] = React.useState(false)
+        const [value, setValue] = React.useState<DemoOption | null>(null)
+        const [inputValue, setInputValue] = React.useState('')
+
+        return (
+          <div>
+            <Popover
+              open={open}
+              onOpenChange={setOpen}
+              onOpenChangeComplete={(nextOpen) => {
+                if (!nextOpen) setInputValue('')
+              }}
+            >
+              <PopoverTrigger render={<Button variant="secondary" />}>
+                Choose reviewer
+              </PopoverTrigger>
+              <PopoverContent side="bottom" align="start" sideOffset={4} className="w-80 p-0">
+                <PopoverTitle className="sr-only">Choose reviewer</PopoverTitle>
+                <Combobox
+                  inline
+                  open={open}
+                  items={reviewerOptions}
+                  value={value}
+                  inputValue={inputValue}
+                  itemToStringLabel={(option) => option.label}
+                  onOpenChange={setOpen}
+                  onValueChange={setValue}
+                  onInputValueChange={setInputValue}
+                >
+                  <ComboboxInputGroup>
+                    <ComboboxInput aria-label="Search reviewers" placeholder="Search reviewers…" />
+                  </ComboboxInputGroup>
+                  <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
+                  <ComboboxEmpty>No reviewers found</ComboboxEmpty>
+                </Combobox>
+              </PopoverContent>
+            </Popover>
+            <span>Selected reviewer: {value?.label ?? 'None'}</span>
+          </div>
+        )
+      }
+
+      const screen = await render(<InlinePopoverExample />)
+      await screen.getByRole('button', { name: 'Choose reviewer' }).click()
+      const popover = screen.getByRole('dialog', { name: 'Choose reviewer' })
+      await expect.element(popover).toBeVisible()
+      await userEvent.type(popover.getByRole('combobox', { name: 'Search reviewers' }), 'Nora')
+      await popover.getByRole('option', { name: /Nora Park/ }).click()
+
+      await expect.element(screen.getByText('Selected reviewer: Nora Park')).toBeVisible()
+      await expect
+        .element(screen.getByRole('dialog', { name: 'Choose reviewer' }))
+        .not.toBeInTheDocument()
+
+      await screen.getByRole('button', { name: 'Choose reviewer' }).click()
+      const reopened = screen.getByRole('dialog', { name: 'Choose reviewer' })
+      await expect.element(reopened).toBeVisible()
+      await expect
+        .element(reopened.getByRole('combobox', { name: 'Search reviewers' }))
+        .toHaveValue('')
+    })
+
+    it('supports keyboard chip removal and updates accessible selection count in multiple mode', async () => {
+      function MultipleChipsExample() {
+        const [value, setValue] = React.useState<DemoOption[]>([
+          reviewerOptions[0]!,
+          reviewerOptions[1]!,
+        ])
+        const direction = useDirection()
+
+        return (
+          <Field name="reviewers">
+            <FieldLabel>Reviewers</FieldLabel>
+            <Combobox items={reviewerOptions} multiple value={value} onValueChange={setValue}>
+              <ComboboxInputGroup>
+                <ComboboxValue<DemoOption, true>>
+                  {(selectedValue) => {
+                    const selectedReviewers = selectedValue ?? []
+                    return (
+                      <ComboboxChips
+                        aria-label={selectedReviewers.length > 0 ? 'Selected reviewers' : undefined}
+                      >
+                        {selectedReviewers.map((item) => (
+                          <ComboboxChip
+                            key={item.value}
+                            aria-description="Press Backspace or Delete to remove"
+                          >
+                            <span>{item.label}</span>
+                            <ComboboxChipRemove aria-label={`Remove ${item.label}`} />
+                          </ComboboxChip>
+                        ))}
+                        <ComboboxInput
+                          placeholder={selectedReviewers.length > 0 ? '' : 'Assign…'}
+                        />
+                      </ComboboxChips>
+                    )
+                  }}
+                </ComboboxValue>
+              </ComboboxInputGroup>
+              <ComboboxPortal>
+                <ComboboxPositioner>
+                  <ComboboxPopup>
+                    <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
+                  </ComboboxPopup>
+                </ComboboxPositioner>
+              </ComboboxPortal>
+            </Combobox>
+            <FieldDescription>
+              Selected reviewers wrap inside the input.
+              {value.length > 0 && (
+                <span className="sr-only">
+                  {` ${value.length} selected. From the start of the input, press ${direction === 'rtl' ? 'Right' : 'Left'} Arrow to focus the selected items`}
+                </span>
+              )}
+            </FieldDescription>
+          </Field>
+        )
+      }
+
+      const screen = await render(<MultipleChipsExample />)
+      await expect.element(screen.getByText('Maya Chen')).toBeVisible()
+      await expect.element(screen.getByText('Liam Brooks')).toBeVisible()
+      await expect
+        .element(screen.getByRole('toolbar', { name: 'Selected reviewers' }))
+        .toBeVisible()
+      expect(screen.getByText('Liam Brooks').element().parentElement).toHaveAccessibleDescription(
+        'Press Backspace or Delete to remove',
+      )
+
+      const input = screen.getByRole('combobox', { name: 'Reviewers' })
+      await expect
+        .element(input)
+        .toHaveAccessibleDescription(
+          'Selected reviewers wrap inside the input. 2 selected. From the start of the input, press Left Arrow to focus the selected items',
+        )
+
+      asHTMLElement(input.element()).focus()
+      await userEvent.keyboard('{ArrowLeft}{Delete}')
+
+      await expect.element(screen.getByText('Liam Brooks')).not.toBeInTheDocument()
+      await expect.element(screen.getByText('Maya Chen')).toBeVisible()
+      await expect
+        .element(input)
+        .toHaveAccessibleDescription(
+          'Selected reviewers wrap inside the input. 1 selected. From the start of the input, press Left Arrow to focus the selected items',
+        )
+    })
+
+    it('lets keyboard users highlight options in a read-only input combobox without changing the value', async () => {
+      const screen = await render(
+        <Field name="readOnlySource">
+          <FieldLabel>Read-only source</FieldLabel>
+          <Combobox items={dataSourceOptions} defaultValue={dataSourceOptions[2]} readOnly>
+            <ComboboxInputGroup>
+              <ComboboxInput placeholder="Read-only data source…" />
+              <ComboboxInputTrigger />
+            </ComboboxInputGroup>
+            <ComboboxPortal>
+              <ComboboxPositioner>
+                <ComboboxPopup>
+                  <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
+                </ComboboxPopup>
+              </ComboboxPositioner>
+            </ComboboxPortal>
+          </Combobox>
+        </Field>,
+      )
+
+      const input = screen.getByRole('combobox', { name: 'Read-only source' })
+      await expect.element(input).toHaveValue('Website crawler')
+      await input.click()
+      await expect.element(screen.getByRole('option', { name: /Notion/ })).toBeVisible()
+      await userEvent.keyboard('{ArrowDown}')
+      await expect
+        .element(screen.getByRole('option', { name: /S3 bucket/ }))
+        .toHaveAttribute('data-highlighted')
+      await userEvent.keyboard('{Enter}')
+      await expect.element(input).toHaveValue('Website crawler')
+    })
+
+    it('synchronizes a controlled primitive ID value through createComboboxItems', async () => {
+      function ControlledIdExample() {
+        const [value, setValue] = React.useState<string | null>('production')
+        return (
+          <div>
+            <Combobox<string, false, DemoOption>
+              items={tagItems}
+              value={value}
+              onValueChange={setValue}
+            >
+              <ComboboxLabel>Default app tag</ComboboxLabel>
+              <ComboboxTrigger render={<Button variant="secondary" />}>
+                <ComboboxValue placeholder="Select tag" />
+              </ComboboxTrigger>
+              <ComboboxPortal>
+                <ComboboxPositioner>
+                  <ComboboxPopup aria-label="Default app tag">
+                    <ComboboxInputGroup>
+                      <ComboboxInput aria-label="Search app tags" placeholder="Search tags…" />
+                    </ComboboxInputGroup>
+                    <ComboboxList<DemoOption>>
+                      {(option) => (
+                        <ComboboxItem<string> key={option.value} value={option.value}>
+                          <ComboboxItemText>{option.label}</ComboboxItemText>
+                          <ComboboxItemIndicator />
+                        </ComboboxItem>
+                      )}
+                    </ComboboxList>
+                  </ComboboxPopup>
+                </ComboboxPositioner>
+              </ComboboxPortal>
+            </Combobox>
+            <span>Selected ID: {value ?? 'None'}</span>
+          </div>
+        )
+      }
+
+      const screen = await render(<ControlledIdExample />)
+      const trigger = screen.getByRole('combobox', { name: 'Default app tag' })
+      await expect.element(screen.getByText('Selected ID: production')).toBeVisible()
+      await trigger.click()
+      await screen.getByRole('option', { name: 'Finance' }).click()
+
+      await expect.element(trigger).toHaveTextContent('Finance')
+      await expect.element(screen.getByText('Selected ID: finance')).toBeVisible()
+      await expect
+        .element(screen.getByRole('dialog', { name: 'Default app tag' }))
+        .not.toBeInTheDocument()
+    })
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations with the combobox popup open across light and dark themes', async () => {
+      const a11yOptions = [
+        { value: 'knowledge-base', label: 'Knowledge Base', meta: 'Vector index' },
+        { value: 'notion', label: 'Notion', meta: 'Synced pages' },
+      ]
+
+      await expectA11yThemes({
+        rules: [
+          {
+            // Dark-mode `text-text-tertiary` on `data-highlighted:bg-state-base-hover` resolves to 4.06:1.
+            id: 'color-contrast',
+            selector:
+              '*:not(html[data-theme="dark"] [role="option"][data-highlighted] .text-text-tertiary)',
+          },
+        ],
+        render: () => (
+          <Field name="dataSource" className="w-80">
+            <FieldLabel>Connect source</FieldLabel>
+            <Combobox items={a11yOptions} defaultValue={a11yOptions[0]}>
+              <ComboboxInputGroup>
+                <ComboboxInput placeholder="Search data sources…" />
+                <ComboboxClear />
+                <ComboboxInputTrigger />
+              </ComboboxInputGroup>
+              <ComboboxPortal>
+                <ComboboxPositioner>
+                  <ComboboxPopup data-testid="combobox-a11y-popup">
+                    <ComboboxList<{ value: string; label: string; meta: string }>>
+                      {(option) => (
+                        <ComboboxItem key={option.value} value={option}>
+                          <ComboboxItemText className="flex flex-col">
+                            <span>{option.label}</span>
+                            <span className="system-xs-regular text-text-tertiary">
+                              {option.meta}
+                            </span>
+                          </ComboboxItemText>
+                          <ComboboxItemIndicator />
+                        </ComboboxItem>
+                      )}
+                    </ComboboxList>
+                  </ComboboxPopup>
+                </ComboboxPositioner>
+              </ComboboxPortal>
+            </Combobox>
+          </Field>
+        ),
+        play: async ({ screen }) => {
+          await screen.getByRole('combobox', { name: 'Connect source' }).click()
+          const popup = screen.getByTestId('combobox-a11y-popup')
+          await expect.element(popup).toBeVisible()
+          await expect.poll(() => Number(getComputedStyle(popup.element()).opacity)).toBe(1)
+        },
+      })
     })
   })
 })

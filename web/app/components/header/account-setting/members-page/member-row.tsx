@@ -56,7 +56,7 @@ export const MemberRow = ({
     <tr
       ref={mergedRowRef}
       data-testid={`member-row-${member.id}`}
-      className="cursor-pointer border-b border-divider-subtle hover:bg-state-base-hover has-[[aria-haspopup=dialog]:focus-visible]:bg-state-base-hover has-[[aria-haspopup=dialog]:focus-visible]:inset-ring-2 has-[[aria-haspopup=dialog]:focus-visible]:inset-ring-state-accent-solid has-[[aria-haspopup=dialog]:focus-visible]:outline-hidden has-[[aria-haspopup=menu]:hover]:bg-transparent"
+      className="cursor-pointer border-b border-divider-subtle hover:bg-state-base-hover has-[[aria-haspopup=dialog]:focus-visible]:bg-state-base-hover has-[[aria-haspopup=dialog]:focus-visible]:outline-2 has-[[aria-haspopup=dialog]:focus-visible]:-outline-offset-2 has-[[aria-haspopup=dialog]:focus-visible]:outline-state-accent-solid has-[[aria-haspopup=dialog]:focus-visible]:outline-solid has-[[aria-haspopup=menu]:hover]:bg-transparent"
       onClick={handleRowClick}
     >
       <td className="px-3 py-2">
@@ -70,7 +70,8 @@ export const MemberRow = ({
               <DialogTrigger
                 ref={detailsTriggerRef}
                 payload={member}
-                className="max-w-full text-start wrap-break-word focus-visible:ring-0"
+                // oxlint-disable-next-line shadcn/no-restyle -- The enclosing table row paints the row-wide focus outline via :has(:focus-visible).
+                className="max-w-full text-start wrap-break-word focus-visible:outline-none"
               >
                 {member.name}
               </DialogTrigger>

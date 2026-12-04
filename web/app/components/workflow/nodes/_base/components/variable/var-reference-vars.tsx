@@ -230,7 +230,7 @@ const Item: FC<ItemProps> = ({
             ? 'bg-components-panel-on-panel-item-bg-hover'
             : 'bg-state-base-hover'
           : 'bg-transparent',
-        'relative flex h-6 w-full items-center rounded-md border-0 ps-3 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        'relative flex h-6 w-full items-center rounded-md border-0 ps-3 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         className,
       )}
       data-selected={isSelected ? 'true' : 'false'}
@@ -551,7 +551,7 @@ const VarReferenceVars: FC<Props> = ({
                 <IconButton
                   size="xs"
                   aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:ring-inset"
+                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:-outline-offset-2"
                   onClick={() => {
                     setInternalSearchValue('')
                     searchInputRef.current?.focus()

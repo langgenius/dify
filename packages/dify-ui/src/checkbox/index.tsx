@@ -33,6 +33,15 @@ type CheckboxProps = Omit<BaseCheckbox.Root.Props, 'children'>
 type CheckboxChangeEventReason = BaseCheckbox.Root.ChangeEventReason
 type CheckboxChangeEventDetails = BaseCheckbox.Root.ChangeEventDetails
 
+/**
+ * A checkbox control supporting checked, unchecked, and indeterminate states.
+ * Renders a `<span>` element and a hidden `<input>` beside.
+ *
+ * Pair with a visible `FieldLabel` or `<label>`; use `aria-label` only when no visible label
+ * exists.
+ *
+ * Upstream: [Base UI Checkbox](https://base-ui.com/react/components/checkbox)
+ */
 function Checkbox({ className, ...props }: CheckboxProps) {
   return (
     <BaseCheckbox.Root

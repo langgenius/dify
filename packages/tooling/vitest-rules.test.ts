@@ -35,10 +35,10 @@ function fixture(options?: { includeRestrictedDisable?: boolean }) {
   writeFileSync(
     join(directory, '.oxlintrc.json'),
     JSON.stringify({
-      categories: { correctness: 'off' },
+      categories: lintConfig.categories,
       plugins: ['vitest'],
       ...(jsPlugins ? { jsPlugins } : {}),
-      rules: selectedRules(lintConfig.rules, predicate),
+      rules: { ...selectedRules(lintConfig.rules, predicate), 'no-unused-vars': 'off' },
       overrides: lintConfig.overrides
         .map((override) => ({
           ...override,

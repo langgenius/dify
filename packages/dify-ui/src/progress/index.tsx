@@ -6,6 +6,15 @@ import { cn } from '../cn'
 import { resolveClassName } from '../internal/resolve-class-name'
 import { ProgressCircle } from './progress-circle'
 
+/**
+ * Groups all parts of a linear progress bar and exposes task completion status to assistive
+ * technology.
+ * Renders a `<div>` element.
+ *
+ * Use `Meter` instead for a numeric value within a known range rather than task completion.
+ *
+ * Upstream: [Base UI Progress](https://base-ui.com/react/components/progress)
+ */
 const Progress = BaseProgress.Root
 type ProgressProps = BaseProgress.Root.Props
 

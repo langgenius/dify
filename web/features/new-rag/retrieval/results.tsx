@@ -57,7 +57,7 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
   const [isResolving, setIsResolving] = useState(false)
   if (evidence.availability === 'unavailable') return null
   const actionClassName =
-    'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait disabled:opacity-60'
+    'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-state-accent-solid disabled:cursor-wait disabled:opacity-60'
   const openHref = evidence.documentId
     ? newKnowledgeDocumentDetailPath(knowledgeSpaceId, evidence.documentId, {
         chunkId: evidence.chunkId,
@@ -373,7 +373,7 @@ function ResearchAnswerLink({
   return (
     <button
       type="button"
-      className="rounded-sm px-0.5 font-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+      className="rounded-sm px-0.5 font-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={() => onCitationClick(citationIndex)}
     >
       {children}
@@ -512,7 +512,7 @@ export function QualityActions({
         </Menu>
       )}
       {!noResults && (
-        <Button loading={pending} variant="secondary" onClick={() => void onGolden()}>
+        <Button loading={pending} variant="secondary" onClick={onGolden}>
           <span aria-hidden className="i-ri-thumb-up-line size-4" />
           {t(($) => $['retrievalTest.keepGoldenQuestion'], { ns: 'knowledgeRetrieval' })}
         </Button>

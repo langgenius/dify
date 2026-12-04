@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -134,8 +135,8 @@ function SettingsFormShell({
         onFormSubmit={onFormSubmit}
       >
         <DialogBody>
-          <fieldset className="grid min-w-0 gap-4">
-            <legend className="sr-only">{title}</legend>
+          <Fieldset className="grid gap-4">
+            <FieldsetLegend className="sr-only">{title}</FieldsetLegend>
 
             {topSlot}
 
@@ -182,7 +183,7 @@ function SettingsFormShell({
             </Field>
 
             {bottomSlot}
-          </fieldset>
+          </Fieldset>
         </DialogBody>
 
         <DialogFooter>

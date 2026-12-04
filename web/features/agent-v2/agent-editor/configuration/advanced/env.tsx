@@ -174,7 +174,7 @@ function EnvEditorInput({
     <Input
       ref={inputRef}
       aria-label={ariaLabel}
-      className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none ring-inset hover:bg-state-base-hover focus-visible:bg-state-base-hover"
+      className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none -outline-offset-2 hover:bg-state-base-hover focus-visible:bg-state-base-hover"
       placeholder={placeholder}
       value={value}
       onValueChange={onValueChange}
@@ -351,7 +351,7 @@ function EnvEditorDraftRow({
         type="button"
         aria-label={t(($) => $['agentDetail.configure.advancedSettings.envEditor.add'])}
         onClick={() => onAdd({ focusField: 'value' })}
-        className="flex h-full w-full min-w-0 items-center px-3 text-start system-xs-regular text-components-input-text-placeholder hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-full w-full min-w-0 items-center px-3 text-start system-xs-regular text-components-input-text-placeholder hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         {valuePlaceholder}
       </button>
@@ -598,7 +598,7 @@ export function AgentEnvEditor() {
                   <button
                     type="button"
                     onClick={() => envImportInputRef.current?.click()}
-                    className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     <span aria-hidden className="i-ri-file-upload-line size-3.5" />
                     <span className="system-xs-medium">

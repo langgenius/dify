@@ -170,6 +170,6 @@
   "results.title": "Testdetails",
   "title": "Evaluatie",
   "unavailableUntilPublished": "Publiceer eerst om de evaluatie in te stellen.",
-  "upgradePreview.description": "Upgrade naar een Professional- of Team-abonnement om metrics te configureren en batchtests op je eigen gegevens uit te voeren.",
-  "upgradePreview.title": "Je bekijkt een voorbeeld van evaluatie met voorbeeldgegevens"
+  "upgradePreview.description": "Voer batchtests uit met meerdere metrics om de prestaties te beoordelen en te verbeteren.",
+  "upgradePreview.title": "Upgrade om je apps, knowledge bases en agenten te evalueren"
 }

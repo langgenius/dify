@@ -36,7 +36,7 @@ Use the smallest boundary that includes the behavior owner and proves the produc
 - Exercise component and feature behavior through rendered DOM or external side effects.
 - Use integration tests for behavior that crosses meaningful module boundaries.
 - Default rendered component and feature tests to the `browser` project under [Browser Mode Admission]. Keep non-DOM logic in `unit`.
-- Follow the [Dify UI testing contract] for the Storybook and Vitest boundary of Dify UI primitives.
+- Follow the [Dify UI testing contract] for the Vitest Browser unit and visual testing boundary of Dify UI primitives.
 
 Test the behavior owner. Barrel exports, pass-through wrappers, and purely presentational children do not need separate tests when the owning feature already proves their contract. Do not repeat generic behavior already owned by Base UI, React Aria, or the browser; test Dify's integration, overrides, and known regressions.
 
@@ -197,7 +197,6 @@ Always pass `--project unit` or `--project browser`. Bare `vp test` runs both re
 - [Vitest Browser Mode documentation]
 - [Vitest Browser Mode locators]
 - [Vitest Browser Mode traces]
-- [Storybook Vitest addon]
 - [Testing Library guiding principles]
 - [React Testing Library documentation]
 - [Testing Library query guidance]
@@ -207,7 +206,6 @@ Always pass `--project unit` or `--project browser`. Bare `vp test` runs both re
 [Browser Mode Admission]: #browser-mode-admission
 [Dify UI testing contract]: ../../packages/dify-ui/docs/testing.md
 [React Testing Library documentation]: https://testing-library.com/docs/react-testing-library/intro
-[Storybook Vitest addon]: https://storybook.js.org/docs/writing-tests/integrations/vitest-addon
 [Testing Library guiding principles]: https://testing-library.com/docs/guiding-principles
 [Testing Library query guidance]: https://testing-library.com/docs/queries/about
 [Testing Library user-event convenience APIs]: https://testing-library.com/docs/user-event/convenience
