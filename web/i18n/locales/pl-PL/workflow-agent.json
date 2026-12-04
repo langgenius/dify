@@ -67,7 +67,7 @@
   "nodes.agent.task.learnMore": "Dowiedz się więcej",
   "nodes.agent.task.mention": "Wzmianka",
   "nodes.agent.task.placeholder": "Opisz, co ma robić ten agent…",
-  "nodes.agent.task.textVariableCharacterLimit": "Agent otrzymuje maksymalnie {{limit}} początkowych znaków każdej zmiennej tekstowej, do której się odwołano.",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent otrzymuje maksymalnie {{limit}} początkowych znaków każdej zmiennej tekstowej, do której się odwołano. Tekst wpisany lub wklejony tutaj jest wysyłany osobno jako instrukcje zadania.",
   "nodes.agent.task.tooltip": "Co agent powinien zrobić na tym etapie.",
   "nodes.agent.toolbox": "skrzynka z narzędziami",
   "nodes.agent.unsupportedStrategy": "Nieobsługiwana strategia"

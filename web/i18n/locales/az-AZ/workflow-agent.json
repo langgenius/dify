@@ -67,7 +67,7 @@
   "nodes.agent.task.learnMore": "Ətraflı öyrən",
   "nodes.agent.task.mention": "Qeyd et",
   "nodes.agent.task.placeholder": "Bu agentin nə etməli olduğunu təsvir edin...",
-  "nodes.agent.task.textVariableCharacterLimit": "Agent istinad edilən hər mətn dəyişəninin əvvəlindən maksimum {{limit}} simvol alır.",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent istinad edilən hər mətn dəyişəninin əvvəlindən maksimum {{limit}} simvol alır. Buraya yazdığınız və ya yapışdırdığınız mətn ayrıca tapşırıq təlimatı kimi göndərilir.",
   "nodes.agent.task.tooltip": "Agentin bu addımda nə etməli olduğu.",
   "nodes.agent.toolbox": "Alətlər dəsti",
   "nodes.agent.unsupportedStrategy": "Dəstəklənməyən strategiya"

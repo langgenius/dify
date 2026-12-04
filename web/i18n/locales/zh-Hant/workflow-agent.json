@@ -67,7 +67,7 @@
   "nodes.agent.task.learnMore": "瞭解更多資訊",
   "nodes.agent.task.mention": "提及",
   "nodes.agent.task.placeholder": "描述這個 Agent 要完成的任務...",
-  "nodes.agent.task.textVariableCharacterLimit": "Agent 最多讀取每個引用文字變數的前 {{limit}} 個字元。",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent 最多讀取每個引用文字變數的前 {{limit}} 個字元。直接輸入或貼到這裡的文字會作為任務指令另行傳送。",
   "nodes.agent.task.tooltip": "Agent 在該步驟要完成的任務。",
   "nodes.agent.toolbox": "工具箱",
   "nodes.agent.unsupportedStrategy": "不支援的策略"

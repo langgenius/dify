@@ -7716,7 +7716,7 @@ export default interface Resources {
     'nodes.agent.task.learnMore': 'Learn more'
     'nodes.agent.task.mention': 'Mention'
     'nodes.agent.task.placeholder': 'Describe what this agent should do...'
-    'nodes.agent.task.textVariableCharacterLimit': 'The agent receives up to {{limit}} characters from each referenced text variable.'
+    'nodes.agent.task.textVariableCharacterLimit': 'The agent receives up to {{limit}} characters from each referenced text variable. Text you type or paste here is sent separately as task instructions.'
     'nodes.agent.task.tooltip': 'What the agent should do at this step.'
     'nodes.agent.toolbox': 'toolbox'
     'nodes.agent.unsupportedStrategy': 'Unsupported strategy'

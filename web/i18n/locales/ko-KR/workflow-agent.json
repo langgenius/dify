@@ -67,7 +67,7 @@
   "nodes.agent.task.learnMore": "더 알아보세요",
   "nodes.agent.task.mention": "멘션",
   "nodes.agent.task.placeholder": "이 Agent가 수행해야 할 작업을 설명하세요...",
-  "nodes.agent.task.textVariableCharacterLimit": "에이전트는 참조된 각 텍스트 변수의 처음 {{limit}}자까지만 받습니다.",
+  "nodes.agent.task.textVariableCharacterLimit": "에이전트는 참조된 각 텍스트 변수의 처음 {{limit}}자까지만 받습니다. 여기에 직접 입력하거나 붙여넣은 텍스트는 작업 지시로 별도 전달됩니다.",
   "nodes.agent.task.tooltip": "이 단계에서 에이전트가 수행해야 할 작업입니다.",
   "nodes.agent.toolbox": "도구",
   "nodes.agent.unsupportedStrategy": "지원되지 않는 전략"

@@ -67,7 +67,7 @@
   "nodes.agent.task.learnMore": "ຮຽນຮູ້ເພີ່ມເຕີມ",
   "nodes.agent.task.mention": "ກ່າວເຖິງ",
   "nodes.agent.task.placeholder": "ອະທິບາຍວ່າ Agent ນີ້ຄວນເຮັດຫຍັງ...",
-  "nodes.agent.task.textVariableCharacterLimit": "Agent ຈະໄດ້ຮັບສູງສຸດ {{limit}} ຕົວອັກສອນທຳອິດຂອງແຕ່ລະຕົວແປຂໍ້ຄວາມທີ່ອ້າງອີງ.",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent ຈະໄດ້ຮັບສູງສຸດ {{limit}} ຕົວອັກສອນທຳອິດຂອງແຕ່ລະຕົວແປຂໍ້ຄວາມທີ່ອ້າງອີງ. ຂໍ້ຄວາມທີ່ພິມ ຫຼື ວາງຢູ່ບ່ອນນີ້ຈະຖືກສົ່ງແຍກເປັນຄຳສັ່ງຂອງວຽກ.",
   "nodes.agent.task.tooltip": "ສິ່ງທີ່ Agent ຄວນເຮັດໃນຂັ້ນຕອນນີ້.",
   "nodes.agent.toolbox": "ກ່ອງເຄື່ອງມື",
   "nodes.agent.unsupportedStrategy": "ກົນລະຍຸດທີ່ບໍ່ຮອງຮັບ"

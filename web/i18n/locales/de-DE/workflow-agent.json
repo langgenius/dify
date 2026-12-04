@@ -67,7 +67,7 @@
   "nodes.agent.task.learnMore": "Weitere Informationen",
   "nodes.agent.task.mention": "Erwähnen",
   "nodes.agent.task.placeholder": "Beschreiben Sie, was dieser Agent tun soll...",
-  "nodes.agent.task.textVariableCharacterLimit": "Der Agent erhält von jeder referenzierten Textvariable höchstens die ersten {{limit}} Zeichen.",
+  "nodes.agent.task.textVariableCharacterLimit": "Der Agent erhält von jeder referenzierten Textvariable höchstens die ersten {{limit}} Zeichen. Direkt eingegebener oder eingefügter Text wird separat als Aufgabenanweisung gesendet.",
   "nodes.agent.task.tooltip": "Was der Agent in diesem Schritt tun soll.",
   "nodes.agent.toolbox": "Werkzeugkasten",
   "nodes.agent.unsupportedStrategy": "Nicht unterstützte Strategie"

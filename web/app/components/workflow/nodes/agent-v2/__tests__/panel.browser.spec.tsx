@@ -128,7 +128,7 @@ async function renderPanel({
 it('describes the native Agent task with the formatted workspace text limit', async () => {
   const { screen, task } = await renderPanel({ limit: 4321 })
   const description =
-    'The agent receives up to 4,321 characters from each referenced text variable.'
+    'The agent receives up to 4,321 characters from each referenced text variable. Text you type or paste here is sent separately as task instructions.'
 
   await expect.element(screen.getByText(description)).toBeVisible()
   await expect.element(task).toHaveAccessibleDescription(description)

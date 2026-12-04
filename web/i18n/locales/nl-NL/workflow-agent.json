@@ -67,7 +67,7 @@
   "nodes.agent.task.learnMore": "Learn more",
   "nodes.agent.task.mention": "Vermelden",
   "nodes.agent.task.placeholder": "Beschrijf wat deze agent moet doen...",
-  "nodes.agent.task.textVariableCharacterLimit": "De agent ontvangt maximaal de eerste {{limit}} tekens van elke tekstvariabele waarnaar wordt verwezen.",
+  "nodes.agent.task.textVariableCharacterLimit": "De agent ontvangt maximaal de eerste {{limit}} tekens van elke tekstvariabele waarnaar wordt verwezen. Tekst die je hier typt of plakt, wordt apart als taakinstructie verzonden.",
   "nodes.agent.task.tooltip": "Wat de agent in deze stap moet doen.",
   "nodes.agent.toolbox": "toolbox",
   "nodes.agent.unsupportedStrategy": "Unsupported strategy"
