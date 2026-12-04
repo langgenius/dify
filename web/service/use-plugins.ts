@@ -733,8 +733,29 @@ export const usePluginTaskList = (category?: string) => {
   const queryClient = useQueryClient()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canManagement = hasPermission(workspacePermissionKeys, 'plugin.install')
-  const query = useQuery(pluginTaskListQueryOptions({ enabled: canManagement }))
-  const { data, isFetched, isRefetching } = query
+  const pluginTaskQuery = useQuery(pluginTaskListQueryOptions({ enabled: canManagement }))
+  const {
+    data,
+    error,
+    isError,
+    isPending,
+    isLoading,
+    isFetching,
+    isFetched,
+    isFetchedAfterMount,
+    isRefetching,
+    isSuccess,
+    isPlaceholderData,
+    isStale,
+    status,
+    fetchStatus,
+    dataUpdatedAt,
+    errorUpdatedAt,
+    failureCount,
+    failureReason,
+    errorUpdateCount,
+    refetch,
+  } = pluginTaskQuery
 
   useEffect(() => {
     // After first fetch, refresh plugin list each time all tasks are done
@@ -751,11 +772,14 @@ export const usePluginTaskList = (category?: string) => {
       (task) => task.status === TaskStatus.success || task.status === TaskStatus.failed,
     )
     const taskAllFailed = lastData?.tasks.every((task) => task.status === TaskStatus.failed)
+    const refreshCategory = Object.values(PluginCategoryEnum).find(
+      (pluginCategory) => pluginCategory === category,
+    )
     if (taskDone && lastData?.tasks.length && !taskAllFailed)
       refreshPluginList(
         queryClient,
-        category ? { category: category as PluginCategoryEnum } : undefined,
-        !category,
+        refreshCategory ? { category: refreshCategory } : undefined,
+        !refreshCategory,
       )
   }, [category, data, isRefetching, queryClient])
 
@@ -791,8 +815,26 @@ export const usePluginTaskList = (category?: string) => {
 
   return {
     data,
-    pluginTasks: data?.tasks || [],
+    error,
+    isError,
+    isPending,
+    isLoading,
+    isFetching,
     isFetched,
+    isFetchedAfterMount,
+    isRefetching,
+    isSuccess,
+    isPlaceholderData,
+    isStale,
+    status,
+    fetchStatus,
+    dataUpdatedAt,
+    errorUpdatedAt,
+    failureCount,
+    failureReason,
+    errorUpdateCount,
+    refetch,
+    pluginTasks: data?.tasks || [],
     invalidatePluginTasks,
     handleInstallTaskStart,
   }

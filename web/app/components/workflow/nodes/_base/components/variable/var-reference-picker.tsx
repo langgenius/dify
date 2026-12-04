@@ -32,7 +32,11 @@ import { useStore as useWorkflowStore } from '@/app/components/workflow/store/wo
 import { BlockEnum } from '@/app/components/workflow/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
 import { consoleQuery } from '@/service/console'
-import { selectDynamicOptions } from '@/service/plugin-list-queries'
+import {
+  dynamicParameterQuery,
+  selectDynamicOptions,
+  selectDynamicTreeOptions,
+} from '@/service/plugin-list-queries'
 import { useWorkflowVariables } from '../../../../hooks/use-workflow-variables'
 import useAvailableVarList from '../../hooks/use-available-var-list'
 import { removeFileVars, varTypeToStructType } from './utils'
@@ -87,6 +91,10 @@ type Props = Readonly<{
   currentTool?: Tool
   currentProvider?: ToolWithProvider | TriggerWithProvider
   preferSchemaType?: boolean
+  /** Workflow tool dynamic-select: sibling parameter snapshot for API `parameter_values`. */
+  dynamicSelectParameterValues?: Record<string, unknown>
+  /** When true, load dynamic options on dropdown open only (tool only; `dynamic_select_lazy_load` in schema). Applies to `dynamic-select` and `dynamic-tree-select`. */
+  dynamicSelectLazy?: boolean
 }>
 
 const DEFAULT_VALUE_SELECTOR: Props['value'] = []
@@ -121,6 +129,8 @@ const VarReferencePicker: FC<Props> = ({
   currentTool,
   currentProvider,
   preferSchemaType,
+  dynamicSelectParameterValues,
+  dynamicSelectLazy = false,
 }) => {
   const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
@@ -325,29 +335,112 @@ const VarReferencePicker: FC<Props> = ({
     return null
   }, [isValidVar, isShowAPart, hasValue, t, outputVarNode?.title, outputVarNode?.type, value, type])
 
-  const canFetchDynamicOptions =
-    schema?.type === FormTypeEnum.dynamicSelect && !!currentTool && !!currentProvider
-  const { data: dynamicOptions = null, isLoading } = useQuery(
+  const isPluginDynamicSelectSchema = schema?.type === FormTypeEnum.dynamicSelect
+  const isPluginDynamicTreeSelectSchema = schema?.type === FormTypeEnum.dynamicTreeSelect
+  const isPluginDynamicSchema = isPluginDynamicSelectSchema || isPluginDynamicTreeSelectSchema
+  const [isConstantFieldOpen, setIsConstantFieldOpen] = useState(false)
+  const needsSelectedLabels = Boolean(isConstant && value.length)
+  const providerCredentialId =
+    currentProvider && 'credential_id' in currentProvider
+      ? currentProvider.credential_id
+      : undefined
+  const parameter = (schema as CredentialFormSchemaSelect | undefined)?.variable
+  const query =
+    isPluginDynamicSchema &&
+    currentProvider?.plugin_id &&
+    currentProvider.name &&
+    currentTool?.name &&
+    parameter
+      ? dynamicParameterQuery({
+          plugin_id: currentProvider.plugin_id,
+          provider: currentProvider.name,
+          action: currentTool.name,
+          parameter,
+          credential_id: providerCredentialId,
+          parameter_values: dynamicSelectParameterValues,
+        })
+      : undefined
+  // Existing selections need their labels before the dropdown opens.
+  const enabled = !dynamicSelectLazy || needsSelectedLabels || isConstantFieldOpen
+  const flatOptions = useQuery(
     consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get.queryOptions({
-      input: canFetchDynamicOptions
-        ? {
-            query: {
-              plugin_id: currentProvider.plugin_id || '',
-              provider: currentProvider.name || '',
-              action: currentTool.name || '',
-              parameter: (schema as CredentialFormSchemaSelect)?.variable || '',
-              provider_type: 'tool',
-            },
-          }
-        : skipToken,
+      input:
+        isPluginDynamicSelectSchema && query
+          ? { query: { ...query, provider_type: 'tool' } }
+          : skipToken,
+      enabled,
+      staleTime: dynamicSelectLazy ? 0 : undefined,
       select: selectDynamicOptions,
     }),
   )
-
-  const schemaWithDynamicSelect = useMemo(
-    () => getDynamicSelectSchema({ dynamicOptions, isLoading, schema, value }),
-    [dynamicOptions, isLoading, schema, value],
+  const treeOptions = useQuery(
+    consoleQuery.workspaces.current.plugin.parameters.dynamicTreeOptions.get.queryOptions({
+      input: isPluginDynamicTreeSelectSchema && query ? { query } : skipToken,
+      enabled,
+      staleTime: dynamicSelectLazy ? 0 : undefined,
+      select: selectDynamicTreeOptions,
+    }),
   )
+  const activeOptions = isPluginDynamicTreeSelectSchema ? treeOptions : flatOptions
+  const { data: dynamicOptions, isLoading, refetch } = activeOptions
+
+  const handlePluginDynamicConstantOpen = (open: boolean) => {
+    setIsConstantFieldOpen(open)
+    if (open && query && needsSelectedLabels) void refetch({ cancelRefetch: false })
+  }
+
+  const schemaWithDynamicSelect = useMemo(() => {
+    if (!isPluginDynamicTreeSelectSchema)
+      return getDynamicSelectSchema({
+        dynamicOptions: dynamicOptions ?? null,
+        isLoading,
+        schema,
+        value,
+      })
+
+    if (dynamicOptions) {
+      return {
+        ...schema,
+        options: dynamicOptions,
+      }
+    }
+
+    if (isLoading && value) {
+      if (typeof value === 'string' && value) {
+        const preservedOptions = [
+          {
+            value,
+            label: { en_US: value, zh_Hans: value },
+            show_on: [],
+          },
+        ]
+        return {
+          ...schema,
+          options: preservedOptions,
+        }
+      }
+      if (Array.isArray(value) && value.length) {
+        const preservedOptions = value
+          .filter((v): v is string => typeof v === 'string' && v.length > 0)
+          .map((v) => ({
+            value: v,
+            label: { en_US: v, zh_Hans: v },
+            show_on: [],
+          }))
+        if (preservedOptions.length) {
+          return {
+            ...schema,
+            options: preservedOptions,
+          }
+        }
+      }
+    }
+
+    return {
+      ...schema,
+      options: (schema as CredentialFormSchemaSelect).options ?? [],
+    }
+  }, [schema, isPluginDynamicTreeSelectSchema, dynamicOptions, isLoading, value])
 
   const variableCategory = useMemo(
     () => getVariableCategory({ isChatVar, isEnv, isGlobal, isLoopVar, isRagVar }),
@@ -386,7 +479,7 @@ const VarReferencePicker: FC<Props> = ({
             isFocus={isFocus}
             isInTable={isInTable}
             isJustShowValue={isJustShowValue}
-            isLoading={isLoading}
+            isLoading={isLoading && (!isConstantFieldOpen || isPluginDynamicTreeSelectSchema)}
             isShowAPart={isShowAPart}
             isShowNodeName={shouldShowNodeName}
             isSupportConstantValue={isSupportConstantValue}
@@ -414,6 +507,11 @@ const VarReferencePicker: FC<Props> = ({
             varKindTypes={varKindTypes}
             varName={varName}
             variableCategory={variableCategory}
+            onConstantFieldOpenChange={
+              dynamicSelectLazy && isPluginDynamicSchema
+                ? handlePluginDynamicConstantOpen
+                : undefined
+            }
           />
         )}
         <PopoverContent
