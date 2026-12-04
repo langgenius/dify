@@ -1,11 +1,17 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { RefObject } from 'react'
 import type { LogFilterOptions, QueryParam } from './log-filters'
-import type { LastLogExportDetails, LogExportCounts } from '@/features/log-export/types'
+import type {
+  LastLogExportDetails,
+  LogExportCounts,
+  LogExportSubmission,
+} from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import type { consoleClient } from '@/service/console'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportFiltersForm, LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportProgress } from '@/features/log-export/progress-content'
@@ -29,6 +35,10 @@ import { toLogFilters } from './log-filters'
 const exportsApi = consoleQuery.apps.byAppId.conversationLogExports
 const identityOptionsApi = consoleQuery.apps.byAppId.chatConversations.identityOptions.get
 
+type LastSubmission = LogExportSubmission<
+  Parameters<typeof consoleClient.apps.byAppId.conversationLogExports.post>[0]
+>
+
 type ConversationLogExportDialogProps = {
   appId: string
   appName: string
@@ -51,7 +61,12 @@ function ConversationLogExportSession({
   timezone,
   open,
   onCanceled,
-}: ConversationLogExportDialogProps & { open: boolean; onCanceled: () => void }) {
+  lastSubmissionRef,
+}: ConversationLogExportDialogProps & {
+  open: boolean
+  onCanceled: () => void
+  lastSubmissionRef: RefObject<LastSubmission | null>
+}) {
   const { t } = useTranslation(['appLog'])
   const requiresUpgrade = planState === 'sandbox'
   const [selection, setSelection] = useState<QueryParam>(() => ({
@@ -68,6 +83,7 @@ function ConversationLogExportSession({
   })
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
+    lastSubmissionRef,
   )
   const query = toLogFilters(
     { period, customRange, annotation_status, identities, sort_by },
@@ -220,13 +236,19 @@ function ConversationLogExportSession({
 
 export function ConversationLogExportDialog(props: ConversationLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
+  const lastSubmissionRef = useRef<LastSubmission | null>(null)
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
         {props.planState !== 'pending' && (
-          <ConversationLogExportSession {...props} open={dialog.open} onCanceled={dialog.close} />
+          <ConversationLogExportSession
+            {...props}
+            open={dialog.open}
+            onCanceled={dialog.close}
+            lastSubmissionRef={lastSubmissionRef}
+          />
         )}
       </DialogContent>
     </Dialog>

@@ -1,11 +1,12 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, RefObject } from 'react'
 import type { AgentLogFilters } from './log-filters'
-import type { LastLogExportDetails } from '@/features/log-export/types'
+import type { LastLogExportDetails, LogExportSubmission } from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import type { consoleClient } from '@/service/console'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportFiltersForm, LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportProgress } from '@/features/log-export/progress-content'
@@ -29,6 +30,10 @@ import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-
 const exportsApi = consoleQuery.agent.byAgentId.logExports
 const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
 
+type LastSubmission = LogExportSubmission<
+  Parameters<typeof consoleClient.agent.byAgentId.logExports.post>[0]
+>
+
 type AgentLogExportDialogProps = {
   agentId: string
   currentFilters: AgentLogFilters
@@ -50,7 +55,12 @@ function AgentLogExportSession({
   timezone,
   open,
   onCanceled,
-}: AgentLogExportDialogProps & { open: boolean; onCanceled: () => void }) {
+  lastSubmissionRef,
+}: AgentLogExportDialogProps & {
+  open: boolean
+  onCanceled: () => void
+  lastSubmissionRef: RefObject<LastSubmission | null>
+}) {
   const { t } = useTranslation(['appLog', 'agentV2'])
   const requiresUpgrade = planState === 'sandbox'
   const [selection, setSelection] = useState<AgentLogFilters>(() => ({
@@ -73,6 +83,7 @@ function AgentLogExportSession({
   })
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
+    lastSubmissionRef,
   )
   const query = toAgentLogQuery(selection, timezone, openedAt)
   const sourceOptions = sourcePicker.groups.flatMap((group) => group.sources ?? [])
@@ -210,13 +221,19 @@ function AgentLogExportSession({
 
 export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
+  const lastSubmissionRef = useRef<LastSubmission | null>(null)
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
         {props.planState !== 'pending' && (
-          <AgentLogExportSession {...props} open={dialog.open} onCanceled={dialog.close} />
+          <AgentLogExportSession
+            {...props}
+            open={dialog.open}
+            onCanceled={dialog.close}
+            lastSubmissionRef={lastSubmissionRef}
+          />
         )}
       </DialogContent>
     </Dialog>

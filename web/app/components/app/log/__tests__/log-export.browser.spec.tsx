@@ -1,19 +1,14 @@
 import type {
-  AppDetailWithSite,
   ConversationLogExportLatestTaskResponse,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import appLogCopy from '@/i18n/locales/en-US/app-log.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { downloadUrl } from '@/utils/download'
-import Logs from '../index'
 import { logsStateCache } from '../list-query'
+import { appId, renderConversationLogExport as renderLogs } from './log-export-fixtures'
 
 // boundary: Use English copy for interpolated counts and descriptions while keeping semantic keys for controls.
 vi.mock('react-i18next', async (importOriginal) => {
@@ -63,7 +58,6 @@ vi.mock('@/utils/download', async (importOriginal) => ({
   downloadUrl: vi.fn(),
 }))
 
-const appId = '9c3a7d1e-26e4-4c36-8d49-5e27f8c3a901'
 const taskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e40'
 const retryTaskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e42'
 const endUserId = 'e0c627f9-78d3-4dce-86a0-a19e245f465b'
@@ -250,27 +244,6 @@ const fake = setupFakeApi(() => {
   }
 })
 
-async function renderLogs({ mode = 'chat' }: { mode?: AppDetailWithSite['mode'] } = {}) {
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
-    currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY' },
-  })
-  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
-  const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <Logs appDetail={createAppDetailFixture({ id: appId, mode, name: 'Support Assistant' })} />
-      </UrlState>
-    </ConsoleProvider>,
-  )
-  const trigger = screen.getByRole('button', { name: 'appLog.export.title' })
-  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
-  await expect.element(trigger).toBeEnabled()
-  return { screen, trigger, dialog, lastExport }
-}
-
 const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
 const progressReady = progressDialog.getByText('appLog.export.progressReady', { exact: true })
@@ -395,12 +368,14 @@ it('can select identities beyond the visible Logs page and restores the last exp
     .toBeVisible()
 })
 
-it('retries a failed export as a new task with the same filters', async () => {
-  const { trigger, dialog } = await renderLogs()
-  const { byTaskId, post } = fake.console.apps.byAppId.conversationLogExports
-  byTaskId.get.mockImplementationOnce(({ params }) => {
-    if (latestTask) latestTask = { ...latestTask, status: 'failed' }
-    return { task_id: params.task_id, status: 'failed', estimated_rows: 2 }
+async function submitFilteredExport(initialStatus: 'processing' | 'failed') {
+  const { trigger, dialog, lastExport } = await renderLogs()
+  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
+  let originalStatus = initialStatus
+  byTaskId.get.mockImplementation(({ params }) => {
+    const status = params.task_id === taskId ? originalStatus : 'ready'
+    if (latestTask?.task_id === params.task_id) latestTask = { ...latestTask, status }
+    return { task_id: params.task_id, status, estimated_rows: 2 }
   })
 
   await trigger.click()
@@ -411,14 +386,44 @@ it('retries a failed export as a new task with the same filters', async () => {
   await userEvent.keyboard('{Escape}')
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
 
-  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.failed')
+  return {
+    trigger,
+    lastExport,
+    failOriginalTask: () => {
+      originalStatus = 'failed'
+    },
+  }
+}
+
+async function retryWithSameFilters() {
+  const { byTaskId, post } = fake.console.apps.byAppId.conversationLogExports
   const firstRequest = post.mock.calls[0]?.[0].body
   expect(firstRequest).toMatchObject({ annotation_status: 'annotated', end_user_ids: [endUserId] })
-  await dialog.getByRole('button', { name: 'appLog.export.tryAgain' }).click()
+  await progressDialog.getByRole('button', { name: 'appLog.export.tryAgain' }).click()
 
   await expect.element(progressReady).toBeVisible()
   expect(byTaskId.get.mock.lastCall?.[0].params.task_id).toBe(retryTaskId)
   expect(post.mock.calls.map(([{ body }]) => body)).toEqual([firstRequest, firstRequest])
+}
+
+it('retries a failed export as a new task with the same filters', async () => {
+  await submitFilteredExport('failed')
+  await expect.element(progressDialog.getByRole('alert')).toHaveTextContent('appLog.export.failed')
+  await retryWithSameFilters()
+})
+
+it('retries a failed export as a new task after reopening its progress', async () => {
+  const { trigger, lastExport, failOriginalTask } = await submitFilteredExport('processing')
+  const preparing = progressDialog.getByText('appLog.export.progressPreparing')
+  await expect.element(preparing).toBeVisible()
+  await progressClose.click()
+  await expect.element(progressDialog).not.toBeInTheDocument()
+  await trigger.click()
+  await lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
+  await expect.element(preparing).toBeVisible()
+  failOriginalTask()
+  await expect.element(progressDialog.getByRole('alert')).toHaveTextContent('appLog.export.failed')
+  await retryWithSameFilters()
 })
 
 it('keeps the export dialog height stable while recounting after an identity change', async () => {

@@ -1,10 +1,16 @@
+import type { RefObject } from 'react'
 import type { WorkflowLogFilterOptions, WorkflowLogQuery } from './log-filters'
-import type { LastLogExportDetails, LogExportCounts } from '@/features/log-export/types'
+import type {
+  LastLogExportDetails,
+  LogExportCounts,
+  LogExportSubmission,
+} from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import type { consoleClient } from '@/service/console'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportFiltersForm, LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportProgress } from '@/features/log-export/progress-content'
@@ -28,6 +34,10 @@ import { toWorkflowLogFilters } from './log-filters'
 const exportsApi = consoleQuery.apps.byAppId.workflowLogExports
 const identityOptionsApi = consoleQuery.apps.byAppId.workflowAppLogs.identityOptions.get
 
+type LastSubmission = LogExportSubmission<
+  Parameters<typeof consoleClient.apps.byAppId.workflowLogExports.post>[0]
+>
+
 type WorkflowLogExportDialogProps = {
   appId: string
   appName: string
@@ -48,7 +58,12 @@ function WorkflowLogExportSession({
   timezone,
   open,
   onCanceled,
-}: WorkflowLogExportDialogProps & { open: boolean; onCanceled: () => void }) {
+  lastSubmissionRef,
+}: WorkflowLogExportDialogProps & {
+  open: boolean
+  onCanceled: () => void
+  lastSubmissionRef: RefObject<LastSubmission | null>
+}) {
   const { t } = useTranslation(['appLog'])
   const requiresUpgrade = planState === 'sandbox'
   const [selection, setSelection] = useState<WorkflowLogQuery>(() => ({
@@ -65,6 +80,7 @@ function WorkflowLogExportSession({
   })
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
+    lastSubmissionRef,
   )
   const query = toWorkflowLogFilters(
     { period, customRange, status, identities },
@@ -205,13 +221,19 @@ function WorkflowLogExportSession({
 
 export function WorkflowLogExportDialog(props: WorkflowLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
+  const lastSubmissionRef = useRef<LastSubmission | null>(null)
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
         {props.planState !== 'pending' && (
-          <WorkflowLogExportSession {...props} open={dialog.open} onCanceled={dialog.close} />
+          <WorkflowLogExportSession
+            {...props}
+            open={dialog.open}
+            onCanceled={dialog.close}
+            lastSubmissionRef={lastSubmissionRef}
+          />
         )}
       </DialogContent>
     </Dialog>

@@ -1,5 +1,6 @@
 import type { ProcedureUtils } from '@orpc/tanstack-query'
 import type { MutationKey } from '@tanstack/react-query'
+import type { RefObject } from 'react'
 import type { LogExportDownloadErrorCode } from './download-error'
 import type {
   LogExportCancellation,
@@ -8,6 +9,7 @@ import type {
   LogExportKind,
   LogExportLatestTask,
   LogExportPhase,
+  LogExportSubmission,
   LogExportTaskStatus,
 } from './types'
 import type { ConsoleClientContext } from '@/service/console'
@@ -113,6 +115,7 @@ export function useLogExportFileUrl(kind: LogExportKind, appId: string) {
 
 export function useLogExportCreation<TInput, TTask extends LogExportTaskStatus, TError>(
   post: Pick<ProcedureUtils<ConsoleClientContext, TInput, TTask, TError>, 'mutationOptions'>,
+  lastSubmissionRef: RefObject<LogExportSubmission<TInput> | null>,
 ) {
   const [progress, setProgress] = useState<{ task: LogExportTaskStatus; input?: TInput } | null>(
     null,
@@ -120,7 +123,10 @@ export function useLogExportCreation<TInput, TTask extends LogExportTaskStatus, 
   const createMutation = useMutation(
     post.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: (task, input) => setProgress({ task, input }),
+      onSuccess: (task, input) => {
+        lastSubmissionRef.current = { taskId: task.task_id, input }
+        setProgress({ task, input })
+      },
       onError: () => setProgress(null),
     }),
   )
@@ -141,7 +147,13 @@ export function useLogExportCreation<TInput, TTask extends LogExportTaskStatus, 
     createMutation,
     progressTask: progress?.task,
     retryForProgress,
-    viewProgress: (task: LogExportTaskStatus) => setProgress({ task }),
+    viewProgress: (task: LogExportTaskStatus) => {
+      const submission = lastSubmissionRef.current
+      setProgress({
+        task,
+        input: submission?.taskId === task.task_id ? submission.input : undefined,
+      })
+    },
   }
 }
 

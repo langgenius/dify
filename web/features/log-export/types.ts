@@ -22,6 +22,8 @@ export type LogExportLatestTask = Omit<LogExportTaskStatus, 'email_notification'
   expires_at?: string | null
 }
 
+export type LogExportSubmission<TInput> = { taskId: string; input: TInput }
+
 export type LogExportCounts = {
   rows: number
   rowUnit?: 'runs' | 'messages'

@@ -1,4 +1,7 @@
-import type { ConversationWithSummary } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AppDetailWithSite,
+  ConversationWithSummary,
+} from '@dify/contracts/api/console/apps/types.gen'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
@@ -26,9 +29,10 @@ export const sampleConversation: ConversationWithSummary = {
 }
 
 export async function renderConversationLogExport({
+  mode = 'chat',
   timezone = 'UTC',
   isEmailSetup = false,
-}: { timezone?: string; isEmailSetup?: boolean } = {}) {
+}: { mode?: AppDetailWithSite['mode']; timezone?: string; isEmailSetup?: boolean } = {}) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { timezone },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
@@ -38,9 +42,7 @@ export async function renderConversationLogExport({
   const screen = await render(
     <ConsoleProvider>
       <UrlState>
-        <Logs
-          appDetail={createAppDetailFixture({ id: appId, mode: 'chat', name: 'Support Assistant' })}
-        />
+        <Logs appDetail={createAppDetailFixture({ id: appId, mode, name: 'Support Assistant' })} />
       </UrlState>
     </ConsoleProvider>,
   )
