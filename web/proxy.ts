@@ -5,7 +5,10 @@ import { Buffer } from 'node:buffer'
 import { NextResponse } from 'next/server'
 import { env } from '@/env'
 import { getWebAppDocumentResponse } from '@/features/app-access-error/document-response'
-import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from '@/features/log-export/utils'
+import {
+  canUseLogExportDownloadFrame,
+  LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
+} from '@/features/log-export/utils'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
@@ -73,7 +76,7 @@ export async function proxy(request: NextRequest) {
   if (
     /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname) &&
     request.nextUrl.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
-    request.headers.get('sec-fetch-dest') === 'iframe'
+    canUseLogExportDownloadFrame(request.headers)
   ) {
     return NextResponse.next({ request: { headers: requestHeaders } })
   }

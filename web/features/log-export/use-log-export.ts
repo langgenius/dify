@@ -150,6 +150,10 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
     task: LogExportTaskStatus
     submission?: Submission
   } | null>(null)
+  const [retryStatusCheck, setRetryStatusCheck] = useState<{
+    pending: boolean
+    error: unknown
+  } | null>(null)
   const createMutation = useMutation(
     post.mutationOptions({
       meta: { errorToast: false },
@@ -164,6 +168,7 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
             body: input.body,
           })
         }
+        setRetryStatusCheck(null)
         setProgress({ task, submission })
       },
     }),
@@ -171,6 +176,20 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
 
   function isCurrentScope(submission: Submission) {
     return submission.storageKey === storageKey && submission.timezone === timezone
+  }
+
+  function reconcileRetry(taskId: string, latestQueryKey: QueryKey, previousUpdateCount: number) {
+    const latest = queryClient.getQueryState<{ task: LogExportLatestTask | null }>(latestQueryKey)
+    const refreshedTask =
+      latest?.status === 'success' && latest.dataUpdateCount > previousUpdateCount
+        ? latest.data?.task
+        : null
+    if (!refreshedTask || (refreshedTask.task_id === taskId && refreshedTask.status !== 'failed')) {
+      setRetryStatusCheck({ pending: false, error: latest?.error })
+      return
+    }
+    setRetryStatusCheck(null)
+    if (refreshedTask.task_id !== taskId) setProgress(null)
   }
 
   function retryForProgress(
@@ -183,26 +202,23 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
       submission: { input },
     } = progress
     return {
-      pending: createMutation.isPending,
-      error: createMutation.error,
+      pending: createMutation.isPending || Boolean(retryStatusCheck?.pending),
+      requiresStatusCheck: retryStatusCheck !== null,
+      error: retryStatusCheck ? retryStatusCheck.error : createMutation.error,
       onRetry: () => {
+        if (retryStatusCheck?.pending || createMutation.isPending) return
         const previousUpdateCount = queryClient.getQueryState(latestQueryKey)?.dataUpdateCount ?? 0
+        if (retryStatusCheck) {
+          setRetryStatusCheck({ ...retryStatusCheck, pending: true })
+          void queryClient.refetchQueries({ queryKey: latestQueryKey, exact: true }).then(() => {
+            reconcileRetry(task.task_id, latestQueryKey, previousUpdateCount)
+          })
+          return
+        }
         markSubmitted(task.task_id)
         createMutation.mutate(input, {
           // The shared mutation policy has finished refreshing latest when this callback runs.
-          onError: () => {
-            const latest = queryClient.getQueryState<{ task: LogExportLatestTask | null }>(
-              latestQueryKey,
-            )
-            if (
-              latest?.status === 'success' &&
-              latest.dataUpdateCount > previousUpdateCount &&
-              latest.data?.task &&
-              latest.data.task.task_id !== task.task_id
-            ) {
-              setProgress(null)
-            }
-          },
+          onError: () => reconcileRetry(task.task_id, latestQueryKey, previousUpdateCount),
         })
       },
     }
@@ -213,6 +229,7 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
     progressTask: progress?.task,
     retryForProgress,
     viewProgress: (task: LogExportTaskStatus) => {
+      setRetryStatusCheck(null)
       const saved = lastSubmissionRef.current
       if (saved?.taskId === task.task_id && isCurrentScope(saved)) {
         setProgress({ task, submission: saved })

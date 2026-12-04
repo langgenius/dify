@@ -397,15 +397,28 @@ function expectRepeatedExportFilters(requestCount: number) {
   expect(requests).toEqual(Array.from({ length: requestCount }, () => firstRequest))
 }
 
-it('finds the new export after losing the retry response', async () => {
+it('checks latest without creating another export when the retry response is lost', async () => {
   const { lastExport } = await submitFilteredExport('failed')
-  const { post } = fake.console.apps.byAppId.conversationLogExports
+  const { latest, post } = fake.console.apps.byAppId.conversationLogExports
   await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
   const lostRetry = hold(post)
   await retryExport.click()
   await lostRetry.arrived
   if (latestTask) latestTask = { ...latestTask, task_id: retryTaskId, status: 'ready' }
+  latest.get.mockRejectedValueOnce(networkError())
   lostRetry.reject(networkError())
+
+  const retryStatus = progressDialog.getByRole('button', { name: 'common.operation.retry' })
+  await expect.element(progressAlert).toHaveTextContent('appLog.export.statusFailed')
+  await expect.element(retryExport).not.toBeInTheDocument()
+  const statusCheck = hold(latest.get)
+  await retryStatus.click()
+  await statusCheck.arrived
+  await expect.element(retryStatus).toBeDisabled()
+  statusCheck.reject(networkError())
+  await expect.element(retryStatus).toBeEnabled()
+  expect(post).toHaveBeenCalledTimes(2)
+  await retryStatus.click()
 
   const download = lastExport.getByRole('link', { name: 'common.operation.download' })
   await expect

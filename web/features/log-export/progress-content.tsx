@@ -30,7 +30,12 @@ import {
 } from './use-log-export'
 import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from './utils'
 
-type LogExportRetry = { pending: boolean; error: unknown; onRetry: () => void }
+type LogExportRetry = {
+  pending: boolean
+  requiresStatusCheck: boolean
+  error: unknown
+  onRetry: () => void
+}
 
 export function LogExportProgress<TParams extends { task_id: string }, TError>({
   byTaskId,
@@ -171,10 +176,12 @@ function LogExportProgressContent({
       t: tRequestErrors,
       fallback: t(($) => $['export.statusFailed'], { ns: 'appLog' }),
     })
-  } else if (failedExportRetry?.error != null) {
+  } else if (failedExportRetry?.requiresStatusCheck || failedExportRetry?.error != null) {
     alertText = describeRequestError(failedExportRetry.error, {
       t: tRequestErrors,
-      fallback: t(($) => $['export.failed'], { ns: 'appLog' }),
+      fallback: failedExportRetry.requiresStatusCheck
+        ? t(($) => $['export.statusFailed'], { ns: 'appLog' })
+        : t(($) => $['export.failed'], { ns: 'appLog' }),
     })
   } else if (failed) {
     alertText = t(($) => $['export.failed'], { ns: 'appLog' })
@@ -234,7 +241,7 @@ function LogExportProgressContent({
             {alertText}
           </p>
         )}
-        {failedExportRetry && (
+        {failedExportRetry && !failedExportRetry.requiresStatusCheck && (
           <p className="system-sm-regular text-text-tertiary">
             {t(($) => $['export.retryDescription'], { ns: 'appLog' })}
           </p>
@@ -300,7 +307,9 @@ function LogExportProgressContent({
             loading={failedExportRetry.pending}
             onClick={failedExportRetry.onRetry}
           >
-            {t(($) => $['export.tryAgain'], { ns: 'appLog' })}
+            {failedExportRetry.requiresStatusCheck
+              ? t(($) => $['operation.retry'], { ns: 'common' })
+              : t(($) => $['export.tryAgain'], { ns: 'appLog' })}
           </Button>
         )}
         {hasStatusError && (

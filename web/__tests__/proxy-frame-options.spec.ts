@@ -30,17 +30,21 @@ describe('proxy frame options', () => {
   const downloadPath =
     '/log-exports/cc92669f-d4ce-4799-8cc3-6ec9eed35c35/workflow/7e1a04c1-db70-4b2c-8339-a0059a999bc1/01929139-f338-7ee9-9a54-0f37d0271ab4'
 
-  it('allows the automatic download frame to provide its own frame policy', async () => {
-    vi.stubEnv('NODE_ENV', 'production')
-    const response = await proxy(
-      createRequest(`https://cloud.dify.ai${downloadPath}?auto_download=1`, {
-        'Sec-Fetch-Dest': 'iframe',
-      }),
-    )
+  it.each([
+    { origin: 'https://cloud.dify.ai', headers: { 'Sec-Fetch-Dest': 'iframe' } },
+    { origin: 'http://dify.local', headers: undefined },
+  ])(
+    'allows the automatic download frame to set its own policy on $origin',
+    async ({ origin, headers }) => {
+      vi.stubEnv('NODE_ENV', 'production')
+      const response = await proxy(
+        createRequest(`${origin}${downloadPath}?auto_download=1`, headers),
+      )
 
-    expect(response.headers.get('x-frame-options')).toBeNull()
-    expect(response.headers.get('content-security-policy')).toBeNull()
-  })
+      expect(response.headers.get('x-frame-options')).toBeNull()
+      expect(response.headers.get('content-security-policy')).toBeNull()
+    },
+  )
 
   it.each([
     [downloadPath, 'iframe'],

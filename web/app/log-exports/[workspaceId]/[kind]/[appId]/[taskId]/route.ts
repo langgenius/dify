@@ -1,7 +1,10 @@
 import type { LogExportDownloadErrorCode } from '@/features/log-export/download-error'
 import { validate as isUuid } from 'uuid'
 import { LOG_EXPORT_DOWNLOAD_ERROR_PARAM } from '@/features/log-export/download-error'
-import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from '@/features/log-export/utils'
+import {
+  canUseLogExportDownloadFrame,
+  LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
+} from '@/features/log-export/utils'
 import { resolveServerConsoleApiUrl } from '@/service/console/server'
 import { basePath } from '@/utils/var'
 
@@ -57,7 +60,7 @@ export async function GET(
   // A 204 response leaves the progress dialog open when an automatic download cannot start.
   const unavailable = (status: number) =>
     new Response(null, { status: automatic ? 204 : status, headers: noStore })
-  if (automatic && request.headers.get('sec-fetch-dest') !== 'iframe') return unavailable(400)
+  if (automatic && !canUseLogExportDownloadFrame(request.headers)) return unavailable(400)
   const { workspaceId, kind, appId, taskId } = await params
   if (
     !isUuid(workspaceId) ||

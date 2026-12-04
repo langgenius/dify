@@ -68,7 +68,13 @@ describe('log export download route', () => {
     expect(response.body).toBeNull()
   })
 
-  it('streams a CSV attachment through the automatic download response', async () => {
+  it.each([
+    { mode: 'with Fetch Metadata', request: createAutomaticRequest },
+    {
+      mode: 'over HTTP without Fetch Metadata',
+      request: () => createRequest(new URL(automaticDownloadPath, 'http://dify.local').href),
+    },
+  ])('streams an automatic CSV download $mode', async ({ request }) => {
     const csv = 'query,answer\nhello,world\n'
     const upstream = new Response(csv, {
       headers: {
@@ -78,7 +84,7 @@ describe('log export download route', () => {
     })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream))
 
-    const response = await GET(createAutomaticRequest(), {
+    const response = await GET(request(), {
       params: Promise.resolve(params),
     })
 
@@ -261,7 +267,10 @@ describe('log export download route', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
 
-    const response = await GET(createRequest(automaticDownloadPath), {
+    const request = new Request(new URL(automaticDownloadPath, origin), {
+      headers: { cookie, 'Sec-Fetch-Dest': 'document' },
+    })
+    const response = await GET(request, {
       params: Promise.resolve(params),
     })
 
