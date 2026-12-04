@@ -80,10 +80,10 @@ For a known contract, go directly to its page in [Guides] or [Components].
 
 [Base UI documentation]: https://base-ui.com/llms.txt
 [Base UI]: https://base-ui.com/react
-[Components]: ../dify-ui-docs/content/components
-[Contributing]: ../dify-ui-docs/content/contributing
-[Guides]: ../dify-ui-docs/content/guides
-[Utilities]: ../dify-ui-docs/content/utilities
-[component authoring rules]: ./AGENTS.md
-[docs site]: ../dify-ui-docs
+[Components]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/components
+[Contributing]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/contributing
+[Guides]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/guides
+[Utilities]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/utilities
+[component authoring rules]: https://github.com/langgenius/dify/blob/main/packages/dify-ui/AGENTS.md
+[docs site]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs
 [ui.langgenius.app]: https://ui.langgenius.app
