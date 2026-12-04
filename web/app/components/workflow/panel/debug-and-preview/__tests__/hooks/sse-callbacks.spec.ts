@@ -19,22 +19,28 @@ import {
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createDeferred } from '@/test/deferred'
 import { useChat } from '../../hooks'
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 type RunCallbacks = NonNullable<Parameters<HandleRun>[1]>
 
-const { fetchAllInspectVars, fetchLastRun } = vi.hoisted(() => ({
+const { fetchAllInspectVars, fetchLastRun, fetchMessage } = vi.hoisted(() => ({
   fetchAllInspectVars: vi.fn(),
   fetchLastRun: vi.fn(),
+  fetchMessage: vi.fn(),
 }))
 const mockHandleRun = vi.fn<HandleRun>()
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.messages.byMessageId.get': fetchMessage,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get': (...args: unknown[]) =>
         fetchLastRun(...args),
@@ -105,6 +111,7 @@ describe('useChat – handleSend SSE callbacks', () => {
     mockHandleRun.mockReset()
     fetchAllInspectVars.mockReset().mockResolvedValue([inspectVar])
     fetchLastRun.mockReset().mockResolvedValue({ id: 'last-run-2', status: 'succeeded' })
+    fetchMessage.mockReset()
     mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
       capturedCallbacks = callbacks as SSECallbacks
     })
@@ -597,7 +604,7 @@ describe('useChat – handleSend SSE callbacks', () => {
       expect(result.current.isResponding).toBe(false)
     })
 
-    it('preserves the moderated message when the run snapshot includes raw answer text', () => {
+    it('preserves streamed moderated text when the snapshot only contains the raw answer', () => {
       const { result } = setupAndSend({
         sensitive_word_avoidance: { enabled: true, config: { outputs_config: { enabled: true } } },
       })
@@ -609,7 +616,7 @@ describe('useChat – handleSend SSE callbacks', () => {
             id: 'wfr-1',
             status: 'succeeded',
             inputs: {},
-            outputs: { answer: 'Raw remote answer', files: [] },
+            outputs: { answer: 'Raw remote answer' },
             graph: {},
           },
           [],
@@ -618,6 +625,102 @@ describe('useChat – handleSend SSE callbacks', () => {
 
       const answer = result.current.chatList.find((item) => item.isAnswer)
       expect(answer?.content).toBe('Moderated reply')
+    })
+
+    it.each(['paused', 'normal'])(
+      'waits for the moderated reply when the saved message is %s and empty',
+      async (status) => {
+        vi.useFakeTimers()
+        try {
+          fetchMessage
+            .mockResolvedValueOnce({ workflow_run_id: 'wfr-1', status, answer: '' })
+            .mockResolvedValueOnce({
+              workflow_run_id: 'wfr-1',
+              status: 'normal',
+              answer: 'Moderated reply',
+            })
+          const { result } = setupAndSend({
+            sensitive_word_avoidance: {
+              enabled: true,
+              config: { outputs_config: { enabled: true } },
+            },
+          })
+          startWorkflow({ message_id: 'message-1' })
+          let complete: ReturnType<SSECallbacks['onCompleted']>
+          await act(async () => {
+            capturedCallbacks.onExternalWorkflowSnapshot(
+              { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} },
+              [],
+            )
+            capturedCallbacks.onExternalWorkflowSnapshot(
+              {
+                id: 'wfr-1',
+                status: 'succeeded',
+                inputs: {},
+                outputs: { answer: 'Raw remote answer', files: [] },
+                graph: {},
+              },
+              [],
+            )
+            complete = capturedCallbacks.onCompleted(false)
+          })
+
+          expect(result.current.chatList.find((item) => item.isAnswer)?.content).toBe('')
+          expect(result.current.isResponding).toBe(true)
+          expect(fetchMessage).toHaveBeenCalledWith(
+            { params: { app_id: 'app-1', message_id: 'message-1' } },
+            { signal: expect.any(AbortSignal) },
+          )
+
+          await act(async () => {
+            await vi.runOnlyPendingTimersAsync()
+            await complete
+          })
+
+          expect(result.current.chatList.find((item) => item.isAnswer)?.content).toBe(
+            'Moderated reply',
+          )
+          expect(result.current.isResponding).toBe(false)
+          expect(fetchMessage).toHaveBeenCalledTimes(2)
+        } finally {
+          vi.useRealTimers()
+        }
+      },
+    )
+
+    it('discards a saved reply that arrives after the preview restarts', async () => {
+      const savedMessage = createDeferred<{
+        workflow_run_id: string
+        status: string
+        answer: string
+      }>()
+      fetchMessage.mockReturnValueOnce(savedMessage.promise)
+      const { result } = setupAndSend({
+        sensitive_word_avoidance: { enabled: true, config: { outputs_config: { enabled: true } } },
+      })
+      startWorkflow({ message_id: 'message-1' })
+      let complete: ReturnType<SSECallbacks['onCompleted']>
+      act(() => {
+        capturedCallbacks.onExternalWorkflowSnapshot(
+          { id: 'wfr-1', status: 'succeeded', outputs: { answer: 'Raw answer', files: [] } },
+          [],
+        )
+        complete = capturedCallbacks.onCompleted(false)
+      })
+      expect(fetchMessage).toHaveBeenCalledOnce()
+      act(() => result.current.handleRestart())
+
+      await act(async () => {
+        savedMessage.resolve({
+          workflow_run_id: 'wfr-1',
+          status: 'normal',
+          answer: 'Previous reply',
+        })
+        await complete
+      })
+
+      expect(result.current.chatList).toEqual([])
+      expect(result.current.isResponding).toBe(false)
     })
 
     it('should update workflow process status', () => {
