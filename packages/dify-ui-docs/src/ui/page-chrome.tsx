@@ -5,7 +5,6 @@ import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { adjacentEntries, editUrl, entryLocation } from '../site/links'
 import { markdownPath } from '../site/paths'
-import { showCopyToast, writeClipboard } from './copy-button'
 import { focusRingClassName } from './focus'
 import { TextLink } from './link'
 
@@ -24,19 +23,30 @@ function fetchMarkdown(url: string) {
   return request
 }
 
-type CopyState = 'idle' | 'loading' | 'copied' | 'failed'
+type CopyState = 'idle' | 'copied' | 'failed'
+
+async function copyMarkdown(url: string) {
+  try {
+    if (typeof ClipboardItem !== 'undefined') {
+      const blob = fetchMarkdown(url).then((text) => new Blob([text], { type: 'text/plain' }))
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
+    } else {
+      await navigator.clipboard.writeText(await fetchMarkdown(url))
+    }
+    return 'copied' as const
+  } catch {
+    return 'failed' as const
+  }
+}
 
 function useCopyPage(url: string) {
   const [state, setState] = React.useState<CopyState>('idle')
   const timeoutRef = React.useRef<ReturnType<typeof setTimeout>>(undefined)
   React.useEffect(() => () => clearTimeout(timeoutRef.current), [])
 
-  const copy = async (anchor: Element | null) => {
+  const copy = async () => {
     clearTimeout(timeoutRef.current)
-    setState('loading')
-    const result = await writeClipboard(() => fetchMarkdown(url))
-    setState(result)
-    showCopyToast(anchor, result === 'copied' ? 'Page copied as Markdown' : 'Copy failed')
+    setState(await copyMarkdown(url))
     timeoutRef.current = setTimeout(() => setState('idle'), 2000)
   }
 
@@ -49,19 +59,18 @@ const pageActionClassName =
 function PageActions({ entry }: { entry: NavigationEntry }) {
   const url = markdownPath(entry)
   const { state, copy } = useCopyPage(url)
-  const buttonRef = React.useRef<HTMLButtonElement>(null)
-  const label = state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy page'
+  const prefetch = () => void fetchMarkdown(url).catch(() => {})
 
   return (
     <div className="-ms-2 mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 print:hidden">
       <Button
-        ref={buttonRef}
         variant="ghost"
         size="small"
-        loading={state === 'loading'}
         data-copied={state === 'copied' ? '' : undefined}
         className={pageActionClassName}
-        onClick={() => void copy(buttonRef.current)}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+        onClick={() => void copy()}
       >
         <span
           aria-hidden="true"
@@ -70,8 +79,11 @@ function PageActions({ entry }: { entry: NavigationEntry }) {
           <span className="i-ri-file-copy-line text-text-tertiary group-hover:text-text-secondary in-data-copied:scale-75 in-data-copied:opacity-0 in-data-copied:blur-[2px]" />
           <span className="i-ri-check-line scale-75 text-text-success opacity-0 blur-[2px] in-data-copied:scale-100 in-data-copied:opacity-100 in-data-copied:blur-none" />
         </span>
-        {label}
+        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy page'}
       </Button>
+      <span role="status" className="sr-only">
+        {state === 'copied' ? 'Page copied as Markdown' : state === 'failed' ? 'Copy failed' : ''}
+      </span>
       <a
         href={url}
         rel="alternate"
