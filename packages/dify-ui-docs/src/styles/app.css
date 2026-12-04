@@ -100,16 +100,16 @@
       no-repeat no-clip,
     linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--docs-scroll-fade-end)
       no-repeat no-clip;
-  animation:
-    docs-scroll-fade-reveal-start linear both,
-    docs-scroll-fade-hide-end linear both;
+  animation-name: docs-scroll-fade-reveal-start, docs-scroll-fade-hide-end;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
   animation-timeline: scroll(self block);
   animation-range:
     0 var(--docs-scroll-fade-size),
     calc(100% - var(--docs-scroll-fade-size)) 100%;
 
   @supports not (animation-timeline: scroll()) {
-    animation: none;
+    animation-name: none;
     --docs-scroll-fade-start: min(
       var(--docs-scroll-fade-size),
       var(--scroll-area-overflow-y-start, 0px)
@@ -128,12 +128,14 @@
 }
 
 @utility docs-scroll-divider {
-  animation: docs-scroll-divider-reveal linear both;
+  animation-name: docs-scroll-divider-reveal;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
   animation-timeline: scroll(root block);
   animation-range: 0 1rem;
 
   @supports not (animation-timeline: scroll()) {
-    animation: none;
+    animation-name: none;
   }
 }
 

@@ -73,4 +73,17 @@ assert.doesNotMatch(notFound, /<link[^>]*rel="canonical"/)
 assert.doesNotMatch(notFound, /<meta[^>]*property="og:url"/)
 assert.doesNotMatch(read('sitemap.xml'), /<loc>[^<]*\/404\/?<\/loc>/)
 assert.ok(!searchIds.has('/404'), '404 page must not be indexed')
+
+const timelineRules = globSync('assets/*.css', { cwd: dist }).flatMap(
+  (file) => read(file).match(/[^{}]*\{[^{}]*animation-timeline:[^{}]*\}/g) ?? [],
+)
+assert.ok(timelineRules.length > 0, 'Missing scroll-driven animation rules')
+for (const rule of timelineRules) {
+  assert.doesNotMatch(
+    rule,
+    /animation(?:-duration)?:[^;}]*\b0m?s\b/,
+    `Scroll timeline with 0s: ${rule}`,
+  )
+}
+
 console.log(`Verified static output for ${pages.length} documentation pages`)
