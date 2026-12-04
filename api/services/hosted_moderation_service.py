@@ -10,6 +10,8 @@ from threading import Lock
 from time import monotonic
 from typing import Protocol, Self
 
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
 from machinery.context import AppRequestContext
 from services.moderation_service import (
     ModerationError,
@@ -17,6 +19,19 @@ from services.moderation_service import (
     ModerationRejectedError,
     ModerationRule,
     moderation_phase_config,
+)
+from services.moderation_tracing import (
+    MAX_FLAGGED_INDICES,
+    MAX_FLAGGED_SEGMENTS,
+    FlaggedSegmentDiagnostic,
+    ModerationClassificationDetail,
+    ModerationOutcome,
+    ModerationRejectionSource,
+    ModerationSpanAttributes,
+    ModerationSpanName,
+    get_moderation_tracer,
+    serialize_flagged_segments,
+    set_span_attributes,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,6 +55,7 @@ class HostedModerationDeadline:
         """Bind the absolute cutoff before any batch has started its POST."""
         self._expires_at = expires_at
         self._batch_count = 0
+        self._flagged_details: dict[str, ModerationClassificationDetail] = {}
         self._lock = Lock()
 
     @property
@@ -53,6 +69,21 @@ class HostedModerationDeadline:
         with self._lock:
             self.require_remaining()
             self._batch_count += 1
+
+    def record_flagged_detail(self, text: str, detail: ModerationClassificationDetail) -> None:
+        """Attach bounded provider classification details for one flagged segment across batch workers.
+
+        Postconditions:
+        - Retains at most ``MAX_FLAGGED_SEGMENTS`` distinct flagged texts per check.
+        """
+        with self._lock:
+            if text in self._flagged_details or len(self._flagged_details) < MAX_FLAGGED_SEGMENTS:
+                self._flagged_details[text] = detail
+
+    def flagged_detail(self, text: str) -> ModerationClassificationDetail | None:
+        """Return recorded provider classification details for ``text``, or ``None`` when unavailable."""
+        with self._lock:
+            return self._flagged_details.get(text)
 
     @classmethod
     def after_ms(cls, timeout_ms: int) -> Self:
@@ -249,55 +280,198 @@ class BatchedHostedModerationService:
         deadline: HostedModerationDeadline | None = None
         event = "check interrupted"
         level = logging.INFO
-        try:
-            texts = tuple(dict.fromkeys(text for text in segments if text))
-            if not texts:
-                event = "check empty"
-                return
-            cache = self._cache
-            cached = cache.lookup(context.tenant_id, texts) if cache is not None else {}
-            preset = phase_config.get("preset_response")
-            message = preset if isinstance(preset, str) else ""
-            if any(cached.get(text) is True for text in texts):
-                raise ModerationRejectedError(phase, message)
-            if cache_only:
-                event = "cache-only check completed"
-                return
-            if self._client is None:
-                raise HostedModerationUnavailableError("Hosted moderation credentials are not configured.")
-
-            deadline = HostedModerationDeadline.after_ms(self._check_timeout_ms)
-            misses = (text for text in texts if cached.get(text) is not False)
-            batches = _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes)
-
-            def accept(verdicts: dict[str, bool]) -> None:
-                """Cache only verified results in this tenant's scope and enforce any confirmed rejection."""
-                if cache is not None:
-                    cache.store(context.tenant_id, verdicts)
-                if any(verdicts.values()):
-                    raise ModerationRejectedError(phase, message)
-
-            if self._batch_pool is None:
-                for batch in batches:
-                    accept(_classify_batch(self._client, batch, deadline))
-            else:
-                self._batch_pool.check(self._client, batches, accept, deadline)
-            event = "check completed"
-        except ModerationRejectedError:
-            level, event = logging.WARNING, "rejected content"
-            raise
-        except HostedModerationUnavailableError:
-            event = "check unavailable"
-            raise
-        finally:
-            logger.log(
-                level,
-                "Platform moderation %s. tenant_id=%s app_id=%s phase=%s source=openai_batch "
-                "batch_count=%d elapsed_s=%.3f",
-                event,
-                context.tenant_id,
-                context.app_id,
-                phase,
-                deadline.batch_count if deadline is not None else 0,
-                monotonic() - started_at,
+        cache = self._cache
+        tracer = get_moderation_tracer()
+        with tracer.start_as_current_span(
+            ModerationSpanName.HOSTED_CHECK,
+            kind=SpanKind.INTERNAL,
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            set_span_attributes(
+                span,
+                {
+                    ModerationSpanAttributes.TENANT_ID: context.tenant_id,
+                    ModerationSpanAttributes.APP_ID: context.app_id or None,
+                    ModerationSpanAttributes.PHASE: phase,
+                    ModerationSpanAttributes.SOURCE: "openai_batch",
+                    ModerationSpanAttributes.CACHE_ONLY: cache_only,
+                    ModerationSpanAttributes.CACHE_ENABLED: cache is not None,
+                },
             )
+            try:
+                indices_by_text: dict[str, list[int]] = {}
+                total_segments = 0
+                for index, text in enumerate(segments):
+                    total_segments += 1
+                    if text:
+                        indices_by_text.setdefault(text, []).append(index)
+                texts = tuple(indices_by_text)
+                set_span_attributes(
+                    span,
+                    {
+                        ModerationSpanAttributes.SEGMENT_COUNT: total_segments,
+                        ModerationSpanAttributes.UNIQUE_SEGMENT_COUNT: len(texts),
+                    },
+                )
+                if not texts:
+                    event = "check empty"
+                    set_span_attributes(span, {ModerationSpanAttributes.OUTCOME: ModerationOutcome.EMPTY})
+                    span.set_status(Status(StatusCode.OK))
+                    return
+                cached = cache.lookup(context.tenant_id, texts) if cache is not None else {}
+                cache_hit_count = len(cached)
+                set_span_attributes(
+                    span,
+                    {
+                        ModerationSpanAttributes.CACHE_HIT_COUNT: cache_hit_count,
+                        ModerationSpanAttributes.CACHE_MISS_COUNT: len(texts) - cache_hit_count,
+                    },
+                )
+                preset = phase_config.get("preset_response")
+                message = preset if isinstance(preset, str) else ""
+                cached_flagged = tuple(text for text in texts if cached.get(text) is True)
+                if cached_flagged:
+                    flagged_indices = tuple(sorted({idx for text in cached_flagged for idx in indices_by_text[text]}))[
+                        :MAX_FLAGGED_INDICES
+                    ]
+                    flagged_diagnostics = tuple(
+                        FlaggedSegmentDiagnostic(
+                            text=text,
+                            source=ModerationRejectionSource.CACHE,
+                            segment_index=indices_by_text[text][0],
+                        )
+                        for text in cached_flagged[:MAX_FLAGGED_SEGMENTS]
+                    )
+                    set_span_attributes(
+                        span,
+                        {
+                            ModerationSpanAttributes.REJECTION_SOURCE: ModerationRejectionSource.CACHE,
+                            ModerationSpanAttributes.FLAGGED_COUNT: len(cached_flagged),
+                            ModerationSpanAttributes.FLAGGED_SEGMENT_INDICES: flagged_indices,
+                            ModerationSpanAttributes.FLAGGED_SEGMENTS: (
+                                serialize_flagged_segments(flagged_diagnostics) if span.is_recording() else None
+                            ),
+                        },
+                    )
+                    raise ModerationRejectedError(
+                        phase,
+                        message,
+                        flagged_segment_indices=flagged_indices,
+                        flagged_segments=flagged_diagnostics,
+                    )
+                if cache_only:
+                    event = "cache-only check completed"
+                    set_span_attributes(span, {ModerationSpanAttributes.OUTCOME: ModerationOutcome.CACHE_ONLY_APPROVED})
+                    span.set_status(Status(StatusCode.OK))
+                    return
+                if self._client is None:
+                    raise HostedModerationUnavailableError("Hosted moderation credentials are not configured.")
+
+                deadline = HostedModerationDeadline.after_ms(self._check_timeout_ms)
+                misses = (text for text in texts if cached.get(text) is not False)
+                batches = _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes)
+
+                def accept(verdicts: dict[str, bool]) -> None:
+                    """Cache only verified results in this tenant's scope and enforce any confirmed rejection."""
+                    if cache is not None:
+                        cache.store(context.tenant_id, verdicts)
+                    live_flagged = tuple(text for text, flagged in verdicts.items() if flagged)
+                    if live_flagged:
+                        flagged_indices = tuple(
+                            sorted({idx for text in live_flagged for idx in indices_by_text[text]})
+                        )[:MAX_FLAGGED_INDICES]
+                        flagged_diagnostics_list: list[FlaggedSegmentDiagnostic] = []
+                        all_categories: set[str] = set()
+                        for text in live_flagged[:MAX_FLAGGED_SEGMENTS]:
+                            detail = deadline.flagged_detail(text)
+                            categories = detail.categories if detail is not None else ()
+                            category_scores = detail.category_scores if detail is not None else ()
+                            all_categories.update(categories)
+                            flagged_diagnostics_list.append(
+                                FlaggedSegmentDiagnostic(
+                                    text=text,
+                                    source=ModerationRejectionSource.LIVE,
+                                    segment_index=indices_by_text[text][0],
+                                    categories=categories,
+                                    category_scores=category_scores,
+                                )
+                            )
+                        flagged_diagnostics = tuple(flagged_diagnostics_list)
+                        sorted_categories = tuple(sorted(all_categories))
+                        set_span_attributes(
+                            span,
+                            {
+                                ModerationSpanAttributes.REJECTION_SOURCE: ModerationRejectionSource.LIVE,
+                                ModerationSpanAttributes.FLAGGED_COUNT: len(live_flagged),
+                                ModerationSpanAttributes.FLAGGED_CATEGORIES: sorted_categories or None,
+                                ModerationSpanAttributes.FLAGGED_SEGMENT_INDICES: flagged_indices,
+                                ModerationSpanAttributes.FLAGGED_SEGMENTS: (
+                                    serialize_flagged_segments(flagged_diagnostics) if span.is_recording() else None
+                                ),
+                            },
+                        )
+                        raise ModerationRejectedError(
+                            phase,
+                            message,
+                            flagged_segment_indices=flagged_indices,
+                            flagged_segments=flagged_diagnostics,
+                        )
+
+                if self._batch_pool is None:
+                    for batch in batches:
+                        accept(_classify_batch(self._client, batch, deadline))
+                else:
+                    self._batch_pool.check(self._client, batches, accept, deadline)
+                event = "check completed"
+                set_span_attributes(span, {ModerationSpanAttributes.OUTCOME: ModerationOutcome.APPROVED})
+                span.set_status(Status(StatusCode.OK))
+            except ModerationRejectedError as error:
+                level, event = logging.WARNING, "rejected content"
+                set_span_attributes(span, {ModerationSpanAttributes.OUTCOME: ModerationOutcome.REJECTED})
+                span.record_exception(error)
+                span.set_status(Status(StatusCode.ERROR, str(error)))
+                raise
+            except HostedModerationUnavailableError as error:
+                event = "check unavailable"
+                outcome = (
+                    ModerationOutcome.TIMEOUT
+                    if isinstance(error, HostedModerationCheckTimeoutError)
+                    else ModerationOutcome.UNAVAILABLE
+                )
+                set_span_attributes(
+                    span,
+                    {
+                        ModerationSpanAttributes.OUTCOME: outcome,
+                        ModerationSpanAttributes.ERROR_TYPE: type(error).__name__,
+                        ModerationSpanAttributes.UNAVAILABLE_REASON: str(error),
+                    },
+                )
+                span.record_exception(error)
+                span.set_status(Status(StatusCode.ERROR, str(error)))
+                raise
+            except Exception as error:
+                error_type = type(error).__name__
+                set_span_attributes(
+                    span,
+                    {
+                        ModerationSpanAttributes.OUTCOME: ModerationOutcome.ERROR,
+                        ModerationSpanAttributes.ERROR_TYPE: error_type,
+                    },
+                )
+                span.set_status(Status(StatusCode.ERROR, error_type))
+                raise
+            finally:
+                batch_count = deadline.batch_count if deadline is not None else 0
+                set_span_attributes(span, {ModerationSpanAttributes.BATCH_COUNT: batch_count})
+                logger.log(
+                    level,
+                    "Platform moderation %s. tenant_id=%s app_id=%s phase=%s source=openai_batch "
+                    "batch_count=%d elapsed_s=%.3f",
+                    event,
+                    context.tenant_id,
+                    context.app_id,
+                    phase,
+                    batch_count,
+                    monotonic() - started_at,
+                )

@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
+
+from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from core.extension.api_based_extension_requestor import APIBasedExtensionPoint, APIBasedExtensionRequestor
 from core.moderation.base import Moderation, ModerationInputsResult, ModerationOutputsResult
@@ -35,6 +38,18 @@ from services.moderation_service import (
     ModerationRequest,
     ModerationRule,
     ModerationVerdict,
+)
+from services.moderation_tracing import (
+    MAX_FLAGGED_INDICES,
+    FlaggedSegmentDiagnostic,
+    ModerationCheckMode,
+    ModerationOutcome,
+    ModerationSpanAttributes,
+    ModerationSpanName,
+    ModerationSpanScope,
+    get_moderation_tracer,
+    serialize_flagged_segments,
+    set_span_attributes,
 )
 
 if TYPE_CHECKING:
@@ -197,6 +212,54 @@ def _structured_text(result: LLMStructuredOutput) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _message_role(message: PromptMessage | Mapping[str, object]) -> str:
+    """Return the validated role label of a prompt message without inspecting its content."""
+    if isinstance(message, Mapping):
+        role = message.get("role")
+        return role if isinstance(role, str) else "unknown"
+    return str(message.role.value)
+
+
+def _flagged_message_metadata(
+    flagged_segment_indices: tuple[int, ...],
+    segment_origins: Sequence[tuple[int, str]] | None,
+) -> tuple[tuple[int, ...], tuple[str, ...]]:
+    """Map 0-based flagged segment indices back to unique message indices and roles.
+
+    Preconditions:
+    - ``segment_origins`` aligns 1-to-1 with the segments passed to the checker when present.
+
+    Postconditions:
+    - Returns bounded sorted message indices and order-preserving unique role labels.
+    - Out-of-range indices are ignored safely.
+    """
+    if not flagged_segment_indices or not segment_origins:
+        return (), ()
+    origin_count = len(segment_origins)
+    matched = [segment_origins[idx] for idx in flagged_segment_indices if 0 <= idx < origin_count]
+    message_indices = tuple(sorted({msg_index for msg_index, _role in matched}))[:MAX_FLAGGED_INDICES]
+    message_roles = tuple(dict.fromkeys(role for _msg_index, role in matched))
+    return message_indices, message_roles
+
+
+def _enrich_flagged_segments(
+    flagged_segments: Sequence[FlaggedSegmentDiagnostic],
+    segment_origins: Sequence[tuple[int, str]] | None,
+) -> tuple[FlaggedSegmentDiagnostic, ...]:
+    """Attach ``message_index`` and ``message_role`` to flagged segments when origins are known."""
+    if not flagged_segments or not segment_origins:
+        return tuple(flagged_segments)
+    origin_count = len(segment_origins)
+    enriched: list[FlaggedSegmentDiagnostic] = []
+    for item in flagged_segments:
+        if item.segment_index is not None and 0 <= item.segment_index < origin_count:
+            msg_index, msg_role = segment_origins[item.segment_index]
+            enriched.append(replace(item, message_index=msg_index, message_role=msg_role))
+        else:
+            enriched.append(item)
+    return tuple(enriched)
+
+
 def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
     """Extract all textual model input content without mutating transport payloads."""
     return "\n".join(_message_text(message) for message in prompt_messages)
@@ -259,6 +322,22 @@ class LLMModerationGuard:
         """Return the immutable tenant scope used to validate model assembly."""
         return self._tenant_id
 
+    def _platform_input_segments(
+        self, prompt_messages: Sequence[PromptMessage]
+    ) -> tuple[list[str], list[tuple[int, str]]]:
+        """Extract independent per-message segments along with each segment's ``(message_index, role)`` origin."""
+        if not prompt_messages:
+            return [""], []
+        segment_items: list[str] = []
+        segment_origins: list[tuple[int, str]] = []
+        for msg_index, message in enumerate(prompt_messages):
+            text = _message_text(message)
+            role = _message_role(message)
+            for segment in self._segments(text, self._non_stream_segment_size):
+                segment_items.append(segment)
+                segment_origins.append((msg_index, role))
+        return segment_items, segment_origins
+
     def check_inputs(self, prompt_messages: Sequence[PromptMessage]) -> None:
         """Enforce input verdicts before model/quota effects, unless the platform backend is unavailable.
 
@@ -266,48 +345,150 @@ class LLMModerationGuard:
         explicitly supplied policies retain the joined prompt representation.
         """
         if self._check_input:
-            texts = (
-                [_message_text(message) for message in prompt_messages] or [""]
-                if self._platform
-                else [prompt_text(prompt_messages)]
+            if self._platform:
+                segments, segment_origins = self._platform_input_segments(prompt_messages)
+            else:
+                segments = list(self._segments(prompt_text(prompt_messages), self._non_stream_segment_size))
+                segment_origins = None
+            self._check_segments(
+                self._check,
+                segments,
+                "input",
+                mode=ModerationCheckMode.NON_STREAM,
+                message_count=len(prompt_messages),
+                segment_origins=segment_origins,
             )
-            segments = (segment for text in texts for segment in self._segments(text, self._non_stream_segment_size))
-            self._check_segments(self._check, segments, "input")
 
     def check_result(self, result: LLMResult) -> None:
         """Check non-streaming output, including structure, without changing the result."""
         if self._check_output:
-            segments = self._segments(result_text(result), self._non_stream_segment_size)
-            self._check_segments(self._check, segments, "output")
+            segments = list(self._segments(result_text(result), self._non_stream_segment_size))
+            self._check_segments(self._check, segments, "output", mode=ModerationCheckMode.NON_STREAM)
 
-    def _check_segments(self, check: ModerationCheck, segments: Iterable[str], phase: ModerationPhase) -> bool:
+    def _check_segments(
+        self,
+        check: ModerationCheck,
+        segments: Sequence[str],
+        phase: ModerationPhase,
+        *,
+        mode: ModerationCheckMode,
+        cache_only: bool = False,
+        message_count: int | None = None,
+        segment_origins: Sequence[tuple[int, str]] | None = None,
+    ) -> bool:
         """Return False only for a recognized platform outage that allows the invocation to proceed.
 
         A rejection always raises. Strict-policy and unexpected failures become
-        a safe unavailable error with the original cause retained.
+        a safe unavailable error with the original cause retained. Emits a
+        ``moderation.llm.check`` span with payload-free diagnostic metadata.
         """
-        try:
-            check(segments, phase)
-        except ModerationRejectedError as error:
-            rejection = (
-                PlatformModerationRejectedInvocationError(error.phase, str(error))
-                if self._platform
-                else ModerationRejectedInvocationError(error.phase, str(error))
+        tracer = get_moderation_tracer()
+        scope = ModerationSpanScope.PLATFORM if self._platform else ModerationSpanScope.EXPLICIT
+        with tracer.start_as_current_span(
+            ModerationSpanName.LLM_CHECK,
+            kind=SpanKind.INTERNAL,
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            set_span_attributes(
+                span,
+                {
+                    ModerationSpanAttributes.TENANT_ID: self._tenant_id,
+                    ModerationSpanAttributes.SCOPE: scope,
+                    ModerationSpanAttributes.PHASE: phase,
+                    ModerationSpanAttributes.MODE: mode,
+                    ModerationSpanAttributes.CACHE_ONLY: cache_only,
+                    ModerationSpanAttributes.MESSAGE_COUNT: message_count,
+                    ModerationSpanAttributes.SEGMENT_COUNT: len(segments),
+                },
             )
-            raise rejection from error
-        except Exception as error:
-            if self._platform and isinstance(error, HostedModerationUnavailableError):
-                logger.warning(
-                    "Platform moderation unavailable; skipping unchecked segments. tenant_id=%s phase=%s reason=%s",
-                    self._tenant_id,
-                    phase,
-                    error,
+            try:
+                check(segments, phase)
+            except ModerationRejectedError as error:
+                rejection = (
+                    PlatformModerationRejectedInvocationError(
+                        error.phase,
+                        str(error),
+                        flagged_segment_indices=error.flagged_segment_indices,
+                        flagged_segments=error.flagged_segments,
+                    )
+                    if self._platform
+                    else ModerationRejectedInvocationError(
+                        error.phase,
+                        str(error),
+                        flagged_segment_indices=error.flagged_segment_indices,
+                        flagged_segments=error.flagged_segments,
+                    )
                 )
-                return False
-            logger.exception("Moderation %s check failed", phase)
-            unavailable = ModerationUnavailableInvocationError()
-            raise unavailable from error
-        return True
+                flagged_msg_indices, flagged_msg_roles = _flagged_message_metadata(
+                    error.flagged_segment_indices, segment_origins
+                )
+                enriched_segments = _enrich_flagged_segments(error.flagged_segments, segment_origins)
+                flagged_categories = tuple(
+                    sorted({category for item in enriched_segments for category in item.categories})
+                )
+                set_span_attributes(
+                    span,
+                    {
+                        ModerationSpanAttributes.OUTCOME: ModerationOutcome.REJECTED,
+                        ModerationSpanAttributes.ERROR_CODE: rejection.error_code,
+                        ModerationSpanAttributes.FLAGGED_CATEGORIES: flagged_categories or None,
+                        ModerationSpanAttributes.FLAGGED_SEGMENT_INDICES: error.flagged_segment_indices or None,
+                        ModerationSpanAttributes.FLAGGED_MESSAGE_INDICES: flagged_msg_indices or None,
+                        ModerationSpanAttributes.FLAGGED_MESSAGE_ROLES: flagged_msg_roles or None,
+                        ModerationSpanAttributes.FLAGGED_SEGMENTS: (
+                            serialize_flagged_segments(enriched_segments) if span.is_recording() else None
+                        ),
+                    },
+                )
+                span.record_exception(rejection)
+                span.set_status(Status(StatusCode.ERROR, str(rejection)))
+                raise rejection from error
+            except Exception as error:
+                if self._platform and isinstance(error, HostedModerationUnavailableError):
+                    logger.warning(
+                        "Platform moderation unavailable; skipping unchecked segments. tenant_id=%s phase=%s reason=%s",
+                        self._tenant_id,
+                        phase,
+                        error,
+                    )
+                    error_type = type(error).__name__
+                    set_span_attributes(
+                        span,
+                        {
+                            ModerationSpanAttributes.OUTCOME: ModerationOutcome.SKIPPED_UNAVAILABLE,
+                            ModerationSpanAttributes.ERROR_TYPE: error_type,
+                            ModerationSpanAttributes.UNAVAILABLE_REASON: str(error),
+                        },
+                    )
+                    if span.is_recording():
+                        span.add_event(
+                            "moderation.platform_unavailable_skipped",
+                            attributes={
+                                ModerationSpanAttributes.ERROR_TYPE: error_type,
+                                ModerationSpanAttributes.UNAVAILABLE_REASON: str(error),
+                            },
+                        )
+                    span.set_status(Status(StatusCode.OK))
+                    return False
+                logger.exception("Moderation %s check failed", phase)
+                unavailable = ModerationUnavailableInvocationError()
+                error_type = type(error).__name__
+                set_span_attributes(
+                    span,
+                    {
+                        ModerationSpanAttributes.OUTCOME: ModerationOutcome.ERROR,
+                        ModerationSpanAttributes.ERROR_CODE: unavailable.error_code,
+                        ModerationSpanAttributes.ERROR_TYPE: error_type,
+                    },
+                )
+                # Record only the sanitized unavailable error so private credentials or payloads never enter spans.
+                span.record_exception(unavailable)
+                span.set_status(Status(StatusCode.ERROR, error_type))
+                raise unavailable from error
+            set_span_attributes(span, {ModerationSpanAttributes.OUTCOME: ModerationOutcome.APPROVED})
+            span.set_status(Status(StatusCode.OK))
+            return True
 
     def check_output(self, response: LLMResult | Generator) -> LLMResult | Generator:
         """Return the original result or a guarded stream; only platform unavailability is recoverable.
@@ -368,7 +549,13 @@ class LLMModerationGuard:
                         fragment_length += len(tool.function.name)
                 if fragment_length >= segment_size:
                     text = "\n".join(["".join(fragment_parts), *tool_names])
-                    if check is not None and not self._check_segments(check, (text,), "output"):
+                    if check is not None and not self._check_segments(
+                        check,
+                        (text,),
+                        "output",
+                        mode=ModerationCheckMode.STREAM,
+                        cache_only=self._check_cached is not None and check is self._check_cached,
+                    ):
                         check = self._check_cached
                     yield from chunks
                     chunks = []
@@ -379,7 +566,13 @@ class LLMModerationGuard:
             if chunks:
                 text = "\n".join(["".join(fragment_parts), *tool_names])
                 if text and check is not None:
-                    self._check_segments(check, (text,), "output")
+                    self._check_segments(
+                        check,
+                        (text,),
+                        "output",
+                        mode=ModerationCheckMode.STREAM,
+                        cache_only=self._check_cached is not None and check is self._check_cached,
+                    )
                 yield from chunks
         finally:
             response.close()

@@ -262,6 +262,51 @@ rejections from their text.
 Platform rejections emit warning logs containing tenant, app, and phase.
 Moderated content and API keys are not included.
 
+## Observability and tracing
+
+Moderation checks emit OpenTelemetry spans under the `dify.moderation` tracer
+when OpenTelemetry is enabled (and remain no-op spans otherwise):
+
+- `moderation.llm.check`: wraps each LLM guard check (`dify.moderation.scope`
+  is `platform` or `explicit`; `dify.moderation.phase` is `input` or `output`;
+  `dify.moderation.mode` is `non_stream` or `stream`). Records
+  `dify.moderation.outcome`, `dify.moderation.segment_count`, and on input
+  checks `dify.moderation.message_count`. On rejection, records
+  `dify.moderation.flagged_segment_indices`, `dify.moderation.flagged_categories`,
+  `dify.moderation.flagged_message_indices`, `dify.moderation.flagged_message_roles`,
+  and `dify.moderation.flagged_segments` (bounded JSON array with each flagged
+  segment's position, role, text, source, categories, and scores). When a
+  platform outage fails open, it records `dify.moderation.outcome=skipped_unavailable`
+  and a `moderation.platform_unavailable_skipped` event.
+- `moderation.hosted.check`: wraps `BatchedHostedModerationService.check_segments`,
+  parenting Redis verdict-cache spans and batch spans. Records segment counts,
+  `dify.moderation.cache_hit_count`, `dify.moderation.cache_miss_count`,
+  `dify.moderation.batch_count`, `dify.moderation.rejection_source`
+  (`cache` or `live`), `dify.moderation.flagged_count`,
+  `dify.moderation.flagged_categories`, `dify.moderation.flagged_segment_indices`,
+  and `dify.moderation.flagged_segments`. Cache read/write errors add
+  `moderation.cache.error` events to the active span.
+- `moderation.hosted.batch`: wraps each `OpenAIHostedModerationClient.moderate`
+  batch call (including concurrent fan-out worker threads via copied trace
+  context), parenting RPM limiter and HTTPX spans. Records
+  `dify.moderation.model`, `dify.moderation.batch_item_count`,
+  `dify.moderation.batch_text_bytes`, `dify.moderation.in_batch_worker`,
+  `dify.moderation.rpm_wait_count`, `dify.moderation.rpm_wait_ms`,
+  `dify.moderation.http_status_code`, `dify.moderation.flagged_count`,
+  `dify.moderation.flagged_categories`, and `dify.moderation.flagged_segments`
+  (with per-segment OpenAI `categories` and relevant `category_scores`).
+- `moderation.evaluate`: wraps enabled `ModerationService.evaluate` calls for
+  app-level and explicit tenant rules (`keywords`, `openai_moderation`, `api`),
+  recording `dify.moderation.rule_type`, `dify.moderation.phase`,
+  `dify.moderation.flagged`, `dify.moderation.action`,
+  `dify.moderation.flagged_segments` (when flagged), and `dify.moderation.outcome`.
+
+Spans never record credentials or unsanitized third-party gateway error
+messages. Flagged segment text in `dify.moderation.flagged_segments` is capped
+in count and length and respects `ENTERPRISE_INCLUDE_CONTENT` (when disabled in
+Enterprise, `text` is omitted while indices, roles, categories, and scores are
+still recorded).
+
 ## App errors
 
 Model-bound guards adapt moderation failures to the existing `AppGenerateError`
