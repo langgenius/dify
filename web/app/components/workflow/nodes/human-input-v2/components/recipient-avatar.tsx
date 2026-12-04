@@ -35,7 +35,7 @@ export function InitiatorAvatar({ size, className }: { size: 'xxs' | 'sm'; class
 }
 
 export function RecipientAvatar({ identity, avatar, name, size, className }: RecipientAvatarProps) {
-  const colorIndex = [...identity].reduce(
+  const colorIndex = Array.from(identity).reduce(
     (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
     0,
   )

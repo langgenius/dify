@@ -146,7 +146,7 @@ const Item = ({
             type="button"
             aria-pressed={showSelectedIcon ? isSelected : undefined}
             aria-label={`${t(($) => $['auth.authorization'], { ns: 'plugin' })}: ${credential.name}`}
-            className="flex w-0 grow items-center space-x-1.5 rounded-md border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex w-0 grow items-center space-x-1.5 rounded-md border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => {
               onItemClick(credential.id === '__workspace_default__' ? '' : credential.id)
             }}

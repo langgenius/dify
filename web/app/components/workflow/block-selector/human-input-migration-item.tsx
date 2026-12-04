@@ -44,7 +44,7 @@ export function HumanInputMigrationItem({
         delay={150}
         closeDelay={150}
         aria-describedby={reasonId}
-        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-start focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-start focus-visible:-outline-offset-2"
       >
         <BlockIcon type={type} size="md" className="shrink-0 opacity-30" />
         <span className="min-w-0 grow system-sm-medium text-text-secondary opacity-30">

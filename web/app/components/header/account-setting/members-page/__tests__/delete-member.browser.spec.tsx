@@ -129,17 +129,34 @@ it('removes members from a self-managed workspace without showing a contact outc
   await confirmRemoval()
 })
 
-it.each([true, false])(
-  'shows the contact removal outcome without an add option when centrally managed and RBAC is %s',
-  async (rbacEnabled) => {
-    const { contactImpact, confirmRemoval } = await openRemovalWithoutContactOption(
-      true,
-      rbacEnabled,
-    )
-    await expect.element(contactImpact).toBeVisible()
-    await confirmRemoval()
-  },
-)
+it('shows the contact removal outcome without an add option for an owner lacking contact.manage under RBAC', async () => {
+  const { contactImpact, confirmRemoval } = await openRemovalWithoutContactOption(true, true)
+  await expect.element(contactImpact).toBeVisible()
+  await confirmRemoval()
+})
+
+it('lets a built-in owner retain a contact when RBAC is disabled', async () => {
+  flags.contactsEnabled.mockReturnValue(true)
+  const { screen, open, fake } = await setup(['Alpha', 'Beta'], {
+    centrallyManaged: true,
+    rbacEnabled: false,
+  })
+  await open('Alpha')
+  const dialog = screen.getByRole('alertdialog')
+  await dialog
+    .getByRole('checkbox', {
+      name: /^contacts\.memberRemoval\.addPlatformContact:/,
+    })
+    .click()
+  await dialog.getByRole('button', { name: 'contacts.memberRemoval.remove', exact: true }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  expect(fake.console.workspaces.current.members.byMemberId.delete).toHaveBeenCalledExactlyOnceWith(
+    {
+      params: { member_id: memberId('Alpha') },
+      query: { keep_as_platform_contact: true },
+    },
+  )
+})
 
 it('replaces the contact outcome and adds the member only when selected', async () => {
   flags.contactsEnabled.mockReturnValue(true)

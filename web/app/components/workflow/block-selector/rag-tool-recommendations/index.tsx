@@ -56,7 +56,7 @@ export function RAGToolRecommendations({
     <div className="flex flex-col p-1">
       <button
         type="button"
-        className="flex w-full items-center rounded-md px-3 pt-1 pb-0.5 text-start text-text-tertiary focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex w-full items-center rounded-md px-3 pt-1 pb-0.5 text-start text-text-tertiary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         aria-expanded={!isCollapsed}
         onClick={() => setIsCollapsed((prev) => !prev)}
       >
@@ -106,7 +106,7 @@ export function RAGToolRecommendations({
               <Button
                 variant="ghost"
                 size="medium"
-                className="w-full justify-start ps-3 pe-2 text-start focus-visible:ring-inset"
+                className="w-full justify-start ps-3 pe-2 text-start focus-visible:-outline-offset-2"
                 onClick={onLoadMore}
               >
                 <div className="ps-1">

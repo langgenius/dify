@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { ReactFlowProvider, useKeyPress } from 'reactflow'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createTestQueryClient } from '@/test/query-client'
 import { EditorResourceScope } from '../../../editor-resource/provider'
@@ -40,10 +40,7 @@ function Harness({
   )
 }
 
-async function renderRecipients(
-  initial?: HumanInputV2Recipient[],
-  permissionKeys: readonly string[] = [],
-) {
+async function renderRecipients(initial?: HumanInputV2Recipient[]) {
   onTestFinished(
     installFakeApi({
       console: {
@@ -81,7 +78,7 @@ async function renderRecipients(
     }),
   )
   const client = createTestQueryClient()
-  seedWorkspacePermissionsQuery(client, permissionKeys)
+  seedSystemFeatures(client)
   const store = createStore()
   store.set(queryClientAtom, client)
   const observe = vi.fn()
@@ -232,7 +229,7 @@ it('returns focus to the recipient input when Escape closes contact options', as
 })
 
 it('shows instructions and the workspace recipient count before selection', async () => {
-  const { client, observe } = await renderRecipients([], ['contact.view'])
+  const { client, observe } = await renderRecipients([])
   const addContact = page.getByRole('button', {
     name: 'workflow.nodes.humanInputV2.recipients.addContact',
   })

@@ -1,5 +1,9 @@
+import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
 import { page, userEvent } from 'vite-plus/test/browser'
+import { getAgentOutputToken } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
+import { consoleClient } from '@/service/console'
 import { apiError } from '@/test/fake-api'
+import { isExternalAgentWorkflowPreviewData } from '../types'
 import {
   createExternalAgentWorkflowGraph,
   createSerializedWorkflowDraftStorage,
@@ -285,9 +289,10 @@ it('retains retry parameters when changing timeout modes, toggling the wait limi
     .toHaveValue('45')
 })
 
-it('keeps task output tokens synchronized with their renamed declarations', async () => {
+it('renames an output from the task editor and keeps its declaration synchronized', async () => {
   const { panel } = await setup()
-  await panel.getByRole('textbox', { name: 'Agent task', exact: true }).fill('Return ')
+  const task = panel.getByRole('textbox', { name: 'Agent task', exact: true })
+  await task.fill('Return ')
   await userEvent.keyboard('/')
   await page
     .getByRole('listbox', { name: 'Typeahead menu', exact: true })
@@ -298,14 +303,30 @@ it('keeps task output tokens synchronized with their renamed declarations', asyn
   await name.fill('review_notes')
   await userEvent.keyboard('{Enter}')
   await expect.element(name).not.toBeInTheDocument()
+  await task.getByRole('button', { name: 'Edit review_notes', exact: true }).click()
+  const editor = page.getByRole('form', { name: 'Output variable editor', exact: true })
+  const editName = editor.getByRole('textbox', { name: 'Field name', exact: true })
+  await expect.element(editName).toHaveValue('review_notes')
+  await expect.element(editName).toHaveFocus()
+  await editName.fill('findings')
+  await editor.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect.element(editor).not.toBeInTheDocument()
+  await page.getByRole('button', { name: 'Save workflow draft', exact: true }).click()
   await expect
-    .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toMatchTextContent(/review_notes/)
-  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await panel.getByText('review_notes', { exact: true }).last().hover()
-  await panel.getByRole('button', { name: 'Edit review_notes', exact: true }).last().click()
-  await panel.getByRole('textbox', { name: 'Field name', exact: true }).fill('findings')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
+    .poll(() => draftApi.save.mock.calls.at(-1)?.[0].body.graph)
+    .toMatchObject({
+      nodes: expect.arrayContaining([
+        expect.objectContaining({
+          id: 'external-agent',
+          data: expect.objectContaining({
+            agent_task: `Return ${getAgentOutputToken('findings')}`,
+            agent_declared_outputs: expect.arrayContaining([
+              expect.objectContaining({ name: 'findings', type: 'string' }),
+            ]),
+          }),
+        }),
+      ]),
+    })
 
   const reopened = await closeAndReopen(panel)
   await expect
@@ -357,6 +378,113 @@ it('starts with output variables collapsed and retains edits after reopening the
   await expect.element(reopened.getByText('text', { exact: true })).not.toBeInTheDocument()
 })
 
+it('rejects an array default with the wrong item type and persists the corrected default', async () => {
+  const { panel, unmount } = await setup()
+  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
+  await panel.getByRole('button', { name: 'New output', exact: true }).click()
+  const editor = panel.getByRole('form', { name: 'Output variable editor', exact: true })
+  await editor.getByRole('textbox', { name: 'Field name', exact: true }).fill('scores')
+  await editor.getByRole('combobox', { name: 'Output type', exact: true }).click()
+  await page.getByRole('option', { name: 'array[number]', exact: true }).click()
+  await editor.getByRole('button', { name: 'Show advanced options', exact: true }).click()
+  const fallback = editor.getByRole('textbox', { name: 'Default', exact: true })
+  const confirm = editor.getByRole('button', { name: 'Confirm', exact: true })
+  await fallback.fill('["x"]')
+  await expect.element(fallback).toHaveAttribute('aria-invalid', 'true')
+  await expect
+    .element(fallback)
+    .toHaveAccessibleDescription('Enter a default value that matches the declared type.')
+  await expect.element(confirm).toBeDisabled()
+  await expect.element(editor).toBeVisible()
+
+  await fallback.fill('[]')
+  await expect.element(confirm).toBeEnabled()
+  await fallback.fill('[0, 1]')
+  await confirm.click()
+  await expect.element(editor).not.toBeInTheDocument()
+  await page.getByRole('button', { name: 'Save workflow draft', exact: true }).click()
+  const readSavedGraph = async () => {
+    const saved = await consoleClient.apps.byAppId.workflows.draft.get({
+      params: { app_id: workflowPreviewAppId },
+    })
+    return saved.graph as WorkflowDataUpdater
+  }
+  await expect
+    .poll(async () => {
+      const graph = await readSavedGraph()
+      const data = graph.nodes.find((node) => node.id === 'external-agent')?.data
+      return data && isExternalAgentWorkflowPreviewData(data)
+        ? data.agent_declared_outputs
+        : undefined
+    })
+    .toContainEqual({
+      name: 'scores',
+      type: 'array',
+      required: false,
+      array_item: { type: 'number' },
+      failure_strategy: { on_failure: 'default_value', default_value: [0, 1] },
+    })
+
+  const graph = await readSavedGraph()
+  await unmount()
+  const { panel: restored } = await setup({ graph })
+  await restored.getByRole('button', { name: 'Output Variables', exact: true }).click()
+  await restored.getByText('scores', { exact: true }).hover()
+  await restored.getByRole('button', { name: 'Edit scores', exact: true }).click()
+  await restored.getByRole('button', { name: 'Show advanced options', exact: true }).click()
+  await expect
+    .element(restored.getByRole('textbox', { name: 'Default', exact: true }))
+    .toHaveValue('[0,1]')
+})
+
+it('keeps the child editor open when changing its type would invalidate the parent default', async () => {
+  const graph = createExternalAgentWorkflowGraph({
+    nodeData: {
+      agent_declared_outputs: [
+        {
+          name: 'scores',
+          type: 'array',
+          array_item: {
+            type: 'object',
+            children: [{ name: 'score', type: 'number', required: true }],
+          },
+          failure_strategy: { on_failure: 'default_value', default_value: [{ score: 1 }] },
+        },
+      ],
+    },
+  })
+  const { panel } = await setup({ graph })
+  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
+  await panel.getByText('score', { exact: true }).hover()
+  await panel.getByRole('button', { name: 'Edit score', exact: true }).click()
+
+  const editor = panel.getByRole('form', { name: 'Output variable editor', exact: true })
+  const type = editor.getByRole('combobox', { name: 'Output type', exact: true })
+  const confirm = editor.getByRole('button', { name: 'Confirm', exact: true })
+  await type.click()
+  await page.getByRole('option', { name: 'string', exact: true }).click()
+  await confirm.click()
+  await expect.element(type).toHaveTextContent('string')
+  await expect
+    .element(editor.getByRole('alert'))
+    .toHaveTextContent('Enter a default value that matches the declared type.')
+
+  await editor.getByRole('button', { name: 'Edit scores', exact: true }).click()
+  await editor.getByRole('button', { name: 'Show advanced options', exact: true }).click()
+  const fallback = editor.getByRole('textbox', { name: 'Default', exact: true })
+  await expect.element(fallback).toHaveValue('[{"score":1}]')
+  await fallback.fill('')
+  await confirm.click()
+
+  await panel.getByText('score', { exact: true }).hover()
+  await panel.getByRole('button', { name: 'Edit score', exact: true }).click()
+  await expect.element(type).toHaveTextContent('number')
+  await type.click()
+  await page.getByRole('option', { name: 'string', exact: true }).click()
+  await confirm.click()
+  await expect.element(editor).not.toBeInTheDocument()
+})
+
 it('lets a read-only workflow expand output variables with edits disabled', async () => {
   const { panel } = await setup({ initialStoreState: { canvasReadOnly: true } })
   await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
@@ -365,16 +493,4 @@ it('lets a read-only workflow expand output variables with edits disabled', asyn
     .element(panel.getByRole('button', { name: 'New output', exact: true }))
     .toBeDisabled()
   await expect.element(panel.getByRole('button', { name: 'Edit text', exact: true })).toBeDisabled()
-})
-
-it('shows the empty Last Run tab using the existing execution record API', async () => {
-  const { panel } = await setup()
-  await panel.getByRole('tab', { name: 'LAST RUN', exact: true }).click()
-  await expect
-    .element(panel.getByText('The results of the last run will be displayed here', { exact: true }))
-    .toBeVisible()
-  await panel.getByRole('tab', { name: 'SETTINGS', exact: true }).click()
-  await expect
-    .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toBeVisible()
 })

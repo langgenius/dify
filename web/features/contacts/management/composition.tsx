@@ -9,8 +9,12 @@ import {
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
 } from '@/context/permission-state'
-import { currentWorkspaceIdAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { deploymentEditionAtom } from '@/features/system-features/state'
+import {
+  currentWorkspaceIdAtom,
+  currentWorkspaceLoadingAtom,
+  isCurrentWorkspaceManagerAtom,
+} from '@/context/workspace-state'
+import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { selectIMCentrallyManaged } from '../im-capability'
@@ -31,11 +35,14 @@ export function ContactsManagementRuntimeProvider({ children }: { children: Reac
   const workspaceId = useAtomValue(currentWorkspaceIdAtom)
   const canViewContacts = useAtomValue(canViewContactsAtom)
   const canManageContacts = useAtomValue(canManageContactsAtom)
-  const canManageMembers = hasPermission(
-    useAtomValue(workspacePermissionKeysAtom),
-    'workspace.member.manage',
-  )
-  const permissionsLoading = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const rbacEnabled = useAtomValue(rbacEnabledAtom)
+  const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const permissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionKeysLoading = useAtomValue(workspacePermissionKeysLoadingAtom)
+  const canManageMembers = rbacEnabled
+    ? hasPermission(permissionKeys, 'workspace.member.manage')
+    : isWorkspaceManager
+  const permissionsLoading = rbacEnabled && permissionKeysLoading
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const capability = useQuery(

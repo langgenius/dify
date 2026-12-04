@@ -5,12 +5,14 @@ import marketplaceBoundary from './rules/marketplace-boundary.ts'
 import noAlwaysOpenOverlay from './rules/no-always-open-overlay.ts'
 import noExtraKeys from './rules/no-extra-keys.ts'
 import noFileWideDisable from './rules/no-file-wide-disable.ts'
+import noFocusRing from './rules/no-focus-ring.ts'
 import noModuleScopeClock from './rules/no-module-scope-clock.ts'
 import noMutationPolicyBypass from './rules/no-mutation-policy-bypass.ts'
 import noQueryDataTypeParameters from './rules/no-query-data-type-parameters.ts'
 import noRawReactflowGraphWrite from './rules/no-raw-reactflow-graph-write.ts'
 import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
 import noRestrictedDisable from './rules/no-restricted-disable.ts'
+import preferFieldset from './rules/prefer-fieldset.ts'
 import preferInvalidateQueryKeys from './rules/prefer-invalidate-query-keys.ts'
 import preferTailwindIcons from './rules/prefer-tailwind-icons.ts'
 import preferTextLink from './rules/prefer-text-link.ts'
@@ -31,12 +33,14 @@ const plugin: ESLint.Plugin = {
     'no-always-open-overlay': noAlwaysOpenOverlay,
     'no-extra-keys': noExtraKeys,
     'no-file-wide-disable': noFileWideDisable,
+    'no-focus-ring': noFocusRing,
     'no-module-scope-clock': noModuleScopeClock,
     'no-mutation-policy-bypass': noMutationPolicyBypass,
     'no-query-data-type-parameters': noQueryDataTypeParameters,
     'no-raw-reactflow-graph-write': noRawReactflowGraphWrite,
     'no-redundant-cursor-pointer': noRedundantCursorPointer,
     'no-restricted-disable': noRestrictedDisable,
+    'prefer-fieldset': preferFieldset,
     'prefer-invalidate-query-keys': preferInvalidateQueryKeys,
     'prefer-tailwind-icons': preferTailwindIcons,
     'prefer-text-link': preferTextLink,

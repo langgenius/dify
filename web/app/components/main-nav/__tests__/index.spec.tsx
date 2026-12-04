@@ -234,7 +234,7 @@ const renderMainNav = (
   queryClient.setQueryData(userProfileQueryOptions().queryKey, {
     profile: {
       ...mainNavUserProfile,
-      ...(currentConsoleState.userProfile ?? {}),
+      ...currentConsoleState.userProfile,
     },
     meta: {
       currentVersion: currentConsoleState.profileMeta.currentVersion,
@@ -418,7 +418,7 @@ describe('MainNav', () => {
       isCurrentWorkspaceOwner: false,
       workspacePermissionKeys: ['contact.view'],
     }
-    renderMainNav()
+    renderMainNav({ ...defaultMainNavSystemFeatures, rbac_enabled: true })
     expect(screen.getByRole('link', { name: /contacts.directory.title/ })).toHaveAttribute(
       'href',
       '/contacts',

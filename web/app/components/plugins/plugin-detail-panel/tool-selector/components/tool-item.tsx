@@ -86,7 +86,7 @@ export function ToolItem({
             ref={triggerRef}
             type="button"
             aria-label={accessibleTriggerLabel}
-            className="absolute inset-0 z-0 rounded-lg border-0 bg-transparent focus-visible:ring-inset"
+            className="absolute inset-0 z-0 rounded-lg border-0 bg-transparent focus-visible:-outline-offset-2"
           />
         }
       />

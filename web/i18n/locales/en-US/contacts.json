@@ -9,7 +9,6 @@
   "details.edit": "Edit",
   "details.error": "Contact details couldn't be loaded.",
   "details.joined": "Joined",
-  "details.loading": "Loading contact details",
   "details.more": "More contact actions",
   "details.notFound": "This contact is no longer in the workspace directory.",
   "details.remove": "Remove",

@@ -285,7 +285,7 @@ const QuotaPanel: FC<QuotaPanelProps> = ({ providers }) => {
                         aria-busy={isLoadingPlugin}
                         aria-disabled={isLoadingPlugin}
                         className={cn(
-                          'relative size-6 border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                          'relative size-6 border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                           !providerType && canInstallPlugin && 'hover:opacity-80',
                         )}
                         onClick={() => handleIconClick(key)}

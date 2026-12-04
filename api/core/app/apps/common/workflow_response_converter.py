@@ -129,10 +129,11 @@ class _HumanInputPauseOutput:
 class WorkflowResponseConverter:
     @staticmethod
     def human_input_v2_required_data(prepared: PreparedForm, *, node_id: str) -> HumanInputRequiredResponse.Data:
-        """Project Dify-owned form data into the existing HITL wire contract.
+        """Project an admitted runtime form into the HITL stream payload.
 
         Live execution supplies the node's snapshot; reconnect loads the form
-        from its run-owned v2 records. Neither path resolves a v1 token.
+        from its run-owned v2 records. The payload identifies the execution
+        that is waiting for the form.
         """
         reason = build_human_input_v2_pause_reason(
             prepared.form.resolved_form, form_id=prepared.form.id, node_id=node_id
@@ -140,6 +141,7 @@ class WorkflowResponseConverter:
         return HumanInputRequiredResponse.Data(
             form_version=reason.form_version,
             form_id=reason.form_id,
+            node_execution_id=prepared.form.node_execution_id,
             node_id=node_id,
             node_title=reason.node_title,
             form_content=reason.form_content,

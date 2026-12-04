@@ -385,7 +385,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
             tabIndex={-1}
             aria-labelledby={`${fieldId}-json-schema`}
             {...getErrorProps('json_schema')}
-            className="rounded-[10px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-[10px] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <CodeEditor
               language={CodeLanguage.json}

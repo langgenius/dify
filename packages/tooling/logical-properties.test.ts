@@ -3,8 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { lintConfig } from './lint.config.ts'
+
+// Each case starts several real Oxlint processes, which can exceed the default 5s on CI.
+vi.setConfig({ testTimeout: 15_000 })
 
 const rule = 'better-tailwindcss/enforce-logical-properties'
 

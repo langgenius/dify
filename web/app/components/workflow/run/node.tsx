@@ -176,7 +176,7 @@ const NodePanel: FC<Props> = ({
                 className={cn(
                   'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
                   !hideProcessDetail &&
-                    'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   hideInfo ? 'py-2 ps-2' : 'py-1.5',
                   !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
                 )}

@@ -19,8 +19,8 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { isDefinedError } from '@orpc/client'
 import {
@@ -33,6 +33,15 @@ import { useAtomValue } from 'jotai'
 import { Suspense, useRef, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
@@ -433,14 +442,16 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 page={page}
                 totalPages={totalPages}
                 onPageChange={(next) => startTransition(() => setPage(next))}
-                labels={{
-                  previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-                  next: t(($) => $['pagination.next'], { ns: 'common' }),
-                  editPageNumber: (page, totalPages) =>
-                    t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-                  pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-                }}
-              />
+              >
+                <PaginationContent>
+                  <PaginationNavigation>
+                    <PaginationPrevious />
+                    <PaginationPageJump />
+                    <PaginationNext />
+                  </PaginationNavigation>
+                  <PaginationPageList />
+                </PaginationContent>
+              </Pagination>
             )}
           </div>
           <AlertDialog
@@ -658,14 +669,14 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   )
                 }}
               >
-                <fieldset className="contents" disabled={roleUpdate.isPending}>
+                <Fieldset className="contents" disabled={roleUpdate.isPending}>
                   <MemberDetailsContent
                     member={member}
                     canAssignRoles={canAssignRoles(member)}
                     saving={roleUpdate.isPending}
                     allowMultipleRoles={systemFeatures.rbac_enabled}
                   />
-                </fieldset>
+                </Fieldset>
                 {roleUpdate.isError && (
                   <p role="alert">
                     {describeRequestError(

@@ -1,4 +1,5 @@
 import type { VariantProps } from 'class-variance-authority'
+import type { AccessibleName } from '../internal/accessible-name'
 import { Progress as BaseProgress } from '@base-ui/react/progress'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -54,23 +55,25 @@ const progressCircleSizeValues = {
   large: 20,
 } as const satisfies Record<ProgressCircleSize, number>
 
-type ProgressCircleAccessibleNameProps =
-  | {
-      'aria-label': string
-      'aria-labelledby'?: never
-    }
-  | {
-      'aria-label'?: never
-      'aria-labelledby': string
-    }
-
 type ProgressCircleProps = Omit<
   BaseProgress.Root.Props,
   'children' | 'aria-label' | 'aria-labelledby'
 > &
-  ProgressCircleAccessibleNameProps & {
+  AccessibleName & {
+    /**
+     * The color scheme of the indicator.
+     * @default 'blue'
+     */
     color?: ProgressCircleColor
+    /**
+     * The diameter of the indicator.
+     * @default 'small'
+     */
     size?: ProgressCircleSize
+    /**
+     * The width of the outer ring in pixels.
+     * @default 1
+     */
     circleStrokeWidth?: number
   }
 
@@ -109,6 +112,13 @@ function getSectorPath(size: number, percentage: number | null) {
   `
 }
 
+/**
+ * Displays task completion as a circular pie indicator; requires `aria-label` or
+ * `aria-labelledby`.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Progress](https://base-ui.com/react/components/progress)
+ */
 function ProgressCircle({
   className,
   color = 'blue',

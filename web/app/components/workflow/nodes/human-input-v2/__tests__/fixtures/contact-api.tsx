@@ -12,6 +12,7 @@ import { render } from '@testing-library/react'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
 import { createTestQueryClient } from '@/test/query-client'
 
@@ -32,6 +33,7 @@ export const contactApi = {
 }
 export const testConsoleQuery = createTanstackQueryUtils({
   features: { get: contactApi.features },
+  systemFeatures: { get: async () => createSystemFeaturesFixture() },
   workspaces: {
     current: {
       summary: { get: contactApi.summary },
@@ -73,12 +75,27 @@ export function resetContactApi() {
     ),
   }))
 }
-export function renderContactOwner(ui: ReactElement, permissionKeys: string[] = []) {
+export function renderContactOwner(
+  ui: ReactElement,
+  {
+    rbacEnabled = true,
+    role = 'normal',
+    permissionKeys = [],
+  }: {
+    rbacEnabled?: boolean
+    role?: CurrentWorkspaceSummaryResponse['role']
+    permissionKeys?: readonly string[]
+  } = {},
+) {
   const client = createTestQueryClient()
+  client.setQueryData(
+    testConsoleQuery.systemFeatures.get.queryOptions().queryKey,
+    createSystemFeaturesFixture({ rbac_enabled: rbacEnabled }),
+  )
   client.setQueryData(testConsoleQuery.workspaces.current.summary.get.queryKey(), {
     id: 'workspace-1',
     name: 'QA workspace',
-    role: 'normal',
+    role,
     plan: null,
     credits: null,
   } satisfies CurrentWorkspaceSummaryResponse)

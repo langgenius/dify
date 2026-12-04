@@ -180,7 +180,7 @@ export function ContactEmailConfigContent({
                 components={{
                   apiKey: (
                     <a
-                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       href="https://resend.com/docs/dashboard/api-keys/introduction"
                       rel="noreferrer"
                       target="_blank"
@@ -190,7 +190,7 @@ export function ContactEmailConfigContent({
                   ),
                   resend: (
                     <a
-                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       href="https://www.resend.com/"
                       rel="noreferrer"
                       target="_blank"

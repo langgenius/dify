@@ -99,7 +99,7 @@ function IMIdentityAvatar({
   size?: 'xs' | 'sm'
 }) {
   const name = identity.display_name || identity.email || identity.provider_user_id
-  const colorIndex = [...identity.id].reduce(
+  const colorIndex = Array.from(identity.id).reduce(
     (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
     0,
   )
@@ -824,7 +824,7 @@ export function ContactDetailsPanel({
   onClose: () => void
   onRemove: (contact: ContactView) => void
 }) {
-  const { i18n, t } = useTranslation(['contacts'])
+  const { i18n, t } = useTranslation(['contacts', 'common'])
   const canManage = useContactsFeatureContext().permissions.canManageContacts
   const headingId = useId()
   const contact = state.status === 'ready' ? state.contact : undefined
@@ -871,7 +871,7 @@ export function ContactDetailsPanel({
       </div>
       {state.status === 'loading' && (
         <p role="status" className="sr-only">
-          {t(($) => $['details.loading'])}
+          {t(($) => $.loading, { ns: 'common' })}
         </p>
       )}
       {state.status === 'error' || state.status === 'not-found' ? (

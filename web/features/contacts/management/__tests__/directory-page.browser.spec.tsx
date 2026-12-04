@@ -81,7 +81,7 @@ async function setup(
   const queryClient = createTestQueryClient()
   seedCurrentWorkspaceQuery(queryClient, { role: 'normal' })
   seedFeatures(queryClient, { im_centrally_managed: false })
-  seedSystemFeatures(queryClient)
+  seedSystemFeatures(queryClient, { rbac_enabled: true })
   seedWorkspacePermissionsQuery(queryClient, permissionKeys)
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>

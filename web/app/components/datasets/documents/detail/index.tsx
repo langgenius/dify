@@ -339,7 +339,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
             aria-label={backButtonLabel}
             title={backButtonLabel}
             onClick={backToPrev}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           >
             <span
               aria-hidden="true"
@@ -474,7 +474,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
               (isBelowSm ? (
                 metadataPanel
               ) : (
-                <ScrollArea className="relative mt-3 min-h-0 shrink-0 overflow-hidden">
+                <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
                   <ScrollAreaViewport className="overscroll-contain">
                     {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
                     <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>
