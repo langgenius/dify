@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "تعرف على المزيد",
   "nodes.agent.task.mention": "إشارة",
   "nodes.agent.task.placeholder": "صف ما يجب على هذا الوكيل القيام به...",
-  "nodes.agent.task.textVariableCharacterLimit": "يتلقى الوكيل أول {{limit}} حرفًا كحد أقصى من كل متغير نصي مُشار إليه.",
+  "nodes.agent.task.textVariableCharacterLimit": "يتلقى الوكيل أول {{limit}} حرفًا كحد أقصى من كل متغير نصي مُشار إليه. يُرسل النص الذي تكتبه أو تلصقه هنا بشكل منفصل باعتباره تعليمات للمهمة.",
   "nodes.agent.task.tooltip": "ما يجب أن يفعله الوكيل في هذه الخطوة.",
   "nodes.agent.toolbox": "صندوق الأدوات",
   "nodes.agent.unsupportedStrategy": "استراتيجية غير مدعومة"

@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "Pelajari lebih lanjut",
   "nodes.agent.task.mention": "Sebut",
   "nodes.agent.task.placeholder": "Jelaskan apa yang harus dilakukan agen ini...",
-  "nodes.agent.task.textVariableCharacterLimit": "Agen menerima paling banyak {{limit}} karakter pertama dari setiap variabel teks yang dirujuk.",
+  "nodes.agent.task.textVariableCharacterLimit": "Agen menerima paling banyak {{limit}} karakter pertama dari setiap variabel teks yang dirujuk. Teks yang Anda ketik atau tempel di sini dikirim secara terpisah sebagai instruksi tugas.",
   "nodes.agent.task.tooltip": "Tugas yang harus dilakukan agen pada langkah ini.",
   "nodes.agent.toolbox": "Toolbox",
   "nodes.agent.unsupportedStrategy": "Strategi yang tidak didukung"

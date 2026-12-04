@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "了解更多",
   "nodes.agent.task.mention": "提及",
   "nodes.agent.task.placeholder": "描述这个 Agent 要完成的任务...",
-  "nodes.agent.task.textVariableCharacterLimit": "Agent 最多读取每个引用文本变量的前 {{limit}} 个字符。",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent 最多读取每个引用文本变量的前 {{limit}} 个字符。直接输入或粘贴到这里的文字会作为任务指令单独发送。",
   "nodes.agent.task.tooltip": "Agent 在该步骤要完成的任务。",
   "nodes.agent.toolbox": "工具箱",
   "nodes.agent.unsupportedStrategy": "不支持的策略"

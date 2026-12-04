@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "بیشتر بدانید",
   "nodes.agent.task.mention": "اشاره",
   "nodes.agent.task.placeholder": "شرح دهید این عامل باید چه کاری انجام دهد...",
-  "nodes.agent.task.textVariableCharacterLimit": "عامل حداکثر {{limit}} نویسهٔ اول هر متغیر متنی ارجاع‌شده را دریافت می‌کند.",
+  "nodes.agent.task.textVariableCharacterLimit": "عامل حداکثر {{limit}} نویسهٔ اول هر متغیر متنی ارجاع‌شده را دریافت می‌کند. متنی که اینجا تایپ یا جای‌گذاری می‌کنید، جداگانه به‌عنوان دستورالعمل کار ارسال می‌شود.",
   "nodes.agent.task.tooltip": "کاری که عامل باید در این مرحله انجام دهد.",
   "nodes.agent.toolbox": "جعبه ابزار",
   "nodes.agent.unsupportedStrategy": "استراتژی پشتیبانی نمی‌شود"

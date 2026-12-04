@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "Nauči se več",
   "nodes.agent.task.mention": "Omemba",
   "nodes.agent.task.placeholder": "Opišite, kaj naj ta agent počne…",
-  "nodes.agent.task.textVariableCharacterLimit": "Agent prejme največ prvih {{limit}} znakov vsake sklicevane besedilne spremenljivke.",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent prejme največ prvih {{limit}} znakov vsake sklicevane besedilne spremenljivke. Besedilo, ki ga vnesete ali prilepite sem, se pošlje ločeno kot navodilo za opravilo.",
   "nodes.agent.task.tooltip": "Kaj naj agent naredi v tem koraku.",
   "nodes.agent.toolbox": "delovna orodja",
   "nodes.agent.unsupportedStrategy": "Nepodprta strategija"

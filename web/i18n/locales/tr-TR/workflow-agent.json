@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "Daha fazla bilgi edinin",
   "nodes.agent.task.mention": "Bahset",
   "nodes.agent.task.placeholder": "Bu ajanın ne yapması gerektiğini açıklayın...",
-  "nodes.agent.task.textVariableCharacterLimit": "Ajan, başvurulan her metin değişkeninin ilk {{limit}} karakterine kadarını alır.",
+  "nodes.agent.task.textVariableCharacterLimit": "Ajan, başvurulan her metin değişkeninin ilk {{limit}} karakterine kadarını alır. Buraya yazdığınız veya yapıştırdığınız metin, görev talimatı olarak ayrı gönderilir.",
   "nodes.agent.task.tooltip": "Ajanın bu adımda yapması gerekenler.",
   "nodes.agent.toolbox": "Araç",
   "nodes.agent.unsupportedStrategy": "Desteklenmeyen strateji"

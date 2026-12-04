@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "ศึกษาเพิ่มเติม",
   "nodes.agent.task.mention": "กล่าวถึง",
   "nodes.agent.task.placeholder": "อธิบายสิ่งที่ Agent นี้ควรทำ...",
-  "nodes.agent.task.textVariableCharacterLimit": "Agent จะได้รับอักขระไม่เกิน {{limit}} ตัวแรกจากตัวแปรข้อความแต่ละตัวที่อ้างอิง",
+  "nodes.agent.task.textVariableCharacterLimit": "Agent จะได้รับอักขระไม่เกิน {{limit}} ตัวแรกจากตัวแปรข้อความแต่ละตัวที่อ้างอิง ข้อความที่พิมพ์หรือวางที่นี่จะถูกส่งแยกต่างหากในฐานะคำสั่งของงาน",
   "nodes.agent.task.tooltip": "สิ่งที่ Agent ควรทำในขั้นตอนนี้",
   "nodes.agent.toolbox": "เครื่อง มือ",
   "nodes.agent.unsupportedStrategy": "กลยุทธ์ที่ไม่รองรับ"

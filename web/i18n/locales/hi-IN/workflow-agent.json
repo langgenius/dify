@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "और अधिक जानें",
   "nodes.agent.task.mention": "उल्लेख करें",
   "nodes.agent.task.placeholder": "वर्णन करें कि यह एजेंट क्या करे...",
-  "nodes.agent.task.textVariableCharacterLimit": "एजेंट को हर संदर्भित टेक्स्ट वैरिएबल के शुरुआती {{limit}} वर्ण तक मिलते हैं।",
+  "nodes.agent.task.textVariableCharacterLimit": "एजेंट को हर संदर्भित टेक्स्ट वैरिएबल के शुरुआती {{limit}} वर्ण तक मिलते हैं। यहाँ टाइप या पेस्ट किया गया टेक्स्ट कार्य के निर्देश के रूप में अलग से भेजा जाता है।",
   "nodes.agent.task.tooltip": "इस चरण में एजेंट को क्या करना चाहिए।",
   "nodes.agent.toolbox": "टूलबॉक्स",
   "nodes.agent.unsupportedStrategy": "असमर्थित रणनीति"

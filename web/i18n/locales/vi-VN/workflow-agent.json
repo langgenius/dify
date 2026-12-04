@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "Tìm hiểu thêm",
   "nodes.agent.task.mention": "Đề cập",
   "nodes.agent.task.placeholder": "Mô tả tác nhân này nên làm gì...",
-  "nodes.agent.task.textVariableCharacterLimit": "Tác nhân nhận tối đa {{limit}} ký tự đầu tiên của mỗi biến văn bản được tham chiếu.",
+  "nodes.agent.task.textVariableCharacterLimit": "Tác nhân nhận tối đa {{limit}} ký tự đầu tiên của mỗi biến văn bản được tham chiếu. Văn bản bạn nhập hoặc dán ở đây được gửi riêng dưới dạng chỉ dẫn cho tác vụ.",
   "nodes.agent.task.tooltip": "Nhiệm vụ Agent cần thực hiện ở bước này.",
   "nodes.agent.toolbox": "hộp công cụ",
   "nodes.agent.unsupportedStrategy": "Chiến lược không được hỗ trợ"

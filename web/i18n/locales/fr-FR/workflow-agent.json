@@ -70,7 +70,7 @@
   "nodes.agent.task.learnMore": "Pour en savoir plus",
   "nodes.agent.task.mention": "Mentionner",
   "nodes.agent.task.placeholder": "Décrivez ce que cet agent doit faire...",
-  "nodes.agent.task.textVariableCharacterLimit": "L’agent reçoit au maximum les {{limit}} premiers caractères de chaque variable de texte référencée.",
+  "nodes.agent.task.textVariableCharacterLimit": "L’agent reçoit au maximum les {{limit}} premiers caractères de chaque variable de texte référencée. Le texte saisi ou collé ici est envoyé séparément comme instructions de la tâche.",
   "nodes.agent.task.tooltip": "Ce que l’agent doit faire à cette étape.",
   "nodes.agent.toolbox": "boîte à outils",
   "nodes.agent.unsupportedStrategy": "Stratégie non soutenue"
