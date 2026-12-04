@@ -13,22 +13,44 @@ def test_hosted_batch_limits_preserve_defaults() -> None:
     config = _IsolatedHostedModerationConfig()
     assert config.HOSTED_MODERATION_BATCH_MAX_ITEMS == 32
     assert config.HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES == 131072
+    assert config.HOSTED_MODERATION_BATCH_CONCURRENCY == 1
+    assert config.HOSTED_MODERATION_RPM_LIMIT == 5000
+    assert config.HOSTED_MODERATION_REQUEST_TIMEOUT_MS == 5_000
+    assert config.HOSTED_MODERATION_CHECK_TIMEOUT_MS == 15_000
 
 
 def test_hosted_batch_limits_load_environment_values(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOSTED_MODERATION_BATCH_MAX_ITEMS", "12")
     monkeypatch.setenv("HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES", "4096")
+    monkeypatch.setenv("HOSTED_MODERATION_BATCH_CONCURRENCY", "4")
+    monkeypatch.setenv("HOSTED_MODERATION_RPM_LIMIT", "4000")
+    monkeypatch.setenv("HOSTED_MODERATION_REQUEST_TIMEOUT_MS", "2500")
+    monkeypatch.setenv("HOSTED_MODERATION_CHECK_TIMEOUT_MS", "8000")
 
     config = HostedModerationConfig(_env_file=None)
     assert config.HOSTED_MODERATION_BATCH_MAX_ITEMS == 12
     assert config.HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES == 4096
+    assert config.HOSTED_MODERATION_BATCH_CONCURRENCY == 4
+    assert config.HOSTED_MODERATION_RPM_LIMIT == 4000
+    assert config.HOSTED_MODERATION_REQUEST_TIMEOUT_MS == 2_500
+    assert config.HOSTED_MODERATION_CHECK_TIMEOUT_MS == 8_000
 
 
-@pytest.mark.parametrize("name", ["HOSTED_MODERATION_BATCH_MAX_ITEMS", "HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES"])
-@pytest.mark.parametrize("value", ["0", "-1", "invalid"])
-def test_hosted_batch_limits_reject_invalid_environment_values(
-    monkeypatch: pytest.MonkeyPatch, name: str, value: str
-) -> None:
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("HOSTED_MODERATION_BATCH_MAX_ITEMS", "0"),
+        ("HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES", "0"),
+        ("HOSTED_MODERATION_BATCH_CONCURRENCY", "0"),
+        ("HOSTED_MODERATION_BATCH_CONCURRENCY", "17"),
+        ("HOSTED_MODERATION_RPM_LIMIT", "0"),
+        ("HOSTED_MODERATION_REQUEST_TIMEOUT_MS", "0"),
+        ("HOSTED_MODERATION_REQUEST_TIMEOUT_MS", "120001"),
+        ("HOSTED_MODERATION_CHECK_TIMEOUT_MS", "0"),
+        ("HOSTED_MODERATION_CHECK_TIMEOUT_MS", "120001"),
+    ],
+)
+def test_hosted_moderation_rejects_out_of_range_limits(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError, match=name):
         HostedModerationConfig(_env_file=None)

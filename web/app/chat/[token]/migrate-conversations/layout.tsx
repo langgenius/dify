@@ -21,7 +21,7 @@ export default function MigrateConversationsLayout({ children }: { children: Rea
         <main
           id={MAIN_CONTENT_ID}
           tabIndex={-1}
-          className="flex min-h-0 flex-1 items-center justify-center px-6 py-8 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset lg:pt-0 lg:pb-30"
+          className="flex min-h-0 flex-1 items-center justify-center px-6 py-8 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid lg:pt-0 lg:pb-30"
         >
           {children}
         </main>

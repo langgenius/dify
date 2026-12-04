@@ -66,7 +66,7 @@ const contractFiles = consoleOnly
     ]
   : [...globSync(join(repo, 'packages/contracts/generated/api/**/orpc.gen.ts'))]
 for (const file of contractFiles.sort()) {
-  // oxlint-disable-next-line antfu/no-top-level-await -- This CLI must load contract metadata before generating the audit.
+  // oxlint-disable-next-line node/no-top-level-await -- This CLI must load contract metadata before generating the audit.
   const exports = await import(pathToFileURL(file))
   const surface = consoleOnly
     ? 'console'

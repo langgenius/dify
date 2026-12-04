@@ -67,9 +67,14 @@ export const getServerConsoleRequestHeaders = async () => {
   return requestHeaders
 }
 
-function isExpectedServerControlFlowError(error: unknown): boolean {
+function isExpectedServerControlFlowError(
+  error: unknown,
+  { expectedErrorStatuses }: ConsoleClientContext,
+): boolean {
   if (isUnauthorizedError(error)) return true
-  return error instanceof ORPCError && getBootstrapRedirectPath(error.code) !== undefined
+  if (!(error instanceof ORPCError)) return false
+  if (expectedErrorStatuses?.includes(error.status)) return true
+  return getBootstrapRedirectPath(error.code) !== undefined
 }
 
 function createServerConsoleOpenAPILink(
@@ -96,8 +101,8 @@ function createServerConsoleOpenAPILink(
     },
     interceptors: [
       validateDefinedErrors(contract),
-      onError((error) => {
-        if (!isExpectedServerControlFlowError(error)) reportClientError(error)
+      onError((error, { context }) => {
+        if (!isExpectedServerControlFlowError(error, context)) reportClientError(error)
       }),
     ],
   })

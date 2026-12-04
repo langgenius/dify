@@ -13,9 +13,7 @@ function sourceFiles(dir: string): string[] {
     const full = path.join(dir, entry.name)
     if (entry.isDirectory())
       return entry.name === 'node_modules' || entry.name === '__tests__' ? [] : sourceFiles(full)
-    return /\.tsx?$/.test(entry.name) && !/\.(?:spec|test|stories)\.tsx?$/.test(entry.name)
-      ? [full]
-      : []
+    return /\.tsx?$/.test(entry.name) && !/\.(?:spec|test)\.tsx?$/.test(entry.name) ? [full] : []
   })
 }
 

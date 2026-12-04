@@ -301,10 +301,8 @@ describe('Chat streaming re-render isolation', () => {
     profilerCounts.clear()
     for (let i = 0; i < 4; i++) await user.click(triggerButton)
 
-    for (let i = 0; i < 10; i++) {
-      expect(profilerCounts.get(`question-q-${i}`) ?? 0).toBe(0)
-      if (i < 9) expect(profilerCounts.get(`answer-a-${i}`) ?? 0).toBe(0)
-    }
+    for (let i = 0; i < 10; i++) expect(profilerCounts.get(`question-q-${i}`) ?? 0).toBe(0)
+    for (let i = 0; i < 9; i++) expect(profilerCounts.get(`answer-a-${i}`) ?? 0).toBe(0)
     expect(profilerCounts.get('history-operation') ?? 0).toBe(0)
     expect(profilerCounts.get('history-suggested') ?? 0).toBe(0)
     expect(profilerCounts.get('history-markdown-link') ?? 0).toBe(0)

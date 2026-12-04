@@ -11,6 +11,8 @@ from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
 from enums import CloudPlan, DeploymentEdition
 from graphon.model_runtime.entities.model_entities import ModelType
+from machinery.context import RequestContext
+from models.model import AppMode
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
@@ -19,6 +21,7 @@ from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
+from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
 from services.agent.agent_app_service import (
     AgentApiAccessService,
@@ -44,9 +47,12 @@ from services.agent.knowledge_spaces import (
 )
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
 from services.agent.version_service import AgentVersionService
+from services.agent.workflow_composer import WorkflowComposer
+from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, WorkflowComposerStore
 from services.app.console_gateway import (
     AgentAppDetailPresentationGateway,
     inherit_agent_webapp_access,
@@ -56,9 +62,11 @@ from services.app.console_gateway import (
 )
 from services.app_generate_service import AppGenerateService
 from services.app_service import AppService
+from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.file_request_service import FileRequestService
+from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
@@ -111,6 +119,57 @@ def build_agent_resource_collection_service(
             binding_client_factory=create_workspace_client,
             snapshot_client_factory=create_home_snapshot_client,
         ),
+    )
+
+
+def build_workflow_composer(
+    *, database_client: sessionmaker[Session]
+) -> tuple[WorkflowComposerStore, WorkflowComposer]:
+    """Share one Composer store across detached reads and saves, with post-commit App and Agent effects."""
+
+    def load_binding_manager() -> KnowledgeFSAppBindingManagementService:
+        """Resolve KnowledgeFS only when a save has relevant bindings."""
+        return get_knowledge_fs_runtime(database_client).app_bindings
+
+    def authorize_bindings(context: RequestContext, control_space_ids: list[str]) -> None:
+        """Authorize roster binding targets before opening the Composer write transaction."""
+        load_binding_manager().authorize_agent_bindings(
+            tenant_id=context.active_workspace_id,
+            actor_account_id=context.account_id,
+            control_space_ids=control_space_ids,
+        )
+
+    def notify_created(context: RequestContext, app: WorkflowComposerCreatedApp) -> None:
+        """Initialize the App's access and notify listeners after the node and App are committed."""
+        AppService.notify_created_app(
+            event=AppEvent(app.app_id, context.active_workspace_id, AppMode.AGENT.value),
+            account_id=context.account_id,
+            backing_agent_id=app.agent_id,
+        )
+
+    def retire_displaced(context: RequestContext, agent_id: str) -> None:
+        """Retire the displaced inline Agent only if it has no remaining owners after commit."""
+        WorkflowAgentRetirementService.retire_unowned(
+            tenant_id=context.active_workspace_id, agent_ids=(agent_id,), account_id=context.account_id
+        )
+
+    store = WorkflowComposerRepository(
+        session_factory=database_client,
+        stage_publication_bindings=partial(stage_published_agent_knowledge_bindings, load_stager=load_binding_manager),
+    )
+    return store, WorkflowComposer(
+        store=store,
+        workspace_tools=list_workspace_dify_tools,
+        authorize_knowledge=partial(authorize_composer_knowledge, session_factory=database_client),
+        authorize_publication_bindings=authorize_bindings,
+        prepare_app_creation=AppService.prepare_creation,
+        resolve_default_model=partial(
+            ModelProviderService().resolve_default_model_selection,
+            model_type=ModelType.LLM,
+            session_factory=database_client,
+        ),
+        notify_app_created=notify_created,
+        retire_displaced_agent=retire_displaced,
     )
 
 

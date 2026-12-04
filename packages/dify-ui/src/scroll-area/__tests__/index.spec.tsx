@@ -1,5 +1,8 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -173,9 +176,6 @@ describe('scroll area', () => {
         .element(screen.getByTestId('scroll-area-vertical-scrollbar'))
         .toHaveAttribute('data-orientation', 'vertical')
       await expect
-        .element(screen.getByTestId('scroll-area-vertical-scrollbar'))
-        .toHaveAttribute('data-dify-scroll-area-scrollbar')
-      await expect
         .element(screen.getByTestId('scroll-area-vertical-thumb'))
         .toHaveAttribute('data-orientation', 'vertical')
     })
@@ -187,11 +187,92 @@ describe('scroll area', () => {
         .element(screen.getByTestId('scroll-area-horizontal-scrollbar'))
         .toHaveAttribute('data-orientation', 'horizontal')
       await expect
-        .element(screen.getByTestId('scroll-area-horizontal-scrollbar'))
-        .toHaveAttribute('data-dify-scroll-area-scrollbar')
-      await expect
         .element(screen.getByTestId('scroll-area-horizontal-thumb'))
         .toHaveAttribute('data-orientation', 'horizontal')
+    })
+
+    it('should hide scrollbars when idle and reveal them on hover', async () => {
+      const screen = await renderScrollArea()
+      const viewport = screen.getByTestId('scroll-area-viewport')
+      const scrollbar = screen.getByTestId('scroll-area-vertical-scrollbar')
+      const thumb = screen.getByTestId('scroll-area-vertical-thumb')
+
+      await vi.waitFor(() => {
+        expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('none')
+      })
+
+      await userEvent.hover(viewport)
+      await expect.element(scrollbar).toHaveAttribute('data-hovering')
+      await vi.waitFor(
+        () => {
+          expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
+          expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
+        },
+        { timeout: 3000 },
+      )
+
+      const restingThumbBg = getComputedStyle(thumb.element()).backgroundColor
+
+      await userEvent.hover(scrollbar)
+      await vi.waitFor(() => {
+        expect(getComputedStyle(thumb.element()).backgroundColor).not.toBe(restingThumbBg)
+      })
+
+      await userEvent.pointer({ coords: { x: -1, y: -1 } })
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
+      await vi.waitFor(
+        () => {
+          expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+          expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('none')
+        },
+        { timeout: 3000 },
+      )
+    })
+
+    it('should reveal scrollbars immediately while scrolling without hovering', async () => {
+      const screen = await renderScrollArea()
+      const viewport = screen.getByTestId('scroll-area-viewport')
+      const scrollbar = screen.getByTestId('scroll-area-vertical-scrollbar')
+
+      await expect.element(viewport).toHaveAttribute('tabindex', '0')
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
+      expect(getComputedStyle(scrollbar.element()).opacity).toBe('0')
+
+      viewport.element().focus()
+      await userEvent.keyboard('{ArrowDown}')
+
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
+      await expect.element(scrollbar).toHaveAttribute('data-scrolling')
+      await vi.waitFor(() => {
+        expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
+        expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
+      })
+    })
+
+    it('should let callers keep a scrollbar visible via className', async () => {
+      const screen = await render(
+        <ScrollArea className="h-40 w-40">
+          <ScrollAreaViewport>
+            <ScrollAreaContent>
+              <div className="h-48 w-40">Scrollable content</div>
+            </ScrollAreaContent>
+          </ScrollAreaViewport>
+          <ScrollAreaScrollbar
+            keepMounted
+            className="pointer-events-auto opacity-100"
+            data-testid="persistent-scrollbar"
+          >
+            <ScrollAreaThumb />
+          </ScrollAreaScrollbar>
+        </ScrollArea>,
+      )
+
+      const scrollbar = screen.getByTestId('persistent-scrollbar')
+      await expect.element(scrollbar).not.toHaveAttribute('data-hovering')
+      await expect.element(scrollbar).not.toHaveAttribute('data-scrolling')
+      expect(getComputedStyle(scrollbar.element()).opacity).toBe('1')
+      expect(getComputedStyle(scrollbar.element()).pointerEvents).toBe('auto')
     })
   })
 
@@ -257,6 +338,56 @@ describe('scroll area', () => {
       } finally {
         restoreViewportMetrics.splice(0).forEach((restore) => restore())
       }
+    })
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across vertical, horizontal, and two-axis scroll areas in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="flex flex-col gap-4">
+          <h3 id="scroll-area-a11y-title" className="system-md-semibold text-text-primary">
+            Scrollable notes
+          </h3>
+          <ScrollArea className="h-32 w-64 rounded-xl">
+            <ScrollAreaViewport
+              aria-labelledby="scroll-area-a11y-title"
+              role="region"
+              className="border-[0.5px] border-divider-subtle bg-components-panel-bg"
+            >
+              <ScrollAreaContent style={{ minWidth: 0 }} className="p-3 text-text-secondary">
+                <p>Line 1</p>
+                <p>Line 2</p>
+                <p>Line 3</p>
+                <p>Line 4</p>
+                <p>Line 5</p>
+                <p>Line 6</p>
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+          </ScrollArea>
+
+          <ScrollArea className="h-24 w-64 rounded-xl">
+            <ScrollAreaViewport
+              aria-label="Two-axis grid"
+              role="region"
+              className="border-[0.5px] border-divider-subtle bg-components-panel-bg"
+            >
+              <ScrollAreaContent className="p-3">
+                <div className="h-40 w-96 text-text-secondary">Wide and tall grid content</div>
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+            <ScrollAreaScrollbar orientation="horizontal">
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+            <ScrollAreaCorner />
+          </ScrollArea>
+        </div>
+      ))
     })
   })
 })

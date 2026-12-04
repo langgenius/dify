@@ -573,7 +573,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               size="medium"
               className={cn(
                 // oxlint-disable-next-line shadcn/no-restyle -- The palette's search field is its header and keeps the ring off while the active descendant shows navigation.
-                'has-[input:focus]:ring-0',
+                'has-[input:focus]:outline-none',
                 surface === 'dialog'
                   ? 'h-auto gap-3 rounded-none border-0 bg-transparent px-4 py-3 hover:bg-transparent has-[input:focus]:bg-transparent'
                   : 'h-10 gap-2 rounded-[10px] px-3',

@@ -10,8 +10,8 @@ This file owns the package boundary. Read the matching contract guide below dire
 - Keep package contracts and contributor guidance self-contained here. Application docs and agent
   skills may reference these guides; these guides must not require Web docs or skills to define package behavior.
 - Prefer `@base-ui/react` when it owns the required headless behavior. Style primitives with `cva`,
-  `cn`, and Dify design tokens. Keep one primitive per `src/<name>/` folder with optional colocated
-  stories and tests. A cohesive family may use `src/<family>/<primitive>/` public entrypoints,
+  `cn`, and Dify design tokens. Keep one primitive per `src/<name>/` folder with colocated tests.
+  A cohesive family may use `src/<family>/<primitive>/` public entrypoints,
   with family-shared implementation in `src/<family>/internal/`.
 - Prefer Base UI data attributes for state styling and CSS variables for exposed dynamic values.
   Follow [Styling] for state callbacks; do not mirror primitive state in React solely to add classes.
@@ -31,7 +31,7 @@ This file owns the package boundary. Read the matching contract guide below dire
 - Package test ownership and setup: [Testing and development]
 
 A component needs a local README only when it owns a substantial Dify-specific contract that its
-types, stories, and upstream documentation do not express. Do not create one for completeness.
+types, JSDoc, and upstream documentation do not express. Do not create one for completeness.
 
 [Accessible names and descriptions]: docs/accessible-names-and-descriptions.md
 [Button contract]: src/button/README.md

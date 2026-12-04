@@ -1,88 +1,75 @@
 'use client'
-import type { FC } from 'react'
-import type { QueryParam } from './list-query'
-import { RiCalendarLine } from '@remixicon/react'
-import * as React from 'react'
+
+import type { WorkflowLogFilterOptions, WorkflowLogQuery } from './log-filters'
+import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
-import {
-  CLOUD_SANDBOX_CLEARED_TIME_PERIOD,
-  CLOUD_SANDBOX_TIME_PERIOD_KEYS,
-  isLogTimePeriodRestricted,
-  resolveLogTimePeriodOption,
-  useCloudSandboxPlanStatus,
-} from '../log/cloud-sandbox-retention'
-import { TIME_PERIOD_MAPPING } from '../log/time-period'
+import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
+import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
+import { consoleQuery } from '@/service/console'
+
+const identityOptionsApi = consoleQuery.apps.byAppId.workflowAppLogs.identityOptions.get
 
 type IFilterProps = {
-  queryParams: QueryParam
-  setQueryParams: (v: QueryParam) => void
+  appId: string
+  queryParams: WorkflowLogQuery
+  setQueryParams: (value: WorkflowLogQuery) => void
+  filterOptions: WorkflowLogFilterOptions
+  identityOptions: LogIdentity[]
+  timezone: string
 }
 
-const Filter: FC<IFilterProps> = ({ queryParams, setQueryParams }: IFilterProps) => {
+export default function Filter({
+  appId,
+  queryParams,
+  setQueryParams,
+  filterOptions,
+  identityOptions,
+  timezone,
+}: IFilterProps) {
   const { t } = useTranslation(['appLog', 'common'])
-  const planState = useCloudSandboxPlanStatus()
-  const isTimePeriodRestricted = isLogTimePeriodRestricted(planState)
-  const timePeriodEntries = Object.entries(TIME_PERIOD_MAPPING)
-    .filter(([key]) => !isTimePeriodRestricted || CLOUD_SANDBOX_TIME_PERIOD_KEYS.has(key))
-    .map(([key, option]) => [key, resolveLogTimePeriodOption(key, option, planState)] as const)
 
   return (
-    <div className="mb-2 flex flex-row flex-wrap gap-2">
+    <>
       <Chip
-        value={queryParams.status || 'all'}
-        onSelect={(item) => {
-          setQueryParams({ ...queryParams, status: item.value })
+        label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+        value={queryParams.status ?? 'all'}
+        onSelect={({ value: status }) => {
+          setQueryParams({ ...queryParams, status })
           trackEvent('workflow_log_filter_status_selected', {
-            workflow_log_filter_status: item.value,
+            workflow_log_filter_status: status,
           })
         }}
         onClear={() => setQueryParams({ ...queryParams, status: 'all' })}
-        items={[
-          { value: 'all', name: t(($) => $['status.all'], { ns: 'appLog' }) },
-          { value: 'succeeded', name: t(($) => $['status.succeeded'], { ns: 'appLog' }) },
-          { value: 'failed', name: t(($) => $['status.failed'], { ns: 'appLog' }) },
-          { value: 'stopped', name: t(($) => $['status.stopped'], { ns: 'appLog' }) },
-          {
-            value: 'partial-succeeded',
-            name: t(($) => $['status.partial-succeeded'], { ns: 'appLog' }),
-          },
-          { value: 'scheduled', name: t(($) => $['status.scheduled'], { ns: 'appLog' }) },
-          { value: 'running', name: t(($) => $['status.running'], { ns: 'appLog' }) },
-          { value: 'paused', name: t(($) => $['status.paused'], { ns: 'appLog' }) },
-        ]}
+        items={filterOptions.statuses.map(({ value, label }) => ({ value, name: label }))}
       />
-      <Chip
-        className="min-w-37.5"
-        panelClassName="w-[270px]"
-        leftIcon={<RiCalendarLine className="size-4 text-text-secondary" />}
-        value={queryParams.period}
-        onSelect={(item) => {
-          setQueryParams({ ...queryParams, period: item.value })
-        }}
-        onClear={() =>
-          setQueryParams({
-            ...queryParams,
-            period: isTimePeriodRestricted ? CLOUD_SANDBOX_CLEARED_TIME_PERIOD : '9',
-          })
+      <LogTimeRangePicker
+        variant="toolbar"
+        value={queryParams}
+        options={filterOptions.periods}
+        clearedPeriod={filterOptions.clearedPeriod}
+        timezone={timezone}
+        allowCustom={filterOptions.allowCustom}
+        onChange={({ period, customRange }) =>
+          setQueryParams({ ...queryParams, period, customRange })
         }
-        items={timePeriodEntries.map(([k, v]) => ({
-          value: k,
-          name: t(($) => $[`filter.period.${v.name}`], { ns: 'appLog' }),
-        }))}
+      />
+      <LogIdentityField
+        variant="toolbar"
+        identityOptionsApi={identityOptionsApi}
+        params={{ app_id: appId }}
+        options={identityOptions}
+        value={queryParams.identities ?? []}
+        onChange={(identities) => setQueryParams({ ...queryParams, identities })}
       />
       <SearchInput
         className="w-50"
         value={queryParams.keyword ?? ''}
         placeholder={t(($) => $['operation.search'], { ns: 'common' })}
-        onValueChange={(value) => {
-          setQueryParams({ ...queryParams, keyword: value })
-        }}
+        onValueChange={(keyword) => setQueryParams({ ...queryParams, keyword })}
       />
-    </div>
+    </>
   )
 }
-
-export default Filter

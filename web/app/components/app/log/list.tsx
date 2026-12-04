@@ -244,7 +244,8 @@ const ConversationList: FC<IConversationList> = ({
             )}
           >
             <Suspense fallback={<LogListSkeleton columns={isChatflow ? 9 : 8} />}>
-              {!logs ? (
+              {/* An empty result kept from the previous filter says nothing about the next one. */}
+              {!logs || (isPlaceholderData && logs.total === 0) ? (
                 <LogListSkeleton columns={isChatflow ? 9 : 8} />
               ) : logs.total === 0 ? (
                 <tr>

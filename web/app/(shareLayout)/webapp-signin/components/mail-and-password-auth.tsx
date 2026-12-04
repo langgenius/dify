@@ -14,6 +14,7 @@ import {
   navigateAfterWebAppLogin,
   resolveWebAppLoginRedirect,
 } from '@/app/(shareLayout)/webapp-signin/login-redirect'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
@@ -130,12 +131,12 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
             {t(($) => $.password, { ns: 'login' })}
           </FieldLabel>
           {isEmailSetup ? (
-            <Link
-              href={`/webapp-reset-password?${searchParams.toString()}`}
-              className="system-xs-regular text-text-accent hover:underline"
+            <TextLink
+              render={<Link href={`/webapp-reset-password?${searchParams.toString()}`} />}
+              className="system-xs-regular"
             >
               {t(($) => $.forget, { ns: 'login' })}
-            </Link>
+            </TextLink>
           ) : (
             <span className="system-xs-regular text-components-button-secondary-accent-text-disabled">
               {t(($) => $.forget, { ns: 'login' })}
