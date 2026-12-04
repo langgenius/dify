@@ -56,7 +56,14 @@ function Autocomplete(props: AutocompleteProps<unknown>): React.JSX.Element {
 
 const AutocompleteValue = BaseAutocomplete.Value
 const AutocompleteRow = BaseAutocomplete.Row
+/**
+ * Matches items against a query using `Intl.Collator` for robust string matching.
+ */
 const useAutocompleteFilter = BaseAutocomplete.useFilter
+/**
+ * Returns the internally filtered items.
+ * Treat the result as read-only: it is internal state and may be a shared frozen array.
+ */
 const useAutocompleteFilteredItems: <Value>() => readonly Value[] =
   BaseAutocomplete.useFilteredItems
 
@@ -383,6 +390,10 @@ function AutocompleteItem<Value = unknown>({ className, ...props }: Autocomplete
 
 type AutocompleteItemTextProps = React.ComponentProps<'span'>
 
+/**
+ * The text label of an item, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function AutocompleteItemText({ className, ...props }: AutocompleteItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
@@ -445,6 +456,10 @@ function AutocompleteStatus({ className, ...props }: AutocompleteStatusProps) {
   )
 }
 
+/**
+ * A trailing icon at the end of an item, an arrow by default.
+ * Renders a `<span>` element.
+ */
 function AutocompleteItemIndicator({
   className,
   children,

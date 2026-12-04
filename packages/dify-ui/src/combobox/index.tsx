@@ -409,6 +409,10 @@ function ComboboxItem<Value = unknown>({ className, ...props }: ComboboxItemProp
 
 type ComboboxItemTextProps = React.ComponentProps<'span'>
 
+/**
+ * The text label of an item, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }

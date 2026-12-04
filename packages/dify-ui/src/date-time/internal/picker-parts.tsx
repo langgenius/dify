@@ -469,6 +469,11 @@ function isLabelTextInteraction(
     )
 }
 
+/**
+ * An accessible label that is automatically associated with the Trigger; clicking its text
+ * focuses the Trigger.
+ * Renders a `<div>` element.
+ */
 function PickerLabel({ className, style, ...props }: PickerLabelProps) {
   const { disabled, triggerId, triggerRef, setLabelId } = usePickerContext()
   const field = useFieldRootContext()
@@ -599,6 +604,11 @@ type PickerValueProps = Omit<React.ComponentProps<'span'>, 'children' | 'id'> & 
   /** Receives the formatted committed value, or the placeholder when empty. */
   children?: React.ReactNode | ((displayValue: string) => React.ReactNode)
 }
+/**
+ * Displays the formatted committed value, or the placeholder while empty. Trigger renders it by
+ * default when given no children.
+ * Renders a `<span>` element.
+ */
 function PickerValue({ children, ...props }: PickerValueProps) {
   const field = usePickerContext()
   const displayValue = field.serializedValue ? field.displayValue : (field.placeholder ?? '')
