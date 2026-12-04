@@ -106,7 +106,7 @@ function ContactRow({
           type="button"
           aria-controls={panelId}
           aria-expanded={expanded}
-          className="flex h-12 w-full min-w-64 items-center gap-2.5 py-1 ps-3 pe-2 text-start after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+          className="flex h-12 w-full min-w-64 items-center gap-2.5 py-1 ps-3 pe-2 text-start after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onOpen}
         >
           <ContactAvatar avatar={contact.avatar_url} name={contact.name} size="md" />
@@ -309,7 +309,6 @@ export function ContactsDirectoryPage() {
 
   useEffect(() => {
     if (platformFilterUnavailable) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- The resolved server capability removes unsupported filters from the external URL query state.
       void setBrowsing({ contact_kind: null })
     }
   }, [platformFilterUnavailable, setBrowsing])
@@ -458,16 +457,16 @@ export function ContactsDirectoryPage() {
               </div>
             </th>
           )}
-          <th scope="col" className="ps-3 pe-2">
+          <th scope="col" className="ps-3 pe-2 text-start">
             {t(($) => $['directory.column.name'])}
           </th>
-          <th scope="col" className="px-3">
+          <th scope="col" className="px-3 text-start">
             {t(($) => $['directory.column.type'])}
           </th>
-          <th scope="col" className="px-3">
+          <th scope="col" className="px-3 text-start">
             {t(($) => $['directory.column.channels'])}
           </th>
-          <th scope="col" className="px-3">
+          <th scope="col" className="px-3 text-start">
             {t(($) => $['directory.column.joined'])}
           </th>
         </tr>
@@ -688,58 +687,40 @@ export function ContactsDirectoryPage() {
           </ScrollAreaScrollbar>
           <ScrollAreaCorner />
         </ScrollArea>
-        {selectedContact && (
+        {contactId && (
           <ContactDetailsPanel
-            contact={selectedContact}
+            state={
+              selectedContact
+                ? { status: 'ready', contact: selectedContact }
+                : detailsQuery.isPending
+                  ? { status: 'loading' }
+                  : detailsFailed
+                    ? {
+                        status: 'error',
+                        message: describeRequestError(
+                          detailsQuery.error,
+                          t(($) => $['details.error']),
+                        ),
+                        onRetry: () => void detailsQuery.refetch(),
+                      }
+                    : { status: 'not-found' }
+            }
             id={detailsPanelId}
             headingRef={detailsHeadingRef}
             canManage={context.permissions.canManageContacts}
             removing={removeContacts.isPending}
             onClose={closeDetails}
-            onEdit={() => {
-              setEditingContact(selectedContact)
+            onEdit={(contact) => {
+              setEditingContact(contact)
               setExternalDialogOpen(true)
             }}
-            onRemove={() => {
+            onRemove={(contact) => {
               setRemovalError(false)
-              setRemovalTargetIds([selectedContact.id])
-              setRemovalContactName(selectedContact.name)
+              setRemovalTargetIds([contact.id])
+              setRemovalContactName(contact.name)
               setRemovalOpen(true)
             }}
           />
-        )}
-        {contactId && !selectedContact && (
-          <section
-            id={detailsPanelId}
-            aria-label={t(($) => $['details.title'])}
-            className="flex h-full w-80 max-w-full shrink-0 flex-col rounded-xl border border-divider-subtle bg-components-panel-bg p-4"
-          >
-            <Button className="self-end" variant="ghost" onClick={closeDetails}>
-              {t(($) => $['action.close'])}
-            </Button>
-            {detailsQuery.isPending ? (
-              <div aria-busy="true" className="my-auto space-y-4">
-                <div className="mx-auto size-24 animate-pulse rounded-full bg-background-default-subtle" />
-                <div className="h-6 animate-pulse rounded-lg bg-background-default-subtle" />
-                <div className="h-12 animate-pulse rounded-lg bg-background-default-subtle" />
-              </div>
-            ) : (
-              <p
-                role={detailsQuery.isError ? 'alert' : undefined}
-                className="my-auto text-center system-sm-regular text-text-tertiary"
-              >
-                {detailsFailed
-                  ? describeRequestError(
-                      detailsQuery.error,
-                      t(($) => $['details.error']),
-                    )
-                  : t(($) => $['details.notFound'])}
-              </p>
-            )}
-            {detailsFailed && (
-              <Button onClick={() => detailsQuery.refetch()}>{t(($) => $['action.retry'])}</Button>
-            )}
-          </section>
         )}
       </div>
       <p role="status" aria-atomic="true" className="sr-only">

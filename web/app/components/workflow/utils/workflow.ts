@@ -109,7 +109,10 @@ export const getNodesConnectedSourceOrTargetHandleIdsMap = (
   return nodesConnectedSourceOrTargetHandleIdsMap
 }
 
-export const getValidTreeNodes = (nodes: Node[], edges: Edge[]) => {
+export const getValidTreeNodes = (
+  nodes: Node[],
+  edges: readonly Pick<Edge, 'source' | 'target'>[],
+) => {
   const targets = new Map(nodes.map(({ id }) => [id, [] as string[]]))
   for (const { source, target } of edges) {
     if (targets.has(target)) targets.get(source)?.push(target)
@@ -162,6 +165,10 @@ export const getValidTreeNodes = (nodes: Node[], edges: Edge[]) => {
     maxDepth: processed === reachable.size ? maxDepth : Number.POSITIVE_INFINITY,
   }
 }
+
+export const getWorkflowPathDepthIssue = (depth: number, limit: number | null | undefined) =>
+  limit != null && depth > limit ? { depth, limit } : undefined
+
 export const hasErrorHandleNode = (nodeType?: BlockEnum) => {
   return (
     nodeType === BlockEnum.LLM ||

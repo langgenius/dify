@@ -147,35 +147,39 @@ it('switches between custom and standard file types without losing custom extens
   await expect.poll(() => readValue().allowedFileTypes).toEqual([])
 })
 
-it.each([true, false])(
-  'writes input type choices and honors file support=%s',
-  async (supportFile) => {
-    await renderField(
-      <InputTypeSelectField label="Input type" supportFile={supportFile} />,
-      'text-input',
-    )
-    await page.getByRole('combobox', { name: 'Input type' }).click()
-    for (const name of [
-      /appDebug.variableConfig.single-file/,
-      /appDebug.variableConfig.multi-files/,
-    ]) {
-      if (supportFile) await expect.element(page.getByRole('option', { name })).toBeVisible()
-      else await expect.element(page.getByRole('option', { name })).not.toBeInTheDocument()
-    }
-    if (supportFile) {
-      await page.getByRole('option', { name: /appDebug.variableConfig.single-file/ }).click()
-      await expect.poll(readValue).toBe('file')
-      await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
-      await page.getByRole('combobox', { name: 'Input type' }).click()
-      await page.getByRole('option', { name: /appDebug.variableConfig.multi-files/ }).click()
-      await expect.poll(readValue).toBe('file-list')
-      await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
-      await page.getByRole('combobox', { name: 'Input type' }).click()
-    }
-    await page.getByRole('option', { name: /appDebug.variableConfig.number/ }).click()
-    await expect.poll(readValue).toBe('number')
-  },
-)
+it('writes input type choices including file options when supportFile is true', async () => {
+  await renderField(<InputTypeSelectField label="Input type" supportFile />, 'text-input')
+  await page.getByRole('combobox', { name: 'Input type' }).click()
+  await expect
+    .element(page.getByRole('option', { name: /appDebug.variableConfig.single-file/ }))
+    .toBeVisible()
+  await expect
+    .element(page.getByRole('option', { name: /appDebug.variableConfig.multi-files/ }))
+    .toBeVisible()
+  await page.getByRole('option', { name: /appDebug.variableConfig.single-file/ }).click()
+  await expect.poll(readValue).toBe('file')
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  await page.getByRole('combobox', { name: 'Input type' }).click()
+  await page.getByRole('option', { name: /appDebug.variableConfig.multi-files/ }).click()
+  await expect.poll(readValue).toBe('file-list')
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  await page.getByRole('combobox', { name: 'Input type' }).click()
+  await page.getByRole('option', { name: /appDebug.variableConfig.number/ }).click()
+  await expect.poll(readValue).toBe('number')
+})
+
+it('omits file options and writes non-file input type choices when supportFile is false', async () => {
+  await renderField(<InputTypeSelectField label="Input type" supportFile={false} />, 'text-input')
+  await page.getByRole('combobox', { name: 'Input type' }).click()
+  await expect
+    .element(page.getByRole('option', { name: /appDebug.variableConfig.single-file/ }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('option', { name: /appDebug.variableConfig.multi-files/ }))
+    .not.toBeInTheDocument()
+  await page.getByRole('option', { name: /appDebug.variableConfig.number/ }).click()
+  await expect.poll(readValue).toBe('number')
+})
 
 it('removes an uploaded file from both the field and the form state', async () => {
   await renderField(

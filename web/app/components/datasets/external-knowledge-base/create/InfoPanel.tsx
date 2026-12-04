@@ -1,5 +1,6 @@
 import { RiBookOpenLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 
 const InfoPanel = () => {
@@ -18,24 +19,22 @@ const InfoPanel = () => {
           </span>
           <span className="system-sm-regular text-text-tertiary">
             {t(($) => $['connectDatasetIntro.content.front'], { ns: 'dataset' })}
-            <a
-              className="ms-1 system-sm-regular text-text-accent"
+            <TextLink
+              className="ms-1 system-sm-regular"
               href={docLink('/use-dify/knowledge/external-knowledge-api')}
               target="_blank"
-              rel="noopener noreferrer"
             >
               {t(($) => $['connectDatasetIntro.content.link'], { ns: 'dataset' })}
-            </a>
+            </TextLink>
             {t(($) => $['connectDatasetIntro.content.end'], { ns: 'dataset' })}
           </span>
-          <a
-            className="self-stretch system-sm-regular text-text-accent"
+          <TextLink
+            className="self-stretch system-sm-regular"
             href={docLink('/use-dify/knowledge/connect-external-knowledge-base')}
             target="_blank"
-            rel="noopener noreferrer"
           >
             {t(($) => $['connectDatasetIntro.learnMore'], { ns: 'dataset' })}
-          </a>
+          </TextLink>
         </p>
       </div>
     </div>

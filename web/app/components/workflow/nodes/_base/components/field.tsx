@@ -69,7 +69,7 @@ const Field: FC<Props> = ({
               type="button"
               aria-expanded={!fold}
               onClick={() => setFold((isFolded) => !isFolded)}
-              className="flex h-6 items-center rounded-sm border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex h-6 items-center rounded-sm border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               {titleContent}
             </button>

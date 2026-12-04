@@ -498,7 +498,7 @@ function WorkflowToolDrawerContent({
                         <input
                           type="text"
                           aria-labelledby={`${parameterId}-${index}-name ${parameterId}-description`}
-                          className="w-full appearance-none rounded-sm bg-transparent text-[13px] leading-4.5 font-normal text-text-secondary caret-primary-600 outline-hidden placeholder:text-text-quaternary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                          className="w-full appearance-none rounded-sm bg-transparent text-[13px] leading-4.5 font-normal text-text-secondary caret-primary-600 outline-hidden placeholder:text-text-quaternary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                           placeholder={t(($) => $['createTool.toolInput.descriptionPlaceholder'], {
                             ns: 'tools',
                           })}

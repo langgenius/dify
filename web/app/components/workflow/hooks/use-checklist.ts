@@ -7,24 +7,18 @@ import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/ty
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
-import type {
-  CommonEdgeType,
-  CommonNodeType,
-  Edge,
-  EnvironmentVariable,
-  Node,
-  ValueSelector,
-} from '../types'
+import type { CommonNodeType, Edge, EnvironmentVariable, Node, ValueSelector } from '../types'
 import type { ToolIconSources } from './use-tool-icon'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
+import { safe } from '@orpc/client'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import isDeepEqual from 'fast-deep-equal'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges, useStoreApi } from 'reactflow'
+import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -51,6 +45,7 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { fetchDatasets } from '@/service/datasets'
+import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
@@ -76,7 +71,7 @@ import { isNodePluginMissing } from '../utils/plugin-install-check'
 import { getToolCheckParams } from '../utils/tool'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
-import { getValidTreeNodes } from '../utils/workflow'
+import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../utils/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,
@@ -129,7 +124,7 @@ const withResourceKind = (
   resourceKind: EditorResource['kind'],
 ) => {
   return {
-    ...(moreDataForCheckValid ?? {}),
+    ...moreDataForCheckValid,
     resourceKind,
   }
 }
@@ -225,7 +220,28 @@ const getDuplicateEndOutputMessages = (
   return nodeMessages
 }
 
-export const useChecklist = (nodes: Node[], edges: Edge[]) => {
+// Hover and selection update edge objects without changing which nodes are connected.
+export const useWorkflowConnections = () =>
+  useReactFlowStore(
+    (state): readonly Pick<Edge, 'source' | 'target'>[] => state.edges,
+    (previous, current) =>
+      previous === current ||
+      (previous.length === current.length &&
+        previous.every(
+          (edge, index) =>
+            edge.source === current[index]!.source && edge.target === current[index]!.target,
+        )),
+  )
+
+export const useChecklist = (
+  nodes: Node[],
+  connections: ReturnType<typeof useWorkflowConnections>,
+) => {
+  const filteredNodes = useMemo(() => nodes.filter((node) => node.type === CUSTOM_NODE), [nodes])
+  const { validNodeIds, maxDepth } = useMemo(() => {
+    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, connections)
+    return { validNodeIds: new Set(validNodes.map((node) => node.id)), maxDepth }
+  }, [filteredNodes, connections])
   const { t } = useTranslation([
     'agentV2',
     'common',
@@ -312,11 +328,11 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     [externalAgentIds],
   )
   const combineExternalAgents = useCallback(
-    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; isError: boolean }[]) =>
+    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; error: unknown }[]) =>
       Object.fromEntries(
         queries.map((query, index) => [
           externalAgentIds[index]!,
-          { overview: query.data, detailFailed: !query.data && query.isError },
+          { overview: query.data, error: query.error },
         ]),
       ),
     [externalAgentIds],
@@ -497,10 +513,8 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
   const needWarningNodes = useMemo<ChecklistItem[]>(() => {
     const list: ChecklistItem[] = []
-    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
-    const { validNodes } = getValidTreeNodes(filteredNodes, edges)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
 
     for (let i = 0; i < filteredNodes.length; i++) {
@@ -513,10 +527,10 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           externalCapabilities.data?.enabled ?? (externalCapabilities.isError ? false : undefined),
           map[node.id]!.availableVars,
           externalCapabilities.data?.input_file_modes,
-          agent?.detailFailed,
+          agent?.error,
         )
         const errorMessages = getExternalAgentValidationMessages({ issues, variableIssues }, t)
-        const unConnected = shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)
+        const unConnected = shouldCheckStartNode && !validNodeIds.has(node.id)
         if (errorMessages.length || unConnected)
           list.push({
             id: node.id,
@@ -590,7 +604,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }
@@ -702,7 +716,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           ? isStartNodeMeta || isStartPlaceholderNode
           : true
 
-        const isUnconnected = !validNodes.some((n) => n.id === node!.id)
+        const isUnconnected = !validNodeIds.has(node!.id)
         const shouldShowError =
           errorMessages.length > 0 || (isUnconnected && !canSkipConnectionCheck)
 
@@ -771,7 +785,8 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     return list
   }, [
     nodes,
-    edges,
+    filteredNodes,
+    validNodeIds,
     shouldCheckStartNode,
     nodesExtraData,
     buildInTools,
@@ -804,10 +819,18 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  return needWarningNodes
+  return { needWarningNodes, maxDepth }
 }
 
-export const useChecklistBeforePublish = () => {
+type PublishChecklistOptions = {
+  hasUnresolvedItems?: boolean
+  onCloudDepthLimitExceeded?: () => void
+}
+
+export const useChecklistBeforePublish = ({
+  hasUnresolvedItems,
+  onCloudDepthLimitExceeded,
+}: PublishChecklistOptions = {}) => {
   const { t } = useTranslation([
     'common',
     'workflow',
@@ -906,18 +929,13 @@ export const useChecklistBeforePublish = () => {
   )
 
   const handleCheckBeforePublish = useCallback(async () => {
-    const { getNodes, edges } = store.getState()
-    const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
-    const nodes = getNodes()
-    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
-    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
-    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
-    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
-
     let depthLimit = MAX_TREE_DEPTH
-    if (resourceKind === 'app' && deploymentEdition === 'CLOUD') {
+    const usesCloudDepthLimit = resourceKind === 'app' && deploymentEdition === 'CLOUD'
+    if (usesCloudDepthLimit) {
       try {
-        const features = await queryClient.query(consoleQuery.features.get.queryOptions())
+        const features = await queryClient.query(
+          consoleQuery.features.get.queryOptions({ staleTime: 0 }),
+        )
         if (features.workflow_max_tree_depth == null)
           throw new Error('Missing Cloud workflow depth limit')
         depthLimit = features.workflow_max_tree_depth
@@ -926,11 +944,27 @@ export const useChecklistBeforePublish = () => {
         return false
       }
     }
-    if (maxDepth > depthLimit) {
+    const { getNodes, edges } = store.getState()
+    const nodes = getNodes()
+    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
+    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
+    const depthIssue = getWorkflowPathDepthIssue(maxDepth, depthLimit)
+    if (usesCloudDepthLimit && depthIssue && onCloudDepthLimitExceeded) {
+      onCloudDepthLimitExceeded()
+      return false
+    }
+    if (hasUnresolvedItems) {
+      toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
+      return false
+    }
+    if (depthIssue) {
       toast.error(t(($) => $['common.maxTreeDepth'], { ns: 'workflow', depth: depthLimit }))
       return false
     }
 
+    const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
+    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const knowledgeBaseEmbeddingProviders = [
       ...new Set(
         filteredNodes
@@ -1024,20 +1058,24 @@ export const useChecklistBeforePublish = () => {
             consoleQuery.externalAgents.capabilities.get.queryOptions(),
           )
           const agentId = node.data.agent_binding?.agent_id
-          const overview = agentId
-            ? await queryClient.query(
-                consoleQuery.externalAgents.byAgentId.get.queryOptions({
-                  input: { params: { agent_id: agentId } },
-                  select: toExternalAgentOverview,
-                }),
+          const agent = agentId
+            ? await safe(
+                queryClient.query(
+                  consoleQuery.externalAgents.byAgentId.get.queryOptions({
+                    input: { params: { agent_id: agentId } },
+                    select: toExternalAgentOverview,
+                  }),
+                ),
               )
             : undefined
+          if (agent?.error && !isNotFoundError(agent.error)) throw agent.error
           const validation = getExternalAgentNodeIssues(
             node.data,
-            overview,
+            agent?.data,
             capabilities.enabled,
             map[node.id]!.availableVars,
             capabilities.input_file_modes,
+            agent?.error,
           )
           errorMessage = getExternalAgentValidationMessages(validation, t)[0]
         } catch {
@@ -1125,7 +1163,7 @@ export const useChecklistBeforePublish = () => {
 
       if (node!.data.type === BlockEnum.LLM) {
         moreDataForCheckValid = {
-          ...(moreDataForCheckValid ?? {}),
+          ...moreDataForCheckValid,
           environmentVariables,
         }
       }
@@ -1257,6 +1295,8 @@ export const useChecklistBeforePublish = () => {
     resourceKind,
     workspaceId,
     deploymentEdition,
+    hasUnresolvedItems,
+    onCloudDepthLimitExceeded,
   ])
 
   return {
@@ -1267,8 +1307,8 @@ export const useChecklistBeforePublish = () => {
 export const useWorkflowRunValidation = () => {
   const { t } = useTranslation(['workflow'] as const)
   const nodes = useNodes()
-  const edges = useEdges<CommonEdgeType>()
-  const needWarningNodes = useChecklist(nodes, edges)
+  const connections = useWorkflowConnections()
+  const { needWarningNodes } = useChecklist(nodes, connections)
 
   const validateBeforeRun = useCallback(() => {
     if (needWarningNodes.length > 0) {

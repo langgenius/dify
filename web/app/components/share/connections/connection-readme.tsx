@@ -99,7 +99,7 @@ export default function ConnectionReadme({ service }: { service: RequiredConnect
 
   return (
     <Dialog>
-      <DialogTrigger className="inline-flex items-center gap-2 rounded-sm system-md-regular text-text-tertiary hover:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+      <DialogTrigger className="inline-flex items-center gap-2 rounded-sm system-md-regular text-text-tertiary hover:text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid">
         <span aria-hidden="true" className="i-ri-book-open-line size-4 shrink-0" />
         {t(($) => $['readmeInfo.needHelpCheckReadme'], { ns: 'plugin' })}
       </DialogTrigger>

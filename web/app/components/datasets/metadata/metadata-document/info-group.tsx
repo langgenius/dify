@@ -114,7 +114,7 @@ const InfoGroup: FC<Props> = ({
                 <button
                   type="button"
                   aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
-                  className="shrink-0 rounded-md border-none bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="shrink-0 rounded-md border-none bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={() => onDelete?.(item)}
                 >
                   <RiDeleteBinLine className="size-4" aria-hidden="true" />

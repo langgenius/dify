@@ -2,6 +2,7 @@
 
 import type * as React from 'react'
 import type { ButtonProps } from '../button'
+import type { DistributiveOmit } from '../internal/distributive-omit'
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog'
 import { Button } from '../button'
 import { cn } from '../cn'
@@ -15,6 +16,15 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a confirmation dialog that requires an explicit user response.
+ * Doesn't render its own HTML element.
+ *
+ * Outside presses do not dismiss it; users close it with Escape, `AlertDialogCancelButton`, or
+ * your confirm handler.
+ *
+ * Upstream: [Base UI Alert Dialog](https://base-ui.com/react/components/alert-dialog)
+ */
 const AlertDialog = BaseAlertDialog.Root
 const createAlertDialogHandle = BaseAlertDialog.createHandle
 
@@ -49,10 +59,20 @@ function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) 
 }
 
 type AlertDialogContentProps = Omit<BaseAlertDialog.Popup.Props, 'children'> & {
+  /**
+   * The dialog content, rendered inside the popup.
+   */
   children: React.ReactNode
+  /**
+   * Props for the backdrop rendered behind the popup.
+   */
   backdropProps?: AlertDialogBackdropProps
 }
 
+/**
+ * A centered modal alert dialog surface bundled with a portal and backdrop.
+ * Renders a `<div>` element.
+ */
 function AlertDialogContent({
   children,
   className,
@@ -120,6 +140,10 @@ function AlertDialogBody({ className, ...props }: AlertDialogBodyProps) {
 }
 
 type AlertDialogFooterProps = React.ComponentProps<'div'> & {
+  /**
+   * The vertical padding of the footer; `'compact'` uses less.
+   * @default 'default'
+   */
   spacing?: 'default' | 'compact'
 }
 
@@ -138,6 +162,10 @@ function AlertDialogFooter({ className, spacing = 'default', ...props }: AlertDi
 
 type AlertDialogCancelButtonProps = ButtonProps
 
+/**
+ * A button that closes the alert dialog when activated.
+ * Renders a `<button>` element.
+ */
 function AlertDialogCancelButton({
   children,
   className,
@@ -157,8 +185,37 @@ function AlertDialogCancelButton({
   )
 }
 
-type AlertDialogConfirmButtonProps = ButtonProps
+type AccentButtonVariant = 'secondary-accent' | 'ghost-accent'
 
+type AlertDialogConfirmButtonProps = DistributiveOmit<ButtonProps, 'variant' | 'tone'> &
+  (
+    | {
+        /**
+         * The visual emphasis of the button.
+         * The accent variants cannot be combined with `tone="destructive"`.
+         * @default 'primary'
+         */
+        variant?: Exclude<ButtonProps['variant'], AccentButtonVariant>
+        /**
+         * Whether the button represents a destructive action.
+         * @default 'destructive'
+         */
+        tone?: ButtonProps['tone']
+      }
+    | {
+        variant: AccentButtonVariant
+        tone?: 'default' | undefined
+      }
+  )
+
+/**
+ * A confirmation button defaulting to `variant="primary"` and `tone="destructive"` unless an
+ * accent variant is specified.
+ * Renders a `<button>` element.
+ *
+ * Does not close the dialog automatically; close it from your handler via `actionsRef`, a handle,
+ * or controlled `open`.
+ */
 function AlertDialogConfirmButton(props: AlertDialogConfirmButtonProps) {
   const { className, ...rest } =
     props.variant === 'secondary-accent' || props.variant === 'ghost-accent'

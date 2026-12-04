@@ -122,15 +122,15 @@ describe('ChatUserInput', () => {
     expect(onChange).toHaveBeenLastCalledWith({ name: false })
   })
 
-  it.each([true, false])(
-    'shows the optional hint only for optional fields (required=%s)',
-    (required) => {
-      renderInputs([variable({ required })])
-      const hint = screen.queryByText(/(?:^|\.)panel\.optional(?=$|:)/)
-      if (required) expect(hint).not.toBeInTheDocument()
-      else expect(hint).toBeVisible()
-    },
-  )
+  it('hides the optional hint for required fields', () => {
+    renderInputs([variable({ required: true })])
+    expect(screen.queryByText(/(?:^|\.)panel\.optional(?=$|:)/)).not.toBeInTheDocument()
+  })
+
+  it('shows the optional hint for optional fields', () => {
+    renderInputs([variable({ required: false })])
+    expect(screen.getByText(/(?:^|\.)panel\.optional(?=$|:)/)).toBeVisible()
+  })
 
   it('allows test input despite readonly configuration when test/run is permitted', async () => {
     const user = userEvent.setup()

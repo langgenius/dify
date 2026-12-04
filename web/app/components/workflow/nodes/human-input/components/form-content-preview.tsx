@@ -4,6 +4,7 @@ import type { FormInputItem, UserAction } from '../types'
 import type { InputVar, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { zFormInputConfig, zUserActionConfig } from '@dify/contracts/api/console/apps/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -334,14 +335,14 @@ const ServerPreviewTrigger = ({
                   submitPreview()
                 }}
               >
-                <fieldset disabled={preview.isPending} className="mt-3 min-w-0 border-0 p-0">
+                <Fieldset disabled={preview.isPending} className="mt-3">
                   <Form
                     {...forms[0]!}
                     label={t(($) => $['nodes.humanInput.singleRun.label'], {
                       ns: 'workflowHumanInput',
                     })}
                   />
-                </fieldset>
+                </Fieldset>
                 {formError && (
                   <p role="alert" className="mt-2 text-text-destructive">
                     {formError}

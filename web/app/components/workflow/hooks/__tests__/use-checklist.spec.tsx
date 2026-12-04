@@ -1,4 +1,8 @@
-import type { AgentSoulDifyToolConfig } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AgentSoulDifyToolConfig,
+  DeclaredOutputConfig,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import type {
   BatchGetContactOptionsResponse,
   ToolProviderListResponse,
@@ -10,18 +14,13 @@ import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import type { CodeNodeType } from '../../nodes/code/types'
 import type { HumanInputV2Recipient } from '../../nodes/human-input-v2/types'
 import type { ToolNodeType } from '../../nodes/tool/types'
-import type { CommonEdgeType, CommonNodeType, Edge, Node } from '../../types'
+import type { CommonNodeType, Edge, Node } from '../../types'
 import type { ChecklistItem } from '../use-checklist'
 import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
+import { ORPCError } from '@orpc/client'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { createRef, useImperativeHandle, useState } from 'react'
-import ReactFlow, {
-  ReactFlowProvider,
-  useEdges,
-  useNodes,
-  useNodesState,
-  useReactFlow,
-} from 'reactflow'
+import ReactFlow, { ReactFlowProvider, useNodes, useNodesState, useReactFlow } from 'reactflow'
 import { createAppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import { CollectionType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
@@ -33,6 +32,7 @@ import {
   createExternalAgentCapabilities,
   createExternalAgentDetail,
 } from '@/test/console/external-agents'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryWrapper,
@@ -60,11 +60,20 @@ import llmDefault from '../../nodes/llm/default'
 import { CUSTOM_NOTE_NODE } from '../../note-node/constants'
 import { useStore, WorkflowContext } from '../../store/workflow'
 import { BlockEnum, PromptRole, VarType } from '../../types'
+import * as workflowUtils from '../../utils/workflow'
 import { initialNodes } from '../../utils/workflow-init'
-import { useChecklist, useChecklistBeforePublish, useWorkflowRunValidation } from '../use-checklist'
+import {
+  useChecklist,
+  useChecklistBeforePublish,
+  useWorkflowConnections,
+  useWorkflowRunValidation,
+} from '../use-checklist'
+import { updateEdgeHoverState } from '../use-edges-interactions.helpers'
 
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
 const resolveContacts = vi.hoisted(() => vi.fn<() => Promise<BatchGetContactOptionsResponse>>())
+const resolveFeatures = vi.hoisted(() => vi.fn<() => Promise<GetFeaturesResponse>>())
+const getExternalAgentDetail = vi.hoisted(() => vi.fn<() => never>())
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -72,6 +81,8 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': resolveFeatures,
+      'externalAgents.byAgentId.get': getExternalAgentDetail,
       'workspaces.current.humanInput.v2.contactOptions.batch.get': resolveContacts,
     }),
   }
@@ -143,7 +154,7 @@ function CatalogProvider({ children }: { children: ReactNode }) {
 
 function ControlledGraph({ nodes, edges }: Graph) {
   const [graphNodes, , onNodesChange] = useNodesState(nodes)
-  return <ReactFlow nodes={graphNodes} edges={edges} onNodesChange={onNodesChange} />
+  return <ReactFlow nodes={graphNodes} defaultEdges={edges} onNodesChange={onNodesChange} />
 }
 
 function GraphApi({ graphRef }: { graphRef: RefObject<ReactFlowInstance | null> }) {
@@ -196,8 +207,8 @@ function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions
     ...renderHook(
       () => {
         const graphNodes = useNodes<CommonNodeType>()
-        const graphEdges = useEdges<CommonEdgeType>()
-        return useChecklist(graphNodes, graphEdges)
+        const connections = useWorkflowConnections()
+        return useChecklist(graphNodes, connections).needWarningNodes
       },
       { wrapper },
     ),
@@ -208,7 +219,9 @@ function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions
 
 beforeEach(() => {
   mockHitlIm.enabled = true
+  getExternalAgentDetail.mockReset()
   resolveContacts.mockReset().mockResolvedValue({ data: [] })
+  resolveFeatures.mockReset().mockRejectedValue(new Error('Unexpected features request'))
   resetFixtureCounters()
   marketplace.mockReset().mockImplementation((input) => {
     throw new Error(`Unexpected marketplace request: ${JSON.stringify(input)}`)
@@ -237,9 +250,11 @@ function createCodeNode() {
 
 function buildExternalAgentTaskGraph({
   agent = createExternalAgentAsset(),
+  declaredOutputs,
   outputType,
 }: {
   agent?: ReturnType<typeof createExternalAgentAsset>
+  declaredOutputs?: DeclaredOutputConfig[]
   outputType?: VarType
 } = {}) {
   const startNode = createInputNode()
@@ -262,6 +277,7 @@ function buildExternalAgentTaskGraph({
       title: agent.name,
       desc: '',
       ...createExternalAgentWorkflowPreviewData(agent),
+      ...(declaredOutputs && { agent_declared_outputs: declaredOutputs }),
       agent_binding: {
         binding_type: 'roster_agent',
         agent_id: agent.id,
@@ -503,6 +519,24 @@ function buildReusableToolGraph(requiredForm?: 'llm' | 'form') {
 }
 
 describe('useChecklist', () => {
+  it('recalculates reachability when connections change but skips hover updates', () => {
+    const getValidTreeNodes = vi.spyOn(workflowUtils, 'getValidTreeNodes')
+    onTestFinished(() => {
+      getValidTreeNodes.mockRestore()
+    })
+    const { nodes, edges } = buildConnectedGraph()
+    const { graph, result } = renderChecklist(nodes, edges)
+    getValidTreeNodes.mockClear()
+
+    act(() => graph.current!.setEdges(updateEdgeHoverState(edges, edges[0]!.id, true)))
+
+    expect(getValidTreeNodes).not.toHaveBeenCalled()
+
+    act(() => graph.current!.setEdges(edges.slice(0, -1)))
+
+    expect(result.current).toContainEqual(expect.objectContaining({ id: 'end', unConnected: true }))
+  })
+
   it.each([BlockEnum.TriggerSchedule, BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
     'reports the App user authorization conflict on its Tool node with a %s trigger',
     (triggerType) => {
@@ -744,6 +778,23 @@ describe('useChecklist', () => {
     )
   })
 
+  it('reports a default with the wrong item type on an existing External Agent output', () => {
+    const { nodes, edges } = buildExternalAgentTaskGraph({
+      outputType: VarType.string,
+      declaredOutputs: [
+        {
+          name: 'scores',
+          type: 'array',
+          array_item: { type: 'number' },
+          failure_strategy: { on_failure: 'default_value', default_value: ['x'] },
+        },
+      ],
+    })
+    const { result } = renderChecklist(nodes, edges)
+    const warning = result.current.find((item) => item.id === 'external-agent')
+    expect(warning?.errorMessages).toContain('agentRoster.external.workflow.outputUnsupported')
+  })
+
   it('updates external agent task warnings when the agent or upstream outputs change', async () => {
     const graph = buildExternalAgentTaskGraph({ outputType: VarType.file })
     const { wrapper, graph: graphRef } = createChecklistWrapper(graph)
@@ -754,9 +805,9 @@ describe('useChecklist', () => {
 
     function ChecklistOutput() {
       const nodes = useNodes<CommonNodeType>()
-      const edges = useEdges<CommonEdgeType>()
-      const checklist = useChecklist(nodes, edges)
-      const warning = checklist.find((item) => item.id === 'external-agent')
+      const connections = useWorkflowConnections()
+      const { needWarningNodes } = useChecklist(nodes, connections)
+      const warning = needWarningNodes.find((item) => item.id === 'external-agent')
       return (
         <output aria-label="External Agent checklist">
           {JSON.stringify(warning?.errorMessages)}
@@ -1134,7 +1185,7 @@ describe('useChecklist', () => {
       )
     }
     function WorkflowChecklist() {
-      useChecklist(nodes, [])
+      useChecklist(nodes, useWorkflowConnections())
       return null
     }
     const { wrapper } = createChecklistWrapper({ nodes, edges: [] })
@@ -1152,6 +1203,47 @@ describe('useChecklist', () => {
 })
 
 describe('useChecklistBeforePublish', () => {
+  it('allows publishing after the workspace depth limit increases beyond the cached limit', async () => {
+    const queryClient = createChecklistQueryClient()
+    seedSystemFeatures(queryClient, { deployment_edition: 'CLOUD' })
+    seedFeatures(queryClient, { workflow_max_tree_depth: 2 })
+    resolveFeatures.mockResolvedValue(createFeaturesFixture({ workflow_max_tree_depth: 3 }))
+    const { nodes, edges } = buildConnectedGraph()
+    const { wrapper } = createChecklistWrapper(
+      { nodes: initialNodes(nodes, edges), edges },
+      { queryClient },
+    )
+    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+
+    await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(true))
+  })
+
+  it('redirects an over-limit Cloud draft to the Checklist while still allowing Test Run', async () => {
+    const queryClient = createChecklistQueryClient()
+    seedSystemFeatures(queryClient, { deployment_edition: 'CLOUD' })
+    resolveFeatures.mockResolvedValue(seedFeatures(queryClient, { workflow_max_tree_depth: 2 }))
+    const { nodes, edges } = buildConnectedGraph()
+    const { wrapper } = createChecklistWrapper(
+      { nodes: initialNodes(nodes, edges), edges },
+      { queryClient },
+    )
+    const openChecklist = vi.fn()
+    const { result } = renderHook(
+      () => ({
+        run: useWorkflowRunValidation(),
+        publish: useChecklistBeforePublish({ onCloudDepthLimitExceeded: openChecklist }),
+      }),
+      { wrapper },
+    )
+
+    expect(result.current.run.validateBeforeRun()).toBe(true)
+    await act(async () =>
+      expect(await result.current.publish.handleCheckBeforePublish()).toBe(false),
+    )
+    expect(openChecklist).toHaveBeenCalledOnce()
+    expect(screen.queryByText(/workflow\.common\.maxTreeDepth/)).not.toBeInTheDocument()
+  })
+
   it.each([
     {
       edition: 'CLOUD',
@@ -1168,7 +1260,9 @@ describe('useChecklistBeforePublish', () => {
     async ({ edition, depthLimit, expectedError }) => {
       const queryClient = createChecklistQueryClient()
       seedSystemFeatures(queryClient, { deployment_edition: edition })
-      seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
+      resolveFeatures.mockResolvedValue(
+        seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit }),
+      )
       const { nodes, edges } = buildConnectedGraph()
       const { wrapper } = createChecklistWrapper(
         { nodes: initialNodes(nodes, edges), edges },
@@ -1189,7 +1283,9 @@ describe('useChecklistBeforePublish', () => {
     async ({ edition, depthLimit }) => {
       const queryClient = createChecklistQueryClient()
       seedSystemFeatures(queryClient, { deployment_edition: edition })
-      seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
+      resolveFeatures.mockResolvedValue(
+        seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit }),
+      )
       const { nodes, edges } = buildConnectedGraph()
       const { wrapper } = createChecklistWrapper(
         { nodes: initialNodes(nodes, edges), edges },
@@ -1232,7 +1328,9 @@ describe('useChecklistBeforePublish', () => {
     const { wrapper, graph } = createChecklistWrapper({ nodes, edges }, options)
     const { result } = renderHook(
       () => {
-        const warnings = useChecklist(useNodes<CommonNodeType>(), useEdges<CommonEdgeType>())
+        const nodes = useNodes<CommonNodeType>()
+        const connections = useWorkflowConnections()
+        const { needWarningNodes: warnings } = useChecklist(nodes, connections)
         return { warnings, ...useChecklistBeforePublish() }
       },
       { wrapper },
@@ -1407,6 +1505,39 @@ describe('useWorkflowRunValidation', () => {
     ).toBeVisible()
   })
 
+  it.each([
+    { status: 404, message: 'unconnected' },
+    { status: 403, message: 'detailUnavailable' },
+  ])(
+    'shows $message in the Checklist and blocks publication after an Agent detail $status',
+    async ({ status, message }) => {
+      getExternalAgentDetail.mockImplementation(() => {
+        throw new ORPCError('HTTP_ERROR', { status })
+      })
+      const graph = buildExternalAgentTaskGraph({
+        agent: createExternalAgentAsset({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }),
+        outputType: VarType.string,
+      })
+      const { wrapper } = createChecklistWrapper(graph)
+      const { result } = renderHook(
+        () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+        { wrapper },
+      )
+
+      const warning = `agentRoster.external.workflow.${message}`
+      await waitFor(() =>
+        expect(result.current.run.warningNodes).toContainEqual(
+          expect.objectContaining({ id: 'external-agent', errorMessages: [warning] }),
+        ),
+      )
+      await act(async () => {
+        expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
+      })
+      const node = graph.nodes.find((node) => node.id === 'external-agent')!
+      expect(await screen.findByText(`[${node.data.title}] ${warning}`)).toBeVisible()
+    },
+  )
+
   it('blocks a run with disconnected nodes and explains why', async () => {
     const { nodes } = buildConnectedGraph()
     const { wrapper } = createChecklistWrapper({ nodes, edges: [] })
@@ -1433,12 +1564,22 @@ describe('useWorkflowRunValidation', () => {
 
 describe('HITL release gate in workflow validation', () => {
   it.each([
-    { version: '1', enabled: false, allowed: true },
-    { version: '2', enabled: false, allowed: false },
-    { version: '2', enabled: true, allowed: true },
+    { version: '1', enabled: false, allowed: true, expectedWarningNodes: [] },
+    {
+      version: '2',
+      enabled: false,
+      allowed: false,
+      expectedWarningNodes: [
+        expect.objectContaining({
+          id: 'review',
+          errorMessages: ['workflow.nodes.humanInputV2.disabled'],
+        }),
+      ],
+    },
+    { version: '2', enabled: true, allowed: true, expectedWarningNodes: [] },
   ])(
     'validates V$version with enabled=$enabled before running and publishing',
-    async ({ version, enabled, allowed }) => {
+    async ({ version, enabled, allowed, expectedWarningNodes }) => {
       mockHitlIm.enabled = enabled
       const start = createInputNode()
       const humanInput = createNode({
@@ -1474,14 +1615,7 @@ describe('HITL release gate in workflow validation', () => {
       )
 
       expect(result.current.run.hasValidationErrors).toBe(!allowed)
-      if (!allowed) {
-        expect(result.current.run.warningNodes).toEqual([
-          expect.objectContaining({
-            id: 'review',
-            errorMessages: ['workflow.nodes.humanInputV2.disabled'],
-          }),
-        ])
-      }
+      expect(result.current.run.warningNodes).toEqual(expectedWarningNodes)
       act(() => {
         expect(result.current.run.validateBeforeRun()).toBe(allowed)
       })

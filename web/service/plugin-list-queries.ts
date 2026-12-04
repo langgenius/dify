@@ -63,6 +63,9 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
   show_on: [],
 })
 
+export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toDynamicOption)
+
 export function pluginDynamicOptionsMutationOptions(
   plugin_id: string,
   provider: string,

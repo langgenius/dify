@@ -7,6 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { CollectionType } from '@/app/components/tools/types'
 import Link from '@/next/link'
@@ -123,9 +124,9 @@ function ToolSelector({
           : t(($) => $['detailPanel.toolSelector.unsupportedContent'], { ns: 'plugin' })}
       </p>
       <p>
-        <Link href="/plugins" className="tracking-tight text-text-accent">
+        <TextLink className="tracking-tight" render={<Link href="/plugins" />}>
           {t(($) => $['detailPanel.toolSelector.uninstalledLink'], { ns: 'plugin' })}
-        </Link>
+        </TextLink>
       </p>
     </div>
   )

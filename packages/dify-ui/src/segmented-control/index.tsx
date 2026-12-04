@@ -8,14 +8,8 @@ import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 type SegmentedControlSelectionProps<Value> =
-  | {
-      value: Value
-      defaultValue?: never
-    }
-  | {
-      value?: never
-      defaultValue: Value
-    }
+  | (Required<Pick<BaseRadioGroup.Props<Value>, 'value'>> & { defaultValue?: never })
+  | (Required<Pick<BaseRadioGroup.Props<Value>, 'defaultValue'>> & { value?: never })
 
 type SegmentedControlProps<Value = string> = Omit<
   BaseRadioGroup.Props<Value>,
@@ -113,6 +107,16 @@ function SelectionThumb() {
   )
 }
 
+/**
+ * A single-choice segmented control with an animated selection thumb for mode, filter, or view
+ * switching.
+ * Renders a `<div>` element.
+ *
+ * Requires either `value` or `defaultValue`. Use `Tabs` instead when each option controls a
+ * corresponding panel.
+ *
+ * Upstream: [Base UI Radio Group](https://base-ui.com/react/components/radio-group)
+ */
 function SegmentedControl<Value = string>({
   children,
   className,
@@ -134,8 +138,22 @@ function SegmentedControl<Value = string>({
   )
 }
 
-type SegmentedControlItemProps<Value = string> = BaseRadio.Root.Props<Value>
+type SegmentedControlItemProps<Value = string> = Omit<
+  BaseRadio.Root.Props<Value>,
+  'nativeButton'
+> & {
+  /**
+   * Whether the component renders a native `<button>` element when replacing it via the `render`
+   * prop. Set to `false` if the rendered element is not a button.
+   * @default true
+   */
+  nativeButton?: BaseRadio.Root.Props<Value>['nativeButton']
+}
 
+/**
+ * An individual option inside `SegmentedControl`.
+ * Renders a `<button>` element and a hidden `<input>` beside.
+ */
 function SegmentedControlItem<Value = string>({
   className,
   nativeButton = true,
