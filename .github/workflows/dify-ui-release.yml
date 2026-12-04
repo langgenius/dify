@@ -1,6 +1,10 @@
 name: Dify UI Release
 
 on:
+  push:
+    branches: ['main']
+    paths:
+      - packages/dify-ui/CHANGELOG.md
   workflow_dispatch:
 
 permissions:
