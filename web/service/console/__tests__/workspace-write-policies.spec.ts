@@ -626,16 +626,51 @@ describe('creates that reveal a one-time secret', () => {
   const appParams = { resource_id: 'app-1' }
   const envParams = { app_id: 'app-1', environment_id: 'env-1' }
   const access = () => consoleQuery.enterprise.appDeploy.accessService
-  it.each<Case>([
-    [
-      'personal access token',
+
+  async function expectCreateResolvesWithEntry(
+    mutationOptions: () => unknown,
+    listKey: QueryKey,
+    variables: unknown,
+    created: Record<string, unknown>,
+    loaded: unknown,
+  ) {
+    const { client } = setup()
+    const reload = createDeferred<unknown>()
+    const queryFn = vi.fn(() => (queryFn.mock.calls.length === 1 ? loaded : reload.promise))
+    const observer = new QueryObserver(client, { queryKey: listKey, queryFn })
+    const unsubscribe = observer.subscribe(() => undefined)
+    await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
+
+    const options = (mutationOptions() as (options: unknown) => unknown)({
+      mutationFn: async () => created,
+    }) as MutationObserverOptions<unknown, Error, unknown, unknown>
+    await new MutationObserver(client, options).mutate(variables)
+
+    // The refetch is still pending, but the list already has the new entry.
+    expect(queryFn).toHaveBeenCalledTimes(2)
+    const ids = (client.getQueryData(listKey) as { data: Array<{ id: string; secret?: string }> })
+      .data
+    expect(ids.map((row) => row.id)).toContain(created.id)
+    reload.resolve(loaded)
+    unsubscribe()
+    return ids
+  }
+
+  it('a personal access token create resolves with the new entry without its secret before its refetch lands', async () => {
+    const created = { id: 'token-2', name: 'New token', secret: 'dpat_secret' }
+    const ids = await expectCreateResolvesWithEntry(
       () => consoleQuery.account.personalAccessTokens.post.mutationOptions,
       consoleQuery.account.personalAccessTokens.get.queryKey({
         input: { query: { page: 1 } },
       }),
       { body: { name: 'New token' } },
-      { id: 'token-2', name: 'New token', secret: 'dpat_secret' },
-    ],
+      created,
+      { data: [{ id: 'token-1' }], page: 1, limit: 20, total: 1, has_more: false },
+    )
+    expect(ids.find((row) => row.id === created.id)).not.toHaveProperty('secret')
+  })
+
+  it.each<Case>([
     [
       'app API key',
       () => consoleQuery.apps.byResourceId.apiKeys.post.mutationOptions,
@@ -668,31 +703,10 @@ describe('creates that reveal a one-time secret', () => {
     ],
   ])(
     'a %s create resolves with the new entry in the list before its refetch lands',
-    async (name, mutationOptions, listKey, variables, created) => {
-      const { client } = setup()
-      const isToken = name === 'personal access token'
-      const loaded = isToken
-        ? { data: [{ id: 'token-1' }], page: 1, limit: 20, total: 1, has_more: false }
-        : { data: [{ id: 'key-1' }] }
-      const reload = createDeferred<unknown>()
-      const queryFn = vi.fn(() => (queryFn.mock.calls.length === 1 ? loaded : reload.promise))
-      const observer = new QueryObserver(client, { queryKey: listKey, queryFn })
-      const unsubscribe = observer.subscribe(() => undefined)
-      await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
-
-      const options = (mutationOptions() as (options: unknown) => unknown)({
-        mutationFn: async () => created,
-      }) as MutationObserverOptions<unknown, Error, unknown, unknown>
-      await new MutationObserver(client, options).mutate(variables)
-
-      // The refetch is still pending, but the list already has the new entry.
-      expect(queryFn).toHaveBeenCalledTimes(2)
-      const ids = (client.getQueryData(listKey) as { data: Array<{ id: string; secret?: string }> })
-        .data
-      expect(ids.map((row) => row.id)).toContain(created.id)
-      if (isToken) expect(ids.find((row) => row.id === created.id)).not.toHaveProperty('secret')
-      reload.resolve(loaded)
-      unsubscribe()
+    async (_name, mutationOptions, listKey, variables, created) => {
+      await expectCreateResolvesWithEntry(mutationOptions, listKey, variables, created, {
+        data: [{ id: 'key-1' }],
+      })
     },
   )
 })

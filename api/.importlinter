@@ -1104,6 +1104,34 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:file-transfer-module-boundary]
+name = File transfer module imports only the standard library, libs and its own files
+type = forbidden
+source_modules =
+    services.file_transfer
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+
+[importlinter:contract:file-transfer-transport-boundary]
+name = File transfer transport reaches persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi._transfer
+    controllers.openapi.transfers
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:account-activation-service-boundary]
 name = Account activation application service is framework and persistence neutral
 type = forbidden
@@ -1348,6 +1376,7 @@ source_modules =
     services.conversation_command_service
     services.conversation_query_service
     services.conversation_variable_command_service
+    services.retention.conversation.log_export_csv
 forbidden_modules =
     controllers
     extensions
@@ -1363,11 +1392,41 @@ name = Console conversation controllers reach persistence through the compositio
 type = forbidden
 source_modules =
     controllers.console.app.conversation
+    controllers.console.app.conversation_log_export
 forbidden_modules =
     extensions.ext_database
     models
     repositories
     services.conversation_service
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:log-export-application-boundary]
+name = Log export services are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.retention.log_export_command
+    services.retention.log_export_task
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+
+[importlinter:contract:workflow-app-log-controller-boundary]
+name = Workflow log controllers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_app_log
+    controllers.console.app.workflow_log_export
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    repositories
     sqlalchemy
 allow_indirect_imports = True
 
@@ -2247,7 +2306,7 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:workflow-composer-store-boundary]
-name = Workflow Composer query contracts use detached, framework-neutral values
+name = Workflow Composer store contracts use detached, framework-neutral values
 type = forbidden
 source_modules =
     services.agent.workflow_composer_store
@@ -2262,16 +2321,52 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:workflow-composer-service-boundary]
+name = Workflow Composer reads and saves use injected capabilities
+type = forbidden
+source_modules =
+    services.agent.workflow_composer
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models.agent
+    models.workflow
+    repositories
+    services.agent.composer_service
+    services.agent.composer_tools
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-composer-controller-boundary]
+name = Workflow Composer routes use application services for persistence
+type = forbidden
+source_modules =
+    controllers.console.agent.composer
+forbidden_modules =
+    models.agent
+    repositories
+    services.agent.composer_service
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:workflow-composer-repository-boundary]
 name = Workflow Composer persistence does not depend on Composer service implementations
 type = forbidden
 source_modules =
     repositories.workflow_agent_composer_queries
+    repositories.agent.workflow_composer_roster
 forbidden_modules =
     controllers
     services.agent.composer_service
+    services.agent.knowledge_spaces
     services.agent.roster_service
-    services.agent.workflow_composer_gateway
+    services.agent.workflow_composer
+    services.app_service
+    services.skill_management_service
 allow_indirect_imports = True
 
 [importlinter:contract:run-job-boundary]

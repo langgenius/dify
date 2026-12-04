@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Ni bilo najdenih {{content}}",
   "operation.ok": "V redu",
   "operation.openInNewTab": "Odpri v novem zavihku",
+  "operation.opensInNewTab": "(odpre se v novem zavihku)",
   "operation.params": "Parametri",
   "operation.pause": "Premor",
   "operation.play": "Predvajaj",

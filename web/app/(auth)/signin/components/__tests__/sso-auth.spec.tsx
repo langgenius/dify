@@ -44,22 +44,31 @@ describe('SSOAuth', () => {
     mocks.searchParams = new URLSearchParams()
   })
 
-  it.each(['saml', 'oidc', 'oauth2'] as const)(
-    'should redirect to the %s provider url on success without an invite token',
+  async function expectSSORedirectWithoutInvite(protocol: 'saml' | 'oidc' | 'oauth2') {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(jsonResponse({ url: 'https://idp.example.com/login', state: 'state' }))
+    render(<SSOAuth protocol={protocol} />)
+
+    await clickSSOButton()
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
+    const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
+    expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
+    expect(requestUrl.search).toBe('')
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  }
+
+  it('should redirect to the saml provider url on success without an invite token or state cookie', async () => {
+    await expectSSORedirectWithoutInvite('saml')
+    expect(document.cookie).not.toContain('user-saml-state')
+  })
+
+  it.each(['oidc', 'oauth2'] as const)(
+    'should redirect to the %s provider url and set the state cookie on success without an invite token',
     async (protocol) => {
-      const fetchSpy = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(jsonResponse({ url: 'https://idp.example.com/login', state: 'state' }))
-      render(<SSOAuth protocol={protocol} />)
-
-      await clickSSOButton()
-
-      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('https://idp.example.com/login'))
-      const requestUrl = new URL((fetchSpy.mock.calls[0]![0] as Request).url)
-      expect(requestUrl.pathname).toContain(`/enterprise/sso/${protocol}/login`)
-      expect(requestUrl.search).toBe('')
-      if (protocol !== 'saml') expect(document.cookie).toContain(`user-${protocol}-state=state`)
-      expect(mocks.toastError).not.toHaveBeenCalled()
+      await expectSSORedirectWithoutInvite(protocol)
+      expect(document.cookie).toContain(`user-${protocol}-state=state`)
     },
   )
 

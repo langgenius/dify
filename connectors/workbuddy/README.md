@@ -26,7 +26,7 @@ Use `--worktree` for a test build before a release, so the zip contains skill ch
 
 Over MCP an agent runs workflow and chatflow apps. Chat, agent and completion apps are not supported yet.
 
-File upload is not available over MCP. A file is passed to an app as a URL in its inputs. A bad token gets a 401, and WorkBuddy then asks the user to reconnect.
+An agent whose shell can reach the Dify server can send a local file as a run input: it calls `prepare.upload` and runs the command it returns. Skill operations refuse personal and workspace tokens, so with these tokens their files stay out of reach. A URL in an app's inputs still works. A bad token gets a 401, and WorkBuddy then asks the user to reconnect.
 
 ## Notes
 

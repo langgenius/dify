@@ -91,7 +91,7 @@ export const CheckboxList = ({
           />
         }
       >
-        {label && <FieldsetLegend className="mb-0">{label}</FieldsetLegend>}
+        {label && <FieldsetLegend className="py-1">{label}</FieldsetLegend>}
         {description && (
           <FieldDescription className="body-xs-regular text-text-tertiary">
             {description}

@@ -372,136 +372,173 @@ describe('ModelLoadBalancingModal', () => {
     ])
   })
 
-  it.each(['Create credential', 'Rename credential'])(
-    'preserves local edits when %s refreshes server credentials',
-    async (action) => {
-      credentialData.load_balancing.configs.push({
-        ...credentialData.load_balancing.configs[0]!,
-        id: 'cfg-3',
-        credential_id: 'cred-3',
-        name: 'New Key',
-      })
-      const { user } = renderModal()
-      await screen.findByRole('switch', { name: 'Default' })
-      await user.click(screen.getByRole('switch', { name: 'Backup' }))
-      const refresh = createDeferred<typeof credentialData>()
-      await user.click(addCredential())
-      if (action === 'Create credential') {
-        await user.click(await screen.findByText('modelProvider.modelProvider.auth.addApiKey'))
-      } else {
-        await user.click(screen.getAllByRole('button', { name: 'common.operation.edit' })[0]!)
-      }
-      const name = await screen.findByRole('textbox', { name: 'plugin.auth.authorizationName' })
-      await user.clear(name)
-      await user.type(name, action === 'Create credential' ? 'Created Key' : 'Renamed Key')
-      if (action === 'Create credential')
-        await user.type(screen.getByPlaceholderText('Enter API key'), 'new-key')
-      api.credentials.mockReturnValueOnce(refresh.promise)
-      await user.click(saveButton())
-      await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
-      await waitFor(() =>
-        expect(
-          screen.queryByRole('textbox', { name: 'plugin.auth.authorizationName' }),
-        ).not.toBeInTheDocument(),
-      )
-      expect(saveButton()).toBeDisabled()
-      await user.click(saveButton())
-      expect(api.save).not.toHaveBeenCalled()
-      await act(async () => refresh.resolve(credentialData))
-      await screen.findByRole('switch', {
-        name: action === 'Create credential' ? 'Created Key' : 'Renamed Key',
-      })
-      expect(screen.getByRole('switch', { name: 'Backup' })).not.toBeChecked()
+  async function saveCredentialEditDuringRefresh({
+    openEditor,
+    newName,
+    apiKey,
+    mutation,
+  }: {
+    openEditor: (user: ReturnType<typeof userEvent.setup>) => Promise<void>
+    newName: string
+    apiKey?: string
+    mutation: typeof api.create | typeof api.edit
+  }) {
+    credentialData.load_balancing.configs.push({
+      ...credentialData.load_balancing.configs[0]!,
+      id: 'cfg-3',
+      credential_id: 'cred-3',
+      name: 'New Key',
+    })
+    const { user } = renderModal()
+    await screen.findByRole('switch', { name: 'Default' })
+    await user.click(screen.getByRole('switch', { name: 'Backup' }))
+    const refresh = createDeferred<typeof credentialData>()
+    await user.click(addCredential())
+    await openEditor(user)
+    const name = await screen.findByRole('textbox', { name: 'plugin.auth.authorizationName' })
+    await user.clear(name)
+    await user.type(name, newName)
+    if (apiKey) await user.type(screen.getByPlaceholderText('Enter API key'), apiKey)
+    api.credentials.mockReturnValueOnce(refresh.promise)
+    await user.click(saveButton())
+    await waitFor(() => expect(api.credentials).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
       expect(
-        action === 'Create credential' ? api.create : api.edit,
-      ).toHaveBeenCalledExactlyOnceWith({
-        params: { provider: mockProvider.provider },
-        body: expect.objectContaining({
-          name: action === 'Create credential' ? 'Created Key' : 'Renamed Key',
-          model: mockModel.model,
-          model_type: mockModel.model_type,
-        }),
-      })
-      // Provider-managed mode permits saving even with fewer than two enabled keys.
-      await user.click(
-        screen.getByRole('button', { name: 'modelProvider.modelProvider.auth.providerManaged' }),
-      )
-      await user.click(saveButton())
-      await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1))
-      const saved = api.save.mock.calls[0]![0].body.load_balancing
-      expect(saved?.enabled).toBe(false)
-      expect(saved?.configs?.find((entry) => entry.credential_id === 'cred-2')?.enabled).toBe(false)
-      if (action === 'Create credential')
-        expect(saved?.configs).toContainEqual({
-          credential_id: 'cred-new',
-          enabled: true,
-          name: 'Created Key',
-          credentials: {},
-        })
-      else expect(saved?.configs?.[0]?.name).toBe('Renamed Key')
-    },
-  )
+        screen.queryByRole('textbox', { name: 'plugin.auth.authorizationName' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(saveButton()).toBeDisabled()
+    await user.click(saveButton())
+    expect(api.save).not.toHaveBeenCalled()
+    await act(async () => refresh.resolve(credentialData))
+    await screen.findByRole('switch', { name: newName })
+    expect(screen.getByRole('switch', { name: 'Backup' })).not.toBeChecked()
+    expect(mutation).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: mockProvider.provider },
+      body: expect.objectContaining({
+        name: newName,
+        model: mockModel.model,
+        model_type: mockModel.model_type,
+      }),
+    })
+    // Provider-managed mode permits saving even with fewer than two enabled keys.
+    await user.click(
+      screen.getByRole('button', { name: 'modelProvider.modelProvider.auth.providerManaged' }),
+    )
+    await user.click(saveButton())
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1))
+    const saved = api.save.mock.calls[0]![0].body.load_balancing
+    expect(saved?.enabled).toBe(false)
+    expect(saved?.configs?.find((entry) => entry.credential_id === 'cred-2')?.enabled).toBe(false)
+    return saved
+  }
 
-  it.each([
-    {
-      through: 'selection',
+  it('preserves local edits when creating a credential refreshes server credentials', async () => {
+    const saved = await saveCredentialEditDuringRefresh({
+      openEditor: async (user) => {
+        await user.click(await screen.findByText('modelProvider.modelProvider.auth.addApiKey'))
+      },
+      newName: 'Created Key',
+      apiKey: 'new-key',
+      mutation: api.create,
+    })
+    expect(saved?.configs).toContainEqual({
+      credential_id: 'cred-new',
+      enabled: true,
+      name: 'Created Key',
+      credentials: {},
+    })
+  })
+
+  it('preserves local edits when renaming a credential refreshes server credentials', async () => {
+    const saved = await saveCredentialEditDuringRefresh({
+      openEditor: async (user) => {
+        await user.click(screen.getAllByRole('button', { name: 'common.operation.edit' })[0]!)
+      },
+      newName: 'Renamed Key',
+      mutation: api.edit,
+    })
+    expect(saved?.configs?.[0]?.name).toBe('Renamed Key')
+  })
+
+  async function removeCredentialAndSwitchToModelMode({
+    throughAddition,
+    removeIndex,
+    removed,
+    removedId,
+    retained,
+  }: {
+    throughAddition: boolean
+    removeIndex: number
+    removed: string
+    removedId: string
+    retained: string
+  }) {
+    const { user } = renderModal(ConfigurationMethodEnum.customizableModel)
+    await screen.findByRole('switch', { name: 'Default' })
+    await user.click(screen.getByRole('switch', { name: retained }))
+    await user.click(
+      throughAddition ? addCredential() : screen.getByRole('button', { name: 'Default' }),
+    )
+    await user.click(
+      screen.getAllByRole('button', { name: 'common.operation.delete' })[removeIndex]!,
+    )
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'common.operation.confirm',
+      }),
+    )
+    await waitFor(() =>
+      expect(api.remove).toHaveBeenCalledExactlyOnceWith({
+        params: { provider: 'test-provider' },
+        query: { credential_id: removedId, model: 'gpt-4', model_type: 'llm' },
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('switch', { name: removed })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('switch', { name: retained })).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: /specifyModelCredential$/ }))
+    return user
+  }
+
+  it('removes a non-selected credential through the selection menu while retaining local edits', async () => {
+    const user = await removeCredentialAndSwitchToModelMode({
+      throughAddition: false,
       removeIndex: 1,
       removed: 'Backup',
       removedId: 'cred-2',
       retained: 'Default',
-      retainedId: 'cred-1',
-    },
-    {
-      through: 'addition',
+    })
+    expect(saveButton()).toBeEnabled()
+    await user.click(saveButton())
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1))
+    expect(api.save.mock.calls[0]![0].body.load_balancing).toMatchObject({
+      enabled: false,
+      configs: [{ credential_id: 'cred-1', enabled: false }],
+    })
+  })
+
+  it('removes the active credential through the addition menu and requires selecting a replacement', async () => {
+    const user = await removeCredentialAndSwitchToModelMode({
+      throughAddition: true,
       removeIndex: 0,
       removed: 'Default',
       removedId: 'cred-1',
       retained: 'Backup',
-      retainedId: 'cred-2',
-    },
-  ])(
-    'removes a credential through the $through menu while retaining local edits',
-    async ({ through, removeIndex, removed, removedId, retained, retainedId }) => {
-      const { user } = renderModal(ConfigurationMethodEnum.customizableModel)
-      await screen.findByRole('switch', { name: 'Default' })
-      await user.click(screen.getByRole('switch', { name: retained }))
-      await user.click(
-        through === 'addition' ? addCredential() : screen.getByRole('button', { name: 'Default' }),
-      )
-      await user.click(
-        screen.getAllByRole('button', { name: 'common.operation.delete' })[removeIndex]!,
-      )
-      await user.click(
-        within(screen.getByRole('alertdialog')).getByRole('button', {
-          name: 'common.operation.confirm',
-        }),
-      )
-      await waitFor(() =>
-        expect(api.remove).toHaveBeenCalledExactlyOnceWith({
-          params: { provider: 'test-provider' },
-          query: { credential_id: removedId, model: 'gpt-4', model_type: 'llm' },
-        }),
-      )
-      await waitFor(() =>
-        expect(screen.queryByRole('switch', { name: removed })).not.toBeInTheDocument(),
-      )
-      expect(screen.getByRole('switch', { name: retained })).not.toBeChecked()
-      await user.click(screen.getByRole('button', { name: /specifyModelCredential$/ }))
-      if (removedId === 'cred-1') {
-        expect(saveButton()).toBeDisabled()
-        await user.click(
-          screen.getByRole('button', { name: 'modelProvider.modelProvider.auth.modelCredentials' }),
-        )
-        await user.click(screen.getByRole('button', { name: retained }))
-      }
-      await user.click(saveButton())
-      await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1))
-      expect(api.save.mock.calls[0]![0].body.load_balancing).toMatchObject({
-        enabled: false,
-        configs: [{ credential_id: retainedId, enabled: false }],
-      })
-    },
-  )
+    })
+    expect(saveButton()).toBeDisabled()
+    await user.click(
+      screen.getByRole('button', { name: 'modelProvider.modelProvider.auth.modelCredentials' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Backup' }))
+    await user.click(saveButton())
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1))
+    expect(api.save.mock.calls[0]![0].body.load_balancing).toMatchObject({
+      enabled: false,
+      configs: [{ credential_id: 'cred-2', enabled: false }],
+    })
+  })
 
   it('saves the selected custom-model credential and provider-managed mode', async () => {
     const { user } = renderModal(ConfigurationMethodEnum.customizableModel)

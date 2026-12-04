@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Nu au fost găsite {{content}}",
   "operation.ok": "OK",
   "operation.openInNewTab": "Deschide într-o filă nouă",
+  "operation.opensInNewTab": "(se deschide într-o filă nouă)",
   "operation.params": "Parametri",
   "operation.pause": "Pauză",
   "operation.play": "Redare",

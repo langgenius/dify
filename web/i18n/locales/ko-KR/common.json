@@ -194,6 +194,7 @@
   "operation.noSearchResults": "{{content}}가(이) 발견되지 않았습니다",
   "operation.ok": "확인",
   "operation.openInNewTab": "새 탭에서 열기",
+  "operation.opensInNewTab": "(새 탭에서 열림)",
   "operation.params": "매개변수",
   "operation.pause": "일시 중지",
   "operation.play": "재생",

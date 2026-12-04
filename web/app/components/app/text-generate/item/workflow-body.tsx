@@ -75,7 +75,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
             <button
               type="button"
               className={cn(
-                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'RESULT' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
@@ -86,7 +86,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
             <button
               type="button"
               className={cn(
-                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'DETAIL' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}

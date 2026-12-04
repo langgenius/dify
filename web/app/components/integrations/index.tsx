@@ -21,6 +21,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { Suspense, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { UpdateSettingDialog } from '@/app/components/header/account-setting/update-setting-dialog'
 import {
   buildIntegrationPath,
@@ -30,7 +31,6 @@ import {
 import { useDocLink } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
 import { STEP_BY_STEP_TOUR_TARGETS } from '../step-by-step-tour/target-registry'
 import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
@@ -85,15 +85,9 @@ const DescriptionWithLearnMore = ({ children, href, label }: DescriptionWithLear
       <span className="min-w-0 wrap-break-word whitespace-normal sm:truncate" title={title}>
         {children}
       </span>
-      <Link
-        className="inline-flex shrink-0 items-center text-text-accent"
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+      <TextLink className="shrink-0" href={href} target="_blank">
         {label}
-        <span aria-hidden className="i-ri-external-link-line size-3 [&:dir(rtl)]:-scale-x-100" />
-      </Link>
+      </TextLink>
     </span>
   )
 }

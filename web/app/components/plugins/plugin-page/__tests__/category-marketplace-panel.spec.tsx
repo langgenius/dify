@@ -134,7 +134,9 @@ it.each([Category.trigger, Category.agent, Category.extension])(
       },
       expect.anything(),
     )
-    const link = screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' })
+    const link = screen.getByRole('link', {
+      name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+    })
     const url = new URL(link.getAttribute('href')!, window.location.origin)
     expect(url.pathname).toBe(`/plugins/${category}`)
     expect(url.searchParams.get('theme')).toBe('light')
@@ -177,10 +179,10 @@ it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
     expect(url.pathname).toBe(`${edition === 'CLOUD' ? '/plugins' : '/plugin'}/langgenius/calendar`)
     expect(url.searchParams.get('language')).toBe('en-US')
     expect(url.searchParams.get('theme')).toBe('light')
-    if (edition !== 'CLOUD') {
-      expect(url.origin).toBe('https://marketplace.dify.ai')
-      expect(url.searchParams.get('source')).toBe(window.location.origin)
-    }
+    expect(url.origin).toBe(
+      edition === 'CLOUD' ? window.location.origin : 'https://marketplace.dify.ai',
+    )
+    expect(url.searchParams.get('source')).toBe(edition === 'CLOUD' ? null : window.location.origin)
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   },

@@ -178,17 +178,22 @@ describe('Web App entry queries', () => {
       { wrapper, initialProps: { address: scopes[0]!.address } },
     )
 
-    for (const [index, scope] of scopes.entries()) {
-      if (index > 0) {
-        window.history.replaceState({}, '', scope.path)
-        rerender({ address: scope.address })
-        expect(result.current.parameters.data).toBeUndefined()
-        expect(result.current.account.data).toBeUndefined()
-      }
+    async function expectScopeLoaded(scope: (typeof scopes)[number]) {
       await waitFor(() => {
         expect(result.current.parameters.data?.connection_revision).toBe(scope.revision)
         expect(result.current.account.data?.logged_in).toBe(scope.loggedIn)
       })
+    }
+
+    const [initialScope, ...nextScopes] = scopes
+    await expectScopeLoaded(initialScope!)
+
+    for (const scope of nextScopes) {
+      window.history.replaceState({}, '', scope.path)
+      rerender({ address: scope.address })
+      expect(result.current.parameters.data).toBeUndefined()
+      expect(result.current.account.data).toBeUndefined()
+      await expectScopeLoaded(scope)
     }
     expect(fetch).toHaveBeenCalledTimes(scopes.length * 2)
   })

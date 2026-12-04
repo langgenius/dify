@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Không tìm thấy {{content}} nào",
   "operation.ok": "OK",
   "operation.openInNewTab": "Mở trong tab mới",
+  "operation.opensInNewTab": "(mở trong thẻ mới)",
   "operation.params": "Tham số",
   "operation.pause": "Tạm dừng",
   "operation.play": "Phát",

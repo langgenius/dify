@@ -146,7 +146,10 @@ export function useTestAgentRun({
     resultQuery.data.metadata.agent_id === overview.asset.id
       ? resultQuery.data
       : undefined
-  const state = result?.state
+  const state =
+    result?.state === 'ended' && result.metadata.cancellation_state === 'confirmed'
+      ? 'stopped'
+      : result?.state
   const completed = Boolean(state && isTerminal(state))
   const completionKey = completed && anchorId ? `${identity}:${anchorId}` : null
   useEffect(() => {

@@ -252,7 +252,7 @@ const ConfigContent: FC<Props> = ({
                     type="button"
                     id={`${rerankOptionLabelId}-${option.value}`}
                     aria-pressed={selectedRerankMode === option.value}
-                    className="truncate rounded-lg border-0 bg-transparent p-0 text-inherit after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="truncate rounded-lg border-0 bg-transparent p-0 text-inherit after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     onClick={() => handleRerankModeChange(option.value)}
                   >
                     {option.label}

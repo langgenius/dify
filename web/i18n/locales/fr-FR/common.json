@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Aucun {{content}} n'a été trouvé",
   "operation.ok": "D'accord",
   "operation.openInNewTab": "Ouvrir dans un nouvel onglet",
+  "operation.opensInNewTab": "(s'ouvre dans un nouvel onglet)",
   "operation.params": "Paramètres",
   "operation.pause": "Pause",
   "operation.play": "Lire",

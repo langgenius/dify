@@ -44,7 +44,7 @@ export function MainNavLogo() {
   return (
     <Link
       href="/"
-      className="flex h-8 shrink-0 items-center overflow-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex h-8 shrink-0 items-center overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       aria-label={appTitle}
     >
       {branding.enabled && branding.workspace_logo ? (

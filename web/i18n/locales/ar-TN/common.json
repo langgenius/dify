@@ -194,6 +194,7 @@
   "operation.noSearchResults": "لم يتم العثور على {{content}}",
   "operation.ok": "موافق",
   "operation.openInNewTab": "فتح في علامة تبويب جديدة",
+  "operation.opensInNewTab": "(يفتح في علامة تبويب جديدة)",
   "operation.params": "معلمات",
   "operation.pause": "إيقاف مؤقت",
   "operation.play": "تشغيل",

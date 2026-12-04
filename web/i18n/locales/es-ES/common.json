@@ -194,6 +194,7 @@
   "operation.noSearchResults": "No se encontraron {{content}}",
   "operation.ok": "OK",
   "operation.openInNewTab": "Abrir en una nueva pestaña",
+  "operation.opensInNewTab": "(se abre en una pestaña nueva)",
   "operation.params": "Parámetros",
   "operation.pause": "Pausar",
   "operation.play": "Reproducir",

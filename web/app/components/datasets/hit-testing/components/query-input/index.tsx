@@ -320,7 +320,8 @@ const QueryInput = ({
           className="flex min-h-0 grow flex-col"
           onSubmit={(event) => {
             event.preventDefault()
-            void (isExternal ? externalRetrievalTestingOnSubmit() : onSubmit())
+            if (isExternal) externalRetrievalTestingOnSubmit()
+            else onSubmit()
           }}
         >
           <ImageUploaderInRetrievalTesting

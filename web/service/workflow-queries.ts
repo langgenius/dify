@@ -156,15 +156,26 @@ function withMissingLastRunAsNull<TContext, TData, TOptions extends object>(
   }
 }
 
-export function lastRunQueryOptions(resource: EditorResource, nodeId: string) {
+export function lastRunQueryOptions(
+  resource: EditorResource,
+  nodeId: string,
+  externalBindingEpoch?: string | null,
+) {
   switch (resource.kind) {
-    case 'app':
+    case 'app': {
+      const operation = consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get
+      const input = { params: { app_id: resource.appId, node_id: nodeId } }
+      const queryKey = operation.queryKey({ input })
       return withMissingLastRunAsNull(
-        consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions({
-          input: { params: { app_id: resource.appId, node_id: nodeId } },
+        operation.queryOptions({
+          input,
+          // A read started before rebinding can finish after the new binding is visible.
+          queryKey:
+            externalBindingEpoch === undefined ? queryKey : [...queryKey, { externalBindingEpoch }],
           retry: 0,
         }),
       )
+    }
     case 'knowledge-pipeline':
       return withMissingLastRunAsNull(
         consoleQuery.rag.pipelines.byPipelineId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions(
