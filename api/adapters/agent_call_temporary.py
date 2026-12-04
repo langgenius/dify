@@ -25,18 +25,21 @@ from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
 from core.agent.workspace import AgentWorkspaceError, WorkspaceOwnerScope
 from core.workflow.file_reference import build_file_reference
+from graphon.enums import WorkflowExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from libs.datetime_utils import naive_utc_now
 from models.agent import AgentConfigVersionKind, AgentWorkspaceOwnerType
 from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
 from models.enums import CreatorUserRole
-from models.model import UploadFile
+from models.model import App, Conversation, UploadFile
+from models.workflow import WorkflowRun
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from services.agent.workspace_service import AgentWorkspaceService
 from services.agent_calls.contracts import (
     AgentCallError,
     DispatchInput,
     ParentNotActiveError,
+    ParentSurface,
     PrincipalKind,
     QueuedCall,
     TargetKind,
@@ -197,7 +200,43 @@ class TemporaryAgentCallAdapter:
         }
         self._authorize(attempt)
         self._fresh(attempt)
+        with self._sessions.begin() as session:
+            self._require_source_owner(session, attempt, lock=True)
+        self._fresh(attempt)
         return self._client.create_run(request).run_id
+
+    @staticmethod
+    def _require_source_owner(session: Session, attempt: DispatchInput, *, lock: bool) -> None:
+        """Lock a live real product owner before allocation or submission.
+
+        Conversation deletion locks the same row before retiring workspaces.
+        A staging caller retains the lock until its binding is durable. Network
+        allocation/submission never holds this row, so owner stop remains timely.
+        This gate proves resource ownership, never substitutes for actor policy.
+        """
+        scope = attempt.scope
+        if scope.surface == ParentSurface.AGENT_APP:
+            query = select(Conversation.id).where(
+                Conversation.id == scope.conversation_id,
+                Conversation.app_id == scope.app_id,
+                Conversation.is_deleted.is_(False),
+                select(App.id).where(App.id == scope.app_id, App.tenant_id == scope.tenant_id).exists(),
+            )
+        else:
+            query = select(WorkflowRun.id).where(
+                WorkflowRun.id == scope.workflow_run_id,
+                WorkflowRun.tenant_id == scope.tenant_id,
+                WorkflowRun.app_id == scope.app_id,
+                WorkflowRun.status.in_(
+                    (WorkflowExecutionStatus.SCHEDULED, WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
+                ),
+                WorkflowRun.stop_requested_at.is_(None),
+            )
+        if lock:
+            query = query.with_for_update()
+        owner = session.scalar(query)
+        if owner is None:
+            raise NativeChildUnavailableError("temporary_source_unavailable")
 
     def _workspace(self, attempt: DispatchInput) -> _TemporaryWorkspace:
         """Allocate an empty context workspace or reuse only its exact source/config binding.
@@ -212,13 +251,20 @@ class TemporaryAgentCallAdapter:
         try:
             kind = AgentConfigVersionKind(config.configuration_kind)
             with self._sessions.begin() as session:
+                self._require_source_owner(session, attempt, lock=False)
                 store = AgentWorkspaceRepository(session=session)
                 scope = _owner(attempt)
                 binding = store.resolve_active_binding_for_scope(scope=scope, agent_id=attempt.scope.parent_agent_id)
                 if binding is None:
+
+                    def allocate(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+                        allocation = self._allocate(request)
+                        self._require_source_owner(session, attempt, lock=True)
+                        return allocation
+
                     created = AgentWorkspaceService.create_binding(
                         store=store,
-                        allocate=self._allocate,
+                        allocate=allocate,
                         scope=scope,
                         agent_id=attempt.scope.parent_agent_id,
                         base_home_snapshot_id=None,
@@ -227,6 +273,7 @@ class TemporaryAgentCallAdapter:
                     )
                     binding_id = created.id
                 else:
+                    self._require_source_owner(session, attempt, lock=True)
                     binding_id = binding.id
                 binding = store.get_active_binding(
                     tenant_id=attempt.scope.tenant_id,

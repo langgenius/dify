@@ -43,7 +43,7 @@ register_schema_models(inner_api_ns, TemporarySkillDownloadRequest)
 class TemporarySkillDownloadApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[TemporarySkillDownloadRequest.__name__])
     @agent_inner_api_only
-    def post(self) -> dict[str, object]:
+    def post(self) -> dict[str, int | str]:
         """Resolve private authority, then sign exactly the captured tenant-owned ToolFile."""
         try:
             args = TemporarySkillDownloadRequest.model_validate(inner_api_ns.payload)
