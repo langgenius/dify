@@ -404,7 +404,7 @@ it('does not disable the open form or refetch latest on window focus', async () 
 it('can export the same filters again after a CSV is ready', async () => {
   const { screen, trigger, dialog, lastExport } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
-  const progress = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
+  const progress = dialog.filter({ has: page.getByRole('progressbar') })
   const progressDownload = progress.getByRole('link', { name: 'common.operation.download' })
   const progressClose = progress.getByRole('button', { name: 'common.operation.close' }).last()
   await expect.element(screen.getByText(sampleConversation.summary, { exact: true })).toBeVisible()
@@ -464,12 +464,9 @@ it('keeps Download available when a follow-up email status poll fails after read
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  const progress = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
-  const progressDownload = progress.getByRole('link', { name: 'common.operation.download' })
+  const progressDownload = dialog.getByRole('link', { name: 'common.operation.download' })
   await expect.element(progressDownload).toBeVisible()
-  await expect.element(progress.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
   await expect.element(progressDownload).toBeVisible()
-  await expect
-    .element(progress.getByRole('button', { name: 'common.operation.retry' }))
-    .toBeVisible()
+  await expect.element(dialog.getByRole('button', { name: 'common.operation.retry' })).toBeVisible()
 })

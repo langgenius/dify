@@ -1815,7 +1815,6 @@ export default interface Resources {
     'export.progressQueued': 'Waiting to start…'
     'export.progressReady': 'CSV ready to download.'
     'export.progressRows': '{{written}} row written' | '{{written}} rows written'
-    'export.progressTitle': 'Export'
     'export.progressUploading': 'Uploading CSV…'
     'export.progressWriting': 'Exporting logs…'
     'export.removeIdentity': 'Remove {{name}}'

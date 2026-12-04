@@ -110,7 +110,6 @@
   "export.progressReady": "CSV 已可下載。",
   "export.progressRows_one": "已寫入 {{written}} 行",
   "export.progressRows_other": "已寫入 {{written}} 行",
-  "export.progressTitle": "匯出",
   "export.progressUploading": "正在上傳 CSV…",
   "export.progressWriting": "正在匯出日誌…",
   "export.removeIdentity": "移除 {{name}}",

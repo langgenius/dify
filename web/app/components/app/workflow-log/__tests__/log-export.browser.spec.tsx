@@ -278,8 +278,7 @@ it('disables export when preview has zero matches and submits the selected filte
         estimated_rows: 3,
       }),
     ])
-  const progress = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
-  const download = progress.getByRole('link', { name: 'common.operation.download' })
+  const download = dialog.getByRole('link', { name: 'common.operation.download' })
   await expect.element(download).toBeVisible()
   await expect
     .element(download)
@@ -299,12 +298,11 @@ it('restores the completed export summary and download link when reopened', asyn
   await dialog.getByRole('heading', { name: 'appLog.export.title' }).click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
 
-  const progress = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
   await expect
-    .element(progress.getByRole('link', { name: 'common.operation.download' }))
+    .element(dialog.getByRole('link', { name: 'common.operation.download' }))
     .toBeVisible()
-  await progress.getByRole('button', { name: 'common.operation.close', exact: true }).last().click()
-  await expect.element(progress).not.toBeInTheDocument()
+  await dialog.getByRole('button', { name: 'common.operation.close', exact: true }).last().click()
+  await expect.element(dialog).not.toBeInTheDocument()
   await expect.element(trigger).toHaveFocus()
 
   await trigger.click()

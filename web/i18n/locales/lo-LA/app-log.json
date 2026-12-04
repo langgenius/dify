@@ -110,7 +110,6 @@
   "export.progressReady": "CSV ພ້ອມໃຫ້ດາວໂຫຼດແລ້ວ.",
   "export.progressRows_one": "ຂຽນແລ້ວ {{written}} ແຖວ",
   "export.progressRows_other": "ຂຽນແລ້ວ {{written}} ແຖວ",
-  "export.progressTitle": "ສົ່ງອອກ",
   "export.progressUploading": "ກຳລັງອັບໂຫຼດ CSV…",
   "export.progressWriting": "ກຳລັງສົ່ງອອກບັນທຶກ…",
   "export.removeIdentity": "ລຶບ {{name}}",

@@ -110,7 +110,6 @@
   "export.progressReady": "CSV डाउनलोड के लिए तैयार है।",
   "export.progressRows_one": "{{written}} पंक्ति लिखी गई",
   "export.progressRows_other": "{{written}} पंक्तियाँ लिखी गईं",
-  "export.progressTitle": "निर्यात करें",
   "export.progressUploading": "CSV अपलोड किया जा रहा है…",
   "export.progressWriting": "लॉग निर्यात किए जा रहे हैं…",
   "export.removeIdentity": "{{name}} हटाएँ",

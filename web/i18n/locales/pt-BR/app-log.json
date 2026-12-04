@@ -116,7 +116,6 @@
   "export.progressRows_many": "{{written}} linhas gravadas",
   "export.progressRows_one": "{{written}} linha gravada",
   "export.progressRows_other": "{{written}} linhas gravadas",
-  "export.progressTitle": "Exportar",
   "export.progressUploading": "Enviando o CSV…",
   "export.progressWriting": "Exportando logs…",
   "export.removeIdentity": "Remover {{name}}",

@@ -110,7 +110,6 @@
   "export.progressReady": "ไฟล์ CSV พร้อมดาวน์โหลดแล้ว",
   "export.progressRows_one": "เขียนแล้ว {{written}} แถว",
   "export.progressRows_other": "เขียนแล้ว {{written}} แถว",
-  "export.progressTitle": "ส่งออก",
   "export.progressUploading": "กำลังอัปโหลด CSV…",
   "export.progressWriting": "กำลังส่งออกบันทึก…",
   "export.removeIdentity": "ลบ {{name}}",

@@ -110,7 +110,6 @@
   "export.progressReady": "De CSV is klaar om te downloaden.",
   "export.progressRows_one": "{{written}} rij geschreven",
   "export.progressRows_other": "{{written}} rijen geschreven",
-  "export.progressTitle": "Exporteren",
   "export.progressUploading": "CSV uploaden…",
   "export.progressWriting": "Logboeken worden geëxporteerd…",
   "export.removeIdentity": "{{name}} verwijderen",

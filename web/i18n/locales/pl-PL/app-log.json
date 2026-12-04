@@ -122,7 +122,6 @@
   "export.progressRows_many": "Zapisano {{written}} wierszy",
   "export.progressRows_one": "Zapisano {{written}} wiersz",
   "export.progressRows_other": "Zapisano {{written}} wiersza",
-  "export.progressTitle": "Eksportuj",
   "export.progressUploading": "Przesyłanie pliku CSV…",
   "export.progressWriting": "Eksportowanie dzienników…",
   "export.removeIdentity": "Usuń {{name}}",

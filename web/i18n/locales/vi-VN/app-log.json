@@ -110,7 +110,6 @@
   "export.progressReady": "Tệp CSV đã sẵn sàng để tải xuống.",
   "export.progressRows_one": "Đã ghi {{written}} dòng",
   "export.progressRows_other": "Đã ghi {{written}} dòng",
-  "export.progressTitle": "Xuất",
   "export.progressUploading": "Đang tải tệp CSV lên…",
   "export.progressWriting": "Đang xuất nhật ký…",
   "export.removeIdentity": "Xóa {{name}}",

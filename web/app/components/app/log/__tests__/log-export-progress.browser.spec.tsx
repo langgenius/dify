@@ -188,7 +188,7 @@ async function renderNotifications() {
   await render(<AppToaster timeout={0} />)
 }
 
-const progressDialog = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
+const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressBar = progressDialog.getByRole('progressbar', { name: 'appLog.export.title' })
 const progressStatus = progressDialog.getByRole('status')
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
@@ -211,7 +211,7 @@ it('can reopen and cancel a queued export, then submit another one', async () =>
   await submit.click()
   await expect.element(progressStatus).toHaveTextContent('appLog.export.progressQueued')
   await expect
-    .element(progressDialog.getByRole('heading', { name: 'appLog.export.progressTitle' }))
+    .element(progressDialog.getByRole('heading', { name: 'appLog.export.title' }))
     .toHaveFocus()
   await progressClose.click()
 
@@ -452,7 +452,7 @@ it('allows an export after preview fails and shows indeterminate progress with t
     .element(dialog.getByRole('status'))
     .toHaveTextContent('appLog.export.previewUnavailable')
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  await expect.element(progressDialog.getByText('1,250 rows written')).toBeVisible()
+  await expect.element(progressDialog.getByText(/1,250 rows written/)).toBeVisible()
   expect(post.mock.calls[0]?.[0].body).not.toHaveProperty('estimated_rows')
   await expect.element(progressBar).not.toHaveAttribute('aria-valuenow')
   await expect.element(progressBar).toHaveAttribute('aria-valuetext', '1,250 rows written')

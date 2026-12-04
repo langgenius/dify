@@ -110,7 +110,6 @@
   "export.progressReady": "CSV indirmeye hazır.",
   "export.progressRows_one": "{{written}} satır yazıldı",
   "export.progressRows_other": "{{written}} satır yazıldı",
-  "export.progressTitle": "Dışa aktar",
   "export.progressUploading": "CSV yükleniyor…",
   "export.progressWriting": "Günlükler dışa aktarılıyor…",
   "export.removeIdentity": "{{name}} seçimini kaldır",

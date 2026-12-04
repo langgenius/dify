@@ -116,7 +116,6 @@
   "export.progressRows_few": "{{written}} rânduri scrise",
   "export.progressRows_one": "{{written}} rând scris",
   "export.progressRows_other": "{{written}} de rânduri scrise",
-  "export.progressTitle": "Exportă",
   "export.progressUploading": "Se încarcă fișierul CSV…",
   "export.progressWriting": "Se exportă jurnalele…",
   "export.removeIdentity": "Elimină {{name}}",

@@ -110,7 +110,6 @@
   "export.progressReady": "CSV를 다운로드할 수 있습니다.",
   "export.progressRows_one": "{{written}}개 행 작성 완료",
   "export.progressRows_other": "{{written}}개 행 작성 완료",
-  "export.progressTitle": "내보내기",
   "export.progressUploading": "CSV를 업로드하는 중…",
   "export.progressWriting": "로그를 내보내는 중…",
   "export.removeIdentity": "{{name}} 삭제",

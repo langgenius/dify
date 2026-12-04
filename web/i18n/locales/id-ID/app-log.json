@@ -110,7 +110,6 @@
   "export.progressReady": "CSV siap diunduh.",
   "export.progressRows_one": "{{written}} baris ditulis",
   "export.progressRows_other": "{{written}} baris ditulis",
-  "export.progressTitle": "Ekspor",
   "export.progressUploading": "Mengunggah CSV…",
   "export.progressWriting": "Mengekspor log…",
   "export.removeIdentity": "Hapus {{name}}",

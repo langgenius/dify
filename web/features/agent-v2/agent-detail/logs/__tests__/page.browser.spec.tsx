@@ -265,8 +265,7 @@ it('keeps identities selectable after narrowing the list and exports both select
         ...identities,
         estimated_rows: 3,
       })
-    const progress = screen.getByRole('dialog', { name: 'Export', exact: true })
-    const download = progress.getByRole('link', { name: 'Download' })
+    const download = dialog.getByRole('link', { name: 'Download' })
     await expect.element(download).toBeVisible()
     await expect
       .element(download)
@@ -279,7 +278,7 @@ it('keeps identities selectable after narrowing the list and exports both select
       task_id: exportTaskId,
     })
 
-    await progress.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
     exportApi.latest.get.mockResolvedValue({
       task: {
         task_id: exportTaskId,

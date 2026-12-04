@@ -110,7 +110,6 @@
   "export.progressReady": "فایل CSV آماده دانلود است.",
   "export.progressRows_one": "{{written}} ردیف نوشته شد",
   "export.progressRows_other": "{{written}} ردیف نوشته شد",
-  "export.progressTitle": "خروجی گرفتن",
   "export.progressUploading": "در حال بارگذاری CSV…",
   "export.progressWriting": "در حال خروجی گرفتن از گزارش‌ها…",
   "export.removeIdentity": "حذف {{name}}",

@@ -110,7 +110,6 @@
   "export.progressReady": "CSV endirməyə hazırdır.",
   "export.progressRows_one": "{{written}} sətir yazıldı",
   "export.progressRows_other": "{{written}} sətir yazıldı",
-  "export.progressTitle": "İxrac",
   "export.progressUploading": "CSV yüklənir…",
   "export.progressWriting": "Jurnallar ixrac edilir…",
   "export.removeIdentity": "{{name}} seçimini sil",

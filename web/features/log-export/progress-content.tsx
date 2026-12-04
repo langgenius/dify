@@ -20,7 +20,6 @@ import {
   ProgressIndicator,
   ProgressLabel,
   ProgressTrack,
-  ProgressValue,
 } from '@langgenius/dify-ui/progress'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
@@ -110,8 +109,7 @@ function LogExportProgressContent({
     titleRef.current?.focus()
   }, [])
 
-  const title = t(($) => $['export.progressTitle'], { ns: 'appLog' })
-  const progressBarLabel = t(($) => $['export.title'], { ns: 'appLog' })
+  const title = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const hasStatusError = statusError != null
   const ready = task?.status === 'ready'
@@ -185,32 +183,35 @@ function LogExportProgressContent({
         <DialogTitle ref={titleRef} tabIndex={-1}>
           {title}
         </DialogTitle>
-        <DialogDescription>{appName}</DialogDescription>
+        <DialogDescription className="sr-only">{appName}</DialogDescription>
         <DialogHeaderCloseButton aria-label={closeLabel} />
       </DialogHeader>
-      <DialogBody className="space-y-4">
+      <DialogBody className="space-y-3">
         {active || ready ? (
-          <div className="space-y-2">
-            {statusText && (
-              <p role="status" className="system-sm-medium text-text-primary">
-                {statusText}
-              </p>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-3">
+            <p className="system-sm-medium text-text-secondary">
+              <span role="status">{statusText}</span>
+              {rows && <span className="system-sm-regular text-text-tertiary"> · {rows}</span>}
+            </p>
+            {percentage !== undefined && (
+              <span
+                aria-hidden
+                className="system-sm-regular whitespace-nowrap text-text-tertiary tabular-nums"
+              >
+                {(percentage / 100).toLocaleString(intlLocale, { style: 'percent' })}
+              </span>
             )}
             <Progress
               value={percentage ?? null}
               locale={intlLocale}
               getAriaValueText={rows ? () => rows : undefined}
-              className="space-y-1.5"
+              className="col-span-full"
             >
-              <div className="flex items-center justify-between gap-2">
-                <ProgressLabel>{progressBarLabel}</ProgressLabel>
-                <ProgressValue aria-hidden />
-              </div>
-              <ProgressTrack>
-                <ProgressIndicator />
+              <ProgressLabel className="sr-only">{title}</ProgressLabel>
+              <ProgressTrack className="h-1.5 rounded-full bg-components-progress-brand-bg">
+                <ProgressIndicator className="rounded-full bg-components-progress-brand-progress" />
               </ProgressTrack>
             </Progress>
-            {rows && <p className="system-sm-regular text-text-secondary">{rows}</p>}
           </div>
         ) : (
           statusText && (
@@ -220,20 +221,20 @@ function LogExportProgressContent({
           )
         )}
         {alertText && (
-          <p role="alert" className="system-sm-regular text-text-destructive">
+          <p role="alert" className="system-sm-medium text-text-destructive">
             {alertText}
           </p>
         )}
         {active && (
-          <div className="space-y-1 system-sm-regular text-text-secondary">
-            <p>{t(($) => $['export.progressBackground'], { ns: 'appLog' })}</p>
-            <p>{t(($) => $['export.progressDownloadLater'], { ns: 'appLog' })}</p>
-          </div>
+          <p className="system-sm-regular text-text-tertiary">
+            {t(($) => $['export.progressBackground'], { ns: 'appLog' })}{' '}
+            {t(($) => $['export.progressDownloadLater'], { ns: 'appLog' })}
+          </p>
         )}
         {emailNotification && (active || (ready && emailQueued)) && (
           <div className="space-y-1 system-sm-regular text-text-secondary">
             {active && (
-              <label className="flex items-center gap-2">
+              <label className="flex items-start gap-2">
                 <Checkbox
                   checked={emailNotification.state !== 'off'}
                   disabled={emailNotification.pending || emailNotification.state === 'queued'}
@@ -257,7 +258,11 @@ function LogExportProgressContent({
             {t(($) => $['export.cancel'], { ns: 'appLog' })}
           </Button>
         )}
-        <DialogClose render={<Button type="button" variant="secondary" />}>
+        <DialogClose
+          render={
+            <Button type="button" variant={active ? 'primary' : 'secondary'} className="min-w-18" />
+          }
+        >
           {closeLabel}
         </DialogClose>
         {hasStatusError && (

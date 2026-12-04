@@ -110,7 +110,6 @@
   "export.progressReady": "Die CSV-Datei steht zum Herunterladen bereit.",
   "export.progressRows_one": "{{written}} Zeile geschrieben",
   "export.progressRows_other": "{{written}} Zeilen geschrieben",
-  "export.progressTitle": "Export",
   "export.progressUploading": "CSV wird hochgeladen…",
   "export.progressWriting": "Protokolle werden exportiert…",
   "export.removeIdentity": "{{name}} entfernen",

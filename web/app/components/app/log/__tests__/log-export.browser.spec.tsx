@@ -261,7 +261,7 @@ async function renderLogs({ mode = 'chat' }: { mode?: AppDetailWithSite['mode'] 
   return { screen, trigger, dialog, lastExport }
 }
 
-const progressDialog = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
+const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
 const progressDownload = progressDialog.getByRole('link', { name: 'common.operation.download' })
 

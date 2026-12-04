@@ -122,7 +122,6 @@
   "export.progressRows_many": "Записано {{written}} рядків",
   "export.progressRows_one": "Записано {{written}} рядок",
   "export.progressRows_other": "Записано {{written}} рядка",
-  "export.progressTitle": "Експортувати",
   "export.progressUploading": "Завантаження CSV…",
   "export.progressWriting": "Триває експортування журналів…",
   "export.removeIdentity": "Видалити {{name}}",

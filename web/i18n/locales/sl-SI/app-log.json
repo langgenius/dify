@@ -122,7 +122,6 @@
   "export.progressRows_one": "Zapisana je {{written}} vrstica",
   "export.progressRows_other": "Zapisanih je {{written}} vrstic",
   "export.progressRows_two": "Zapisani sta {{written}} vrstici",
-  "export.progressTitle": "Izvozi",
   "export.progressUploading": "Nalaganje datoteke CSV…",
   "export.progressWriting": "Izvoz dnevnikov poteka…",
   "export.removeIdentity": "Odstrani {{name}}",

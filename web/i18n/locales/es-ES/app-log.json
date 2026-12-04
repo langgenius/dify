@@ -116,7 +116,6 @@
   "export.progressRows_many": "Se han escrito {{written}} filas",
   "export.progressRows_one": "Se ha escrito {{written}} fila",
   "export.progressRows_other": "Se han escrito {{written}} filas",
-  "export.progressTitle": "Exportar",
   "export.progressUploading": "Subiendo el CSV…",
   "export.progressWriting": "Exportando registros…",
   "export.removeIdentity": "Eliminar {{name}}",

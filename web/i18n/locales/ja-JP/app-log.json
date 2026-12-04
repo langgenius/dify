@@ -110,7 +110,6 @@
   "export.progressReady": "CSV をダウンロードできます。",
   "export.progressRows_one": "{{written}} 行を書き込みました",
   "export.progressRows_other": "{{written}} 行を書き込みました",
-  "export.progressTitle": "エクスポート",
   "export.progressUploading": "CSV をアップロードしています…",
   "export.progressWriting": "ログをエクスポートしています…",
   "export.removeIdentity": "{{name}} を削除",

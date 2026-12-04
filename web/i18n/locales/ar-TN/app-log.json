@@ -134,7 +134,6 @@
   "export.progressRows_other": "عدد الصفوف المكتوبة {{written}}",
   "export.progressRows_two": "عدد الصفوف المكتوبة {{written}}",
   "export.progressRows_zero": "عدد الصفوف المكتوبة {{written}}",
-  "export.progressTitle": "تصدير",
   "export.progressUploading": "جارٍ رفع ملف CSV…",
   "export.progressWriting": "جارٍ تصدير السجلات…",
   "export.removeIdentity": "إزالة {{name}}",

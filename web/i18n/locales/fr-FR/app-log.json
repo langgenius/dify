@@ -116,7 +116,6 @@
   "export.progressRows_many": "{{written}} lignes écrites",
   "export.progressRows_one": "{{written}} ligne écrite",
   "export.progressRows_other": "{{written}} lignes écrites",
-  "export.progressTitle": "Exporter",
   "export.progressUploading": "Téléversement du CSV…",
   "export.progressWriting": "Exportation des journaux…",
   "export.removeIdentity": "Supprimer {{name}}",

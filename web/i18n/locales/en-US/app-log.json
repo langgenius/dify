@@ -110,7 +110,6 @@
   "export.progressReady": "CSV ready to download.",
   "export.progressRows_one": "{{written}} row written",
   "export.progressRows_other": "{{written}} rows written",
-  "export.progressTitle": "Export",
   "export.progressUploading": "Uploading CSV…",
   "export.progressWriting": "Exporting logs…",
   "export.removeIdentity": "Remove {{name}}",
