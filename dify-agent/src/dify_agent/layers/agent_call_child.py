@@ -23,7 +23,10 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from dify_agent.runtime.context import Deps
 
-_STARTUP_SECONDS = 2.0
+# Give a fresh child one recovery tick to confirm an accepted run whose
+# create receipt was lost. Subsequent mailbox operations keep a short budget.
+_BINDING_SECONDS = 12.0
+_MAIL_SECONDS = 2.0
 _POLL_SECONDS = 0.1
 _MAX_PAGES = 32
 _PREFIX = "Parent Agent supplement:\n"
@@ -97,6 +100,7 @@ class Capability(AbstractCapability[Deps]):
         self.name = name
         self._run_id: str | None = None
         self._closed = False
+        self._assignment_verified = False
         self._toolset = FunctionToolset[Deps](id=name)
         self._toolset.add_tool(
             Tool.from_schema(
@@ -179,13 +183,14 @@ class Capability(AbstractCapability[Deps]):
                 self._closed = True
                 raise asyncio.CancelledError("Agent Call child is closed")
             if payload.get("kind") != "pending":
+                self._assignment_verified = True
                 return payload
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining > 0:
                 await asyncio.sleep(min(_POLL_SECONDS, remaining))
         raise asyncio.CancelledError("Agent Call child is closed")
 
-    async def _drain(self, deps: Deps, *, budget: float = _STARTUP_SECONDS) -> tuple[list[JsonValue], int]:
+    async def _drain(self, deps: Deps, *, budget: float = _MAIL_SECONDS) -> tuple[list[JsonValue], int]:
         """Validate increasing pages before committing a cursor; malformed pages cannot skip unseen mail."""
         cursor = self._bind(deps).after_sequence
         messages: list[JsonValue] = []
@@ -219,7 +224,8 @@ class Capability(AbstractCapability[Deps]):
     async def before_model_request(
         self, ctx: RunContext[Deps], request_context: ModelRequestContext
     ) -> ModelRequestContext:
-        messages, cursor = await self._drain(ctx.deps, budget=_STARTUP_SECONDS)
+        budget = _MAIL_SECONDS if self._assignment_verified else _BINDING_SECONDS
+        messages, cursor = await self._drain(ctx.deps, budget=budget)
         if messages:
             ctx.enqueue(UserPromptPart(content=_PREFIX + json.dumps(messages, ensure_ascii=False)))
         self._advance(ctx.deps, cursor)
@@ -236,7 +242,7 @@ class Capability(AbstractCapability[Deps]):
                 ctx.deps,
                 "request_input",
                 {"message_key": key, "question": question.question, "artifacts": question.artifacts},
-                budget=_STARTUP_SECONDS,
+                budget=_MAIL_SECONDS,
             )
             sequence = payload.get("sequence")
             if payload.get("kind") != "accepted" or type(sequence) is not int or sequence <= 0:
@@ -245,7 +251,7 @@ class Capability(AbstractCapability[Deps]):
             messages: list[JsonValue] = []
             while not self._closed:
                 remaining = deadline - asyncio.get_running_loop().time()
-                received, cursor = await self._drain(ctx.deps, budget=max(0.05, min(_STARTUP_SECONDS, remaining)))
+                received, cursor = await self._drain(ctx.deps, budget=max(0.05, min(_MAIL_SECONDS, remaining)))
                 messages.extend(received)
                 self._advance(ctx.deps, cursor)
                 if any(isinstance(message, dict) and cast(int, message["sequence"]) > sequence for message in received):

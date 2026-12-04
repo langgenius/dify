@@ -616,7 +616,7 @@ def _parent_is_active(parent: AgentCallParentRun, now: datetime) -> bool:
 
 def _is_feedable(call: AgentCall, context: AgentCallContext | None) -> bool:
     return (
-        call.status in _ACTIVE
+        (call.status in _ACTIVE or (call.status == CallStatus.OUTCOME_UNKNOWN and call.execution_ref is not None))
         and call.terminal_at is None
         and call.stop_requested_at is None
         and (
@@ -1402,7 +1402,12 @@ class SqlAlchemyAgentCallRepository:
         with self._sessions.begin() as session:
             parent, call, context = _call(session, scope, call_id, lock=True)
             _require_dispatch(call, dispatch_token)
-            if not _parent_is_active(parent, self._now(now)) or not _is_feedable(call, context):
+            now = self._now(now)
+            if (
+                not _parent_is_active(parent, now)
+                or now >= _effective_call_deadline(parent, call)
+                or not _is_feedable(call, context)
+            ):
                 return CallEventPage(call.id, (), after_sequence, False, True)
             return _event_page(session, call, after_sequence, limit, closed=False, supplements_only=True)
 
@@ -1544,7 +1549,9 @@ class SqlAlchemyAgentCallRepository:
                     call.next_poll_at = None
                 call.last_execution_state = CallStatus.RUNNING.value
             call.execution_ref = execution_ref
-            if call.status == CallStatus.DISPATCHING:
+            if call.status == CallStatus.DISPATCHING or (
+                call.status == CallStatus.OUTCOME_UNKNOWN and call.stop_requested_at is None
+            ):
                 call.status = CallStatus.RUNNING.value
 
     def record_uncertain(

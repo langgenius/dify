@@ -145,6 +145,12 @@ class NativeAgentCallWorker:
             self._calls.record_uncertain(
                 work.scope, call_id, permit.dispatch_token, "native_submission_unknown", submission_only=True
             )
+            if self._scheduling is not None and self._find_execution is not None:
+                current = self._work.get_native_work(call_id)
+                if current is not None:
+                    if current.execution_ref is not None and current.status in _OBSERVABLE:
+                        return NativePoll(call_id)
+                    return self._recover_submission(call_id, current)
             return None
         return self.bind_started(call_id, execution_ref)
 

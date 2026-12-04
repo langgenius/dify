@@ -55,14 +55,15 @@ class NativeChildRuntimeApi(Resource):
         if not work or not work.dispatch_token or not hmac.compare_digest(work.dispatch_token, dispatch_token):
             raise NotFound()
         if work.execution_ref is None:
-            return {"kind": "pending" if work.status == CallStatus.DISPATCHING else "closed"}
+            awaiting_binding = work.status in (CallStatus.DISPATCHING, CallStatus.OUTCOME_UNKNOWN)
+            return {"kind": "pending" if awaiting_binding else "closed"}
         try:
             matches = UUID(work.execution_ref) == args.run_id
         except ValueError:
             matches = False
         if not matches:
             raise NotFound()
-        if work.status != CallStatus.RUNNING:
+        if work.status not in (CallStatus.RUNNING, CallStatus.OUTCOME_UNKNOWN):
             return {"kind": "closed"}
         try:
             page = services.agent_calls.read_supplements(
