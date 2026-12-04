@@ -79,6 +79,11 @@ async function renderShell() {
 
 const input = () => page.getByRole('combobox', { name: 'Search documentation' })
 
+async function expectHighlighted(option: ReturnType<typeof page.getByRole>) {
+  await expect.element(option).toBeVisible()
+  await expect.element(input()).toHaveAttribute('aria-activedescendant', option.element().id)
+}
+
 describe('SearchDialog', () => {
   beforeEach(async () => {
     await page.viewport(1280, 800)
@@ -98,11 +103,9 @@ describe('SearchDialog', () => {
   it('opens from the trigger, the modifier shortcut and the slash key', async () => {
     const { screen } = await renderShell()
     const trigger = screen.getByRole('button', { name: 'Search docs' })
-    const triggerElement = trigger.element()
 
     await userEvent.click(trigger)
     await expect.element(input()).toHaveFocus()
-    expect(triggerElement).toHaveAttribute('data-popup-open')
     await userEvent.keyboard('{Escape}')
     await expect.element(input()).not.toBeInTheDocument()
     await expect.element(trigger).toHaveFocus()
@@ -122,9 +125,7 @@ describe('SearchDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Search docs' }))
 
     await expect.element(page.getByRole('group', { name: 'Get started' })).toBeVisible()
-    await expect
-      .element(page.getByRole('option', { name: 'Overview' }))
-      .toHaveAttribute('data-highlighted')
+    await expectHighlighted(page.getByRole('option', { name: 'Overview' }))
 
     const results = await axe.run(page.getByRole('dialog').element())
     expect(results.violations.map((violation) => violation.id)).toEqual([])
@@ -133,10 +134,11 @@ describe('SearchDialog', () => {
   it('searches, moves the highlight with arrows and opens the result on Enter', async () => {
     const { router } = await renderShell()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
+    await expect.element(input()).toHaveFocus()
     await userEvent.keyboard('dialog')
 
     const dialogOption = page.getByRole('option', { name: /^Dialog/ })
-    await expect.element(dialogOption).toHaveAttribute('data-highlighted')
+    await expectHighlighted(dialogOption)
     await expect.element(page.getByRole('group', { name: /Dialog/ })).toBeVisible()
     await expect.element(page.getByText('1 result', { exact: true })).toBeInTheDocument()
 
@@ -145,19 +147,18 @@ describe('SearchDialog', () => {
     const heading = page.getByRole('option', { name: /Scrolling body/ })
     await expect.element(heading).toBeVisible()
     await userEvent.keyboard('{ArrowDown}')
-    await expect.element(heading).toHaveAttribute('data-highlighted')
-    await expect.element(input()).toHaveAttribute('aria-activedescendant', heading.element().id)
+    await expectHighlighted(heading)
 
     await userEvent.clear(input())
     await userEvent.keyboard('dialog')
-    await expect.element(dialogOption).toHaveAttribute('data-highlighted')
+    await expectHighlighted(dialogOption)
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
     expect(open).toHaveBeenCalledWith('/components/dialog', '_blank', 'noopener')
     expect(router.state.location.pathname).toBe('/components/button')
     await userEvent.keyboard('{Enter}')
     await expect.element(input()).not.toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/components/dialog')
+    await expect.poll(() => router.state.location.pathname).toBe('/components/dialog')
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
   })
 
@@ -165,6 +166,7 @@ describe('SearchDialog', () => {
     const { screen, router } = await renderShell()
     const trigger = screen.getByRole('button', { name: 'Search docs' })
     await userEvent.click(trigger)
+    await expect.element(input()).toHaveFocus()
     await userEvent.keyboard('zzqxv')
 
     await expect.element(page.getByText('No results for “zzqxv”').first()).toBeVisible()

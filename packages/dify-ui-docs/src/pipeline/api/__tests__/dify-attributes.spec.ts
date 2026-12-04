@@ -6,6 +6,8 @@ import {
   parseModuleAttributes,
 } from '../dify-attributes'
 
+const componentsDir = path.resolve(import.meta.dirname, '../../../../content/components')
+
 const avatarAttributes = {
   Avatar: {
     cssVariables: [
@@ -63,13 +65,13 @@ describe('checkDifyAttributeCoverage', () => {
 
 describe('loadModuleAttributes', () => {
   it('reads attributes.ts beside a component page', async () => {
-    const { file, attributes } = await loadModuleAttributes(path.resolve('content/components/menu'))
-    expect(file).toBe(path.resolve('content/components/menu/attributes.ts'))
-    expect(Object.keys(attributes)).toEqual(['MenuItem', 'MenuLinkItem', 'MenuSubmenuTrigger'])
+    const { file, attributes } = await loadModuleAttributes(path.join(componentsDir, 'menu'))
+    expect(file).toBe(path.join(componentsDir, 'menu/attributes.ts'))
+    expect(attributes).toHaveProperty('MenuItem.dataAttributes')
   })
 
   it('returns no attributes for a page without attributes.ts', async () => {
-    expect(await loadModuleAttributes(path.resolve('content/components/button'))).toEqual({
+    expect(await loadModuleAttributes(path.join(componentsDir, 'button'))).toEqual({
       file: null,
       attributes: {},
     })

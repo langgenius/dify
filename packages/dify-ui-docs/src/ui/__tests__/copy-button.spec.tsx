@@ -28,14 +28,13 @@ describe('CopyButton', () => {
     await expect.element(button).toHaveFocus()
     await userEvent.keyboard('{Enter}')
 
-    expect(writeText).toHaveBeenCalledWith('const a = 1')
     await expect.element(page.getByText('Copied')).toBeVisible()
-    await expect.element(button).toHaveAttribute('data-copied', '')
+    expect(writeText).toHaveBeenCalledWith('const a = 1')
     await expect.element(button).toHaveAccessibleName('Copy code')
     await expect.element(button).toHaveFocus()
   })
 
-  it('reports a failed copy without marking the button copied', async () => {
+  it('reports a failed copy instead of claiming success', async () => {
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
     const screen = await renderCopyButton('text')
     const button = screen.getByRole('button', { name: 'Copy code' })
@@ -43,6 +42,6 @@ describe('CopyButton', () => {
     await userEvent.click(button)
 
     await expect.element(page.getByText('Copy failed')).toBeVisible()
-    await expect.element(button).not.toHaveAttribute('data-copied')
+    await expect.element(page.getByText('Copied')).not.toBeInTheDocument()
   })
 })

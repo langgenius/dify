@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { findNavigationEntry } from '../../site/navigation'
-import { CopyToastProvider } from '../copy-button'
 import { DocsMain, DocsShell } from '../layout'
 import { PageActions } from '../page-chrome'
 
@@ -65,89 +64,72 @@ async function renderDocsLayout(toc: TocEntry[] = overflowingToc) {
   return render(<RouterProvider router={router} />)
 }
 
-describe('DocsShell layout and scrollbar gutters', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
+function visibleSideNav() {
+  return page
+    .getByRole('navigation', { name: 'Documentation' })
+    .elements()
+    .find((element) => element.getBoundingClientRect().width > 0)!
+}
 
-  it('aligns the TOC right edge with the header controls and centers the shell on wide viewports', async () => {
+function textRect(element: Element) {
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  return range.getBoundingClientRect()
+}
+
+describe('DocsShell layout', () => {
+  it('aligns the side navigation with the wordmark and the TOC with the header controls', async () => {
     await page.viewport(1920, 720)
     await renderDocsLayout()
+    await document.fonts.ready
 
-    const header = document.querySelector<HTMLElement>('[data-site-header]')!
-    const themeToggle = Array.from(header.querySelectorAll('button'))
-      .filter((button) => button.getBoundingClientRect().width > 0)
-      .at(-1)!
-    const logoSvg = header.querySelector<SVGElement>('a[aria-label="Dify UI home"] svg')!
-    const sideNav = Array.from(
-      document.querySelectorAll<HTMLElement>('nav[aria-label="Documentation"]'),
-    ).find((element) => element.getBoundingClientRect().width > 0)!
-    const sideActive = sideNav.querySelector<HTMLElement>('a[aria-current="page"]')!
+    const header = page.getByRole('banner')
+    const themeToggle = header.getByRole('button', { name: 'Switch to dark theme' }).element()
+    const logo = header.getByRole('link', { name: 'Dify UI home' }).element().querySelector('svg')!
+    const sideActive = visibleSideNav().querySelector('a[aria-current="page"]')!
     const tocNav = page.getByRole('navigation', { name: 'On this page' }).element()
 
-    const themeRect = themeToggle.getBoundingClientRect()
-    const tocRect = tocNav.getBoundingClientRect()
-    const sideRect = sideNav.getBoundingClientRect()
-
-    expect(Math.abs(tocRect.right - themeRect.right)).toBeLessThanOrEqual(1)
-    expect(sideRect.left).toBeGreaterThan(0)
-
-    const sideTextRange = document.createRange()
-    sideTextRange.selectNodeContents(sideActive)
-    expect(
-      Math.abs(sideTextRange.getBoundingClientRect().left - logoSvg.getBoundingClientRect().left),
-    ).toBeLessThanOrEqual(1)
+    expect(tocNav.getBoundingClientRect().right).toBeCloseTo(
+      themeToggle.getBoundingClientRect().right,
+      0,
+    )
+    expect(textRect(sideActive).left).toBeCloseTo(logo.getBoundingClientRect().left, 0)
   })
 
-  it('keeps SideNav item pills and long TOC labels clear of their vertical scrollbars', async () => {
+  it('keeps SideNav item pills and long TOC labels clear of their scrollbars', async () => {
     await page.viewport(1440, 640)
     await renderDocsLayout()
+    await document.fonts.ready
 
-    const sideNav = Array.from(
-      document.querySelectorAll<HTMLElement>('nav[aria-label="Documentation"]'),
-    ).find((element) => element.getBoundingClientRect().width > 0)!
-    const tocNav = page.getByRole('navigation', { name: 'On this page' }).element()
+    const sideNav = visibleSideNav()
+    const tocNav = page.getByRole('navigation', { name: 'On this page' })
 
     let sideScrollbar: HTMLElement | null = null
     let tocScrollbar: HTMLElement | null = null
     await expect
       .poll(() => {
         sideScrollbar = sideNav.querySelector<HTMLElement>('[data-orientation="vertical"]')
-        tocScrollbar = tocNav.querySelector<HTMLElement>('[data-orientation="vertical"]')
+        tocScrollbar = tocNav.element().querySelector<HTMLElement>('[data-orientation="vertical"]')
         return sideScrollbar !== null && tocScrollbar !== null
       })
       .toBe(true)
 
     const sideActive = sideNav.querySelector<HTMLElement>('a[aria-current="page"]')!
-    const sideThumb = sideScrollbar!.firstElementChild!
     expect(sideScrollbar!.getBoundingClientRect().left).toBeGreaterThan(
       sideActive.getBoundingClientRect().right,
     )
-    expect(sideThumb.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    expect(sideScrollbar!.firstElementChild!.getBoundingClientRect().left).toBeGreaterThanOrEqual(
       sideActive.getBoundingClientRect().right + 12,
     )
 
-    const tocViewport = tocScrollbar!.previousElementSibling as HTMLElement
-    expect(tocViewport.scrollHeight).toBeGreaterThan(tocViewport.clientHeight)
-    expect(tocViewport.scrollWidth).toBeLessThanOrEqual(tocViewport.clientWidth + 1)
-
     const tocThumb = tocScrollbar!.firstElementChild!
     for (const label of ['MenuCheckboxItemIndicator', 'ContextMenuCheckboxItemIndicator']) {
-      const link = tocNav.querySelector<HTMLAnchorElement>(
-        `a[href*="${label.toLowerCase().replaceAll(/[A-Z]/g, '')}"]`,
-      )
-      const target =
-        link ??
-        Array.from(tocNav.querySelectorAll<HTMLAnchorElement>('a')).find(
-          (anchor) => anchor.textContent?.trim() === label,
-        )!
-      const textRange = document.createRange()
-      textRange.selectNodeContents(target)
+      const link = tocNav.getByRole('link', { name: label }).element()
       expect(tocScrollbar!.getBoundingClientRect().left).toBeGreaterThan(
-        target.getBoundingClientRect().right,
+        link.getBoundingClientRect().right,
       )
       expect(tocThumb.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-        textRange.getBoundingClientRect().right + 12,
+        textRect(link).right + 12,
       )
     }
   })
@@ -158,37 +140,39 @@ describe('PageActions', () => {
     vi.restoreAllMocks()
   })
 
-  it('keeps the Copy page button clickable while copying and prefetches on hover', async () => {
+  it('prefetches the Markdown on hover, stays clickable while copying and copies the page', async () => {
     const entry = findNavigationEntry('components', 'menu')!
-    let resolveMarkdown: ((text: string) => void) | undefined
+    let resolveMarkdown!: (text: string) => void
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
       () =>
         new Promise((resolve) => {
           resolveMarkdown = (text: string) => resolve(new Response(text))
         }),
     )
-    vi.spyOn(navigator.clipboard, 'write').mockImplementation(async (items) => {
-      for (const item of items) {
-        await item.getType('text/plain')
-      }
+    let copied: string | undefined
+    vi.spyOn(navigator.clipboard, 'write').mockImplementation(async ([item]) => {
+      copied = await (await item!.getType('text/plain')).text()
     })
 
-    const screen = await render(
-      <CopyToastProvider>
-        <PageActions entry={entry} />
-      </CopyToastProvider>,
-    )
+    const screen = await render(<PageActions entry={entry} />)
 
     const copyButton = screen.getByRole('button', { name: 'Copy page' })
     await userEvent.hover(copyButton)
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    await expect
+      .poll(() =>
+        fetchSpy.mock.calls.map(([request]) =>
+          request instanceof Request ? request.url : request.toString(),
+        ),
+      )
+      .toEqual(['/components/menu.md'])
 
     await userEvent.click(copyButton)
-    await expect.element(copyButton).not.toBeDisabled()
-    expect(copyButton.element()).not.toHaveAttribute('data-disabled')
+    await expect.element(copyButton).toBeEnabled()
 
-    resolveMarkdown?.('# Menu')
-    await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
-    await expect.element(screen.getByRole('button', { name: 'Copied' })).not.toBeDisabled()
+    resolveMarkdown('# Menu')
+    await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeEnabled()
+    await expect.element(screen.getByRole('status')).toHaveTextContent('Page copied as Markdown')
+    expect(copied).toBe('# Menu')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 })

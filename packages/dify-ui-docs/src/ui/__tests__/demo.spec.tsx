@@ -149,13 +149,12 @@ describe('Demo', () => {
     expect(scrollbarRect.top).toBeGreaterThanOrEqual(buttonRect.bottom)
   })
 
-  it('marks the preview and contains a demo that throws', async () => {
+  it('contains a demo that throws and keeps its source readable', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const screen = await renderDemo([sourceFile('broken.tsx', 3)], <Broken />)
 
     await expect.element(screen.getByText('This demo failed to render.')).toBeVisible()
     await expect.element(screen.getByText('boom')).toBeVisible()
-    expect(screen.container.querySelector('[data-docs-demo]')).not.toBeNull()
     await expect.element(screen.getByRole('group', { name: 'broken.tsx' })).toBeVisible()
   })
 

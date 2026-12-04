@@ -74,10 +74,30 @@ async function renderMobileShell(initialPath = '/components/drawer') {
   return { screen, router }
 }
 
+const trigger = () => page.getByRole('button', { name: 'Open navigation' })
+const sheet = () => page.getByRole('dialog', { name: 'Dify UI navigation' })
+const navigation = () => page.getByRole('navigation', { name: 'Documentation' })
 const searchInput = () => page.getByRole('combobox', { name: 'Search documentation' })
+
+async function openSheet() {
+  await userEvent.click(trigger())
+  await expect.element(sheet()).toBeVisible()
+  await expect.element(navigation()).toBeVisible()
+}
+
+async function expectHighlighted(option: ReturnType<typeof page.getByRole>) {
+  await expect.element(option).toBeVisible()
+  await expect.element(searchInput()).toHaveAttribute('aria-activedescendant', option.element().id)
+}
+
+async function expectNoAxeViolations(element: Element) {
+  const results = await axe.run(element)
+  expect(results.violations.map((violation) => violation.id)).toEqual([])
+}
 
 describe('MobileNav bottom sheet', () => {
   beforeEach(async () => {
+    await page.viewport(390, 844)
     const exported = await searchApi.export()
     const realFetch = globalThis.fetch
     vi.spyOn(globalThis, 'fetch').mockImplementation((request, init) =>
@@ -89,128 +109,87 @@ describe('MobileNav bottom sheet', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    localStorage.removeItem('dify-ui-docs-theme')
     document.documentElement.dataset.theme = 'light'
     document.documentElement.style.colorScheme = 'light'
   })
 
-  it('shows only the wordmark and top-right navigation trigger in the mobile header', async () => {
-    await page.viewport(390, 844)
-    await renderMobileShell('/components/drawer')
+  it('shows only the wordmark and the navigation trigger, with the trigger at the end of the header row', async () => {
+    await renderMobileShell()
 
-    const header = document.querySelector<HTMLElement>('[data-site-header]')!
-    const visibleButtons = Array.from(header.querySelectorAll('button')).filter(
-      (button) => button.getBoundingClientRect().width > 0,
-    )
-    const visibleLinks = Array.from(header.querySelectorAll('a')).filter(
-      (link) => link.getBoundingClientRect().width > 0,
-    )
+    const header = page.getByRole('banner')
+    expect(header.getByRole('link').elements()).toEqual([
+      header.getByRole('link', { name: 'Dify UI home' }).element(),
+    ])
+    expect(header.getByRole('button').elements()).toEqual([trigger().element()])
 
-    expect(visibleLinks).toHaveLength(1)
-    expect(visibleLinks[0]).toHaveAccessibleName('Dify UI home')
-    expect(visibleButtons).toHaveLength(1)
-    expect(visibleButtons[0]).toHaveAccessibleName('Open navigation')
-
-    const logoRect = visibleLinks[0]!.getBoundingClientRect()
-    const triggerRect = visibleButtons[0]!.getBoundingClientRect()
+    const row = header.element().firstElementChild!
+    const rowEnd =
+      row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight)
+    const logoRect = header
+      .getByRole('link', { name: 'Dify UI home' })
+      .element()
+      .getBoundingClientRect()
+    const triggerRect = trigger().element().getBoundingClientRect()
     expect(triggerRect.left).toBeGreaterThan(logoRect.right)
-    expect(document.documentElement.clientWidth - triggerRect.right).toBeLessThanOrEqual(24)
+    expect(triggerRect.right).toBeCloseTo(rowEnd, 0)
   })
 
-  it('opens at the initial peek snap point, keeps close button screen-reader-only until focused, and passes axe in light and dark themes', async () => {
-    await page.viewport(390, 844)
-    const { screen } = await renderMobileShell('/components/drawer')
+  it('opens at the peek stop with the current page in view, reveals the close button on focus, and returns focus on Escape', async () => {
+    await renderMobileShell()
+    const triggerElement = trigger().element()
 
-    const trigger = screen.getByRole('button', { name: 'Open navigation' })
-    const triggerElement = trigger.element()
-    await userEvent.click(trigger)
-
-    const dialog = page.getByRole('dialog', { name: 'Dify UI navigation' })
-    await expect.element(dialog).toBeVisible()
-    expect(triggerElement).toHaveAttribute('data-popup-open')
+    await openSheet()
     expect(triggerElement).toHaveAttribute('aria-expanded', 'true')
-    expect(dialog.element()).toHaveAttribute('data-swipe-direction', 'down')
 
     await expect
-      .poll(() => {
-        const rect = dialog.element().getBoundingClientRect()
-        return Math.round(window.innerHeight - rect.top)
-      })
+      .poll(
+        () => document.documentElement.clientHeight - sheet().element().getBoundingClientRect().top,
+      )
       .toBeGreaterThanOrEqual(450)
-    await expect
-      .poll(() => {
-        const rect = dialog.element().getBoundingClientRect()
-        return Math.round(window.innerHeight - rect.top)
-      })
-      .toBeLessThanOrEqual(510)
+    expect(
+      document.documentElement.clientHeight - sheet().element().getBoundingClientRect().top,
+    ).toBeLessThanOrEqual(510)
+
+    const current = navigation().getByRole('link', { name: 'Drawer', exact: true })
+    await expect.element(current).toHaveAttribute('aria-current', 'page')
+    await expect.element(current).toBeInViewport()
 
     const closeButton = page.getByRole('button', { name: 'Close navigation' })
     expect(closeButton.element().getBoundingClientRect().width).toBeLessThanOrEqual(1)
-
     await userEvent.tab()
     await expect.element(closeButton).toHaveFocus()
     expect(closeButton.element().getBoundingClientRect().width).toBeGreaterThan(40)
 
-    const nav = page.getByRole('navigation', { name: 'Documentation' })
-    await expect.element(nav).toBeVisible()
-
-    const activeLink = document.querySelector<HTMLAnchorElement>(
-      '[data-mobile-nav] a[aria-current="page"]',
-    )!
-    expect(activeLink.getAttribute('href')).toBe('/components/drawer')
-    await expect
-      .poll(() => {
-        const vp = activeLink.closest<HTMLElement>('.docs-scroll-fade')!
-        const vpRect = vp.getBoundingClientRect()
-        const linkRect = activeLink.getBoundingClientRect()
-        return linkRect.top >= vpRect.top && linkRect.bottom <= vpRect.bottom
-      })
-      .toBe(true)
-
     for (const theme of ['light', 'dark'] as const) {
       document.documentElement.dataset.theme = theme
       document.documentElement.style.colorScheme = theme
-      const results = await axe.run(dialog.element())
-      expect(results.violations.map((violation) => violation.id)).toEqual([])
+      await expectNoAxeViolations(sheet().element())
     }
 
     await userEvent.keyboard('{Escape}')
-    await expect.element(dialog).not.toBeInTheDocument()
-    await expect.element(trigger).toHaveFocus()
+    await expect.element(sheet()).not.toBeInTheDocument()
+    await expect.element(trigger()).toHaveFocus()
   })
 
-  it('switches the drawer list to search results on input, restores navigation on clear, and navigates on selection', async () => {
-    await page.viewport(390, 844)
-    const { screen, router } = await renderMobileShell('/components/drawer')
-
-    const trigger = screen.getByRole('button', { name: 'Open navigation' })
-    await userEvent.click(trigger)
-
-    const dialog = page.getByRole('dialog', { name: 'Dify UI navigation' })
-    await expect.element(dialog).toBeVisible()
-    await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
+  it('expands to search, swaps the navigation for results and restores it when the query is cleared', async () => {
+    const { router } = await renderMobileShell()
+    await openSheet()
 
     await userEvent.click(searchInput())
     await expect.element(searchInput()).toHaveFocus()
-    // Focusing search expands the sheet from peek to near full height.
-    await expect
-      .poll(() => Math.round(dialog.element().getBoundingClientRect().top))
-      .toBeLessThanOrEqual(72)
+    await expect.poll(() => sheet().element().getBoundingClientRect().top).toBeLessThanOrEqual(72)
 
     await userEvent.keyboard('dialog')
-    await expect
-      .element(page.getByRole('navigation', { name: 'Documentation' }))
-      .not.toBeInTheDocument()
-    const dialogOption = page.getByRole('option', { name: /^Dialog/ })
-    await expect.element(dialogOption).toBeVisible()
-    await expect.element(dialogOption).toHaveAttribute('data-highlighted')
+    await expect.element(navigation()).not.toBeInTheDocument()
+    await expectHighlighted(page.getByRole('option', { name: /^Dialog/ }))
     await expect.element(page.getByText('1 result', { exact: true })).toBeInTheDocument()
-
-    const resultsAxe = await axe.run(dialog.element())
-    expect(resultsAxe.violations.map((violation) => violation.id)).toEqual([])
+    await expectNoAxeViolations(sheet().element())
 
     await userEvent.click(page.getByRole('button', { name: 'Clear search' }))
     await expect.element(searchInput()).toHaveValue('')
-    await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
+    await expect.element(searchInput()).toHaveFocus()
+    await expect.element(navigation()).toBeVisible()
 
     await userEvent.keyboard('zzqxv')
     await expect.element(page.getByText('No results for “zzqxv”').first()).toBeVisible()
@@ -218,19 +197,24 @@ describe('MobileNav bottom sheet', () => {
     await userEvent.keyboard('{Enter}{ArrowDown}{Enter}')
     await expect.element(searchInput()).toHaveFocus()
     expect(router.state.location.pathname).toBe('/components/drawer')
-    const emptyAxe = await axe.run(dialog.element())
-    expect(emptyAxe.violations.map((violation) => violation.id)).toEqual([])
+    await expectNoAxeViolations(sheet().element())
+
     await userEvent.click(page.getByRole('button', { name: 'Clear search' }).last())
-    await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
+    await expect.element(searchInput()).toHaveFocus()
+    await expect.element(navigation()).toBeVisible()
+  })
+
+  it('opens a heading result in a new tab with the modifier key and navigates on Enter', async () => {
+    const { router } = await renderMobileShell()
+    await openSheet()
+    await userEvent.click(searchInput())
+    await expect.element(searchInput()).toHaveFocus()
 
     await userEvent.keyboard('scrolling')
     const heading = page.getByRole('option', { name: /Scrolling body/ })
     await expect.element(heading).toBeVisible()
     await userEvent.keyboard('{ArrowDown}')
-    await expect.element(heading).toHaveAttribute('data-highlighted')
-    await expect
-      .element(searchInput())
-      .toHaveAttribute('aria-activedescendant', heading.element().id)
+    await expectHighlighted(heading)
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
     expect(open).toHaveBeenCalledWith('/components/dialog#scrolling-body', '_blank', 'noopener')
@@ -238,87 +222,64 @@ describe('MobileNav bottom sheet', () => {
 
     await userEvent.clear(searchInput())
     await userEvent.keyboard('dialog')
-    await expect.element(dialogOption).toHaveAttribute('data-highlighted')
+    await expectHighlighted(page.getByRole('option', { name: /^Dialog/ }))
     await userEvent.keyboard('{Enter}')
-    await expect.element(dialog).not.toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/components/dialog')
+    await expect.element(sheet()).not.toBeInTheDocument()
+    await expect.poll(() => router.state.location.pathname).toBe('/components/dialog')
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
   })
 
-  it('moves focus to #main h1 on cross-page nav click and restores trigger focus on same-page or close button', async () => {
-    await page.viewport(390, 844)
-    const { screen, router } = await renderMobileShell('/components/drawer')
+  it('returns focus to the trigger for the current page or the close button, and to the new h1 after navigating', async () => {
+    const { router } = await renderMobileShell()
 
-    const trigger = screen.getByRole('button', { name: 'Open navigation' })
-    await userEvent.click(trigger)
+    await openSheet()
+    await userEvent.click(navigation().getByRole('link', { name: 'Drawer', exact: true }))
+    await expect.element(sheet()).not.toBeInTheDocument()
+    await expect.element(trigger()).toHaveFocus()
 
-    const dialog = page.getByRole('dialog', { name: 'Dify UI navigation' })
-    await expect.element(dialog).toBeVisible()
-    await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
-
-    const activeLink = document.querySelector<HTMLAnchorElement>(
-      '[data-mobile-nav] a[aria-current="page"]',
-    )!
-    await userEvent.click(activeLink)
-    await expect.element(dialog).not.toBeInTheDocument()
-    await expect.element(trigger).toHaveFocus()
-
-    await userEvent.click(trigger)
-    await expect.element(dialog).toBeVisible()
+    await openSheet()
     await userEvent.tab()
+    await expect.element(page.getByRole('button', { name: 'Close navigation' })).toHaveFocus()
     await userEvent.keyboard('{Enter}')
-    await expect.element(dialog).not.toBeInTheDocument()
-    await expect.element(trigger).toHaveFocus()
+    await expect.element(sheet()).not.toBeInTheDocument()
+    await expect.element(trigger()).toHaveFocus()
 
-    await userEvent.click(trigger)
-    await expect.element(page.getByRole('navigation', { name: 'Documentation' })).toBeVisible()
-    const dialogLink = document.querySelector<HTMLAnchorElement>(
-      '[data-mobile-nav] a[href="/components/dialog"]',
-    )!
-    await userEvent.click(dialogLink)
-    await expect.element(dialog).not.toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/components/dialog')
+    await openSheet()
+    await userEvent.click(navigation().getByRole('link', { name: 'Dialog', exact: true }))
+    await expect.element(sheet()).not.toBeInTheDocument()
+    await expect.poll(() => router.state.location.pathname).toBe('/components/dialog')
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
   })
 
-  it('toggles the site theme from the drawer footer and exposes the GitHub link', async () => {
-    await page.viewport(390, 844)
-    const { screen } = await renderMobileShell('/components/drawer')
+  it('toggles the site theme from the footer and links to the GitHub repository', async () => {
+    await renderMobileShell()
+    await openSheet()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
-    const dialog = page.getByRole('dialog', { name: 'Dify UI navigation' })
-    await expect.element(dialog).toBeVisible()
-
-    await expect.element(dialog.getByRole('link', { name: 'GitHub repository' })).toBeVisible()
+    await expect.element(sheet().getByRole('link', { name: 'GitHub repository' })).toBeVisible()
     expect(document.documentElement.dataset.theme).toBe('light')
 
-    await userEvent.click(dialog.getByRole('button', { name: 'Switch to Dark theme' }))
-    expect(document.documentElement.dataset.theme).toBe('dark')
+    await userEvent.click(sheet().getByRole('button', { name: 'Switch to Dark theme' }))
+    await expect.poll(() => document.documentElement.dataset.theme).toBe('dark')
 
-    await userEvent.click(dialog.getByRole('button', { name: 'Switch to Light theme' }))
-    expect(document.documentElement.dataset.theme).toBe('light')
+    await userEvent.click(sheet().getByRole('button', { name: 'Switch to Light theme' }))
+    await expect.poll(() => document.documentElement.dataset.theme).toBe('light')
   })
 
-  it('centers the bottom sheet on tablet viewports, collapses to full height in landscape, and closes on desktop', async () => {
+  it('centers the sheet on tablets, fills short landscape viewports and closes at the desktop breakpoint', async () => {
     await page.viewport(768, 1024)
-    const { screen } = await renderMobileShell('/components/tooltip')
+    await renderMobileShell('/components/tooltip')
+    const header = page.getByRole('banner').element()
+    await openSheet()
 
-    const trigger = screen.getByRole('button', { name: 'Open navigation' })
-    await userEvent.click(trigger)
-
-    const dialog = page.getByRole('dialog', { name: 'Dify UI navigation' })
-    await expect.element(dialog).toBeVisible()
-
-    const tabletRect = dialog.element().getBoundingClientRect()
-    expect(tabletRect.left).toBeGreaterThan(0)
-    expect(tabletRect.width).toBeLessThanOrEqual(640)
+    const viewportRect = header.getBoundingClientRect()
+    const sheetRect = sheet().element().getBoundingClientRect()
+    expect(sheetRect.width).toBeLessThanOrEqual(640)
+    expect(sheetRect.left - viewportRect.left).toBeCloseTo(viewportRect.right - sheetRect.right, 0)
 
     await page.viewport(844, 390)
-    await expect
-      .poll(() => Math.round(dialog.element().getBoundingClientRect().top))
-      .toBeLessThanOrEqual(12)
+    await expect.poll(() => sheet().element().getBoundingClientRect().top).toBeLessThanOrEqual(12)
 
     await page.viewport(1280, 800)
-    await expect.element(dialog).not.toBeInTheDocument()
+    await expect.element(sheet()).not.toBeInTheDocument()
   })
 })

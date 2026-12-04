@@ -121,7 +121,12 @@ export default defineConfig({
           setupFiles: ['./vitest.setup.ts'],
           browser: {
             enabled: true,
-            provider: playwright(process.env.CI ? {} : { launchOptions: { channel: 'chrome' } }),
+            provider: playwright({
+              launchOptions: {
+                args: ['--disable-features=OverlayScrollbar'],
+                ...(process.env.CI ? {} : { channel: 'chrome' }),
+              },
+            }),
             instances: [{ browser: 'chromium' }],
             headless: true,
             screenshotFailures: false,

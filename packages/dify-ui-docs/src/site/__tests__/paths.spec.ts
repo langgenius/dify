@@ -75,8 +75,11 @@ describe('site paths', () => {
   })
 
   it('rewrites internal page and redirect hrefs to Markdown twins', () => {
-    expect(markdownHref('/')).toBe('/get-started/overview.md')
-    expect(markdownHref('/components')).toBe('/components/alert.md')
+    const { defaultEntry } = navigation
+    expect(markdownHref('/')).toBe(`/${defaultEntry.section}/${defaultEntry.slug}.md`)
+    for (const first of sectionFirstEntries) {
+      expect(markdownHref(`/${first.section}`)).toBe(`/${first.section}/${first.slug}.md`)
+    }
     expect(markdownHref('/components/button#api-reference')).toBe(
       '/components/button.md#api-reference',
     )

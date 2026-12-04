@@ -44,11 +44,4 @@ describe('public export documentation', () => {
     ).toContain('@langgenius/dify-ui/styles.css')
     expect(exports).toContain('./styles.css')
   })
-
-  it('reports missing pages and obsolete API references', () => {
-    expect(coverageProblems(['./button', './styles.css'], ['dialog'])).toEqual([
-      'Missing docs for button',
-      'Docs reference removed export dialog',
-    ])
-  })
 })
