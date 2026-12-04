@@ -7,33 +7,28 @@ import {
   createAgentOutputConfig,
   replaceAgentOutputName,
 } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
-import { OutputEditCard } from './edit-card'
+import { OutputEditForm } from './edit-form'
 import { createDraft } from './utils'
-
-export type TaskOutputEdit = (
-  outputs: DeclaredOutputConfig[],
-  task: string,
-) => { outputs: DeclaredOutputConfig[]; task?: string }
-
-export type TaskOutputEditorOptions = {
-  isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid']
-  reservedNames?: ReadonlySet<string>
-  onOpen?: () => void
-  onSave: (edit: TaskOutputEdit) => void
-}
 
 export function TaskOutputEditorContent({
   target,
+  session,
   outputs,
+  task,
   isOutputDefaultValid,
   reservedNames,
-  onCancel,
+  onClose,
   onSave,
 }: {
   target: AgentOutputEditTarget
+  session: number
   outputs: DeclaredOutputConfig[]
-  onCancel: () => void
-} & Pick<TaskOutputEditorOptions, 'isOutputDefaultValid' | 'reservedNames' | 'onSave'>) {
+  task: string
+  isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid']
+  reservedNames?: ReadonlySet<string>
+  onClose: () => void
+  onSave: (outputs: DeclaredOutputConfig[], task?: string) => void
+}) {
   const { t } = useTranslation(['workflowAgent'])
   const index = outputs.findIndex((output) => output.name === target.name)
   const output = outputs[index] ?? createAgentOutputConfig(target.name, target.outputType)
@@ -45,32 +40,27 @@ export function TaskOutputEditorContent({
       side="inline-start"
       align="start"
     >
-      <OutputEditCard
-        key={target.name}
-        embedded
+      <OutputEditForm
+        key={`${target.name}:${session}`}
         editingIndex={index >= 0 ? index : undefined}
         existingOutputs={outputs}
         isOutputDefaultValid={isOutputDefaultValid}
         reservedNames={reservedNames}
         state={{ draft: createDraft(output) }}
-        onCancel={onCancel}
+        onCancel={onClose}
         onConfirm={(nextOutput) => {
-          onSave((currentOutputs, currentTask) => {
-            const currentIndex = currentOutputs.findIndex(({ name }) => name === target.name)
-            const task =
+          if (index >= 0) {
+            onSave(
+              outputs.map((output, outputIndex) => (outputIndex === index ? nextOutput : output)),
+            )
+          } else {
+            const nextTask =
               target.name === nextOutput.name
-                ? currentTask
-                : replaceAgentOutputName(currentTask, target.name, nextOutput.name)
-            return {
-              outputs:
-                currentIndex >= 0
-                  ? currentOutputs.map((output, index) =>
-                      index === currentIndex ? nextOutput : output,
-                    )
-                  : [...currentOutputs, nextOutput],
-              task: task === currentTask ? undefined : task,
-            }
-          })
+                ? undefined
+                : replaceAgentOutputName(task, target.name, nextOutput.name)
+            onSave([...outputs, nextOutput], nextTask)
+          }
+          onClose()
         }}
       />
     </PopoverContent>

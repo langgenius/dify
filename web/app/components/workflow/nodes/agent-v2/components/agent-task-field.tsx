@@ -1,17 +1,16 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
-import type { TaskOutputEditorOptions } from './agent-output-variables/task-output-editor'
+import type { PopoverHandle } from '@langgenius/dify-ui/popover'
 import type { AgentOutputEditTarget } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { createPopoverHandle, Popover } from '@langgenius/dify-ui/popover'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useBoolean } from 'ahooks'
 import { isEqual } from 'es-toolkit/predicate'
 import { $insertNodes } from 'lexical'
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { AgentOutputEditPopoverContext } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
@@ -22,7 +21,6 @@ import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
 import { matchNotSystemVars } from '../../_base/components/variable/utils'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
-import { TaskOutputEditorContent } from './agent-output-variables/task-output-editor'
 
 const i18nPrefix = 'nodes.agent'
 
@@ -98,7 +96,9 @@ export function AgentTaskField({
   onChange,
   outputs,
   onOutputsChange,
-  outputEditor,
+  outputEditHandle,
+  onOutputTriggerDetach,
+  reservedOutputNames,
 }: {
   id: string
   value: string
@@ -108,7 +108,9 @@ export function AgentTaskField({
   onChange: (value: string) => void
   outputs: DeclaredOutputConfig[]
   onOutputsChange: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  outputEditor: TaskOutputEditorOptions
+  outputEditHandle?: PopoverHandle<AgentOutputEditTarget>
+  onOutputTriggerDetach: (trigger: HTMLElement) => void
+  reservedOutputNames?: ReadonlySet<string>
 }) {
   const taskLabelId = useId()
   const warningId = useId()
@@ -119,16 +121,17 @@ export function AgentTaskField({
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
   const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
-  const [outputEditorHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
-  const reservedNames = outputEditor.reservedNames
   const outputEditTrigger = useMemo(
-    () => ({ handle: outputEditorHandle, readOnly, reservedNames }),
-    [outputEditorHandle, readOnly, reservedNames],
+    () =>
+      outputEditHandle
+        ? {
+            handle: outputEditHandle,
+            onTriggerDetach: onOutputTriggerDetach,
+            reservedNames: reservedOutputNames,
+          }
+        : null,
+    [outputEditHandle, onOutputTriggerDetach, reservedOutputNames],
   )
-
-  useEffect(() => {
-    if (readOnly) outputEditorHandle.close()
-  }, [outputEditorHandle, readOnly])
 
   // The graph traversal allocates a fresh tree. Keep variable token context stable while typing.
   const [variableSnapshot, setVariableSnapshot] = useState(() =>
@@ -177,7 +180,7 @@ export function AgentTaskField({
     return acc
   }, {})
 
-  const taskField = (
+  return (
     <Field name="agent_task" className="gap-1 px-4 py-2">
       <div className="flex h-6 items-center gap-1">
         <FieldLabel
@@ -282,35 +285,5 @@ export function AgentTaskField({
         </div>
       )}
     </Field>
-  )
-
-  return (
-    <>
-      {taskField}
-      <Popover
-        handle={outputEditorHandle}
-        onOpenChange={(open, details) => {
-          if (!open) return
-          if (readOnly) details.cancel()
-          else outputEditor.onOpen?.()
-        }}
-      >
-        {({ payload }) =>
-          payload && (
-            <TaskOutputEditorContent
-              target={payload}
-              outputs={outputs}
-              isOutputDefaultValid={outputEditor.isOutputDefaultValid}
-              reservedNames={reservedNames}
-              onCancel={() => outputEditorHandle.close()}
-              onSave={(edit) => {
-                if (!readOnly) outputEditor.onSave(edit)
-                outputEditorHandle.close()
-              }}
-            />
-          )
-        }
-      </Popover>
-    </>
   )
 }

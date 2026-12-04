@@ -13,7 +13,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { memo, use, useEffect, useRef, useState } from 'react'
+import { memo, use, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentOutputEditPopoverContext } from './edit-popover-context'
 import {
@@ -29,7 +29,6 @@ export type CommitAgentOutputNodePayload = {
   keepEditing: boolean
   nextOutputs: DeclaredOutputConfig[]
   onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
   openTypeSelectOnEdit: boolean
   selectAfterCommit: boolean
 }
@@ -43,7 +42,6 @@ type AgentOutputBlockComponentProps = {
   openTypeSelectOnEdit?: boolean
   outputs: DeclaredOutputConfig[]
   onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
   commitNode: (
     editor: LexicalEditor,
     nodeKey: string,
@@ -84,13 +82,25 @@ const AgentOutputBlockComponent = ({
   openTypeSelectOnEdit = false,
   outputs,
   onChange,
-  onEdit,
   commitNode,
   clearTypeSelectOpen,
 }: AgentOutputBlockComponentProps) => {
   const { t } = useTranslation(['workflowAgent'])
   const [editor] = useLexicalComposerContext()
   const editPopover = use(AgentOutputEditPopoverContext)
+  const onTriggerDetach = editPopover?.onTriggerDetach
+  const editTriggerRef = useCallback(
+    (trigger: HTMLElement | null) => {
+      if (!trigger || !onTriggerDetach) return
+
+      return () => {
+        queueMicrotask(() => {
+          if (!trigger.isConnected) onTriggerDetach(trigger)
+        })
+      }
+    },
+    [onTriggerDetach],
+  )
   const selected = getAgentOutputTypeOption(outputType)
   const [draftName, setDraftName] = useState(name)
   const [lastNodeName, setLastNodeName] = useState(name)
@@ -147,7 +157,6 @@ const AgentOutputBlockComponent = ({
       keepEditing,
       nextOutputs,
       onChange,
-      onEdit,
       openTypeSelectOnEdit,
       selectAfterCommit,
     })
@@ -169,17 +178,10 @@ const AgentOutputBlockComponent = ({
     }
   }
 
-  const handleEditRequest = () => {
-    onEdit?.(name, outputType)
-  }
-
   if (!isEditing) {
-    const editable = editPopover
-      ? !editPopover.readOnly && !editPopover.reservedNames?.has(name)
-      : !!onEdit
+    const editable = editPopover && !editPopover.reservedNames?.has(name)
     const className =
       'group/agent-output inline-flex min-w-4.5 items-center gap-1 rounded-[5px] border border-util-colors-violet-violet-100 bg-util-colors-violet-violet-50 px-1 py-0.5 align-middle shadow-xs'
-    const editLabel = t(($) => $['nodes.agent.outputVars.edit'], { ns: 'workflowAgent', name })
     const content = (
       <>
         <span
@@ -204,14 +206,14 @@ const AgentOutputBlockComponent = ({
       </>
     )
 
-    if (editPopover)
+    if (editable)
       return (
         <PopoverTrigger
+          ref={editTriggerRef}
           handle={editPopover.handle}
           payload={{ name, outputType }}
           type="button"
-          disabled={!editable}
-          aria-label={editLabel}
+          aria-label={t(($) => $['nodes.agent.outputVars.edit'], { ns: 'workflowAgent', name })}
           contentEditable={false}
           className={className}
           onKeyDownCapture={(event) => {
@@ -220,19 +222,6 @@ const AgentOutputBlockComponent = ({
         >
           {content}
         </PopoverTrigger>
-      )
-
-    if (editable)
-      return (
-        <button
-          type="button"
-          aria-label={editLabel}
-          contentEditable={false}
-          className={className}
-          onClick={handleEditRequest}
-        >
-          {content}
-        </button>
       )
 
     return (

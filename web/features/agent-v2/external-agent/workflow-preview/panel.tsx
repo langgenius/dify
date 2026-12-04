@@ -4,10 +4,12 @@ import type {
   AgentBinding,
   AgentRosterNodeData,
 } from '@/app/components/workflow/block-selector/types'
+import { Popover } from '@langgenius/dify-ui/popover'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
+import { useAgentOutputEditPopover } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import { replaceAgentOutputName } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
@@ -21,6 +23,7 @@ import {
 import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { mergeDefaultValue } from '@/app/components/workflow/nodes/_base/components/error-handle/utils'
 import { AgentOutputVariables } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables'
+import { TaskOutputEditorContent } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables/task-output-editor'
 import { useCreateInlineAgentBinding } from '@/app/components/workflow/nodes/agent-v2/hooks'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
@@ -58,6 +61,7 @@ export function ExternalAgentWorkflowPreviewPanel({
   const workflowStore = useWorkflowStore()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
   const { nodesReadOnly } = useNodesReadOnly()
+  const outputEditor = useAgentOutputEditPopover()
   const [isStartingFromScratch, setIsStartingFromScratch] = useState(false)
   const [hasStartFromScratchError, setHasStartFromScratchError] = useState(false)
   const agentId = data.agent_binding?.agent_id
@@ -244,21 +248,8 @@ export function ExternalAgentWorkflowPreviewPanel({
         value={task}
         outputs={outputs}
         onChange={(agent_task) => update({ agent_task })}
-        outputEditor={{
-          isOutputDefaultValid: isExternalOutputDefaultValid,
-          reservedNames: externalReservedOutputNames,
-          onSave: (edit) =>
-            update((current) => {
-              const { outputs, task } = edit(
-                getExternalAgentDeclaredOutputs(current.agent_declared_outputs),
-                current.agent_task ?? '',
-              )
-              return {
-                agent_declared_outputs: outputs,
-                ...(task === undefined ? {} : { agent_task: task }),
-              }
-            }),
-        }}
+        outputEditHandle={nodesReadOnly ? undefined : outputEditor.handle}
+        onOutputTriggerDetach={outputEditor.onTriggerDetach}
         onOutputsChange={handleDeclaredOutputsChange}
       />
       <div className="border-b border-divider-subtle">
@@ -283,6 +274,23 @@ export function ExternalAgentWorkflowPreviewPanel({
           }))
         }
       />
+      {!nodesReadOnly && (
+        <Popover handle={outputEditor.handle} onOpenChange={outputEditor.onOpenChange}>
+          {({ payload }) =>
+            payload && (
+              <TaskOutputEditorContent
+                target={payload}
+                session={outputEditor.session}
+                outputs={outputs}
+                task={task}
+                isOutputDefaultValid={isExternalOutputDefaultValid}
+                onClose={() => outputEditor.handle.close()}
+                onSave={handleDeclaredOutputsChange}
+              />
+            )
+          }
+        </Popover>
+      )}
     </>
   )
 }

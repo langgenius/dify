@@ -1,7 +1,9 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { OutputEditorProps } from './test-helpers'
+import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AgentOutputEditPopoverContext, useAgentOutputEditPopover } from '../edit-popover-context'
 import { OutputEditor } from './test-helpers'
 
 const outputs: DeclaredOutputConfig[] = [{ name: 'output', type: 'string', required: false }]
@@ -12,11 +14,10 @@ const nameInput = () =>
 const typeSelect = () =>
   screen.getByRole('combobox', { name: 'workflowAgent.nodes.agent.outputVars.typeLabel' })
 
-function renderOutput({ onChange = vi.fn(), onEdit = vi.fn(), ...props }: OutputEditorProps = {}) {
+function renderOutput({ onChange = vi.fn(), ...props }: OutputEditorProps = {}) {
   return {
     onChange,
-    onEdit,
-    ...render(<OutputEditor {...props} onChange={onChange} onEdit={onEdit} />),
+    ...render(<OutputEditor {...props} onChange={onChange} />),
   }
 }
 
@@ -100,12 +101,35 @@ describe('AgentOutputBlockComponent with Lexical', () => {
     },
   )
 
-  it('requests editing a committed block with the keyboard', async () => {
+  it('opens the popover for a committed output with the keyboard', async () => {
+    function OutputWithPopover() {
+      const { handle, onOpenChange, onTriggerDetach } = useAgentOutputEditPopover()
+
+      return (
+        <>
+          <AgentOutputEditPopoverContext value={{ handle, onTriggerDetach }}>
+            <OutputEditor isEditing={false} />
+          </AgentOutputEditPopoverContext>
+          <Popover handle={handle} onOpenChange={onOpenChange}>
+            {({ payload }) =>
+              payload && (
+                <PopoverContent aria-label="Output editor">
+                  {payload.name} ({payload.outputType})
+                </PopoverContent>
+              )
+            }
+          </Popover>
+        </>
+      )
+    }
+
     const user = userEvent.setup()
-    const { onEdit } = renderOutput({ isEditing: false })
+    render(<OutputWithPopover />)
     const block = await screen.findByRole('button', { name: /outputVars.edit/ })
     block.focus()
     await user.keyboard('{Enter}')
-    expect(onEdit).toHaveBeenCalledExactlyOnceWith('output', 'string')
+    expect(await screen.findByRole('dialog', { name: 'Output editor' })).toHaveTextContent(
+      'output (string)',
+    )
   })
 })

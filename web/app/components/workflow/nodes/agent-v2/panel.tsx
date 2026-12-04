@@ -8,6 +8,7 @@ import type { NodePanelProps } from '../../types'
 import type { AgentV2NodeType } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Popover } from '@langgenius/dify-ui/popover'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation } from '@tanstack/react-query'
 import { produce } from 'immer'
@@ -15,6 +16,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InheritedTracingSummary } from '@/app/components/app/tracing/inherited-tracing-summary'
+import { useAgentOutputEditPopover } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import {
   extractAgentOutputNames,
   replaceAgentOutputName,
@@ -31,6 +33,7 @@ import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
 import useNodeCrud from '../_base/hooks/use-node-crud'
 import { AgentOutputRoutes } from './components/agent-output-routes'
 import { AgentOutputVariables } from './components/agent-output-variables'
+import { TaskOutputEditorContent } from './components/agent-output-variables/task-output-editor'
 import { AgentRosterField } from './components/agent-roster-field'
 import { AgentSessionContinuityField } from './components/agent-session-continuity-field'
 import { AgentTaskField } from './components/agent-task-field'
@@ -63,6 +66,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const { removeBranchEdges } = useEdgesInteractions()
   const { removeUsedVarInNodes } = useWorkflow()
   const { nodesReadOnly } = useNodesReadOnly()
+  const outputEditor = useAgentOutputEditPopover()
   const openInlineAgentPanelNodeId = useStore((state) => state.openInlineAgentPanelNodeId)
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const resource = useAtomValue(editorResourceAtom)
@@ -90,6 +94,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const isInlineAgentReady = hasValidInlineAgentBinding(inputs)
   const isInlineAgentPending =
     inputs.agent_binding?.binding_type === 'inline_agent' && !isInlineAgentReady
+  const taskReadOnly = nodesReadOnly || isInlineAgentPending
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
   const inlineAgentQuery = useWorkflowInlineAgentDetail(id, sourceInlineAgentId, {
     pollUntilReady: isInlineAgentReady,
@@ -665,25 +670,16 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
             value={inputs.agent_task || ''}
             outputs={declaredOutputs}
             onChange={handleTaskChange}
-            readOnly={nodesReadOnly || isInlineAgentPending}
-            outputEditor={{
-              reservedNames: AGENT_V2_RESERVED_OUTPUT_NAMES,
-              onOpen: () => setIsOutputVariablesCollapsed(false),
-              onSave: (edit) => {
-                const current = inputsRef.current
-                const currentOutputs = normalizeAgentV2DeclaredOutputs(
-                  current.agent_declared_outputs ?? [],
-                  current.agent_output_routes,
-                )
-                const { outputs, task } = edit(currentOutputs, current.agent_task ?? '')
-                handleDeclaredOutputsChange(outputs, task)
-              },
-            }}
+            readOnly={taskReadOnly}
+            outputEditHandle={taskReadOnly ? undefined : outputEditor.handle}
+            onOutputTriggerDetach={outputEditor.onTriggerDetach}
+            reservedOutputNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
             onOutputsChange={handleDeclaredOutputsChange}
           />
           {isChatflow && <AgentSessionContinuityField id={id} data={inputs} />}
           <AgentOutputRoutes id={id} data={inputs} />
           <AgentOutputVariables
+            disabled={taskReadOnly}
             collapsed={isOutputVariablesCollapsed}
             outputs={declaredOutputs}
             onCollapse={setIsOutputVariablesCollapsed}
@@ -696,6 +692,23 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           />
         )}
       </div>
+      {!taskReadOnly && (
+        <Popover handle={outputEditor.handle} onOpenChange={outputEditor.onOpenChange}>
+          {({ payload }) =>
+            payload && (
+              <TaskOutputEditorContent
+                target={payload}
+                session={outputEditor.session}
+                outputs={declaredOutputs}
+                task={inputs.agent_task ?? ''}
+                reservedNames={AGENT_V2_RESERVED_OUTPUT_NAMES}
+                onClose={() => outputEditor.handle.close()}
+                onSave={handleDeclaredOutputsChange}
+              />
+            )
+          }
+        </Popover>
+      )}
     </div>
   )
 }

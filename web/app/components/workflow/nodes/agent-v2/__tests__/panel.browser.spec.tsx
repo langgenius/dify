@@ -3,6 +3,7 @@ import type { AgentV2NodeType } from '../types'
 import ReactFlow, { ReactFlowProvider, useNodes, useReactFlow } from 'reactflow'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { getAgentOutputToken } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import {
@@ -14,14 +15,19 @@ import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { AgentV2Panel } from '../panel'
 
-it('keeps a new output focused through graph updates and allows editing it from the task', async () => {
-  // The native input must keep focus through Lexical metadata updates and graph rerenders.
+const outputPrefix = 'workflowAgent.nodes.agent.outputVars'
+const report = { name: 'report', type: 'string' as const, required: false }
+const reportTask = `Generate ${getAgentOutputToken('report')}`
+
+async function setup(nodeData: Partial<AgentV2NodeType> = {}, canEdit = true) {
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper()
+  onTestFinished(() => queryClient.clear())
   seedModelProviderQueries(queryClient)
   seedToolProviders(queryClient, {
     builtInTools: [],
@@ -31,13 +37,18 @@ it('keeps a new output focused through graph updates and allows editing it from 
   })
   queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
   const store = createWorkflowStore({})
-  const hooks = createHooksStore({ doSyncWorkflowDraft: async () => {} })
+  const createHooks = (editable: boolean) =>
+    createHooksStore({
+      accessControl: { ...fullWorkflowAccessControl, canEdit: editable },
+      doSyncWorkflowDraft: async () => {},
+    })
   const data: AgentV2NodeType = {
     title: 'Agent',
     desc: '',
     type: BlockEnum.AgentV2,
     agent_node_kind: 'dify_agent',
     version: '2',
+    ...nodeData,
   }
   let flow: ReactFlowInstance<AgentV2NodeType>
   function Panel() {
@@ -75,64 +86,157 @@ it('keeps a new output focused through graph updates and allows editing it from 
       </EditorResourceScope>
     </QueryProvider>
   )
-  const screen = await render(workflow(hooks))
+  const screen = await render(workflow(createHooks(canEdit)))
   const task = screen.getByRole('textbox', { name: 'workflowAgent.nodes.agent.task.label' })
+  const editor = screen.getByRole('dialog', { name: `${outputPrefix}.editorLabel` })
+  return {
+    screen,
+    task,
+    editor,
+    editName: editor.getByRole('textbox', { name: `${outputPrefix}.nameLabel` }),
+    outputToken: (name: string) =>
+      task.getByRole('button', { name: `${outputPrefix}.edit:${JSON.stringify({ name })}` }),
+    getNodeData: () => flow.getNode('agent-node')!.data,
+    updateNodeData: (patch: Partial<AgentV2NodeType>) =>
+      flow.setNodes((nodes) =>
+        nodes.map((node) =>
+          node.id === 'agent-node' ? { ...node, data: { ...node.data, ...patch } } : node,
+        ),
+      ),
+    setCanEdit: (editable: boolean) => screen.rerender(workflow(createHooks(editable))),
+  }
+}
+
+it('keeps a newly inserted output focused until its declaration is saved', async () => {
+  const { screen, task, getNodeData } = await setup()
   await task.fill('Generate ')
   await userEvent.keyboard('/')
-  await screen
-    .getByRole('button', { name: 'workflowAgent.nodes.agent.outputVars.newOutput' })
-    .click()
-  const name = screen.getByRole('textbox', {
-    name: 'workflowAgent.nodes.agent.outputVars.nameLabel',
-  })
+  await screen.getByRole('button', { name: `${outputPrefix}.newOutput` }).click()
+  const name = screen.getByRole('textbox', { name: `${outputPrefix}.nameLabel` })
   await expect.element(name).toHaveFocus()
   await name.fill('report')
   await userEvent.keyboard('{Enter}')
   await expect.element(name).not.toBeInTheDocument()
-  await expect
-    .poll(() => flow.getNode('agent-node')!.data.agent_declared_outputs)
-    .toEqual([{ name: 'report', type: 'string', required: false }])
-  await expect
-    .poll(() => flow.getNode('agent-node')!.data.agent_task)
-    .toContain('[§output:report:report§]')
+  await expect.poll(() => getNodeData().agent_declared_outputs).toEqual([report])
+  await expect.poll(() => getNodeData().agent_task).toBe(reportTask)
+})
 
-  const token = task.getByRole('button', {
-    name: 'workflowAgent.nodes.agent.outputVars.edit:{"name":"report"}',
+it('discards an unsaved rename on Escape and returns focus to the output token', async () => {
+  const { editor, editName, outputToken } = await setup({
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
   })
+  const token = outputToken('report')
   await token.click()
-  const editor = screen.getByRole('dialog', {
-    name: 'workflowAgent.nodes.agent.outputVars.editorLabel',
-  })
-  const existingName = editor.getByRole('textbox', {
-    name: 'workflowAgent.nodes.agent.outputVars.nameLabel',
-  })
-  await expect.element(existingName).toHaveValue('report')
-  await existingName.fill('unsaved')
+  await expect.element(editName).toHaveValue('report')
+  await editName.fill('unsaved')
   await userEvent.keyboard('{Escape}')
   await expect.element(editor).not.toBeInTheDocument()
   await expect.element(token).toHaveFocus()
-
   await userEvent.keyboard('{Enter}')
-  await expect.element(existingName).toHaveValue('report')
-  await existingName.fill('summary')
-  await editor.getByRole('button', { name: 'workflowAgent.nodes.agent.outputVars.confirm' }).click()
-  await expect.element(editor).not.toBeInTheDocument()
-  await expect
-    .poll(() => flow.getNode('agent-node')!.data.agent_declared_outputs)
-    .toEqual([{ name: 'summary', type: 'string', required: false }])
-  await expect
-    .poll(() => flow.getNode('agent-node')!.data.agent_task)
-    .toContain('[§output:summary:summary§]')
+  await expect.element(editName).toHaveValue('report')
+})
 
-  const renamedToken = task.getByRole('button', {
-    name: 'workflowAgent.nodes.agent.outputVars.edit:{"name":"summary"}',
+it('resets the draft when the same token reopens during the closing animation', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  await emulateReducedMotion(false)
+  const { editName, outputToken } = await setup({
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
   })
-  await renamedToken.click()
-  await expect.element(editor).toBeVisible()
-  await screen.rerender(
-    workflow(createHooksStore({ accessControl: { ...fullWorkflowAccessControl, canEdit: false } })),
-  )
-  await expect.element(renamedToken).toBeDisabled()
+  const token = outputToken('report')
+  await token.click()
+  await editName.fill('unsaved')
+  await token.dblClick()
+  await expect.element(editName).toHaveValue('report')
+})
+
+it('saves an output rename to the task and declaration and reopens with the new name', async () => {
+  const { editor, editName, outputToken, getNodeData } = await setup({
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
+  })
+  await outputToken('report').click()
+  await editName.fill('summary')
+  await editor.getByRole('button', { name: `${outputPrefix}.confirm` }).click()
   await expect.element(editor).not.toBeInTheDocument()
-  queryClient.clear()
+  await expect
+    .poll(() => getNodeData().agent_declared_outputs)
+    .toEqual([{ ...report, name: 'summary' }])
+  await expect
+    .poll(() => getNodeData().agent_task)
+    .toBe(`Generate ${getAgentOutputToken('summary')}`)
+  await outputToken('summary').click()
+  await expect.element(editName).toHaveValue('summary')
+})
+
+it('shows reserved output references as non-interactive task text', async () => {
+  const { task, editor, outputToken } = await setup({
+    agent_task: `Generate ${getAgentOutputToken('text')}`,
+  })
+  await expect.element(task.getByText('text', { exact: true })).toBeVisible()
+  await expect.element(outputToken('text')).not.toBeInTheDocument()
+  await task.getByText('text', { exact: true }).click()
+  await expect.element(editor).not.toBeInTheDocument()
+})
+
+it('lets a read-only viewer inspect the task and outputs without editing either', async () => {
+  const { screen, task, outputToken } = await setup(
+    { agent_task: reportTask, agent_declared_outputs: [report] },
+    false,
+  )
+  await expect.element(task).toHaveAttribute('contenteditable', 'false')
+  await expect.element(task.getByText('report', { exact: true })).toBeVisible()
+  await expect.element(outputToken('report')).not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'workflow.nodes.common.outputVars' }).click()
+  await expect
+    .element(screen.getByRole('button', { name: `${outputPrefix}.newOutput` }))
+    .toBeDisabled()
+})
+
+it('closes the open output editor when editing access is revoked', async () => {
+  const { task, editor, outputToken, setCanEdit } = await setup({
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
+  })
+  const token = outputToken('report')
+  await token.click()
+  await expect.element(editor).toBeVisible()
+  await setCanEdit(false)
+  await expect.element(task.getByText('report', { exact: true })).toBeVisible()
+  await expect.element(token).not.toBeInTheDocument()
+  await expect.element(editor).not.toBeInTheDocument()
+  await setCanEdit(true)
+  await expect.element(token).toBeEnabled()
+  await expect.element(editor).not.toBeInTheDocument()
+})
+
+it('closes the output editor when a graph update replaces the task and its token', async () => {
+  const { task, editor, editName, outputToken, updateNodeData } = await setup({
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
+  })
+  await outputToken('report').click()
+  await expect.element(editName).toHaveFocus()
+  updateNodeData({ agent_task: `Revise ${getAgentOutputToken('report')}` })
+  await expect.element(task).toMatchTextContent(/^Revise /)
+  await expect.element(editor).not.toBeInTheDocument()
+  await outputToken('report').click()
+  await expect.element(editName).toHaveValue('report')
+})
+
+it('keeps the open output editor focused when the graph updates output declarations', async () => {
+  const { editor, editName, outputToken, updateNodeData } = await setup({
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
+  })
+  const token = outputToken('report')
+  await token.click()
+  await expect.element(editName).toHaveFocus()
+  await editName.fill('unsaved')
+  updateNodeData({ agent_declared_outputs: [{ ...report, type: 'number' }] })
+  await expect.element(token.getByText('number', { exact: true })).toBeVisible()
+  await expect.element(editor).toBeVisible()
+  await expect.element(editName).toHaveValue('unsaved')
+  await expect.element(editName).toHaveFocus()
 })

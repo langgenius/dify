@@ -17,7 +17,14 @@ export function ExternalAgentTaskField({
   ...props
 }: Pick<
   SharedTaskFieldProps,
-  'id' | 'readOnly' | 'value' | 'outputs' | 'onChange' | 'outputEditor' | 'onOutputsChange'
+  | 'id'
+  | 'readOnly'
+  | 'value'
+  | 'outputs'
+  | 'onChange'
+  | 'outputEditHandle'
+  | 'onOutputTriggerDetach'
+  | 'onOutputsChange'
 > & { inputModes?: readonly string[] }) {
   const { t } = useTranslation(['agentRoster'])
   const { data: capabilities } = useQuery(
