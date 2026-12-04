@@ -49,7 +49,8 @@ const config: KnipConfig = {
     'packages/dify-ui-docs': {
       // Demos are imported by the MDX pages that reference them, and `attributes.ts` beside a page
       // is loaded by the API reference pipeline at build time; knip follows neither.
-      entry: ['content/**/demos/*.tsx', 'content/**/attributes.ts'],
+      // The font stylesheet is linked by URL in the root route.
+      entry: ['content/**/demos/*.tsx', 'content/**/attributes.ts', 'public/fonts/paper-mono.css'],
       // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/styles/icons.ts`.
       ignoreDependencies: ['@iconify-json/ri'],
     },

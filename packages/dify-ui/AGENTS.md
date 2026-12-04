@@ -37,6 +37,10 @@ Component documentation is written on the component's page in the documentation 
 The page holds the Dify-specific contract that types, JSDoc, and upstream documentation do not
 express.
 
+When a public part, prop, or export changes, update its types/JSDoc, affected documentation,
+attributes and examples in the same change. Add or remove the corresponding page and navigation
+metadata when an export is added or removed; run the docs tests and production build.
+
 [Accessible names]: ../dify-ui-docs/content/guides/accessible-names/page.mdx
 [Button contract]: ../dify-ui-docs/content/components/button/page.mdx
 [Forms]: ../dify-ui-docs/content/guides/forms/page.mdx

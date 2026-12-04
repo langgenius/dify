@@ -7,6 +7,7 @@
     "build": "vp build",
     "dev": "vp dev",
     "test": "vp test run",
+    "test:static": "node scripts/check-static-output.mjs",
     "type-check": "tsrs --noEmit"
   },
   "dependencies": {
