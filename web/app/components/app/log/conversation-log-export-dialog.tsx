@@ -1,14 +1,10 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogFilterOptions, QueryParam } from './log-filters'
-import type {
-  LastLogExportDetails,
-  LogExportCounts,
-  LogExportTaskStatus,
-} from '@/features/log-export/types'
+import type { LastLogExportDetails, LogExportCounts } from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportFiltersForm, LogExportTrigger } from '@/features/log-export/dialog'
@@ -17,6 +13,7 @@ import {
   logExportLatestQueryConfig,
   logExportPreviewQueryConfig,
   useLogExportCancellation,
+  useLogExportCreation,
   useLogExportFileUrl,
   useLogExportFiltersPhase,
   useLogExportOpen,
@@ -43,7 +40,7 @@ type ConversationLogExportDialogProps = {
   timezone: string
 }
 
-function ConversationLogExportFilters({
+function ConversationLogExportSession({
   appId,
   appName,
   appMode,
@@ -52,12 +49,9 @@ function ConversationLogExportFilters({
   identityOptions,
   planState,
   timezone,
-  fileUrlForTask,
-  onOpenProgress,
-}: ConversationLogExportDialogProps & {
-  fileUrlForTask: (taskId: string) => string | undefined
-  onOpenProgress: (task: LogExportTaskStatus) => void
-}) {
+  open,
+  onCanceled,
+}: ConversationLogExportDialogProps & { open: boolean; onCanceled: () => void }) {
   const { t } = useTranslation(['appLog'])
   const requiresUpgrade = planState === 'sandbox'
   const [selection, setSelection] = useState<QueryParam>(() => ({
@@ -67,6 +61,14 @@ function ConversationLogExportFilters({
   }))
   const { period, customRange, annotation_status, identities, sort_by } = selection
   const params = { app_id: appId }
+  const fileUrlForTask = useLogExportFileUrl('conversation', appId)
+  const cancellation = useLogExportCancellation({
+    cancel: exportsApi.byTaskId.cancel.post,
+    onCanceled,
+  })
+  const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
+    exportsApi.post,
+  )
   const query = toLogFilters(
     { period, customRange, annotation_status, identities, sort_by },
     planState,
@@ -77,12 +79,7 @@ function ConversationLogExportFilters({
     exportsApi.latest.get.queryOptions({
       input: requiresUpgrade ? skipToken : { params },
       ...logExportLatestQueryConfig,
-    }),
-  )
-  const createMutation = useMutation(
-    exportsApi.post.mutationOptions({
-      meta: { errorToast: false },
-      onSuccess: onOpenProgress,
+      refetchInterval: progressTask ? false : logExportLatestQueryConfig.refetchInterval,
     }),
   )
   const {
@@ -101,10 +98,26 @@ function ConversationLogExportFilters({
   })
   const preview = useQuery(
     exportsApi.preview.get.queryOptions({
-      input: phase === 'selecting' ? { params, query } : skipToken,
+      input: !progressTask && phase === 'selecting' ? { params, query } : skipToken,
       ...logExportPreviewQueryConfig,
     }),
   )
+
+  if (progressTask && planState === 'unrestricted') {
+    return (
+      <LogExportProgress
+        key={progressTask.task_id}
+        open={open}
+        byTaskId={exportsApi.byTaskId}
+        params={{ ...params, task_id: progressTask.task_id }}
+        appName={appName}
+        initialTask={progressTask}
+        fileUrl={fileUrlForTask(progressTask.task_id)}
+        cancellation={cancellation}
+        retryExport={retryForProgress(markSubmitted)}
+      />
+    )
+  }
 
   const completion = appMode === 'completion'
   const description = completion
@@ -135,7 +148,7 @@ function ConversationLogExportFilters({
     lastExport = {
       task,
       fileUrl: fileUrlForTask(task.task_id),
-      onViewProgress: taskInProgress ? () => onOpenProgress(task) : undefined,
+      onViewProgress: taskInProgress ? () => viewProgress(task) : undefined,
       start: task.filters.start,
       end: task.filters.end,
       keyword: task.filters.keyword,
@@ -202,41 +215,6 @@ function ConversationLogExportFilters({
         disabled={disabled}
       />
     </LogExportFiltersForm>
-  )
-}
-
-function ConversationLogExportSession({
-  open,
-  onCanceled,
-  ...props
-}: ConversationLogExportDialogProps & { open: boolean; onCanceled: () => void }) {
-  const [progressTask, setProgressTask] = useState<LogExportTaskStatus | null>(null)
-  const fileUrlForTask = useLogExportFileUrl('conversation', props.appId)
-  const cancellation = useLogExportCancellation({
-    cancel: exportsApi.byTaskId.cancel.post,
-    onCanceled,
-  })
-
-  if (progressTask && props.planState === 'unrestricted') {
-    return (
-      <LogExportProgress
-        open={open}
-        byTaskId={exportsApi.byTaskId}
-        params={{ app_id: props.appId, task_id: progressTask.task_id }}
-        appName={props.appName}
-        initialTask={progressTask}
-        fileUrl={fileUrlForTask(progressTask.task_id)}
-        cancellation={cancellation}
-      />
-    )
-  }
-
-  return (
-    <ConversationLogExportFilters
-      {...props}
-      fileUrlForTask={fileUrlForTask}
-      onOpenProgress={setProgressTask}
-    />
   )
 }
 

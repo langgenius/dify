@@ -65,6 +65,7 @@ vi.mock('@/utils/download', async (importOriginal) => ({
 
 const appId = '9c3a7d1e-26e4-4c36-8d49-5e27f8c3a901'
 const taskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e40'
+const retryTaskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e42'
 const endUserId = 'e0c627f9-78d3-4dce-86a0-a19e245f465b'
 const accountId = 'd6a3e13f-d925-445e-a0a8-6332f5074195'
 const olderEndUser = {
@@ -162,6 +163,7 @@ let latestTask: ConversationLogExportLatestTaskResponse | null = null
 const fake = setupFakeApi(() => {
   logsStateCache.clear()
   latestTask = null
+  let nextTaskId = taskId
   return {
     console: {
       apps: {
@@ -209,7 +211,7 @@ const fake = setupFakeApi(() => {
             },
             post: ({ body }) => {
               latestTask = {
-                task_id: taskId,
+                task_id: nextTaskId,
                 status: 'pending',
                 estimated_rows: body.estimated_rows ?? null,
                 identity_labels: body.identity_labels ?? [],
@@ -223,8 +225,9 @@ const fake = setupFakeApi(() => {
                   account_ids: body.account_ids ?? [],
                 },
               }
+              nextTaskId = retryTaskId
               return {
-                task_id: taskId,
+                task_id: latestTask.task_id,
                 status: 'pending',
                 estimated_rows: latestTask.estimated_rows,
               }
@@ -390,6 +393,32 @@ it('can select identities beyond the visible Logs page and restores the last exp
   await expect
     .element(reopened.lastExport.getByRole('link', { name: 'common.operation.download' }))
     .toBeVisible()
+})
+
+it('retries a failed export as a new task with the same filters', async () => {
+  const { trigger, dialog } = await renderLogs()
+  const { byTaskId, post } = fake.console.apps.byAppId.conversationLogExports
+  byTaskId.get.mockImplementationOnce(({ params }) => {
+    if (latestTask) latestTask = { ...latestTask, status: 'failed' }
+    return { task_id: params.task_id, status: 'failed', estimated_rows: 2 }
+  })
+
+  await trigger.click()
+  await dialog.getByRole('combobox', { name: 'Annotation status' }).click()
+  await page.getByRole('option', { name: /^appLog.filter.annotation.annotated:/ }).click()
+  await dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
+  await page.getByRole('option', { name: /^user-1024 · / }).click()
+  await userEvent.keyboard('{Escape}')
+  await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
+
+  await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.failed')
+  const firstRequest = post.mock.calls[0]?.[0].body
+  expect(firstRequest).toMatchObject({ annotation_status: 'annotated', end_user_ids: [endUserId] })
+  await dialog.getByRole('button', { name: 'appLog.export.tryAgain' }).click()
+
+  await expect.element(progressReady).toBeVisible()
+  expect(byTaskId.get.mock.lastCall?.[0].params.task_id).toBe(retryTaskId)
+  expect(post.mock.calls.map(([{ body }]) => body)).toEqual([firstRequest, firstRequest])
 })
 
 it('keeps the export dialog height stable while recounting after an identity change', async () => {

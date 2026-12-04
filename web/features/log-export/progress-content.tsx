@@ -30,6 +30,8 @@ import {
 } from './use-log-export'
 import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from './utils'
 
+type LogExportRetry = { pending: boolean; onRetry: () => void }
+
 export function LogExportProgress<TParams extends { task_id: string }, TError>({
   byTaskId,
   params,
@@ -38,6 +40,7 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   initialTask,
   fileUrl,
   cancellation,
+  retryExport,
 }: {
   byTaskId: LogExportTaskProcedures<TParams, TError>
   params: TParams
@@ -46,6 +49,7 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   initialTask: LogExportTaskStatus
   fileUrl?: string
   cancellation: { forTask: (params: TParams) => LogExportCancellation }
+  retryExport?: LogExportRetry
 }) {
   const refetchInterval = useLogExportProgressRefetchInterval()
   const statusQuery = useQuery(
@@ -90,7 +94,8 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
       fileUrl={fileUrl}
       emailNotification={emailNotification}
       cancellation={cancellation.forTask(params)}
-      onRetry={() => {
+      retryExport={retryExport}
+      onRetryStatus={() => {
         void statusQuery.refetch()
       }}
     />
@@ -104,7 +109,8 @@ function LogExportProgressContent({
   fileUrl,
   emailNotification,
   cancellation,
-  onRetry,
+  retryExport,
+  onRetryStatus,
 }: {
   appName: string
   task: LogExportTaskStatus | undefined
@@ -112,7 +118,8 @@ function LogExportProgressContent({
   fileUrl?: string
   emailNotification?: LogExportEmailNotification
   cancellation: LogExportCancellation
-  onRetry: () => void
+  retryExport?: LogExportRetry
+  onRetryStatus: () => void
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
@@ -128,6 +135,7 @@ function LogExportProgressContent({
   const hasStatusError = statusError != null
   const ready = task?.status === 'ready'
   const failed = !hasStatusError && task?.status === 'failed'
+  const failedExportRetry = failed ? retryExport : undefined
   const canceled = !hasStatusError && task?.status === 'canceled'
   const active = !hasStatusError && !ready && !failed && !canceled
   const emailQueued = emailNotification?.state === 'queued'
@@ -206,6 +214,11 @@ function LogExportProgressContent({
             {alertText}
           </p>
         )}
+        {failedExportRetry && (
+          <p className="system-sm-regular text-text-tertiary">
+            {t(($) => $['export.retryDescription'], { ns: 'appLog' })}
+          </p>
+        )}
         {ready && fileUrl && (
           <p className="system-sm-regular text-text-tertiary">
             <Trans
@@ -255,8 +268,18 @@ function LogExportProgressContent({
         >
           {closeLabel}
         </DialogClose>
+        {failedExportRetry && (
+          <Button
+            type="button"
+            variant="primary"
+            loading={failedExportRetry.pending}
+            onClick={failedExportRetry.onRetry}
+          >
+            {t(($) => $['export.tryAgain'], { ns: 'appLog' })}
+          </Button>
+        )}
         {hasStatusError && (
-          <Button type="button" variant="primary" onClick={onRetry}>
+          <Button type="button" variant="primary" onClick={onRetryStatus}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         )}

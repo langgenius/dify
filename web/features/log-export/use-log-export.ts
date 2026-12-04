@@ -1,3 +1,4 @@
+import type { ProcedureUtils } from '@orpc/tanstack-query'
 import type { MutationKey } from '@tanstack/react-query'
 import type { LogExportDownloadErrorCode } from './download-error'
 import type {
@@ -9,6 +10,7 @@ import type {
   LogExportPhase,
   LogExportTaskStatus,
 } from './types'
+import type { ConsoleClientContext } from '@/service/console'
 import {
   keepPreviousData,
   useIsMutating,
@@ -109,6 +111,40 @@ export function useLogExportFileUrl(kind: LogExportKind, appId: string) {
     logExportDownloadHref({ workspaceId: workspaceId || undefined, kind, appId, taskId })
 }
 
+export function useLogExportCreation<TInput, TTask extends LogExportTaskStatus, TError>(
+  post: Pick<ProcedureUtils<ConsoleClientContext, TInput, TTask, TError>, 'mutationOptions'>,
+) {
+  const [progress, setProgress] = useState<{ task: LogExportTaskStatus; input?: TInput } | null>(
+    null,
+  )
+  const createMutation = useMutation(
+    post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: (task, input) => setProgress({ task, input }),
+      onError: () => setProgress(null),
+    }),
+  )
+
+  function retryForProgress(markSubmitted: (previousTaskId: string) => void) {
+    if (!progress || progress.input === undefined) return
+    const { task, input } = progress
+    return {
+      pending: createMutation.isPending,
+      onRetry: () => {
+        markSubmitted(task.task_id)
+        createMutation.mutate(input)
+      },
+    }
+  }
+
+  return {
+    createMutation,
+    progressTask: progress?.task,
+    retryForProgress,
+    viewProgress: (task: LogExportTaskStatus) => setProgress({ task }),
+  }
+}
+
 export function useLogExportCancellation<TParams extends { task_id: string }, TError>({
   cancel,
   onCanceled,
@@ -180,7 +216,7 @@ export function useLogExportFiltersPhase({
     taskInProgress: phase === 'exporting' && taskActive,
     latestError: statusFailed ? latest.error : null,
     createError: createError != null && !recoveredTask ? createError : null,
-    markSubmitted: () => setTaskIdAtSubmit(task?.task_id),
+    markSubmitted: (previousTaskId = task?.task_id) => setTaskIdAtSubmit(previousTaskId),
     retryStatus: () => {
       void latest.refetch()
     },
