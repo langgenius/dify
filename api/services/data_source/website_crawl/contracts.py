@@ -8,6 +8,7 @@ domain types they need from here, not from the domain package.
 import datetime
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
 from domain.website_crawl.job_ref import JobEvidence, StoredWebsiteSource, WebsiteJobRef
@@ -18,6 +19,7 @@ __all__ = [
     "CrawlOptions",
     "CrawlProgress",
     "CrawlStarted",
+    "CrawlStatus",
     "CrawledPage",
     "PageCrawled",
     "ProviderCrawlProgress",
@@ -33,6 +35,17 @@ __all__ = [
     "WebsiteJobSelection",
     "WebsiteSourceReferenceQuery",
 ]
+
+
+class CrawlStatus(StrEnum):
+    """The crawl states the slice itself reports and acts on.
+
+    A provider's other states are passed through to callers in the provider's own words.
+    """
+
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    ERROR = "error"
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +90,7 @@ class CrawlOptions:
 
 @dataclass(frozen=True, slots=True)
 class StartCrawlCommand:
-    provider: str
+    provider: WebsiteCrawlProvider
     url: str
     options: CrawlOptions
 

@@ -21,6 +21,7 @@ from domain.website_crawl.job_ref import (
 from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
+    CrawlStatus,
     ProviderCredential,
     WebsiteCrawlCredentialReader,
     WebsiteCrawlGateway,
@@ -154,7 +155,7 @@ class WebsiteJobService:
         pages = self._jobs.load_retained_results(job_ref)
         if pages is None:
             progress = self._gateways[job_ref.provider].get_progress(credential, job_ref.job_id)
-            if progress.status != "completed":
+            if progress.status != CrawlStatus.COMPLETED:
                 raise WebsiteCrawlJobError("Crawl job is not completed")
             pages = progress.pages
             self._jobs.save_retained_results(job_ref, pages)

@@ -11,6 +11,7 @@ import httpx
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
     CrawlOptions,
+    CrawlStatus,
     ProviderCrawlProgress,
     ProviderCrawlStart,
     ProviderCredential,
@@ -56,7 +57,7 @@ class WaterCrawlGateway:
         }
         with provider_failures():
             result = self._create_crawl_request(credential, url, spider_options, page_options)
-            return ProviderCrawlStart(status="active", job_id=result.get("uuid"))
+            return ProviderCrawlStart(status=CrawlStatus.ACTIVE, job_id=result.get("uuid"))
 
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress:
         return self._read_job(credential, job_id)[0]
@@ -90,12 +91,12 @@ class WaterCrawlGateway:
             remote_status = response["status"]
             pages: tuple[CrawledPage, ...] = ()
             if remote_status in {"new", "running"}:
-                status = "active"
+                status = CrawlStatus.ACTIVE
             elif remote_status == "finished":
-                status = "completed"
+                status = CrawlStatus.COMPLETED
                 pages = tuple(self._results(credential, job_id, {}))
             elif remote_status in {"canceling", "canceled", "failed"}:
-                status = "error"
+                status = CrawlStatus.ERROR
             else:
                 raise WebsiteCrawlProviderError(f"Unknown WaterCrawl status: {remote_status!r}")
 

@@ -1,5 +1,4 @@
 from http import HTTPStatus
-from typing import Literal
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
@@ -14,18 +13,18 @@ from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.data_source.website_crawl.contracts import CrawlOptions, StartCrawlCommand
+from services.data_source.website_crawl.contracts import CrawlOptions, StartCrawlCommand, WebsiteCrawlProvider
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 
 
 class WebsiteCrawlPayload(BaseModel):
-    provider: Literal["firecrawl", "watercrawl", "jinareader"]
+    provider: WebsiteCrawlProvider
     url: str
     options: dict[str, object]
 
 
 class WebsiteCrawlStatusQuery(BaseModel):
-    provider: Literal["firecrawl", "watercrawl", "jinareader"]
+    provider: WebsiteCrawlProvider
 
 
 class CrawledPage(BaseModel):

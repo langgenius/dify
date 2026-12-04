@@ -11,6 +11,7 @@ from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
     CrawlOptions,
+    CrawlStatus,
     ProviderCrawlProgress,
     ProviderCrawlStart,
     ProviderCredential,
@@ -62,7 +63,7 @@ class FirecrawlGateway:
             response = self._post(f"{base_url}/v2/crawl", {"url": url, **params}, credential)
             if response.status_code != 200:
                 _raise_rejection(response, "start crawl job")
-            return ProviderCrawlStart(status="active", job_id=response.json().get("id"))
+            return ProviderCrawlStart(status=CrawlStatus.ACTIVE, job_id=response.json().get("id"))
 
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress:
         with provider_failures():
@@ -72,7 +73,7 @@ class FirecrawlGateway:
                 _raise_rejection(response, "check crawl status")
             payload = response.json()
             pages: tuple[CrawledPage, ...] = ()
-            if payload.get("status") == "completed":
+            if payload.get("status") == CrawlStatus.COMPLETED:
                 # Normalize to avoid None bypassing the zero-guard when the API returns null.
                 if (payload.get("total") or 0) <= 0:
                     raise WebsiteCrawlProviderError("Failed to check crawl status. Error: No page found")

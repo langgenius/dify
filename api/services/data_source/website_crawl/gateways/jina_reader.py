@@ -8,6 +8,7 @@ import httpx
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
     CrawlOptions,
+    CrawlStatus,
     ProviderCrawlProgress,
     ProviderCrawlStart,
     ProviderCredential,
@@ -34,7 +35,7 @@ class JinaReaderGateway:
                 response = self._read(credential, url)
                 if response.json().get("code") != 200:
                     raise WebsiteCrawlProviderError("Failed to crawl:")
-                return ProviderCrawlStart(status="active", page=_single_page(response.json().get("data")))
+                return ProviderCrawlStart(status=CrawlStatus.ACTIVE, page=_single_page(response.json().get("data")))
             response = self._adaptive_crawl_client.post(
                 _ADAPTIVE_CRAWL_URL,
                 json={"url": url, "maxPages": options.limit, "useSitemap": options.use_sitemap},
@@ -42,7 +43,7 @@ class JinaReaderGateway:
             )
             if response.json().get("code") != 200:
                 raise WebsiteCrawlProviderError("Failed to crawl")
-            return ProviderCrawlStart(status="active", job_id=response.json().get("data", {}).get("taskId"))
+            return ProviderCrawlStart(status=CrawlStatus.ACTIVE, job_id=response.json().get("data", {}).get("taskId"))
 
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress:
         with provider_failures():
@@ -56,7 +57,7 @@ class JinaReaderGateway:
             if not isinstance(urls, list) or not isinstance(processed, dict) or not isinstance(failed, dict):
                 raise WebsiteCrawlProviderError("Invalid Jina Reader crawl status response")
             pages: tuple[CrawledPage, ...] = ()
-            if status == "completed":
+            if status == CrawlStatus.COMPLETED:
                 pages = tuple(
                     CrawledPage(
                         title=item.get("data", {}).get("title"),
@@ -79,7 +80,7 @@ class JinaReaderGateway:
             if not job_id:
                 return _page(_response_data(self._read(credential, url), expected_job_id=""))
             status = self._job(credential, {"taskId": job_id}, job_id)
-            if status.get("status") != "completed":
+            if status.get("status") != CrawlStatus.COMPLETED:
                 raise WebsiteCrawlProviderError("Crawl job is not completed")
             processed = self._processed(credential, job_id, list(status.get("processed", {}).keys()))
             for item in processed.values():

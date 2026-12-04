@@ -24,6 +24,7 @@ from services.data_source.website_crawl.contracts import (
     CrawlStarted,
     PageCrawled,
     StartCrawlCommand,
+    WebsiteCrawlProvider,
 )
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,
@@ -52,7 +53,9 @@ class RecordingCrawlService:
             raise self.error
         return self.crawl_result
 
-    def get_crawl_status(self, context: RequestContext, *, provider: str, job_id: str) -> CrawlProgress:
+    def get_crawl_status(
+        self, context: RequestContext, *, provider: WebsiteCrawlProvider, job_id: str
+    ) -> CrawlProgress:
         self.status_calls.append((context, provider, job_id))
         if self.error is not None:
             raise self.error
@@ -117,7 +120,9 @@ class TestWebsiteCrawlApi:
         assert crawl_service.crawl_calls == [
             (
                 request_context,
-                StartCrawlCommand(provider="firecrawl", url="https://example.com", options=CrawlOptions(limit=3)),
+                StartCrawlCommand(
+                    provider=WebsiteCrawlProvider.FIRECRAWL, url="https://example.com", options=CrawlOptions(limit=3)
+                ),
             )
         ]
 

@@ -4,11 +4,12 @@ import datetime
 from collections.abc import Callable, Mapping
 
 from domain.website_crawl.job_ref import WebsiteJobRef, parse_job_id
-from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from machinery.context import RequestContext
 from services.data_source.website_crawl.contracts import (
     CrawlProgress,
     CrawlStarted,
+    CrawlStatus,
     PageCrawled,
     StartCrawlCommand,
     WebsiteCrawlGateway,
@@ -45,8 +46,7 @@ class WebsiteCrawlService:
         """
         if not command.url:
             raise WebsiteCrawlInputError("URL is required")
-        with domain_rules():
-            provider = parse_provider(command.provider)
+        provider = command.provider
         options = command.options
         tenant_id = context.active_workspace_id
         credential = self._jobs.credential_for(tenant_id, provider)
@@ -70,7 +70,9 @@ class WebsiteCrawlService:
         self._retention.cleanup_after_crawl_start(ref, now=now)
         return CrawlStarted(status=started.status, job_id=job_id)
 
-    def get_crawl_status(self, context: RequestContext, *, provider: str, job_id: str) -> CrawlProgress:
+    def get_crawl_status(
+        self, context: RequestContext, *, provider: WebsiteCrawlProvider, job_id: str
+    ) -> CrawlProgress:
         """Report a job's progress once the active workspace's claim on it holds.
 
         When a provider whose results are retained reports completion, its pages are stored so a later
@@ -84,7 +86,7 @@ class WebsiteCrawlService:
         progress = self._gateways[ref.provider].get_progress(credential, job_id)
 
         time_consuming: str | float | None = progress.elapsed_seconds
-        if ref.provider.traits.retains_completed_results and progress.status == "completed":
+        if ref.provider.traits.retains_completed_results and progress.status == CrawlStatus.COMPLETED:
             self._job_store.save_retained_results(ref, progress.pages)
             started_at = self._job_store.started_at(ref)
             if started_at:

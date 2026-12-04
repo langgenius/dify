@@ -136,12 +136,6 @@ class TestStartCrawl:
 
         assert world.gateways[FIRECRAWL].start_calls == []
 
-    def test_an_unknown_provider_is_an_input_error(self, world: CrawlWorld, context: RequestContext) -> None:
-        with pytest.raises(WebsiteCrawlInputError, match="Invalid provider"):
-            world.crawling.start_crawl(
-                context, StartCrawlCommand(provider="unknown", url="https://example.com", options=CrawlOptions())
-            )
-
     def test_options_are_required(self) -> None:
         with pytest.raises(WebsiteCrawlInputError, match="Options are required"):
             CrawlOptions.from_mapping({})
