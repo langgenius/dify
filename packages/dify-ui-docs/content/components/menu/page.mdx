@@ -3,7 +3,15 @@ title: Menu
 description: A button-triggered list of actions, with groups, submenus and filtering.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { MenuCheckboxRadioDemo } from './demos/checkbox-radio'
+import { MenuFilterDemo } from './demos/filter'
+import { MenuHeroDemo } from './demos/hero'
+import { MenuOpenDialogDemo } from './demos/open-dialog'
+import { MenuSubmenuDemo } from './demos/submenu'
+
+<Demo preview={<MenuHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -72,25 +80,33 @@ A filterable menu wraps the root in `MenuFilterProvider` and fills `MenuContent`
 
 Each row has its own menu, and one `AlertDialog` serves the whole list. The Clear logs item calls `openWithPayload` on the dialog's handle with its app, and the dialog reads the payload of the session.
 
-<Demo src="./demos/open-dialog.tsx" />
+<Demo preview={<MenuOpenDialogDemo />}>
+  <include meta='title="open-dialog.tsx"'>./demos/open-dialog.tsx</include>
+</Demo>
 
 ### Checkbox and radio items
 
 Radio items choose one option of a group and checkbox items toggle a setting. Both keep the menu open after a change, and controlling their state preserves the selection when the popup unmounts on close.
 
-<Demo src="./demos/checkbox-radio.tsx" />
+<Demo preview={<MenuCheckboxRadioDemo />}>
+  <include meta='title="checkbox-radio.tsx"'>./demos/checkbox-radio.tsx</include>
+</Demo>
 
 ### Submenu
 
 `MenuSubmenu` nests a second `MenuContent` behind a `MenuSubmenuTrigger`, which shows the trailing arrow.
 
-<Demo src="./demos/submenu.tsx" />
+<Demo preview={<MenuSubmenuDemo />}>
+  <include meta='title="submenu.tsx"'>./demos/submenu.tsx</include>
+</Demo>
 
 ### Filtering a long list
 
 The input takes focus when the menu opens. Typing filters the items and hides groups without a match, and the arrow keys move the highlight while focus stays in the input.
 
-<Demo src="./demos/filter.tsx" />
+<Demo preview={<MenuFilterDemo />}>
+  <include meta='title="filter.tsx"'>./demos/filter.tsx</include>
+</Demo>
 
 ## Keyboard
 

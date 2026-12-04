@@ -3,7 +3,13 @@ title: Autocomplete
 description: A text input that suggests values as the user types.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { AutocompleteGroupsDemo } from './demos/groups'
+import { AutocompleteHeroDemo } from './demos/hero'
+import { AutocompleteInlineCompletionDemo } from './demos/inline-completion'
+
+<Demo preview={<AutocompleteHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -73,13 +79,17 @@ import {
 
 Group suggestions under an `AutocompleteGroupLabel`. The filter keeps the group shape, so a group with no matches disappears.
 
-<Demo src="./demos/groups.tsx" />
+<Demo preview={<AutocompleteGroupsDemo />}>
+  <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
+</Demo>
 
 ### Inline completion
 
 With `mode="both"`, the input previews the highlighted suggestion while the list filters. The user can still keep any other text.
 
-<Demo src="./demos/inline-completion.tsx" />
+<Demo preview={<AutocompleteInlineCompletionDemo />}>
+  <include meta='title="inline-completion.tsx"'>./demos/inline-completion.tsx</include>
+</Demo>
 
 ## Keyboard
 

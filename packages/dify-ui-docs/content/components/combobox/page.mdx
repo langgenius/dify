@@ -3,7 +3,13 @@ title: Combobox
 description: A searchable input that selects and remembers one or more values.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { ComboboxHeroDemo } from './demos/hero'
+import { ComboboxItemIdsDemo } from './demos/item-ids'
+import { ComboboxMultipleChipsDemo } from './demos/multiple-chips'
+
+<Demo preview={<ComboboxHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -83,13 +89,17 @@ Chips are for multiple selection only; a single combobox puts `ComboboxInput` di
 
 Selected values render as chips that wrap inside the input group, and `ArrowLeft` from the start of the input moves focus onto them. The chip description, the remove button names and the selection hint in `FieldDescription` are your strings to localize.
 
-<Demo src="./demos/multiple-chips.tsx" />
+<Demo preview={<ComboboxMultipleChipsDemo />}>
+  <include meta='title="multiple-chips.tsx"'>./demos/multiple-chips.tsx</include>
+</Demo>
 
 ### ID values with a popup search input
 
 `createComboboxItems` keeps full records for the list while the value stays a stable ID. `getLabel` drives filtering and the trigger text. An unpublished app is a disabled item: it stays visible but cannot be chosen. The search input lives in the popup, so it has no clear button of its own.
 
-<Demo src="./demos/item-ids.tsx" />
+<Demo preview={<ComboboxItemIdsDemo />}>
+  <include meta='title="item-ids.tsx"'>./demos/item-ids.tsx</include>
+</Demo>
 
 ## Keyboard
 

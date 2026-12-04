@@ -3,7 +3,14 @@ title: Alert
 description: An in-page status message with a type icon, optional actions and close button.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { AlertActionsDemo } from './demos/actions'
+import { AlertDismissibleDemo } from './demos/dismissible'
+import { AlertHeroDemo } from './demos/hero'
+import { AlertTypesDemo } from './demos/types'
+
+<Demo preview={<AlertHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -43,19 +50,25 @@ import {
 
 `info`, `success`, `warning` and `error` set the icon, the halo and the default role. These alerts are present when the page loads, so the error alert passes `role="note"`.
 
-<Demo src="./demos/types.tsx" />
+<Demo preview={<AlertTypesDemo />}>
+  <include meta='title="types.tsx"'>./demos/types.tsx</include>
+</Demo>
 
 ### Actions
 
 `AlertActions` places buttons below the title and description.
 
-<Demo src="./demos/actions.tsx" />
+<Demo preview={<AlertActionsDemo />}>
+  <include meta='title="actions.tsx"'>./demos/actions.tsx</include>
+</Demo>
 
 ### Dismissible
 
 `AlertClose` only reports the click. The caller removes the alert, moves focus to the button that replaces it and decides when the alert comes back.
 
-<Demo src="./demos/dismissible.tsx" />
+<Demo preview={<AlertDismissibleDemo />}>
+  <include meta='title="dismissible.tsx"'>./demos/dismissible.tsx</include>
+</Demo>
 
 ## API reference
 

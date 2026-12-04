@@ -3,7 +3,14 @@ title: Segmented Control
 description: A compact row of options that switches one mode, view or filter.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { SegmentedControlDividerDisabledDemo } from './demos/divider-disabled'
+import { SegmentedControlHeroDemo } from './demos/hero'
+import { SegmentedControlIconsDemo } from './demos/icons'
+import { SegmentedControlTypedValueDemo } from './demos/typed-value'
+
+<Demo preview={<SegmentedControlHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -38,19 +45,25 @@ import {
 
 Put a decorative icon before the label, or use the icon alone with an `aria-label` on the item and a `Tooltip` that shows the same words, with the item as the `render` of `TooltipTrigger`.
 
-<Demo src="./demos/icons.tsx" />
+<Demo preview={<SegmentedControlIconsDemo />}>
+  <include meta='title="icons.tsx"'>./demos/icons.tsx</include>
+</Demo>
 
 ### Typed controlled value
 
 Control the value with `value` and `onValueChange` when another part of the page reads it. Here the value is a number union, typed on the root and on each item.
 
-<Demo src="./demos/typed-value.tsx" />
+<Demo preview={<SegmentedControlTypedValueDemo />}>
+  <include meta='title="typed-value.tsx"'>./demos/typed-value.tsx</include>
+</Demo>
 
 ### Dividers and disabled items
 
 `SegmentedControlDivider` separates items and hides itself next to the selected one. A disabled item stays visible and is skipped by the keyboard.
 
-<Demo src="./demos/divider-disabled.tsx" />
+<Demo preview={<SegmentedControlDividerDisabledDemo />}>
+  <include meta='title="divider-disabled.tsx"'>./demos/divider-disabled.tsx</include>
+</Demo>
 
 ## Keyboard
 

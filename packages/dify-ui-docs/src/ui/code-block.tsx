@@ -115,9 +115,10 @@ function CodeBlockCopyButton({ className }: { className?: string }) {
 
 type CodeBlockProps = Omit<CodeBlockPreProps, 'label'> & {
   title?: string
+  'data-lines'?: number | string
 }
 
-function CodeBlock({ title, ...props }: CodeBlockProps) {
+function CodeBlock({ title, 'data-lines': _lines, ...props }: CodeBlockProps) {
   const preRef = React.useRef<HTMLPreElement>(null)
   const bare = React.use(BareCodeContext)
   if (bare !== null)

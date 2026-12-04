@@ -48,6 +48,7 @@ function docsHighlighter({
         name: 'dify-ui-docs:language',
         pre(node) {
           node.properties['data-language'] = this.options.lang
+          node.properties['data-lines'] = this.lines.length
         },
       },
     ],

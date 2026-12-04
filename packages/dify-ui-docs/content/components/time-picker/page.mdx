@@ -3,7 +3,14 @@ title: Time Picker
 description: A popover with hour and minute columns that picks a wall time.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { TimePickerConstraintsDemo } from './demos/constraints'
+import { TimePickerFormDemo } from './demos/form'
+import { TimePickerHeroDemo } from './demos/hero'
+import { TimePickerStep24HourDemo } from './demos/step-24-hour'
+
+<Demo preview={<TimePickerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -52,19 +59,25 @@ import {
 
 `hourCycle={24}` drops the period column, and `minuteStep={15}` offers quarter hours. The time-zone suffix lives inside `TimePickerValue`, so it is part of the trigger's name.
 
-<Demo src="./demos/step-24-hour.tsx" />
+<Demo preview={<TimePickerStep24HourDemo />}>
+  <include meta='title="step-24-hour.tsx"'>./demos/step-24-hour.tsx</include>
+</Demo>
 
 ### Unavailable times
 
 `isTimeUnavailable` blocks business hours here. You can still move through them, but OK stays disabled until the draft is available.
 
-<Demo src="./demos/constraints.tsx" />
+<Demo preview={<TimePickerConstraintsDemo />}>
+  <include meta='title="constraints.tsx"'>./demos/constraints.tsx</include>
+</Demo>
 
 ### Controlled value in a form
 
 The controlled value changes only when OK confirms the draft. Inside a `Field`, `onFormSubmit` receives the `HH:mm` string.
 
-<Demo src="./demos/form.tsx" />
+<Demo preview={<TimePickerFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
 
 ## Keyboard
 

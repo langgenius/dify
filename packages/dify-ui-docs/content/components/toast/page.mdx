@@ -3,7 +3,15 @@ title: Toast
 description: Transient notifications sent from anywhere in the app through a shared manager.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { ToastActionDemo } from './demos/action'
+import { ToastHeroDemo } from './demos/hero'
+import { ToastPromiseDemo } from './demos/promise'
+import { ToastTypesDemo } from './demos/types'
+import { ToastUpdateDemo } from './demos/update'
+
+<Demo preview={<ToastHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -47,25 +55,33 @@ toast.success('Workflow published', { description: 'The new version is live.' })
 
 `toast.success`, `toast.info`, `toast.warning` and `toast.error` fix the type. The callable form `toast(title, { type })` takes it as an option.
 
-<Demo src="./demos/types.tsx" />
+<Demo preview={<ToastTypesDemo />}>
+  <include meta='title="types.tsx"'>./demos/types.tsx</include>
+</Demo>
 
 ### Action
 
 `actionProps` renders one `Button` in the card and accepts its `variant`. The caller closes the original toast when the action completes.
 
-<Demo src="./demos/action.tsx" />
+<Demo preview={<ToastActionDemo />}>
+  <include meta='title="action.tsx"'>./demos/action.tsx</include>
+</Demo>
 
 ### Promise
 
 `toast.promise` shows a loading toast and updates the same card to success or error when the promise settles. Each state takes a title string or an options object, and the result states can derive it from the resolved value or the error. It returns the original promise, so handle its rejection, and keep the trigger in `loading` until it settles so the action cannot start twice.
 
-<Demo src="./demos/promise.tsx" />
+<Demo preview={<ToastPromiseDemo />}>
+  <include meta='title="promise.tsx"'>./demos/promise.tsx</include>
+</Demo>
 
 ### Updating and dismissing
 
 Every call returns the toast ID. Pass it to `toast.update` to change the card in place, or to `toast.dismiss` to close it; `toast.dismiss()` without an ID closes every toast of the manager. A call with an existing `id` option also updates that card instead of adding another. The queued toast below uses `timeout: 0` and stays; the update passes a `timeout` so the finished card closes on its own.
 
-<Demo src="./demos/update.tsx" />
+<Demo preview={<ToastUpdateDemo />}>
+  <include meta='title="update.tsx"'>./demos/update.tsx</include>
+</Demo>
 
 ## Keyboard
 

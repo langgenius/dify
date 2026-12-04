@@ -3,7 +3,14 @@ title: File Drop
 description: A drop area that receives local files by drag and drop or the file picker.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { FileDropDisabledDemo } from './demos/disabled'
+import { FileDropFormDemo } from './demos/form'
+import { FileDropHeroDemo } from './demos/hero'
+import { FileDropSingleFileDemo } from './demos/single-file'
+
+<Demo preview={<FileDropHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -37,19 +44,25 @@ import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 
 Without `multiple`, the area accepts one file. Once a file is chosen, a second `FileDropTrigger` rendered as a `Button` replaces it.
 
-<Demo src="./demos/single-file.tsx" />
+<Demo preview={<FileDropSingleFileDemo />}>
+  <include meta='title="single-file.tsx"'>./demos/single-file.tsx</include>
+</Demo>
 
 ### Inside a form
 
 Keep the chosen file in state and check for it when the form submits. The submit button stays enabled; submitting without a file shows the error and links it to the trigger with `aria-describedby`. While the package installs, the submit button shows `loading`, repeated submits are ignored and the area is disabled. A rejected package reports in the same error message, and success is announced in a status region.
 
-<Demo src="./demos/form.tsx" />
+<Demo preview={<FileDropFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
 
 ### Disabled
 
 A disabled area ignores drops and disables its trigger. The surrounding text says why uploads are unavailable.
 
-<Demo src="./demos/disabled.tsx" />
+<Demo preview={<FileDropDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
 
 ## Keyboard
 

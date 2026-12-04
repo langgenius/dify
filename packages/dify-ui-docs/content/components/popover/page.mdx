@@ -3,7 +3,14 @@ title: Popover
 description: A floating panel anchored to a trigger for explanatory, structured or interactive content.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { PopoverDetachedTriggerDemo } from './demos/detached-trigger'
+import { PopoverHeroDemo } from './demos/hero'
+import { PopoverMultipleTriggersDemo } from './demos/multiple-triggers'
+import { PopoverOpenOnHoverDemo } from './demos/open-on-hover'
+
+<Demo preview={<PopoverHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -48,19 +55,25 @@ import {
 
 `openOnHover` on the trigger also opens the popover on hover after `delay`. Click, tap and keyboard still open it.
 
-<Demo src="./demos/open-on-hover.tsx" />
+<Demo preview={<PopoverOpenOnHoverDemo />}>
+  <include meta='title="open-on-hover.tsx"'>./demos/open-on-hover.tsx</include>
+</Demo>
 
 ### Trigger outside the root
 
 The trigger sits outside the root and connects to it through a shared handle. The separate button calls `handle.open(triggerId)` to open the popover anchored to that registered trigger.
 
-<Demo src="./demos/detached-trigger.tsx" />
+<Demo preview={<PopoverDetachedTriggerDemo />}>
+  <include meta='title="detached-trigger.tsx"'>./demos/detached-trigger.tsx</include>
+</Demo>
 
 ### Multiple triggers
 
 One root serves several triggers. Each trigger carries its item as `payload`, and the popover anchors to the trigger that opened it.
 
-<Demo src="./demos/multiple-triggers.tsx" />
+<Demo preview={<PopoverMultipleTriggersDemo />}>
+  <include meta='title="multiple-triggers.tsx"'>./demos/multiple-triggers.tsx</include>
+</Demo>
 
 ## Keyboard
 

@@ -3,7 +3,13 @@ title: Preview Card
 description: A hover preview of a link destination for sighted pointer and keyboard users.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { PreviewCardDelayDemo } from './demos/delay'
+import { PreviewCardDetachedTriggersDemo } from './demos/detached-triggers'
+import { PreviewCardHeroDemo } from './demos/hero'
+
+<Demo preview={<PreviewCardHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -39,13 +45,17 @@ import {
 
 Two citations in a sentence share one root through a handle. Each link passes its document as `payload`.
 
-<Demo src="./demos/detached-triggers.tsx" />
+<Demo preview={<PreviewCardDetachedTriggersDemo />}>
+  <include meta='title="detached-triggers.tsx"'>./demos/detached-triggers.tsx</include>
+</Demo>
 
 ### Shorter delays in a list
 
 A member list shares one root through a handle and sets shorter `delay` and `closeDelay` values on each trigger, so a single preview follows the pointer smoothly while scanning down the list.
 
-<Demo src="./demos/delay.tsx" />
+<Demo preview={<PreviewCardDelayDemo />}>
+  <include meta='title="delay.tsx"'>./demos/delay.tsx</include>
+</Demo>
 
 ## Keyboard
 

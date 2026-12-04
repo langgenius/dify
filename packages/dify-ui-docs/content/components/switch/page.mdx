@@ -3,7 +3,14 @@ title: Switch
 description: An on/off setting that takes effect immediately, with a loading state.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { SwitchDisabledDemo } from './demos/disabled'
+import { SwitchHeroDemo } from './demos/hero'
+import { SwitchLoadingDemo } from './demos/loading'
+import { SwitchSizesDemo } from './demos/sizes'
+
+<Demo preview={<SwitchHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -39,19 +46,25 @@ import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
 
 `xs`, `sm`, `md` (the default) and `lg` match the density of the surrounding row.
 
-<Demo src="./demos/sizes.tsx" />
+<Demo preview={<SwitchSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
 
 ### Loading
 
 The switch keeps its current value and ignores further presses while the change is saved. It moves only when the save succeeds; a failed save leaves it in place and shows the error. The first attempt in this demo fails.
 
-<Demo src="./demos/loading.tsx" />
+<Demo preview={<SwitchLoadingDemo />}>
+  <include meta='title="loading.tsx"'>./demos/loading.tsx</include>
+</Demo>
 
 ### Disabled
 
 Set `disabled` on `Field` to disable the switch and its label together.
 
-<Demo src="./demos/disabled.tsx" />
+<Demo preview={<SwitchDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
 
 ## Keyboard
 

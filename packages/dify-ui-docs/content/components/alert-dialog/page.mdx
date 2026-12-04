@@ -3,7 +3,14 @@ title: Alert Dialog
 description: A modal confirmation that requires an explicit answer before the user continues.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { AlertDialogHeroDemo } from './demos/hero'
+import { AlertDialogMenuCommandDemo } from './demos/menu-command'
+import { AlertDialogPendingDemo } from './demos/pending'
+import { AlertDialogTypeToConfirmDemo } from './demos/type-to-confirm'
+
+<Demo preview={<AlertDialogHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -57,19 +64,25 @@ import {
 
 For an irreversible action on a named resource, ask the user to type the name in `AlertDialogBody`. A `Form` with `className="contents"` keeps the body and footer in the surface layout, and the confirm button submits it once the name matches.
 
-<Demo src="./demos/type-to-confirm.tsx" />
+<Demo preview={<AlertDialogTypeToConfirmDemo />}>
+  <include meta='title="type-to-confirm.tsx"'>./demos/type-to-confirm.tsx</include>
+</Demo>
 
 ### Pending request
 
 Control `open` to close the dialog when the request succeeds. While it is pending, `onOpenChange` cancels the close so `Escape` cannot dismiss it, and the confirm button keeps focus with a stable `aria-labelledby` name. A failed request keeps the dialog open with the error in `AlertDialogBody` so the user can retry. In this example, the **Fail the next request** switch makes the next attempt fail and turns itself off, so the retry succeeds.
 
-<Demo src="./demos/pending.tsx" />
+<Demo preview={<AlertDialogPendingDemo />}>
+  <include meta='title="pending.tsx"'>./demos/pending.tsx</include>
+</Demo>
 
 ### Opening from a menu command
 
 Keep the menu and the alert dialog as siblings. The menu item calls `open(null)` on the dialog's handle, and focus returns to the menu trigger when the dialog closes.
 
-<Demo src="./demos/menu-command.tsx" />
+<Demo preview={<AlertDialogMenuCommandDemo />}>
+  <include meta='title="menu-command.tsx"'>./demos/menu-command.tsx</include>
+</Demo>
 
 ## Keyboard
 

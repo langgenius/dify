@@ -3,7 +3,14 @@ title: Radio Group
 description: A set of visible options that holds one persistent field value.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { RadioGroupDisabledDemo } from './demos/disabled'
+import { RadioGroupHeroDemo } from './demos/hero'
+import { RadioGroupOptionCardsDemo } from './demos/option-cards'
+import { RadioGroupTypedValueDemo } from './demos/typed-value'
+
+<Demo preview={<RadioGroupHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -49,19 +56,25 @@ import { Radio, RadioControl, RadioGroup, RadioItem } from '@langgenius/dify-ui/
 
 Make the whole card the radio with `RadioItem` and render it as a native button. `RadioControl` draws the dot; point `aria-labelledby` at the title and `aria-describedby` at the supporting text so the name stays short.
 
-<Demo src="./demos/option-cards.tsx" />
+<Demo preview={<RadioGroupOptionCardsDemo />}>
+  <include meta='title="option-cards.tsx"'>./demos/option-cards.tsx</include>
+</Demo>
 
 ### Typed controlled value
 
 Control the value with `value` and `onValueChange` when another part of the page reads it. Here the value is a `boolean`, typed on the group and on each `Radio`.
 
-<Demo src="./demos/typed-value.tsx" />
+<Demo preview={<RadioGroupTypedValueDemo />}>
+  <include meta='title="typed-value.tsx"'>./demos/typed-value.tsx</include>
+</Demo>
 
 ### Disabled option
 
 Set `disabled` on a `FieldItem` to disable one option and its label. A `FieldDescription` in the same item explains why. Arrow keys skip the disabled option.
 
-<Demo src="./demos/disabled.tsx" />
+<Demo preview={<RadioGroupDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
 
 ## Keyboard
 

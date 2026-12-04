@@ -3,7 +3,15 @@ title: Avatar
 description: A profile picture with initials or an icon as its fallback.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { AvatarDecorativeDemo } from './demos/decorative'
+import { AvatarGroupDemo } from './demos/group'
+import { AvatarHeroDemo } from './demos/hero'
+import { AvatarImageFallbackDemo } from './demos/image-fallback'
+import { AvatarSizesDemo } from './demos/sizes'
+
+<Demo preview={<AvatarHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -43,25 +51,33 @@ Place `AvatarFallback` before `AvatarImage`. `AvatarGroup` and `AvatarGroupCount
 
 Eight sizes cover dense table rows to profile headers. The fallback text scales with the avatar.
 
-<Demo src="./demos/sizes.tsx" />
+<Demo preview={<AvatarSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
 
 ### Image fallback
 
 The fallback shows while the image loads and stays when it fails. Use an icon when there are no initials to show.
 
-<Demo src="./demos/image-fallback.tsx" />
+<Demo preview={<AvatarImageFallbackDemo />}>
+  <include meta='title="image-fallback.tsx"'>./demos/image-fallback.tsx</include>
+</Demo>
 
 ### Group
 
 `AvatarGroup` overlaps its children from the inline start and passes its `size` to them; an explicit `size` on a child wins. Put `AvatarGroupCount` last so it sits behind the avatars. When a visible label describes the group, give it `role="group"` and point `aria-labelledby` at the label.
 
-<Demo src="./demos/group.tsx" />
+<Demo preview={<AvatarGroupDemo />}>
+  <include meta='title="group.tsx"'>./demos/group.tsx</include>
+</Demo>
 
 ### Beside a name
 
 In a member list the visible name identifies the person, so the avatar is hidden from assistive technology.
 
-<Demo src="./demos/decorative.tsx" />
+<Demo preview={<AvatarDecorativeDemo />}>
+  <include meta='title="decorative.tsx"'>./demos/decorative.tsx</include>
+</Demo>
 
 ## API reference
 

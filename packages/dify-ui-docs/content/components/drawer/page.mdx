@@ -3,7 +3,14 @@ title: Drawer
 description: A panel that slides in from a screen edge and dismisses with a swipe.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { DrawerBottomSheetDemo } from './demos/bottom-sheet'
+import { DrawerHeroDemo } from './demos/hero'
+import { DrawerNonModalDemo } from './demos/non-modal'
+import { DrawerPayloadDemo } from './demos/payload'
+
+<Demo preview={<DrawerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -58,19 +65,25 @@ import {
 
 Without `swipeDirection`, the drawer is a bottom sheet that the user swipes down to dismiss. A decorative handle at the top hints at the gesture.
 
-<Demo src="./demos/bottom-sheet.tsx" />
+<Demo preview={<DrawerBottomSheetDemo />}>
+  <include meta='title="bottom-sheet.tsx"'>./demos/bottom-sheet.tsx</include>
+</Demo>
 
 ### One drawer for a list of items
 
 A list whose items open the same drawer renders one `Drawer` around the list. Each `DrawerTrigger` carries its item as `payload`, and the drawer reads the payload of the trigger that opened it.
 
-<Demo src="./demos/payload.tsx" />
+<Demo preview={<DrawerPayloadDemo />}>
+  <include meta='title="payload.tsx"'>./demos/payload.tsx</include>
+</Demo>
 
 ### Non-modal panel
 
 With `modal={false}` and `disablePointerDismissal`, the page behind stays interactive and clicks on it leave the panel open. Without a backdrop, the viewport passes pointer events through to the page.
 
-<Demo src="./demos/non-modal.tsx" />
+<Demo preview={<DrawerNonModalDemo />}>
+  <include meta='title="non-modal.tsx"'>./demos/non-modal.tsx</include>
+</Demo>
 
 ## Keyboard
 

@@ -3,7 +3,14 @@ title: Progress
 description: A bar or circle that shows how far a task has run.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { ProgressCircleDemo } from './demos/circle'
+import { ProgressHeroDemo } from './demos/hero'
+import { ProgressIndeterminateDemo } from './demos/indeterminate'
+import { ProgressLiveDemo } from './demos/live'
+
+<Demo preview={<ProgressHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -46,19 +53,25 @@ The linear parts style Base UI Progress and leave the layout of the label and va
 
 With `value={null}` the track stays empty until the task can report an amount. The indeterminate bar does not animate, so this example adds a decorative `SpinnerIcon` to show the task is running.
 
-<Demo src="./demos/indeterminate.tsx" />
+<Demo preview={<ProgressIndeterminateDemo />}>
+  <include meta='title="indeterminate.tsx"'>./demos/indeterminate.tsx</include>
+</Demo>
 
 ### Updating value
 
 The indicator width follows `value` with a transition that is removed for reduced motion. Here `max` is the segment count, and the value text counts segments instead of a percentage. The button uses `loading` so it keeps focus while the run is in progress.
 
-<Demo src="./demos/live.tsx" />
+<Demo preview={<ProgressLiveDemo />}>
+  <include meta='title="live.tsx"'>./demos/live.tsx</include>
+</Demo>
 
 ### Circle
 
 `ProgressCircle` fits rows and dense lists. `color` takes `gray`, `white`, `blue` (the default), `warning` or `error`, and `size` takes `small` (the default), `medium` or `large`. A `null` value draws an empty circle.
 
-<Demo src="./demos/circle.tsx" />
+<Demo preview={<ProgressCircleDemo />}>
+  <include meta='title="circle.tsx"'>./demos/circle.tsx</include>
+</Demo>
 
 ## API reference
 

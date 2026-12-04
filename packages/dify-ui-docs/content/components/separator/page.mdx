@@ -3,7 +3,13 @@ title: Separator
 description: A static line that divides content or action groups.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { SeparatorDecorativeGradientDemo } from './demos/decorative-gradient'
+import { SeparatorHeroDemo } from './demos/hero'
+import { SeparatorVerticalDemo } from './demos/vertical'
+
+<Demo preview={<SeparatorHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -31,13 +37,17 @@ import { Separator } from '@langgenius/dify-ui/separator'
 
 Set `orientation="vertical"` and give the line a height. Here it divides editing tools from publishing actions in a toolbar.
 
-<Demo src="./demos/vertical.tsx" />
+<Demo preview={<SeparatorVerticalDemo />}>
+  <include meta='title="vertical.tsx"'>./demos/vertical.tsx</include>
+</Demo>
 
 ### Decorative gradient
 
 `variant="gradient"` fades from left to right. The direction is physical, so the line fades toward the right in a right-to-left layout too. Beside a section title the line is an ornament, so it is `decorative`.
 
-<Demo src="./demos/decorative-gradient.tsx" />
+<Demo preview={<SeparatorDecorativeGradientDemo />}>
+  <include meta='title="decorative-gradient.tsx"'>./demos/decorative-gradient.tsx</include>
+</Demo>
 
 ## API reference
 

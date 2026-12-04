@@ -3,7 +3,14 @@ title: Scroll Area
 description: A native scroll container with Dify overlay scrollbars.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { ScrollAreaHeroDemo } from './demos/hero'
+import { ScrollAreaHorizontalDemo } from './demos/horizontal'
+import { ScrollAreaScrollFadeDemo } from './demos/scroll-fade'
+import { ScrollAreaTruncationDemo } from './demos/truncation'
+
+<Demo preview={<ScrollAreaHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -48,19 +55,25 @@ The root draws the focus ring above the content when the viewport has keyboard f
 
 `style={{ minWidth: 0 }}` on `ScrollAreaContent` lets long file names truncate instead of adding a horizontal scroll.
 
-<Demo src="./demos/truncation.tsx" />
+<Demo preview={<ScrollAreaTruncationDemo />}>
+  <include meta='title="truncation.tsx"'>./demos/truncation.tsx</include>
+</Demo>
 
 ### Horizontal
 
 Set `orientation="horizontal"` on the scrollbar for a row that overflows sideways.
 
-<Demo src="./demos/horizontal.tsx" />
+<Demo preview={<ScrollAreaHorizontalDemo />}>
+  <include meta='title="horizontal.tsx"'>./demos/horizontal.tsx</include>
+</Demo>
 
 ### Scroll fade
 
 The viewport exposes `--scroll-area-overflow-y-start` and `--scroll-area-overflow-y-end`. Use them in a mask so the edges fade only when there is more content in that direction, and give each `var()` a fallback so the mask is valid before hydration.
 
-<Demo src="./demos/scroll-fade.tsx" />
+<Demo preview={<ScrollAreaScrollFadeDemo />}>
+  <include meta='title="scroll-fade.tsx"'>./demos/scroll-fade.tsx</include>
+</Demo>
 
 ## Keyboard
 

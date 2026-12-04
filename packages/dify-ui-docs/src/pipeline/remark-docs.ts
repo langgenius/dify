@@ -1,5 +1,10 @@
 import type { Blockquote, Heading, Link, PhrasingContent, Root, RootContent, Table } from 'mdast'
-import type { MdxJsxAttribute, MdxJsxFlowElement, MdxJsxTextElement } from 'mdast-util-mdx'
+import type {
+  MdxjsEsm,
+  MdxJsxAttribute,
+  MdxJsxFlowElement,
+  MdxJsxTextElement,
+} from 'mdast-util-mdx'
 import type { VFile } from 'vfile'
 import type { ApiPartView } from '../data/api-reference'
 import type { JsonValue } from './estree'
@@ -11,12 +16,7 @@ import { authoredComponents, foundationBlocks } from '../mdx/contract'
 import { isKnownInternalHref, markdownHref } from '../site/paths'
 import { loadModuleAttributes } from './api/dify-attributes'
 import { inspectApiReference } from './api/extract'
-import {
-  constDeclarationProgram,
-  expressionProgram,
-  namedImportProgram,
-  valueToEstree,
-} from './estree'
+import { constDeclarationProgram, expressionProgram, valueToEstree } from './estree'
 import { foundationSourcePaths } from './foundations/sources'
 import { reportProblem } from './problems'
 import { highlightApiPart } from './syntax-tokens'
@@ -86,14 +86,63 @@ function checkComponentTemplate(tree: Root, file: VFile) {
     reportProblem(file, 'Component pages start with a hero <Demo>')
 }
 
-function readDemoExport(source: string, file: VFile, demoPath: string) {
-  const names = [
-    ...Array.from(source.matchAll(/^export (?:function|const) ([A-Z]\w*)/gm), (match) => match[1]),
-    ...Array.from(source.matchAll(/^export \{\s*([A-Z]\w*)\s*\}/gm), (match) => match[1]),
-  ]
-  const [name] = names
-  if (names.length !== 1 || !name) file.fail(`${demoPath} must export exactly one component`)
-  return name
+const demoImportPattern = /^\.\/demos\/[a-z0-9-]+(?:\.tsx)?$/
+
+function readDemoImports(node: MdxjsEsm, file: VFile): string[] {
+  const body = node.data?.estree?.body ?? []
+  const imported: string[] = []
+  for (const statement of body) {
+    if (
+      statement.type !== 'ImportDeclaration' ||
+      typeof statement.source.value !== 'string' ||
+      !demoImportPattern.test(statement.source.value)
+    ) {
+      file.fail('MDX pages may only import demo components from ./demos/<kebab-case>', node)
+    }
+    for (const specifier of statement.specifiers) {
+      if (specifier.type !== 'ImportSpecifier') {
+        file.fail('Demo imports must use named imports', node)
+      }
+      imported.push(specifier.local.name)
+    }
+  }
+  return imported
+}
+
+function validateDemoElement(
+  node: MdxJsxFlowElement,
+  demoImports: ReadonlySet<string>,
+  file: VFile,
+) {
+  if (node.attributes.length !== 1)
+    file.fail('<Demo> accepts only the preview={<DemoComponent />} attribute', node)
+  const [attribute] = node.attributes
+  if (
+    attribute?.type !== 'mdxJsxAttribute' ||
+    attribute.name !== 'preview' ||
+    !attribute.value ||
+    typeof attribute.value === 'string'
+  ) {
+    file.fail('<Demo> requires preview={<DemoComponent />}', node)
+  }
+  const statement = attribute.value.data?.estree?.body[0]
+  const expression = statement?.type === 'ExpressionStatement' ? statement.expression : null
+  const previewName =
+    expression?.type === 'JSXElement' &&
+    expression.openingElement.name.type === 'JSXIdentifier' &&
+    expression.openingElement.attributes.length === 0 &&
+    expression.children.length === 0
+      ? expression.openingElement.name.name
+      : null
+  if (!previewName || !demoImports.has(previewName)) {
+    file.fail('<Demo> preview must render an imported component from ./demos/', node)
+  }
+  if (node.children.length === 0 || !node.children.every((child) => child.type === 'code')) {
+    file.fail(
+      '<Demo> must include its source file with <include meta=\'title="..."\'>./demos/...</include>',
+      node,
+    )
+  }
 }
 
 function expressionAttribute(
@@ -105,40 +154,6 @@ function expressionAttribute(
     type: 'mdxJsxAttribute',
     name,
     value: { type: 'mdxJsxAttributeValueExpression', value, data: { estree: program } },
-  }
-}
-
-function readDemoSource(node: MdxJsxFlowElement, src: string, file: VFile) {
-  const demoPath = path.resolve(path.dirname(file.path), src)
-  if (!fs.existsSync(demoPath)) file.fail(`Demo ${src} does not exist`, node)
-  return fs.readFileSync(demoPath, 'utf8').trimEnd()
-}
-
-function renderDemo(
-  node: MdxJsxFlowElement,
-  src: string,
-  source: string,
-  local: string,
-  file: VFile,
-): RootContent {
-  const demoFile = { name: path.basename(src), lines: source.split('\n').length }
-  node.attributes.push(
-    expressionAttribute('component', local, expressionProgram({ type: 'Identifier', name: local })),
-    expressionAttribute(
-      'file',
-      JSON.stringify(demoFile),
-      expressionProgram(valueToEstree(demoFile)),
-    ),
-    { type: 'mdxJsxAttribute', name: 'source', value: source },
-  )
-  node.children = [
-    { type: 'code', lang: 'tsx', meta: `title="${path.basename(src)}"`, value: source },
-  ]
-  const exported = readDemoExport(source, file, src)
-  return {
-    type: 'mdxjsEsm',
-    value: `import { ${exported} as ${local} } from '${src}'`,
-    data: { estree: namedImportProgram(src, exported, local) },
   }
 }
 
@@ -292,12 +307,13 @@ function remarkDocs({ contentDir }: RemarkDocsOptions) {
     if (relative.length !== 3 || fileName !== 'page.mdx' || !section || !slug)
       file.fail('Content pages live at content/<section>/<slug>/page.mdx')
 
+    const demoImports = new Set<string>()
+
     visit(tree, (node, _index, parent) => {
-      if (node.type === 'mdxjsEsm')
-        file.fail(
-          'MDX pages take components from the components map; remove the import or export',
-          node,
-        )
+      if (node.type === 'mdxjsEsm') {
+        for (const name of readDemoImports(node, file)) demoImports.add(name)
+        return
+      }
       if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression')
         file.fail('MDX pages do not use JavaScript expressions', node)
       if (
@@ -310,6 +326,12 @@ function remarkDocs({ contentDir }: RemarkDocsOptions) {
         file.fail(`Use an absolute site path instead of ${node.url}`, node)
       if (node.type !== 'mdxJsxFlowElement' && node.type !== 'mdxJsxTextElement') return
       const name = node.name ?? ''
+      if (name === 'Demo') {
+        if (node.type === 'mdxJsxTextElement' || parent !== tree)
+          file.fail('<Demo> must be a top-level block', node)
+        validateDemoElement(node, demoImports, file)
+        return
+      }
       if (!isAuthoredComponent(name) && !isFoundationBlock(name))
         file.fail(`<${name || 'fragment'}> is not a documentation component`, node)
       if (node.type === 'mdxJsxTextElement' || parent !== tree)
@@ -328,19 +350,14 @@ function remarkDocs({ contentDir }: RemarkDocsOptions) {
     if (section === 'components') checkComponentTemplate(tree, file)
 
     const declarations: RootContent[] = []
-    let demoCount = 0
     let apiCount = 0
     let usedFoundation = false
 
     for (const node of tree.children) {
       if (node.type !== 'mdxJsxFlowElement') continue
+      if (node.name !== 'ApiReference') continue
       const attributes = readStringAttributes(node, file)
-      if (node.name === 'Demo' && attributes.src) {
-        const source = readDemoSource(node, attributes.src, file)
-        file.data._compiler?.addDependency(path.resolve(path.dirname(file.path), attributes.src))
-        declarations.push(renderDemo(node, attributes.src, source, `DocsDemo${demoCount++}`, file))
-      }
-      if (node.name === 'ApiReference' && attributes.module) {
+      if (attributes.module) {
         const pageAttributes = await loadModuleAttributes(path.dirname(file.path))
         const { parts, problems, dependencies } = await inspectApiReference(
           attributes.module,

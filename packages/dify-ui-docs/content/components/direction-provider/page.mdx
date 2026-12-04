@@ -3,7 +3,12 @@ title: Direction Provider
 description: A context that switches components to right-to-left behavior.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { DirectionProviderHeroDemo } from './demos/hero'
+import { DirectionProviderPortaledPopupDemo } from './demos/portaled-popup'
+
+<Demo preview={<DirectionProviderHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -31,7 +36,9 @@ import { DirectionProvider, useDirection } from '@langgenius/dify-ui/direction-p
 
 Placement and keyboard read the provider, so the submenu opens toward the left and `ArrowLeft` opens it. Text, logical utilities and `:dir()` read the DOM instead, and a portaled popup inherits the direction of `<body>`. Each menu here receives `dir` from `useDirection`, so its items and submenu chevron also run right to left.
 
-<Demo src="./demos/portaled-popup.tsx" />
+<Demo preview={<DirectionProviderPortaledPopupDemo />}>
+  <include meta='title="portaled-popup.tsx"'>./demos/portaled-popup.tsx</include>
+</Demo>
 
 ## API reference
 

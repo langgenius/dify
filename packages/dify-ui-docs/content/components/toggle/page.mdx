@@ -3,7 +3,13 @@ title: Toggle
 description: A button with a pressed state, composed with Button or IconButton.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { ToggleFeedbackDemo } from './demos/feedback'
+import { ToggleHeroDemo } from './demos/hero'
+import { ToggleTextDemo } from './demos/text'
+
+<Demo preview={<ToggleHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -36,13 +42,17 @@ import { Toggle } from '@langgenius/dify-ui/toggle'
 
 Render through `Button` when the toggle has a visible label.
 
-<Demo src="./demos/text.tsx" />
+<Demo preview={<ToggleTextDemo />}>
+  <include meta='title="text.tsx"'>./demos/text.tsx</include>
+</Demo>
 
 ### Controlled pressed state
 
 Control `pressed` with `onPressedChange` when the owner coordinates several toggles. Here pressing one rating clears the other, and the pressed rating switches to a filled icon.
 
-<Demo src="./demos/feedback.tsx" />
+<Demo preview={<ToggleFeedbackDemo />}>
+  <include meta='title="feedback.tsx"'>./demos/feedback.tsx</include>
+</Demo>
 
 ## Keyboard
 

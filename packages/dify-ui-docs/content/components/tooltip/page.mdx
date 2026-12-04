@@ -3,7 +3,14 @@ title: Tooltip
 description: A visual hint that labels a control on hover or keyboard focus.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { TooltipDisabledTriggerDemo } from './demos/disabled-trigger'
+import { TooltipHeroDemo } from './demos/hero'
+import { TooltipShortcutDemo } from './demos/shortcut'
+import { TooltipTextTriggerDemo } from './demos/text-trigger'
+
+<Demo preview={<TooltipHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -42,19 +49,25 @@ import {
 
 A tooltip can show the control's shortcut next to its label with `Kbd`. The label in the tooltip repeats the trigger's `aria-label`. Assistive technology does not read the tooltip, so a trigger whose shortcut the feature handles also sets `aria-keyshortcuts`, such as `Meta+B`. This example only displays the keys and binds no shortcut, so it leaves `aria-keyshortcuts` off.
 
-<Demo src="./demos/shortcut.tsx" />
+<Demo preview={<TooltipShortcutDemo />}>
+  <include meta='title="shortcut.tsx"'>./demos/shortcut.tsx</include>
+</Demo>
 
 ### Text trigger
 
 A button with visible text keeps that text as its name, and the tooltip adds a detail the user can afford to miss.
 
-<Demo src="./demos/text-trigger.tsx" />
+<Demo preview={<TooltipTextTriggerDemo />}>
+  <include meta='title="text-trigger.tsx"'>./demos/text-trigger.tsx</include>
+</Demo>
 
 ### Disabled trigger
 
 A natively disabled button cannot receive keyboard focus. Pair `disabled` with `focusableWhenDisabled` on `Button` so both pointer and keyboard users can inspect why the action is unavailable.
 
-<Demo src="./demos/disabled-trigger.tsx" />
+<Demo preview={<TooltipDisabledTriggerDemo />}>
+  <include meta='title="disabled-trigger.tsx"'>./demos/disabled-trigger.tsx</include>
+</Demo>
 
 ## Keyboard
 

@@ -54,20 +54,16 @@ describe('asMarkdown() on docs MDX components', () => {
     expect(await renderToMarkdown(element)).toBe('`Shift` + `Tab`, `Enter`')
   })
 
-  it('renders Demo as a fenced code block and omits it in search mode', async () => {
+  it('renders Demo as its included fenced code block and omits it in search mode', async () => {
+    const code = '```tsx title="hero.tsx"\nexport function Hero() { return null }\n```'
     const element = React.createElement(
       docsComponents.Demo,
       {
-        src: './demos/hero.tsx',
-        component: () => null,
-        file: { name: 'hero.tsx', lines: 1 },
-        source: 'export function Hero() { return null }',
+        preview: React.createElement(() => null),
       },
-      null,
+      `\n${code}\n`,
     )
-    expect(await renderToMarkdown(element)).toBe(
-      '```tsx title="hero.tsx"\nexport function Hero() { return null }\n```',
-    )
+    expect(await renderToMarkdown(element)).toBe(code)
     expect(await renderToMarkdown(element, { target: 'search' })).toBe('')
   })
 })

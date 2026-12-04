@@ -3,7 +3,14 @@ title: Button
 description: A button that triggers an action, with Dify variants, sizes and a pending state.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { ButtonHeroDemo } from './demos/hero'
+import { ButtonLoadingDemo } from './demos/loading'
+import { ButtonSizesDemo } from './demos/sizes'
+import { ButtonVariantsDemo } from './demos/variants'
+
+<Demo preview={<ButtonHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -39,19 +46,25 @@ import { Button } from '@langgenius/dify-ui/button'
 
 Six variants set the emphasis. `primary`, `secondary`, `tertiary` and `ghost` also take `tone="destructive"`.
 
-<Demo src="./demos/variants.tsx" />
+<Demo preview={<ButtonVariantsDemo />}>
+  <include meta='title="variants.tsx"'>./demos/variants.tsx</include>
+</Demo>
 
 ### Sizes
 
 `small`, `medium` (the default) and `large` set the height, padding and gap together. `medium` and `large` use 4px and 6px gaps; `small` uses 3px for `primary` and 4px for the other variants.
 
-<Demo src="./demos/sizes.tsx" />
+<Demo preview={<ButtonSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
 
 ### Loading
 
 `loading` blocks activation while the button keeps focus, and shows a decorative spinner. When the visible label changes during loading, give the label a stable ID and reference it with `aria-labelledby` so screen readers announce the new name; some browser and screen-reader combinations do not reliably announce changes to a focused button's descendant text. The consumer owns this relationship because only it knows whether the label changes and whether other visible context must also be referenced. A label that stays the same keeps naming the button through its text.
 
-<Demo src="./demos/loading.tsx" />
+<Demo preview={<ButtonLoadingDemo />}>
+  <include meta='title="loading.tsx"'>./demos/loading.tsx</include>
+</Demo>
 
 ## Keyboard
 

@@ -3,7 +3,15 @@ title: Pagination
 description: A navigation bar that pages through long lists with jump and size controls.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { PaginationCompactDemo } from './demos/compact'
+import { PaginationHeroDemo } from './demos/hero'
+import { PaginationLoadingDemo } from './demos/loading'
+import { PaginationLocalizedLabelsDemo } from './demos/localized-labels'
+import { PaginationPageRangeDemo } from './demos/page-range'
+
+<Demo preview={<PaginationHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -51,25 +59,33 @@ import {
 
 `siblingCount` sets how many pages show on each side of the current page, and `boundaryCount` how many stay pinned at each end. Both default to 1. This bar composes `Pagination` with only the previous button, the page list and the next button.
 
-<Demo src="./demos/page-range.tsx" />
+<Demo preview={<PaginationPageRangeDemo />}>
+  <include meta='title="page-range.tsx"'>./demos/page-range.tsx</include>
+</Demo>
 
 ### Localized labels
 
 `labels` localizes the previous, next and page-jump controls, page buttons (`goToPage` and `currentPage`), and the visible and accessible page-size label (`perPage`). Omitted entries fall back to English. Individual controls can override their accessible names; `PaginationPageSize` also accepts its own `label` and can be used independently of `Pagination`.
 
-<Demo src="./demos/localized-labels.tsx" />
+<Demo preview={<PaginationLocalizedLabelsDemo />}>
+  <include meta='title="localized-labels.tsx"'>./demos/localized-labels.tsx</include>
+</Demo>
 
 ### Compact bar
 
 Compose `Pagination` with only the navigation group for a narrow panel. The page-jump summary opens a number input when clicked.
 
-<Demo src="./demos/compact.tsx" />
+<Demo preview={<PaginationCompactDemo />}>
+  <include meta='title="compact.tsx"'>./demos/compact.tsx</include>
+</Demo>
 
 ### Loading
 
 `PaginationSkeleton` keeps the bar's height and is hidden from assistive technology.
 
-<Demo src="./demos/loading.tsx" />
+<Demo preview={<PaginationLoadingDemo />}>
+  <include meta='title="loading.tsx"'>./demos/loading.tsx</include>
+</Demo>
 
 ## Keyboard
 

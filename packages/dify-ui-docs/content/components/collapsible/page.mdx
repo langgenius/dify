@@ -3,7 +3,14 @@ title: Collapsible
 description: A disclosure that shows and hides one panel from a trigger.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { CollapsibleButtonTriggerDemo } from './demos/button-trigger'
+import { CollapsibleHeroDemo } from './demos/hero'
+import { CollapsibleHiddenUntilFoundDemo } from './demos/hidden-until-found'
+import { CollapsibleIconButtonTriggerDemo } from './demos/icon-button-trigger'
+
+<Demo preview={<CollapsibleHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -33,19 +40,25 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/d
 
 Compose `Button` through `render` when the trigger reads as an action.
 
-<Demo src="./demos/button-trigger.tsx" />
+<Demo preview={<CollapsibleButtonTriggerDemo />}>
+  <include meta='title="button-trigger.tsx"'>./demos/button-trigger.tsx</include>
+</Demo>
 
 ### Icon button trigger
 
 An icon-only trigger composes `IconButton`, which takes the accessible name through `aria-label`.
 
-<Demo src="./demos/icon-button-trigger.tsx" />
+<Demo preview={<CollapsibleIconButtonTriggerDemo />}>
+  <include meta='title="icon-button-trigger.tsx"'>./demos/icon-button-trigger.tsx</include>
+</Demo>
 
 ### Hidden until found
 
 `hiddenUntilFound` keeps the closed panel in the DOM with `hidden="until-found"`, so find-in-page searches its text and opens the panel on a match. Search this page for "XLSX" to try it.
 
-<Demo src="./demos/hidden-until-found.tsx" />
+<Demo preview={<CollapsibleHiddenUntilFoundDemo />}>
+  <include meta='title="hidden-until-found.tsx"'>./demos/hidden-until-found.tsx</include>
+</Demo>
 
 ## Keyboard
 

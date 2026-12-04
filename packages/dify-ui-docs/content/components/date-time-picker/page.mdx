@@ -3,7 +3,14 @@ title: Date Time Picker
 description: A calendar and time popover that picks an instant in a time zone.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { DateTimePickerConstraintsDemo } from './demos/constraints'
+import { DateTimePickerFormDemo } from './demos/form'
+import { DateTimePickerHeroDemo } from './demos/hero'
+import { DateTimePickerTimeZoneDemo } from './demos/time-zone'
+
+<Demo preview={<DateTimePickerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -53,19 +60,25 @@ import {
 
 The same instant reads differently in each zone. Changing `timeZone` changes what the trigger shows, not the stored `Date`. The zone suffix lives inside `DateTimePickerValue`, so it is part of the trigger's name.
 
-<Demo src="./demos/time-zone.tsx" />
+<Demo preview={<DateTimePickerTimeZoneDemo />}>
+  <include meta='title="time-zone.tsx"'>./demos/time-zone.tsx</include>
+</Demo>
 
 ### Available dates and times
 
 `minDate` and `maxDate` bound the calendar in the picker's zone, and `isTimeUnavailable` rules out late-night sends.
 
-<Demo src="./demos/constraints.tsx" />
+<Demo preview={<DateTimePickerConstraintsDemo />}>
+  <include meta='title="constraints.tsx"'>./demos/constraints.tsx</include>
+</Demo>
 
 ### Native form
 
 With `name`, the picker submits the instant as an ISO 8601 UTC string. A required empty field blocks submission and focuses its trigger.
 
-<Demo src="./demos/form.tsx" />
+<Demo preview={<DateTimePickerFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
 
 ## Keyboard
 

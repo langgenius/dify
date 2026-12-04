@@ -3,7 +3,15 @@ title: Infotip
 description: An information icon that opens a short explanation on hover, click or touch.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { InfotipHeroDemo } from './demos/hero'
+import { InfotipIconVariantsDemo } from './demos/icon-variants'
+import { InfotipLinkDemo } from './demos/link'
+import { InfotipSizesDemo } from './demos/sizes'
+import { InfotipTitleDemo } from './demos/title'
+
+<Demo preview={<InfotipHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -37,25 +45,33 @@ import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgeni
 
 When adjacent text states a value rather than the topic, `InfotipTitle` gives the dialog its name while the trigger carries a matching `aria-label`.
 
-<Demo src="./demos/title.tsx" />
+<Demo preview={<InfotipTitleDemo />}>
+  <include meta='title="title.tsx"'>./demos/title.tsx</include>
+</Demo>
 
 ### Links in the explanation
 
 The popup can hold interactive content. Opening it from the keyboard moves focus to the first link.
 
-<Demo src="./demos/link.tsx" />
+<Demo preview={<InfotipLinkDemo />}>
+  <include meta='title="link.tsx"'>./demos/link.tsx</include>
+</Demo>
 
 ### Icon variants
 
 `iconVariant` selects the trigger glyph: `question` for general help, `information` for factual details and `warning` for caveats.
 
-<Demo src="./demos/icon-variants.tsx" />
+<Demo preview={<InfotipIconVariantsDemo />}>
+  <include meta='title="icon-variants.tsx"'>./demos/icon-variants.tsx</include>
+</Demo>
 
 ### Sizes
 
 `size` sets the icon and the trigger's layout box together: `sm` (12px), `md` (16px, the default) and `lg` (16px with a larger icon). Every size keeps a 24px pointer target outside its layout box, so the larger target does not move the surrounding content. An ancestor that clips overflow also clips that target.
 
-<Demo src="./demos/sizes.tsx" />
+<Demo preview={<InfotipSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
 
 ## Keyboard
 

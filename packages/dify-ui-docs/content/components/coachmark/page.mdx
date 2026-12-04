@@ -3,7 +3,13 @@ title: Coachmark
 description: A guided-tour step that spotlights an element already on the page.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { CoachmarkAllowTargetDemo } from './demos/allow-target'
+import { CoachmarkHeroDemo } from './demos/hero'
+import { CoachmarkHighlightSelectorsDemo } from './demos/highlight-selectors'
+
+<Demo preview={<CoachmarkHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -63,13 +69,17 @@ import {
 
 With `modal="allow-target"`, the user completes the step on the target itself. The rest of the page stays blocked for pointer, keyboard and assistive technology, and `Tab` moves between the popup and the target. Close the coachmark from the target's own change handler.
 
-<Demo src="./demos/allow-target.tsx" />
+<Demo preview={<CoachmarkAllowTargetDemo />}>
+  <include meta='title="allow-target.tsx"'>./demos/allow-target.tsx</include>
+</Demo>
 
 ### Highlighting related elements
 
 `highlightSelectors` widens the spotlight to cover related elements next to the target. The extra elements stay inert while lit; descendants of the target stay interactive. This example also passes the target as a selector.
 
-<Demo src="./demos/highlight-selectors.tsx" />
+<Demo preview={<CoachmarkHighlightSelectorsDemo />}>
+  <include meta='title="highlight-selectors.tsx"'>./demos/highlight-selectors.tsx</include>
+</Demo>
 
 ## Keyboard
 

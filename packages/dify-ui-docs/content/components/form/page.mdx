@@ -3,7 +3,14 @@ title: Form
 description: A native form boundary that submits values and shows field errors.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { FormHeroDemo } from './demos/hero'
+import { FormServerErrorsDemo } from './demos/server-errors'
+import { FormSubmitDemo } from './demos/submit'
+import { FormValidationModeDemo } from './demos/validation-mode'
+
+<Demo preview={<FormHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -48,19 +55,25 @@ import { Button } from '@langgenius/dify-ui/button'
 
 Submit the empty form to see the flow, then fill it in to see the submitted values. Granting Manage knowledge is rejected by the server and reported at the scopes through `errors`.
 
-<Demo src="./demos/submit.tsx" />
+<Demo preview={<FormSubmitDemo />}>
+  <include meta='title="submit.tsx"'>./demos/submit.tsx</include>
+</Demo>
 
 ### Server errors
 
 Pass `errors` to map a rejected request to fields by `name`. The error shows at once in a `FieldError` without `match`, the control becomes invalid and receives focus, and the error clears when the user edits that field. Submitting again without an edit keeps the error and does not call `onFormSubmit`. Save with the default key to see the rejection, then enter a key that starts with `sk-`.
 
-<Demo src="./demos/server-errors.tsx" />
+<Demo preview={<FormServerErrorsDemo />}>
+  <include meta='title="server-errors.tsx"'>./demos/server-errors.tsx</include>
+</Demo>
 
 ### Validation timing
 
 `validationMode` on `Form` sets when fields validate; a `validationMode` on a `Field` takes precedence. With `onBlur`, a field validates when focus leaves it; an empty required field is flagged only after the user has edited it. Typing hides the error until the next blur. `onChange` validates on every change. In every mode, submitting validates all fields, including untouched required ones.
 
-<Demo src="./demos/validation-mode.tsx" />
+<Demo preview={<FormValidationModeDemo />}>
+  <include meta='title="validation-mode.tsx"'>./demos/validation-mode.tsx</include>
+</Demo>
 
 ## Keyboard
 

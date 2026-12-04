@@ -3,7 +3,15 @@ title: Input Group
 description: A text input that shares one surface with a prefix, suffix or action.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { InputGroupActionsDemo } from './demos/actions'
+import { InputGroupHeroDemo } from './demos/hero'
+import { InputGroupIconDemo } from './demos/icon'
+import { InputGroupSuffixDemo } from './demos/suffix'
+import { InputGroupValidationDemo } from './demos/validation'
+
+<Demo preview={<InputGroupHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -36,25 +44,33 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 
 The search icon is decorative and renders visually first through the default `inline-start` alignment while the input stays first in the DOM. The search box filters the list it sits above and has no room for a visible label, so the input takes `aria-label`; the `<search>` element marks it as a search landmark.
 
-<Demo src="./demos/icon.tsx" />
+<Demo preview={<InputGroupIconDemo />}>
+  <include meta='title="icon.tsx"'>./demos/icon.tsx</include>
+</Demo>
 
 ### Suffix
 
 `align="inline-end"` places the unit after the value. Clicking the unit focuses the input.
 
-<Demo src="./demos/suffix.tsx" />
+<Demo preview={<InputGroupSuffixDemo />}>
+  <include meta='title="suffix.tsx"'>./demos/suffix.tsx</include>
+</Demo>
 
 ### Actions
 
 Interactive addons are real controls: a text `Button` copies a read-only value, and an `IconButton` opens a `Menu` through its trigger's `render`. Neither moves focus to the input when pressed.
 
-<Demo src="./demos/actions.tsx" />
+<Demo preview={<InputGroupActionsDemo />}>
+  <include meta='title="actions.tsx"'>./demos/actions.tsx</include>
+</Demo>
 
 ### Validation
 
 Inside a `Form`, the input's native constraints drive `FieldError`, and the whole group shows the invalid state. Errors appear when the form is submitted, then update as the value changes. Submit the form empty or with uppercase letters to see each message.
 
-<Demo src="./demos/validation.tsx" />
+<Demo preview={<InputGroupValidationDemo />}>
+  <include meta='title="validation.tsx"'>./demos/validation.tsx</include>
+</Demo>
 
 ## Keyboard
 

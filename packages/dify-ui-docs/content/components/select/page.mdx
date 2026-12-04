@@ -3,7 +3,14 @@ title: Select
 description: A closed, scannable list that chooses one or more values without text entry.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { SelectGroupsDemo } from './demos/groups'
+import { SelectHeroDemo } from './demos/hero'
+import { SelectLabelDemo } from './demos/label'
+import { SelectTypedValueDemo } from './demos/typed-value'
+
+<Demo preview={<SelectHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -59,19 +66,25 @@ import {
 
 `SelectLabel` names the trigger. `SelectValue` shows its `placeholder` until a value is chosen.
 
-<Demo src="./demos/label.tsx" />
+<Demo preview={<SelectLabelDemo />}>
+  <include meta='title="label.tsx"'>./demos/label.tsx</include>
+</Demo>
 
 ### Groups and disabled items
 
 Group related items under a `SelectGroupLabel` and divide groups with `SelectSeparator`. A disabled item stays visible and can be highlighted, but not selected.
 
-<Demo src="./demos/groups.tsx" />
+<Demo preview={<SelectGroupsDemo />}>
+  <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
+</Demo>
 
 ### Typed controlled value
 
 Control the value with `value` and `onValueChange` when another part of the page reads it. The value keeps its domain type.
 
-<Demo src="./demos/typed-value.tsx" />
+<Demo preview={<SelectTypedValueDemo />}>
+  <include meta='title="typed-value.tsx"'>./demos/typed-value.tsx</include>
+</Demo>
 
 ## Keyboard
 

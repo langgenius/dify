@@ -3,6 +3,8 @@ title: Installation
 description: Add Dify UI to a workspace package, set up its styles, theme, icons and layering, and assemble a first component.
 ---
 
+import { AssembleDemo } from './demos/assemble'
+
 ## Install the package
 
 Dify UI is a private workspace package. It is consumed from source inside the Dify monorepo and is not published to npm. Add it to the consuming package:
@@ -96,7 +98,9 @@ body {
 
 This Popover imports its parts from `@langgenius/dify-ui/popover` and a Button from `@langgenius/dify-ui/button`. The trigger renders the Button, the content brings its own portal, positioning and surface, and the remaining classes are Dify tokens and typography utilities. It exercises each setup step: tokens follow the theme, the icon comes from the `ri` collection, and the popup renders in a portal above the page.
 
-<Demo src="./demos/assemble.tsx" />
+<Demo preview={<AssembleDemo />}>
+  <include meta='title="assemble.tsx"'>./demos/assemble.tsx</include>
+</Demo>
 
 ## Next steps
 

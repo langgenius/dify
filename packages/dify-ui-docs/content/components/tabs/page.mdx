@@ -3,7 +3,14 @@ title: Tabs
 description: A tab list that switches between related panels in place.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { TabsActivateOnFocusDemo } from './demos/activate-on-focus'
+import { TabsControlledDemo } from './demos/controlled'
+import { TabsDisabledDemo } from './demos/disabled'
+import { TabsHeroDemo } from './demos/hero'
+
+<Demo preview={<TabsHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -35,19 +42,25 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/d
 
 `disabled` on `TabsTab` keeps the tab in the list at reduced opacity. Arrow keys still move focus to it, but it cannot be activated.
 
-<Demo src="./demos/disabled.tsx" />
+<Demo preview={<TabsDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
 
 ### Activate on focus
 
 By default the arrow keys only move focus, and `Enter` or `Space` activates the focused tab. Set `activateOnFocus` on `TabsList` when panels are cheap to render, so moving focus also switches the panel.
 
-<Demo src="./demos/activate-on-focus.tsx" />
+<Demo preview={<TabsActivateOnFocusDemo />}>
+  <include meta='title="activate-on-focus.tsx"'>./demos/activate-on-focus.tsx</include>
+</Demo>
 
 ### Controlled value
 
 Control the active tab with `value` and `onValueChange` when something outside the tab list changes it, such as a button elsewhere on the page.
 
-<Demo src="./demos/controlled.tsx" />
+<Demo preview={<TabsControlledDemo />}>
+  <include meta='title="controlled.tsx"'>./demos/controlled.tsx</include>
+</Demo>
 
 ## Keyboard
 

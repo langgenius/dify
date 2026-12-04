@@ -3,7 +3,15 @@ title: Icon Button
 description: An icon-only command button with a required accessible name.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { IconButtonCompositionDemo } from './demos/composition'
+import { IconButtonHeroDemo } from './demos/hero'
+import { IconButtonLinkDemo } from './demos/link'
+import { IconButtonSizesDemo } from './demos/sizes'
+import { IconButtonVariantsDemo } from './demos/variants'
+
+<Demo preview={<IconButtonHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -35,25 +43,33 @@ import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 
 The default variant is neutral and suits dense toolbars. `primary`, `secondary`, `secondary-accent`, `tertiary`, `ghost` and `ghost-accent` match `Button`. Every variant except the two accent ones also takes `tone="destructive"`. A disabled button keeps its variant and dims.
 
-<Demo src="./demos/variants.tsx" />
+<Demo preview={<IconButtonVariantsDemo />}>
+  <include meta='title="variants.tsx"'>./demos/variants.tsx</include>
+</Demo>
 
 ### Sizes
 
 `xs` through `xl` set the button box and radius. Size the glyph in its own class; the larger sizes fit a `size-4` or `size-5` icon.
 
-<Demo src="./demos/sizes.tsx" />
+<Demo preview={<IconButtonSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
 
 ### Composing with a stateful primitive
 
 `Toggle` owns the pressed state of the pin button and `Menu` owns the open state of the "more" button; each renders `IconButton` through `render`. The pin button keeps a constant name and reports its state through `aria-pressed`. The "more" button has no tooltip.
 
-<Demo src="./demos/composition.tsx" />
+<Demo preview={<IconButtonCompositionDemo />}>
+  <include meta='title="composition.tsx"'>./demos/composition.tsx</include>
+</Demo>
 
 ### Icon link
 
 A link that looks like an icon button stays a native anchor with the classes from `iconButtonVariants`. The anchor carries its own `aria-label`.
 
-<Demo src="./demos/link.tsx" />
+<Demo preview={<IconButtonLinkDemo />}>
+  <include meta='title="link.tsx"'>./demos/link.tsx</include>
+</Demo>
 
 ## Keyboard
 

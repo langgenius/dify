@@ -3,7 +3,15 @@ title: Dialog
 description: A modal surface for a focused task that interrupts the page, with header, body and footer parts.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { DialogAsyncCloseDemo } from './demos/async-close'
+import { DialogDetachedTriggerDemo } from './demos/detached-trigger'
+import { DialogHeroDemo } from './demos/hero'
+import { DialogPayloadDemo } from './demos/payload'
+import { DialogScrollingBodyDemo } from './demos/scrolling-body'
+
+<Demo preview={<DialogHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -57,25 +65,33 @@ import {
 
 Long content scrolls inside `DialogBody` while the header and footer stay in place.
 
-<Demo src="./demos/scrolling-body.tsx" />
+<Demo preview={<DialogScrollingBodyDemo />}>
+  <include meta='title="scrolling-body.tsx"'>./demos/scrolling-body.tsx</include>
+</Demo>
 
 ### Closing after a request
 
 Control `open` to close the dialog when an async submission succeeds. While the request is pending, `onOpenChange` cancels dismissal and `DialogHeaderCloseButton` and Cancel stay disabled so the outcome remains visible. A failed request keeps the dialog open with the error and the user's input so they can retry; the first submit on each open fails in this demo.
 
-<Demo src="./demos/async-close.tsx" />
+<Demo preview={<DialogAsyncCloseDemo />}>
+  <include meta='title="async-close.tsx"'>./demos/async-close.tsx</include>
+</Demo>
 
 ### One dialog for a list of items
 
 A list whose items open the same dialog renders one `Dialog` around the list. Each `DialogTrigger` carries its item as `payload`, and the dialog reads the payload of the trigger that opened it.
 
-<Demo src="./demos/payload.tsx" />
+<Demo preview={<DialogPayloadDemo />}>
+  <include meta='title="payload.tsx"'>./demos/payload.tsx</include>
+</Demo>
 
 ### Opening with a handle
 
 Keep a dialog opened by a menu command or a distant trigger as a sibling and connect it with `createDialogHandle`. Calling `open(null)` opens the dialog without controlled `open` state, and focus returns to the menu trigger when it closes.
 
-<Demo src="./demos/detached-trigger.tsx" />
+<Demo preview={<DialogDetachedTriggerDemo />}>
+  <include meta='title="detached-trigger.tsx"'>./demos/detached-trigger.tsx</include>
+</Demo>
 
 ## Keyboard
 

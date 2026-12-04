@@ -3,7 +3,14 @@ title: Kbd
 description: Keycaps that display a keyboard shortcut next to an action.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { KbdButtonDemo } from './demos/button'
+import { KbdHeroDemo } from './demos/hero'
+import { KbdMenuDemo } from './demos/menu'
+import { KbdTooltipDemo } from './demos/tooltip'
+
+<Demo preview={<KbdHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -34,19 +41,25 @@ import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 
 The tooltip repeats the trigger's label and adds the keycaps. Assistive technology does not read the tooltip, so a trigger whose shortcut the feature handles sets `aria-keyshortcuts`. This example only displays the keys and binds no shortcut, so it leaves the attribute off.
 
-<Demo src="./demos/tooltip.tsx" />
+<Demo preview={<KbdTooltipDemo />}>
+  <include meta='title="tooltip.tsx"'>./demos/tooltip.tsx</include>
+</Demo>
 
 ### In a menu
 
 Each item shows its shortcut at the end of the row. The keycaps are `aria-hidden`, so the item is announced by its label alone. An item whose shortcut the feature handles also sets `aria-keyshortcuts`; these items only display keys.
 
-<Demo src="./demos/menu.tsx" />
+<Demo preview={<KbdMenuDemo />}>
+  <include meta='title="menu.tsx"'>./demos/menu.tsx</include>
+</Demo>
 
 ### In a button
 
 Use `color="white"` on a primary button, and dim the keycaps with `disabled` together with the button.
 
-<Demo src="./demos/button.tsx" />
+<Demo preview={<KbdButtonDemo />}>
+  <include meta='title="button.tsx"'>./demos/button.tsx</include>
+</Demo>
 
 ## API reference
 

@@ -3,7 +3,14 @@ title: Breadcrumb
 description: A navigation landmark that shows where the current page sits in a hierarchy.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { BreadcrumbCollapsedAncestorsDemo } from './demos/collapsed-ancestors'
+import { BreadcrumbCurrentLinkDemo } from './demos/current-link'
+import { BreadcrumbHeroDemo } from './demos/hero'
+import { BreadcrumbTruncatedLabelDemo } from './demos/truncated-label'
+
+<Demo preview={<BreadcrumbHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -49,19 +56,25 @@ import {
 
 The last item keeps its link and marks itself with `aria-current="page"`, so it stays focusable and clickable.
 
-<Demo src="./demos/current-link.tsx" />
+<Demo preview={<BreadcrumbCurrentLinkDemo />}>
+  <include meta='title="current-link.tsx"'>./demos/current-link.tsx</include>
+</Demo>
 
 ### Truncated label
 
 Constrain an ancestor item with a max width and truncate the text inside its link. The link keeps its full accessible name and focus ring. Keep the current page untruncated.
 
-<Demo src="./demos/truncated-label.tsx" />
+<Demo preview={<BreadcrumbTruncatedLabelDemo />}>
+  <include meta='title="truncated-label.tsx"'>./demos/truncated-label.tsx</include>
+</Demo>
 
 ### Collapsed ancestors
 
 Collapse the middle of a deep path into a `Menu`, keeping the first item and the last two in place. The trigger carries its own accessible name, and each hidden ancestor stays a link through `MenuLinkItem`.
 
-<Demo src="./demos/collapsed-ancestors.tsx" />
+<Demo preview={<BreadcrumbCollapsedAncestorsDemo />}>
+  <include meta='title="collapsed-ancestors.tsx"'>./demos/collapsed-ancestors.tsx</include>
+</Demo>
 
 ## API reference
 

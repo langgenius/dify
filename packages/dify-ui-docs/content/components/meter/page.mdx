@@ -3,7 +3,13 @@ title: Meter
 description: A bar that shows a measured value within a known range.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { MeterFormatDemo } from './demos/format'
+import { MeterHeroDemo } from './demos/hero'
+import { MeterTonesDemo } from './demos/tones'
+
+<Demo preview={<MeterHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -42,13 +48,17 @@ import {
 
 `neutral` (the default), `warning` and `error` color the indicator. This example switches at 80% and at the limit.
 
-<Demo src="./demos/tones.tsx" />
+<Demo preview={<MeterTonesDemo />}>
+  <include meta='title="tones.tsx"'>./demos/tones.tsx</include>
+</Demo>
 
 ### Formatted value
 
 `format` takes `Intl.NumberFormat` options for both `MeterValue` and `aria-valuetext`. A score between 0 and 1 reads as a percentage.
 
-<Demo src="./demos/format.tsx" />
+<Demo preview={<MeterFormatDemo />}>
+  <include meta='title="format.tsx"'>./demos/format.tsx</include>
+</Demo>
 
 ## API reference
 

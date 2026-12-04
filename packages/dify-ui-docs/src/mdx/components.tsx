@@ -1,4 +1,5 @@
 import type { MDXComponents } from 'mdx/types'
+import type { DemoSourceFile } from '../ui/demo'
 import type { DemoProps, RenderedComponentProps } from './contract'
 import { asMarkdown } from 'fumadocs-core/server'
 import * as React from 'react'
@@ -23,16 +24,41 @@ function MdxCode(props: React.ComponentProps<'code'>) {
   return <InlineCode {...props} />
 }
 
-function MdxDemo({ component: Example, file, source, children }: DemoProps) {
+type DemoCodeElementProps = {
+  children?: React.ReactNode
+  title?: string
+  'data-lines'?: number | string
+}
+
+function collectDemoCodeElements(
+  node: React.ReactNode,
+): React.ReactElement<DemoCodeElementProps>[] {
+  if (Array.isArray(node)) return node.flatMap(collectDemoCodeElements)
+  if (!React.isValidElement<DemoCodeElementProps>(node)) return []
+  if (node.type === React.Fragment) return collectDemoCodeElements(node.props.children)
+  return [node]
+}
+
+function extractDemoFiles(children: React.ReactNode): DemoSourceFile[] {
+  return collectDemoCodeElements(children).map((element) => {
+    const rawLines = element.props['data-lines']
+    const lines = typeof rawLines === 'number' ? rawLines : Number(rawLines ?? 0)
+    return {
+      name: element.props.title ?? 'demo.tsx',
+      lines: Number.isFinite(lines) ? lines : 0,
+      code: element,
+    }
+  })
+}
+
+function MdxDemo({ preview, children }: DemoProps) {
   const target = asMarkdown()
   if (target === 'search') return null
-  if (target === 'markdown') return `\`\`\`tsx title="${file.name}"\n${source}\n\`\`\``
+  if (target === 'markdown') return typeof children === 'string' ? children.trim() : children
   return (
     <Demo>
-      <DemoPreview>
-        <Example />
-      </DemoPreview>
-      <DemoSource files={[{ name: file.name, lines: file.lines, code: children }]} />
+      <DemoPreview>{preview}</DemoPreview>
+      <DemoSource files={extractDemoFiles(children)} />
     </Demo>
   )
 }

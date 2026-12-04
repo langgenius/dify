@@ -3,7 +3,14 @@ title: Slider
 description: A track and thumb that picks a number or range by dragging.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { SliderDisabledDemo } from './demos/disabled'
+import { SliderHeroDemo } from './demos/hero'
+import { SliderRangeDemo } from './demos/range'
+import { SliderStepDemo } from './demos/step'
+
+<Demo preview={<SliderHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -48,19 +55,25 @@ import {
 
 Render one `SliderThumb` per value with its `index` and an `aria-label`. `SliderValue` shows both ends, formatted by `format` in the given `locale`.
 
-<Demo src="./demos/range.tsx" />
+<Demo preview={<SliderRangeDemo />}>
+  <include meta='title="range.tsx"'>./demos/range.tsx</include>
+</Demo>
 
 ### Step and large step
 
 A fine `step` keeps arrow keys precise, while `largeStep` moves in coarser jumps.
 
-<Demo src="./demos/step.tsx" />
+<Demo preview={<SliderStepDemo />}>
+  <include meta='title="step.tsx"'>./demos/step.tsx</include>
+</Demo>
 
 ### Disabled
 
 `disabled` on the root dims every part and ignores pointer and keyboard input. Wrap the slider in `Field` and say why it is locked with `FieldDescription`, which stays readable and becomes the thumb's accessible description.
 
-<Demo src="./demos/disabled.tsx" />
+<Demo preview={<SliderDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
 
 ## Keyboard
 

@@ -3,7 +3,14 @@ title: Fieldset
 description: A native fieldset that names a group of related form controls.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { FieldsetDisabledDemo } from './demos/disabled'
+import { FieldsetHeroDemo } from './demos/hero'
+import { FieldsetRadioGroupDemo } from './demos/radio-group'
+import { FieldsetSectionDemo } from './demos/section'
+
+<Demo preview={<FieldsetHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -43,19 +50,25 @@ A section of separate inputs uses `Fieldset` without `render` and without an out
 
 A `FieldItem` scopes a label and a description to one option, so each radio is named by its label and described by its own text. Arrow keys move the selection inside the `RadioGroup`.
 
-<Demo src="./demos/radio-group.tsx" />
+<Demo preview={<FieldsetRadioGroupDemo />}>
+  <include meta='title="radio-group.tsx"'>./demos/radio-group.tsx</include>
+</Demo>
 
 ### Section of related inputs
 
 A plain `Fieldset` groups separate fields under one legend. Each input keeps its own `Field`, label and error.
 
-<Demo src="./demos/section.tsx" />
+<Demo preview={<FieldsetSectionDemo />}>
+  <include meta='title="section.tsx"'>./demos/section.tsx</include>
+</Demo>
 
 ### Disabled group
 
 Disable the options through the group primitive. A `FieldDescription` in the outer `Field` explains why and describes every option.
 
-<Demo src="./demos/disabled.tsx" />
+<Demo preview={<FieldsetDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
 
 ## API reference
 

@@ -3,7 +3,15 @@ title: Field
 description: A form row that ties one control to its label, description and error.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { FieldConstraintsDemo } from './demos/constraints'
+import { FieldCustomValidationDemo } from './demos/custom-validation'
+import { FieldExternalInvalidDemo } from './demos/external-invalid'
+import { FieldHeroDemo } from './demos/hero'
+import { FieldSwitchDemo } from './demos/switch'
+
+<Demo preview={<FieldHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -48,25 +56,33 @@ The control is any dify-ui form control, such as `Input`, `Textarea`, `Checkbox`
 
 Native attributes set the control's validity. Each `FieldError` with a `match` key shows for one `ValidityState` flag, so the message stays in your own words. With `validationMode="onBlur"` the field validates when focus leaves it, and typing hides the error until the next blur. A `required` control is not marked until the user empties it or the form is submitted, and browsers apply `minLength` only to text the user typed.
 
-<Demo src="./demos/constraints.tsx" />
+<Demo preview={<FieldConstraintsDemo />}>
+  <include meta='title="constraints.tsx"'>./demos/constraints.tsx</include>
+</Demo>
 
 ### Custom validation
 
 `validate` runs after the native constraints pass. Return a message for an invalid value and `null` for a valid one; a `FieldError` without children shows the returned message. This field uses `validationMode="onChange"`, so it checks every keystroke: try `sys` or `User Query`. Add `validationDebounceTime` when the check is a request.
 
-<Demo src="./demos/custom-validation.tsx" />
+<Demo preview={<FieldCustomValidationDemo />}>
+  <include meta='title="custom-validation.tsx"'>./demos/custom-validation.tsx</include>
+</Demo>
 
 ### Validity owned by the application
 
 When a form library or other application code decides validity, pass `invalid` to the `Field` and render `FieldError` with `match` while the field is invalid. `match` without a validity key shows the message regardless of state, so the condition belongs to the application. Replace the key here to clear the error.
 
-<Demo src="./demos/external-invalid.tsx" />
+<Demo preview={<FieldExternalInvalidDemo />}>
+  <include meta='title="external-invalid.tsx"'>./demos/external-invalid.tsx</include>
+</Demo>
 
 ### Checkbox or switch label
 
 For a single checkbox or switch, wrap the control in `FieldLabel` so the whole label toggles it. The description still describes the control.
 
-<Demo src="./demos/switch.tsx" />
+<Demo preview={<FieldSwitchDemo />}>
+  <include meta='title="switch.tsx"'>./demos/switch.tsx</include>
+</Demo>
 
 ## API reference
 

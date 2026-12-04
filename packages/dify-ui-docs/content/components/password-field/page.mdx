@@ -3,7 +3,14 @@ title: Password Field
 description: A password input with a toggle that reveals the typed value.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { PasswordFieldFormDemo } from './demos/form'
+import { PasswordFieldHeroDemo } from './demos/hero'
+import { PasswordFieldStatesDemo } from './demos/states'
+import { PasswordFieldTokenDemo } from './demos/token'
+
+<Demo preview={<PasswordFieldHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -40,19 +47,25 @@ The anatomy mirrors the upstream Base UI Password Field preview. The reveal beha
 
 A password change form asks for the current password and one new password. A hidden `username` input tells password managers which account the new password belongs to. Native constraints and `validate` drive the field errors, which appear when the form is submitted and then update as the value changes. The submit button shows `loading` while the request runs and ignores repeated submits. A rejected current password comes back through `Form` `errors` and shows in the `FieldError` without `match`; enter `incorrect` as the current password to see it.
 
-<Demo src="./demos/form.tsx" />
+<Demo preview={<PasswordFieldFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
 
 ### Read-only and disabled
 
 A read-only temporary password can still be revealed. `disabled` on the root disables the input and the toggle together, and the description says why.
 
-<Demo src="./demos/states.tsx" />
+<Demo preview={<PasswordFieldStatesDemo />}>
+  <include meta='title="states.tsx"'>./demos/states.tsx</include>
+</Demo>
 
 ### Tokens and API keys
 
 A model provider key is masked with `Input` and `type="password"`. `autoComplete="off"` asks the browser not to fill a saved password into it or suggest a generated one.
 
-<Demo src="./demos/token.tsx" />
+<Demo preview={<PasswordFieldTokenDemo />}>
+  <include meta='title="token.tsx"'>./demos/token.tsx</include>
+</Demo>
 
 ## Keyboard
 

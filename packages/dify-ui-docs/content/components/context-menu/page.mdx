@@ -3,7 +3,13 @@ title: Context Menu
 description: A menu of contextual actions that opens on right-click or long press.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { ContextMenuAnchoredDemo } from './demos/anchored'
+import { ContextMenuCanvasDemo } from './demos/canvas'
+import { ContextMenuHeroDemo } from './demos/hero'
+
+<Demo preview={<ContextMenuHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -69,13 +75,17 @@ import {
 
 Right-click the canvas to add blocks from a submenu or toggle the minimap. The "Canvas actions" menu offers the same items, so both share the minimap state.
 
-<Demo src="./demos/canvas.tsx" />
+<Demo preview={<ContextMenuCanvasDemo />}>
+  <include meta='title="canvas.tsx"'>./demos/canvas.tsx</include>
+</Demo>
 
 ### Anchoring to an element
 
 `ContextMenuPositioner` takes an `anchor`, so the popup lines up with the workflow block instead of the pointer. `ContextMenuPortal` takes a `container` in the same way. The block's "More actions" menu offers the same actions.
 
-<Demo src="./demos/anchored.tsx" />
+<Demo preview={<ContextMenuAnchoredDemo />}>
+  <include meta='title="anchored.tsx"'>./demos/anchored.tsx</include>
+</Demo>
 
 ## Keyboard
 

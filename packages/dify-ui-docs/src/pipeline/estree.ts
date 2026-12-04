@@ -49,27 +49,6 @@ function constDeclarationProgram(name: string, value: JsonValue): Program {
   }
 }
 
-function namedImportProgram(source: string, imported: string, local: string): Program {
-  return {
-    type: 'Program',
-    sourceType: 'module',
-    body: [
-      {
-        type: 'ImportDeclaration',
-        specifiers: [
-          {
-            type: 'ImportSpecifier',
-            imported: { type: 'Identifier', name: imported },
-            local: { type: 'Identifier', name: local },
-          },
-        ],
-        source: { type: 'Literal', value: source },
-        attributes: [],
-      },
-    ],
-  }
-}
-
-export { constDeclarationProgram, expressionProgram, namedImportProgram, valueToEstree }
+export { constDeclarationProgram, expressionProgram, valueToEstree }
 
 export type { JsonValue }

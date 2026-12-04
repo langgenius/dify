@@ -3,7 +3,15 @@ title: Number Field
 description: A numeric input with stepper buttons, units, bounds and locale formatting.
 ---
 
-<Demo src="./demos/hero.tsx" />
+import { NumberFieldHeroDemo } from './demos/hero'
+import { NumberFieldSizesDemo } from './demos/sizes'
+import { NumberFieldStatesDemo } from './demos/states'
+import { NumberFieldStepsDemo } from './demos/steps'
+import { NumberFieldValidationDemo } from './demos/validation'
+
+<Demo preview={<NumberFieldHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
 
 ## Usage guidelines
 
@@ -57,25 +65,33 @@ import {
 
 `NumberFieldUnit` sits between the value and the steppers. Each `FieldDescription` repeats the unit and range for assistive technology. The large size uses more padding and a larger value text.
 
-<Demo src="./demos/sizes.tsx" />
+<Demo preview={<NumberFieldSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
 
 ### States
 
 Set `invalid` on the `Field` when application code owns the validity, and pair it with `<FieldError match>`. `readOnly` and `disabled` go on `NumberField`; both stop the steppers, and a read-only value stays focusable.
 
-<Demo src="./demos/states.tsx" />
+<Demo preview={<NumberFieldStatesDemo />}>
+  <include meta='title="states.tsx"'>./demos/states.tsx</include>
+</Demo>
 
 ### Step sizes and formatting
 
 `step` sets the amount for the buttons and arrow keys. `smallStep` and `largeStep` set the amounts used with modifier keys. `format` takes `Intl.NumberFormat` options. The mouse wheel does not change the value unless `allowWheelScrub` is set, and then only while the input has focus.
 
-<Demo src="./demos/steps.tsx" />
+<Demo preview={<NumberFieldStepsDemo />}>
+  <include meta='title="steps.tsx"'>./demos/steps.tsx</include>
+</Demo>
 
 ### Validation in a form
 
 A `required` number field shows its `valueMissing` message when the form is submitted empty. A typed value outside `min` and `max` is clamped when the input loses focus, so the field needs no range messages.
 
-<Demo src="./demos/validation.tsx" />
+<Demo preview={<NumberFieldValidationDemo />}>
+  <include meta='title="validation.tsx"'>./demos/validation.tsx</include>
+</Demo>
 
 ## Keyboard
 
