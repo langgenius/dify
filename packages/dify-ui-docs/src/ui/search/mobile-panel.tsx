@@ -38,14 +38,23 @@ function MobileNavPanel({
   onExpand,
   onClose,
 }: MobileNavPanelProps) {
-  const [query, setQuery] = React.useState('')
   const highlightedRef = React.useRef<SearchResult | undefined>(undefined)
   const scrollViewportRef = React.useRef<HTMLDivElement>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
   const pathname = useLocation({ select: (location) => location.pathname })
 
-  const { trimmed, hasQuery, results, noResults, isLoadingSlow, isError, status, retry } =
-    useStaticDocsSearch(query)
+  const {
+    query,
+    setQuery,
+    trimmed,
+    hasQuery,
+    results,
+    noResults,
+    isLoadingSlow,
+    isError,
+    status,
+    retry,
+  } = useStaticDocsSearch()
   const groups = hasQuery && results ? results : []
 
   React.useEffect(() => {

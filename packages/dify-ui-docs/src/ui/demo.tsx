@@ -151,7 +151,6 @@ function DemoSource({ files }: DemoSourceProps) {
   const figureRef = React.useRef<HTMLElement>(null)
   const [expanded, setExpanded] = React.useState(false)
   const [first] = files
-  const [active, setActive] = React.useState(first?.name ?? '')
   if (!first) return null
   const multiple = files.length > 1
 
@@ -176,13 +175,7 @@ function DemoSource({ files }: DemoSourceProps) {
       className="border-t border-divider-regular bg-background-section"
     >
       {multiple ? (
-        <Tabs
-          value={active}
-          onValueChange={(value: string) => {
-            setActive(value)
-            setExpanded(true)
-          }}
-        >
+        <Tabs defaultValue={first.name} onValueChange={() => setExpanded(true)}>
           <CodeBlockHeader>
             <TabsList aria-label="Files" className="-mb-px gap-4 self-stretch">
               {files.map((file) => (

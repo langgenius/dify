@@ -34,14 +34,11 @@ function currentHash() {
 }
 
 function useHashMatch(match: (hash: string) => boolean, onMatch: () => void) {
-  const latestRef = React.useRef({ match, onMatch })
-  React.useEffect(() => {
-    latestRef.current = { match, onMatch }
+  const onHashChange = React.useEffectEvent(() => {
+    if (match(currentHash())) onMatch()
   })
   React.useEffect(() => {
-    const check = () => {
-      if (latestRef.current.match(currentHash())) latestRef.current.onMatch()
-    }
+    const check = () => onHashChange()
     check()
     window.addEventListener('hashchange', check)
     return () => window.removeEventListener('hashchange', check)

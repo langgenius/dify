@@ -127,20 +127,22 @@ function groupSearchResults(items: SearchResultItem[], query: string): SearchRes
   return groups
 }
 
-function useStaticDocsSearch(query: string) {
+function useStaticDocsSearch() {
+  const [query, setQuery] = React.useState('')
   const [attempt, setAttempt] = React.useState(0)
   const [slowForQuery, setSlowForQuery] = React.useState('')
   const trimmed = query.trim()
   const from = attempt === 0 ? searchEndpoint : `${searchEndpoint}?retry=${attempt}`
-  const { search, onSearchChange, isLoading, data, error } = useStaticSearch({
+  const { onSearchChange, isLoading, data, error } = useStaticSearch({
     from,
     delayMs: 0,
     search: searchQueryOptions,
   })
 
-  React.useEffect(() => {
-    if (trimmed !== search) onSearchChange(trimmed)
-  }, [trimmed, search, onSearchChange])
+  const changeQuery = (value: string) => {
+    setQuery(value)
+    onSearchChange(value.trim())
+  }
 
   React.useEffect(() => {
     if (trimmed === '' || !isLoading) return
@@ -176,6 +178,8 @@ function useStaticDocsSearch(query: string) {
   }
 
   return {
+    query,
+    setQuery: changeQuery,
     trimmed,
     hasQuery: trimmed !== '',
     results,

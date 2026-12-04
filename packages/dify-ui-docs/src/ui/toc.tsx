@@ -69,7 +69,11 @@ function useActiveHeading(ids: string[]) {
     }
   }, [key])
 
+  const releaseRef = React.useRef<(() => void) | null>(null)
+  React.useEffect(() => () => releaseRef.current?.(), [])
+
   const lock = (id: string) => {
+    releaseRef.current?.()
     lockedRef.current = id
     setActive(id)
     let timeout: ReturnType<typeof setTimeout>
@@ -77,9 +81,11 @@ function useActiveHeading(ids: string[]) {
       clearTimeout(timeout)
       window.removeEventListener('scrollend', release)
       lockedRef.current = null
+      releaseRef.current = null
     }
     timeout = setTimeout(release, 1000)
     window.addEventListener('scrollend', release, { once: true })
+    releaseRef.current = release
   }
 
   return { active, lock }

@@ -50,20 +50,13 @@ type SearchPanelProps = {
 }
 
 function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
-  const [query, setQuery] = React.useState('')
   const highlightedRef = React.useRef<SearchResult | undefined>(undefined)
-  const { trimmed, results, noResults, isLoadingSlow, isError, status, retry } =
-    useStaticDocsSearch(query)
+  const { query, setQuery, trimmed, results, noResults, isLoadingSlow, isError, status, retry } =
+    useStaticDocsSearch()
 
   let groups: SearchResultGroup[] = []
   if (trimmed === '') groups = suggestedGroups
   else if (results) groups = results
-
-  React.useEffect(() => {
-    if (document.activeElement !== inputRef.current) {
-      inputRef.current?.focus({ preventScroll: true })
-    }
-  }, [inputRef])
 
   return (
     <Autocomplete.Root

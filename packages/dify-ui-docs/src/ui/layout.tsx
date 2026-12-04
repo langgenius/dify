@@ -245,7 +245,7 @@ function DocsArticle({ title, description, toc = [], children }: DocsArticleProp
             {title}
           </h1>
           {description && <p className="docs-lead mt-3 text-text-tertiary">{description}</p>}
-          {entry && <PageActions entry={entry} />}
+          {entry && <PageActions key={pagePath(entry)} entry={entry} />}
         </header>
         {children}
         {entry && <PageNav entry={entry} />}
