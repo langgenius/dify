@@ -18,9 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import { MCPServerForm } from '@/app/components/tools/mcp/mcp-server-form'
-import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { getErrorMessage } from '@/utils/error-message'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
 
 type EnvironmentMcpCardProps = {
@@ -49,30 +47,24 @@ export function EnvironmentMcpCard({
   const server = serverQuery.data
   // The setting row exists once a server code was issued; until then GET returns no code.
   const created = Boolean(server?.server_code)
-  const onError = (error: unknown) => {
-    toast.error(
-      getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-    )
-  }
+  const errorMessage = t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })
   // Responses carry the serving revision's inputs; keep them when an update answers.
   const saveServer = (updated: typeof server) =>
     queryClient.setQueryData(serverQueryOptions.queryKey, updated)
   const createMutation = useMutation(
-    access.createEnvironmentMcpServer.mutationOptions({ context: { silent: true } }),
+    access.createEnvironmentMcpServer.mutationOptions({ meta: { errorMessage } }),
   )
   const updateMutation = useMutation(
     access.updateEnvironmentMcpServer.mutationOptions({
-      context: { silent: true },
+      meta: { errorMessage },
       scope: { id: `environment-mcp-toggle:${appId}:${environmentId}` },
       onSuccess: saveServer,
-      onError,
     }),
   )
   const refreshMutation = useMutation(
     access.refreshEnvironmentMcpServer.mutationOptions({
-      context: { silent: true },
+      meta: { errorMessage },
       onSuccess: saveServer,
-      onError,
     }),
   )
 
@@ -120,10 +112,11 @@ export function EnvironmentMcpCard({
         params,
         body: { enabled: created ? Boolean(server?.enabled) : true, description, parameters },
       })
-      setShowForm(false)
-    } catch (error) {
-      onError(error)
+    } catch {
+      // The mutation cache reports the error; keep the form open for retry.
+      return
     }
+    setShowForm(false)
   }
 
   return (

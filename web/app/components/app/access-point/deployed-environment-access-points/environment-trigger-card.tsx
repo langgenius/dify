@@ -5,10 +5,8 @@ import type { TriggerWithProvider } from '@/app/components/workflow/block-select
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
-import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
-import { getErrorMessage } from '@/utils/error-message'
 import { TriggerAccessPointList, TriggerAccessPointRow } from '../shared/trigger-access-point-list'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
 
@@ -35,7 +33,7 @@ function EnvironmentTriggerItem({
   const nodeId = trigger.node_id ?? ''
   const updateMutation = useMutation(
     consoleQuery.enterprise.appDeploy.accessService.updateEnvironmentTriggerNode.mutationOptions({
-      context: { silent: true },
+      meta: { errorMessage: t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }) },
       scope: { id: `environment-trigger-node:${appId}:${environmentId}:${nodeId}` },
       onSuccess: () =>
         queryClient.invalidateQueries({
@@ -44,12 +42,6 @@ function EnvironmentTriggerItem({
               input: { params: { app_id: appId, environment_id: environmentId } },
             }),
         }),
-      onError: (error) => {
-        toast.error(
-          getErrorMessage(error) ??
-            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-        )
-      },
     }),
   )
   const pendingStatus = updateMutation.variables?.body.status
@@ -92,15 +84,9 @@ export function EnvironmentTriggerCard({
   // Unlike Built-in, a deployed environment runs triggers only after this switch is on.
   const settingMutation = useMutation(
     access.updateEnvironmentTrigger.mutationOptions({
-      context: { silent: true },
+      meta: { errorMessage: t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }) },
       scope: { id: `environment-trigger-toggle:${appId}:${environmentId}` },
       onSuccess: (updated) => queryClient.setQueryData(settingQueryOptions.queryKey, updated),
-      onError: (error) => {
-        toast.error(
-          getErrorMessage(error) ??
-            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-        )
-      },
     }),
   )
   const triggers = triggersQuery.data?.data ?? []
