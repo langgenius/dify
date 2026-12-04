@@ -5,7 +5,11 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
+import {
+  createHooksStore,
+  fullWorkflowAccessControl,
+  HooksStoreContext,
+} from '@/app/components/workflow/hooks-store/store'
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
@@ -15,7 +19,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { AgentV2Panel } from '../panel'
 
-it('keeps the new output name focused while graph synchronization updates the task', async () => {
+it('keeps a new output focused through graph updates and allows editing it from the task', async () => {
   // The native input must keep focus through Lexical metadata updates and graph rerenders.
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper()
   seedModelProviderQueries(queryClient)
@@ -54,22 +58,24 @@ it('keeps the new output name focused while graph synchronization updates the ta
       />
     ) : null
   }
-  const screen = await render(
+  const initialNodes = [createNode({ id: 'agent-node', data })]
+  const workflow = (hooksStore: ReturnType<typeof createHooksStore>) => (
     <QueryProvider>
       <EditorResourceScope resource={{ kind: 'snippet', snippetId: 'output-test' }}>
         <WorkflowContext value={store}>
-          <HooksStoreContext value={hooks}>
+          <HooksStoreContext value={hooksStore}>
             <EventEmitterContextProvider>
               <ReactFlowProvider>
-                <ReactFlow defaultNodes={[createNode({ id: 'agent-node', data })]} />
+                <ReactFlow defaultNodes={initialNodes} />
                 <Panel />
               </ReactFlowProvider>
             </EventEmitterContextProvider>
           </HooksStoreContext>
         </WorkflowContext>
       </EditorResourceScope>
-    </QueryProvider>,
+    </QueryProvider>
   )
+  const screen = await render(workflow(hooks))
   const task = screen.getByRole('textbox', { name: 'workflowAgent.nodes.agent.task.label' })
   await task.fill('Generate ')
   await userEvent.keyboard('/')
@@ -89,5 +95,44 @@ it('keeps the new output name focused while graph synchronization updates the ta
   await expect
     .poll(() => flow.getNode('agent-node')!.data.agent_task)
     .toContain('[§output:report:report§]')
+
+  const token = task.getByRole('button', {
+    name: 'workflowAgent.nodes.agent.outputVars.edit:{"name":"report"}',
+  })
+  await token.click()
+  const editor = screen.getByRole('dialog', {
+    name: 'workflowAgent.nodes.agent.outputVars.editorLabel',
+  })
+  const existingName = editor.getByRole('textbox', {
+    name: 'workflowAgent.nodes.agent.outputVars.nameLabel',
+  })
+  await expect.element(existingName).toHaveValue('report')
+  await existingName.fill('unsaved')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(editor).not.toBeInTheDocument()
+  await expect.element(token).toHaveFocus()
+
+  await userEvent.keyboard('{Enter}')
+  await expect.element(existingName).toHaveValue('report')
+  await existingName.fill('summary')
+  await editor.getByRole('button', { name: 'workflowAgent.nodes.agent.outputVars.confirm' }).click()
+  await expect.element(editor).not.toBeInTheDocument()
+  await expect
+    .poll(() => flow.getNode('agent-node')!.data.agent_declared_outputs)
+    .toEqual([{ name: 'summary', type: 'string', required: false }])
+  await expect
+    .poll(() => flow.getNode('agent-node')!.data.agent_task)
+    .toContain('[§output:summary:summary§]')
+
+  const renamedToken = task.getByRole('button', {
+    name: 'workflowAgent.nodes.agent.outputVars.edit:{"name":"summary"}',
+  })
+  await renamedToken.click()
+  await expect.element(editor).toBeVisible()
+  await screen.rerender(
+    workflow(createHooksStore({ accessControl: { ...fullWorkflowAccessControl, canEdit: false } })),
+  )
+  await expect.element(renamedToken).toBeDisabled()
+  await expect.element(editor).not.toBeInTheDocument()
   queryClient.clear()
 })

@@ -130,17 +130,16 @@ const AgentOutputBlockReplacementBlock = memo(
                 child.getOnChange() !== onChange ||
                 child.getOnEdit() !== onEdit
               ) {
-                child.replace(
-                  $createAgentOutputBlockNode(
-                    name,
-                    outputType,
-                    child.isEditing(),
-                    outputs,
-                    onChange,
-                    onEdit,
-                    child.shouldSelectNameOnEdit(),
-                    child.shouldOpenTypeSelectOnEdit(),
-                  ),
+                // Keep the rendered token in place while its popover is anchored to it.
+                child.setOutput(
+                  name,
+                  outputType,
+                  child.isEditing(),
+                  outputs,
+                  onChange,
+                  onEdit,
+                  child.shouldSelectNameOnEdit(),
+                  child.shouldOpenTypeSelectOnEdit(),
                 )
               }
               return

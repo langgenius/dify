@@ -303,11 +303,42 @@ it('renames an output from the task editor and keeps its declaration synchronize
   await name.fill('review_notes')
   await userEvent.keyboard('{Enter}')
   await expect.element(name).not.toBeInTheDocument()
-  await task.getByRole('button', { name: 'Edit review_notes', exact: true }).click()
-  const editor = page.getByRole('form', { name: 'Output variable editor', exact: true })
+  const token = task.getByRole('button', { name: 'Edit review_notes', exact: true })
+  await token.click()
+  const editor = page.getByRole('dialog', { name: 'Output variable editor', exact: true })
   const editName = editor.getByRole('textbox', { name: 'Field name', exact: true })
   await expect.element(editName).toHaveValue('review_notes')
   await expect.element(editName).toHaveFocus()
+  await expect
+    .element(editor.getByRole('combobox', { name: 'Output type', exact: true }))
+    .toBeVisible()
+  await expect
+    .element(editor.getByRole('form', { name: 'Output variable editor', exact: true }))
+    .not.toBeInTheDocument()
+  await expect
+    .poll(() => {
+      const tokenBounds = token.element().getBoundingClientRect()
+      const editorBounds = editor.element().getBoundingClientRect()
+      const horizontalGap = Math.max(
+        0,
+        tokenBounds.left - editorBounds.right,
+        editorBounds.left - tokenBounds.right,
+      )
+      const verticalGap = Math.max(
+        0,
+        tokenBounds.top - editorBounds.bottom,
+        editorBounds.top - tokenBounds.bottom,
+      )
+      return Math.hypot(horizontalGap, verticalGap)
+    })
+    .toBeLessThan(24)
+
+  const outputs = panel.getByRole('button', { name: 'Output Variables', exact: true })
+  await outputs.click()
+  await expect.element(outputs).toHaveAttribute('aria-expanded', 'true')
+  await expect.element(editor).not.toBeInTheDocument()
+
+  await token.click()
   await editName.fill('findings')
   await editor.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect.element(editor).not.toBeInTheDocument()
@@ -486,7 +517,21 @@ it('keeps the child editor open when changing its type would invalidate the pare
 })
 
 it('lets a read-only workflow expand output variables with edits disabled', async () => {
-  const { panel } = await setup({ initialStoreState: { canvasReadOnly: true } })
+  const { panel } = await setup({
+    graph: createExternalAgentWorkflowGraph({
+      nodeData: {
+        agent_task: `Return ${getAgentOutputToken('review_notes')}`,
+        agent_declared_outputs: [
+          { name: 'text', type: 'string', required: true },
+          { name: 'review_notes', type: 'string', required: false },
+        ],
+      },
+    }),
+    initialStoreState: { canvasReadOnly: true },
+  })
+  const task = panel.getByRole('textbox', { name: 'Agent task', exact: true })
+  const token = task.getByRole('button', { name: 'Edit review_notes', exact: true })
+  await expect.element(token).toBeDisabled()
   await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
   await expect.element(panel.getByText('text', { exact: true })).toBeVisible()
   await expect

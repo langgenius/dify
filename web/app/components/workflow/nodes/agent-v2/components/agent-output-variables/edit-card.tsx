@@ -7,6 +7,7 @@ import type {
   OutputDraft,
 } from './utils'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -51,6 +52,7 @@ export function OutputEditCard({
   existingOutputs,
   editingIndex,
   allowDefaultValue = true,
+  embedded = false,
   isOutputDefaultValid,
   parentOutput,
   reservedNames,
@@ -61,6 +63,7 @@ export function OutputEditCard({
   existingOutputs: EditableOutputConfig[]
   editingIndex?: number
   allowDefaultValue?: boolean
+  embedded?: boolean
   isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid']
   parentOutput?: { name: string; onEdit: () => void }
   reservedNames?: ReadonlySet<string>
@@ -121,6 +124,7 @@ export function OutputEditCard({
     },
     {
       target: editorRef,
+      enabled: !embedded,
       ignoreInputs: false,
       preventDefault: false,
       stopPropagation: false,
@@ -129,8 +133,16 @@ export function OutputEditCard({
   return (
     <Form
       ref={editorRef}
-      aria-label={t(($) => $['nodes.agent.outputVars.editorLabel'], { ns: 'workflowAgent' })}
-      className="flex flex-col overflow-hidden rounded-xl border border-components-panel-border bg-components-panel-bg shadow-md shadow-shadow-shadow-4"
+      aria-label={
+        embedded
+          ? undefined
+          : t(($) => $['nodes.agent.outputVars.editorLabel'], { ns: 'workflowAgent' })
+      }
+      className={cn(
+        'flex flex-col overflow-hidden rounded-xl',
+        !embedded &&
+          'border border-components-panel-border bg-components-panel-bg shadow-md shadow-shadow-shadow-4',
+      )}
       onSubmit={(event) => {
         event.preventDefault()
         handleConfirm()
@@ -143,7 +155,7 @@ export function OutputEditCard({
               {t(($) => $['nodes.agent.outputVars.nameLabel'], { ns: 'workflowAgent' })}
             </FieldLabel>
             <Input
-              ref={focusNameInput}
+              ref={embedded ? undefined : focusNameInput}
               required
               pattern={OUTPUT_NAME_PATTERN_SOURCE}
               value={draft.name}
