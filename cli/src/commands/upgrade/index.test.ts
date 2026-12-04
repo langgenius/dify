@@ -102,8 +102,8 @@ it('installs the latest release logged out and reports it', async () => {
   expect(err).toMatch(/install skills/)
 })
 
-it('--check reports without downloading or writing anything', async () => {
-  const { code, body } = await run(['upgrade', '--check'], { leftover: true })
+it('--dry-run reports without downloading or writing anything', async () => {
+  const { code, body } = await run(['upgrade', '--dry-run'], { leftover: true })
   expect(code).toBe(0)
   expect(body).toMatchObject({ to: '1.21.0', update_available: true, updated: false })
   expect(host.seen).toHaveLength(2)
@@ -118,7 +118,7 @@ it('removes Windows leftovers when it installs', async () => {
 
 it('installs a pinned older version', async () => {
   publish('1.19.0', 'difyctl 1.19.0')
-  const { code, body } = await run(['upgrade', '--version', '1.19.0'])
+  const { code, body } = await run(['upgrade', '1.19.0'])
   expect(code).toBe(0)
   expect(body).toMatchObject({ to: '1.19.0', update_available: false, updated: true })
   expect(await readFile(fake.execPath, 'utf8')).toBe('difyctl 1.19.0')
@@ -150,7 +150,7 @@ it('fails with upgrade_unavailable when the latest release has no build yet', as
 
 it('refuses a build run from source', async () => {
   fake.compiled = false
-  const { code, err } = await run(['upgrade', '--check'])
+  const { code, err } = await run(['upgrade', '--dry-run'])
   expect(code).toBe(1)
   expect(errorCode(err)).toBe('upgrade_unavailable')
   expect(host.seen).toHaveLength(0)
@@ -162,13 +162,13 @@ it('refuses an unpinned upgrade of a non-stable build but installs a pin', async
   expect(refused.code).toBe(1)
   expect(errorCode(refused.err)).toBe('upgrade_unavailable')
   await w.stop()
-  const pinned = await run(['upgrade', '--version', '1.21.0'])
+  const pinned = await run(['upgrade', '1.21.0'])
   expect(pinned.code).toBe(0)
 })
 
 it('describes its flags in --help', async () => {
   const { code, body } = await run(['upgrade', '--help', '--json'])
   expect(code).toBe(0)
-  expect(JSON.stringify(body)).toMatch(/check/)
+  expect(JSON.stringify(body)).toMatch(/dry_run|dry-run/)
   expect(JSON.stringify(body)).toMatch(/version/)
 })

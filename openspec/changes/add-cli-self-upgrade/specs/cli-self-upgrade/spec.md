@@ -8,7 +8,7 @@ Define how a released `difyctl` binary replaces itself with another released bui
 
 ### Requirement: Upgrade the running binary
 
-`difyctl upgrade [--check] [--version <v>]` SHALL replace the running binary with another released build, talking only to the release host and never to a Dify server, so it works logged out. With no flag it SHALL install the latest stable release only when that release is newer; `--check` SHALL resolve and compare without downloading; `--version <v>` SHALL install exactly `<v>`, newer, older or the same version. It SHALL print `{from, to, update_available, updated, path}` on stdout and SHALL never prompt.
+`difyctl upgrade [<version>] [--dry-run]` SHALL replace the running binary with another released build, talking only to the release host and never to a Dify server, so it works logged out. With no version it SHALL install the latest stable release only when that release is newer; `--dry-run` SHALL resolve and compare without downloading; a version `<v>` SHALL install exactly `<v>`, newer, older or the same version. These names follow `deno upgrade` and `uv self update`. It SHALL print `{from, to, update_available, updated, path}` on stdout and SHALL never prompt.
 
 #### Scenario: Upgrade to a newer release
 
@@ -22,15 +22,15 @@ Define how a released `difyctl` binary replaces itself with another released bui
 - **WHEN** the user runs `difyctl upgrade`
 - **THEN** nothing is downloaded, `updated` is `false` and the exit code is 0
 
-#### Scenario: Check only
+#### Scenario: Dry run
 
-- **WHEN** the user runs `difyctl upgrade --check`
+- **WHEN** the user runs `difyctl upgrade --dry-run`
 - **THEN** the CLI resolves the latest release and compares versions, downloads nothing, writes no file at all (not the binary's folder, not the config folder), exits 0 with `updated: false`, and works even when the binary's folder is not writable
 
 #### Scenario: Install a pinned version
 
-- **WHEN** the user runs `difyctl upgrade --version 1.19.0` on a `1.20.0` build
-- **THEN** the `1.19.0` build replaces the binary with `update_available: false` and `updated: true`, and a pin equal to the running version reinstalls it; running `difyctl upgrade --version <from>` is the way to undo an upgrade
+- **WHEN** the user runs `difyctl upgrade 1.19.0` on a `1.20.0` build
+- **THEN** the `1.19.0` build replaces the binary with `update_available: false` and `updated: true`, and a pin equal to the running version reinstalls it; running `difyctl upgrade <from>` is the way to undo an upgrade
 
 #### Scenario: Versions compare as numbers
 
@@ -51,11 +51,11 @@ GET <base>/releases/download/<v>/difyctl-v<v>-<target>[.exe]
 
 - **GIVEN** a latest Dify release whose checksums file is missing or does not list this platform's asset
 - **WHEN** the user runs `difyctl upgrade`
-- **THEN** it fails `upgrade_unavailable` with a hint to retry later or pass `--version`, and installs nothing
+- **THEN** it fails `upgrade_unavailable` with a hint to retry later or name a version, and installs nothing
 
 #### Scenario: Unknown pinned version
 
-- **WHEN** the user runs `difyctl upgrade --version 9.9.9` and no build is published for it
+- **WHEN** the user runs `difyctl upgrade 9.9.9` and no build is published for it
 - **THEN** it fails `usage_invalid_flag` and installs nothing
 
 #### Scenario: Release host override
@@ -73,7 +73,7 @@ GET <base>/releases/download/<v>/difyctl-v<v>-<target>[.exe]
 #### Scenario: Broken checksum line
 
 - **GIVEN** a checksums file whose line for this platform's asset is not `<sha256>  <asset name>`
-- **THEN** the upgrade fails `upgrade_integrity` naming the asset and the checksums URL, with a hint to retry later or pass `--version`; malformed lines for other assets are ignored
+- **THEN** the upgrade fails `upgrade_integrity` naming the asset and the checksums URL, with a hint to retry later or name a version; malformed lines for other assets are ignored
 
 #### Scenario: Small requests time out
 
@@ -105,7 +105,7 @@ The CLI SHALL leave the installed binary untouched on any failure before the swa
 
 - **GIVEN** difyctl running from source, or an `edge` or `dev` build
 - **WHEN** the user runs `difyctl upgrade`
-- **THEN** a source run fails `upgrade_unavailable` for every form of the command, and a non-stable build fails `upgrade_unavailable` unless `--version` names the build to install
+- **THEN** a source run fails `upgrade_unavailable` for every form of the command, and a non-stable build fails `upgrade_unavailable` unless the command names the version to install
 
 #### Scenario: Windows swap
 
@@ -137,5 +137,5 @@ After a command finishes, the CLI SHALL print one line on stderr when a newer st
 
 #### Scenario: Opt out
 
-- **GIVEN** `difyctl set config upgrade.notice false`
+- **GIVEN** `difyctl set config upgrade.notice false`, or `DIFYCTL_NO_UPDATE_NOTIFIER` set to any non-empty value
 - **THEN** no notice is printed and no check is started; source runs and `edge` or `dev` builds never print one either

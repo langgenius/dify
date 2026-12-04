@@ -6,7 +6,7 @@ import { releaseSource } from '@/upgrade/source'
 
 const INPUT = z.object({})
 
-// What the update notice starts in the background; `upgrade --check` stays read-only.
+// What the update notice starts in the background; `upgrade --dry-run` stays read-only.
 export default class ReleaseRefresh extends Command<typeof INPUT> {
   static override summary = 'Record the latest release for the update notice'
   static override effect = 'write' as const

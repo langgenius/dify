@@ -16,15 +16,15 @@ import { runUpgrade } from '@/upgrade/upgrade'
 import { versionInfo } from '@/version/info'
 
 const INPUT = z.object({
-  check: z
-    .boolean()
-    .default(false)
-    .describe('Only report whether a newer build exists; download nothing'),
   version: z
     .string()
     .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Z.]+)?$/i, 'expected a version like 1.21.0')
     .optional()
     .describe('Install exactly this version, newer, older or the same one'),
+  dry_run: z
+    .boolean()
+    .default(false)
+    .describe('Only report what would change; download and write nothing'),
 })
 
 const STABLE = 'stable'
@@ -56,7 +56,7 @@ function refuse(input: z.infer<typeof INPUT>): BaseError | undefined {
     return new BaseError({
       code: ErrorCode.UpgradeUnavailable,
       message: `this is a ${versionInfo.channel} build, which has no newer stable build to follow`,
-      hint: 'pass --version <v> to install a stable release',
+      hint: 'pass a version, as in `difyctl upgrade 1.21.0`, to install a stable release',
     })
   return undefined
 }
@@ -65,9 +65,10 @@ export default class Upgrade extends Command<typeof INPUT> {
   static override summary = 'Replace this difyctl with the latest released build'
   static override effect = 'write' as const
   static override input = INPUT
+  static override positional = ['version'] as const
   static override examples = [
     { title: 'Upgrade to the latest release', input: {} },
-    { title: 'Check without downloading', input: { check: true } },
+    { title: 'See what would change without downloading', input: { dry_run: true } },
     { title: 'Go back to an earlier version', input: { version: '1.20.0' } },
   ]
 
@@ -75,11 +76,11 @@ export default class Upgrade extends Command<typeof INPUT> {
     const refusal = refuse(input)
     if (refusal !== undefined) throw refusal
     const path = execPath()
-    // --check changes nothing on disk, not even the Windows leftovers.
-    if (!input.check) await sweepOld(path)
+    // --dry-run changes nothing on disk, not even the Windows leftovers.
+    if (!input.dry_run) await sweepOld(path)
     const streams = await ctx.get(io)
     const result = await runUpgrade(
-      { version: input.version, check: input.check },
+      { version: input.version, dryRun: input.dry_run },
       {
         current: versionInfo.version,
         source: releaseSource(),

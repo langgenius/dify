@@ -71,7 +71,7 @@ describe('release', () => {
     await expect(githubReleases({ base, target: TARGET }).release('1.21.0')).rejects.toMatchObject({
       code: ErrorCode.UpgradeIntegrity,
       message: expect.stringContaining(assetName('1.21.0', TARGET)),
-      hint: expect.stringContaining('--version'),
+      hint: expect.stringContaining('difyctl upgrade <v>'),
     })
   })
 

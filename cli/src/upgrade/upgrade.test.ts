@@ -62,7 +62,7 @@ function world(opts: WorldOptions = {}): World {
   return { deps, log }
 }
 
-const UNPINNED: UpgradeRequest = { check: false }
+const UNPINNED: UpgradeRequest = { dryRun: false }
 
 describe('isNewer', () => {
   it.each([
@@ -89,9 +89,9 @@ describe('runUpgrade', () => {
     expect(w.log).toEqual(['download 1.21.0', 'stage', `probe ${STAGED}`, `commit ${STAGED}`])
   })
 
-  it('downloads nothing on --check', async () => {
+  it('downloads nothing on --dry-run', async () => {
     const w = world()
-    const result = await runUpgrade({ check: true }, w.deps)
+    const result = await runUpgrade({ dryRun: true }, w.deps)
     expect(result).toEqual({ from: '1.20.0', to: '1.21.0', update_available: true, updated: false })
     expect(w.log).toEqual([])
   })
@@ -110,7 +110,7 @@ describe('runUpgrade', () => {
 
   it.each(['1.20.0', '1.19.0'])('installs a pinned %s even when not newer', async (version) => {
     const w = world({ published: { [version]: GOOD_SHA } })
-    const result = await runUpgrade({ version, check: false }, w.deps)
+    const result = await runUpgrade({ version, dryRun: false }, w.deps)
     expect(result).toMatchObject({ to: version, update_available: false, updated: true })
     expect(w.log).toContain(`commit ${STAGED}`)
   })
@@ -146,7 +146,7 @@ describe('runUpgrade', () => {
 
   it('reports an unknown pin as a bad flag', async () => {
     const w = world({ published: {} })
-    await expect(runUpgrade({ version: '9.9.9', check: false }, w.deps)).rejects.toMatchObject({
+    await expect(runUpgrade({ version: '9.9.9', dryRun: false }, w.deps)).rejects.toMatchObject({
       code: ErrorCode.UsageInvalidFlag,
     })
     expect(w.log).toEqual([])

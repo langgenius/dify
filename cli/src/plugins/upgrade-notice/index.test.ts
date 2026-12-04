@@ -12,7 +12,13 @@ import { env } from '@/plugins/env'
 import { io, ioService } from '@/plugins/io'
 import { output, OutputMode } from '@/plugins/output'
 import { bufferStreams } from '@/sys/io/streams'
-import { CHECK_INTERVAL_MS, decide, UPGRADE_STATE_FILE, upgradeNotice } from './index'
+import {
+  CHECK_INTERVAL_MS,
+  decide,
+  NO_NOTICE_ENV,
+  UPGRADE_STATE_FILE,
+  upgradeNotice,
+} from './index'
 
 const fake = vi.hoisted(() => ({ compiled: true, spawned: [] as (readonly string[])[] }))
 vi.mock('@/sys', async (importOriginal) => ({
@@ -79,6 +85,7 @@ describe('announce', () => {
 
   afterEach(async () => {
     vi.useRealTimers()
+    vi.unstubAllEnvs()
     await rm(dir, { recursive: true, force: true })
   })
 
@@ -129,6 +136,16 @@ describe('announce', () => {
     await announce()
     expect(streams.errBuf()).toBe('')
     expect(fake.spawned).toEqual([])
+  })
+
+  it.each([
+    ['1', false],
+    ['', true],
+  ])('%j in the opt-out variable keeps the notice on: %s', async (value, on) => {
+    vi.stubEnv(NO_NOTICE_ENV, value)
+    await seed(`latest: 1.21.0\nchecked_at: ${iso(HOUR)}\n`)
+    await announce()
+    expect(streams.errBuf()).toBe(on ? `${NOTICE}\n` : '')
   })
 
   it('is silent during upgrade itself', async () => {

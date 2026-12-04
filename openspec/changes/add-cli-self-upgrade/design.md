@@ -45,7 +45,7 @@ The staged build runs `version` with a fresh empty `DIFY_CONFIG_DIR` and without
 
 ### 5. Update notice as a deferred plugin
 
-The `upgrade-notice` plugin owns `<config dir>/upgrade.yml` (`latest`, `checked_at`). `main.ts` defers its `announce()` so it runs after the command and its failures are swallowed like every deferred cleanup. It returns before reading any file unless stderr is in text mode, then stays quiet unless the build is a released stable one, the command is not `upgrade`, and `upgrade.notice` is on. A stale or missing check time is stamped before the detached, hidden `difyctl refresh release` starts, so a failing child cannot start a new child on every command. That hidden command, not `upgrade --check`, records the latest version: `--check` is a read-only question and changes nothing on disk.
+The `upgrade-notice` plugin owns `<config dir>/upgrade.yml` (`latest`, `checked_at`). `main.ts` defers its `announce()` so it runs after the command and its failures are swallowed like every deferred cleanup. It returns before reading any file unless stderr is in text mode, then stays quiet unless the build is a released stable one, the command is not `upgrade`, `upgrade.notice` is on and `DIFYCTL_NO_UPDATE_NOTIFIER` is unset or empty. A stale or missing check time is stamped before the detached, hidden `difyctl refresh release` starts, so a failing child cannot start a new child on every command. That hidden command, not `upgrade --dry-run`, records the latest version: `--dry-run` is a read-only question and changes nothing on disk.
 
 ## Risks / Trade-offs
 

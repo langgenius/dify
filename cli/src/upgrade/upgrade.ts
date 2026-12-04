@@ -18,7 +18,7 @@ export type Installer = Readonly<{
   discard: (file: string) => Promise<void>
 }>
 
-export type UpgradeRequest = Readonly<{ version?: string; check: boolean }>
+export type UpgradeRequest = Readonly<{ version?: string; dryRun: boolean }>
 
 export type UpgradeDeps = Readonly<{
   current: string
@@ -56,7 +56,7 @@ function missing(version: string | undefined): BaseError {
     ? new BaseError({
         code: ErrorCode.UpgradeUnavailable,
         message: 'the latest Dify release has no difyctl build for this platform yet',
-        hint: 'try again later, or pass --version <v> to install a published build',
+        hint: 'try again later, or pass a version (`difyctl upgrade <v>`) to install a published build',
       })
     : new BaseError({
         code: ErrorCode.UsageInvalidFlag,
@@ -87,7 +87,7 @@ export async function runUpgrade(
     updated: false,
   }
   const install = request.version !== undefined || result.update_available
-  if (request.check || !install) return result
+  if (request.dryRun || !install) return result
 
   deps.notice(`downloading difyctl ${release.version}`)
   const staged = await deps.installer.stage(await deps.source.download(release, deps.signal))

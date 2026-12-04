@@ -104,7 +104,7 @@ function checksumFor(url: string, text: string, asset: string): string | undefin
     throw new BaseError({
       code: ErrorCode.UpgradeIntegrity,
       message: `cannot verify ${asset}: its line in ${url} is not "<sha256>  <file>"`,
-      hint: 'this release is published incorrectly; nothing was changed. Try again later, or pass --version <v> to install another release',
+      hint: 'this release is published incorrectly; nothing was changed. Try again later, or pass a version (`difyctl upgrade <v>`) to install another release',
     })
   return (match[1] as string).toLowerCase()
 }

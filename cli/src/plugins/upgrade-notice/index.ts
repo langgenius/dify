@@ -7,12 +7,14 @@ import { globalFlags } from '@/plugins/global-flags'
 import { io } from '@/plugins/io'
 import { output, OutputMode } from '@/plugins/output'
 import { localFile } from '@/store/local-file'
-import { execPath, isCompiledBinary, spawnDetached } from '@/sys'
+import { execPath, getEnv, isCompiledBinary, spawnDetached } from '@/sys'
 import { isNewer } from '@/upgrade/upgrade'
 import { versionInfo } from '@/version/info'
 
 export const UPGRADE_STATE_FILE = 'upgrade.yml'
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
+// Any non-empty value turns the notice off, like gh's GH_NO_UPDATE_NOTIFIER.
+export const NO_NOTICE_ENV = 'DIFYCTL_NO_UPDATE_NOTIFIER'
 
 const STABLE = 'stable'
 const UPGRADE_WORD = 'upgrade'
@@ -61,6 +63,7 @@ export const upgradeNotice = definePlugin({
 
     async function wanted(): Promise<boolean> {
       if (!isCompiledBinary() || versionInfo.channel !== STABLE) return false
+      if (getEnv(NO_NOTICE_ENV)) return false
       const word = (await ctx.get(globalFlags)).rest.find((token) => !token.startsWith(FLAG_PREFIX))
       if (word === UPGRADE_WORD) return false
       return (await (await ctx.get(config)).doc()).upgrade.notice
