@@ -713,18 +713,27 @@ def test_crawl_with_watercrawl_passes_options_dict(monkeypatch: pytest.MonkeyPat
     )
 
 
-def test_crawl_with_jinareader_single_page_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    get_mock = MagicMock(return_value=_DummyHttpxResponse({"code": 200, "data": {"title": "t"}}))
-    monkeypatch.setattr(website_service_module._jina_http_client, "get", get_mock)
-
+@pytest.mark.parametrize(
+    ("api_key", "authorization"),
+    [(None, None), ("", None), ("  ", None), ("k", "Bearer k"), (" k ", "Bearer k")],
+)
+def test_crawl_with_jinareader_single_page_success(
+    monkeypatch: pytest.MonkeyPatch, api_key: str | None, authorization: str | None
+) -> None:
     req = WebsiteCrawlApiRequest(
         provider="jinareader", url="https://example.com", options={"crawl_sub_pages": False}
     ).to_crawl_request()
-    req.options.crawl_sub_pages = False
 
-    result = WebsiteService._crawl_with_jinareader(request=req, api_key="k")
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        assert request.url == httpx.URL("https://r.jina.ai/https://example.com")
+        assert request.headers["Accept"] == "application/json"
+        assert request.headers.get("Authorization") == authorization
+        return httpx.Response(200, json={"code": 200, "data": {"title": "t"}})
+
+    with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
+        monkeypatch.setattr(website_service_module, "_jina_http_client", client)
+        result = WebsiteService._crawl_with_jinareader(request=req, api_key=api_key)
     assert result == {"status": "active", "data": {"title": "t"}}
-    get_mock.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -1080,13 +1089,24 @@ def test_get_watercrawl_url_data_delegates(monkeypatch: pytest.MonkeyPatch) -> N
     assert provider_instance.url_calls == [("job-1", "u")]
 
 
-def test_get_jinareader_url_data_without_job_id_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        website_service_module._jina_http_client,
-        "get",
-        MagicMock(return_value=_DummyHttpxResponse({"code": 200, "data": {"url": "u"}})),
-    )
-    assert WebsiteService._get_jinareader_url_data("", "u", "k") == {"url": "u"}
+@pytest.mark.parametrize(
+    ("api_key", "authorization"),
+    [(None, None), ("", None), ("  ", None), ("k", "Bearer k"), (" k ", "Bearer k")],
+)
+def test_get_jinareader_url_data_without_job_id_success(
+    monkeypatch: pytest.MonkeyPatch, api_key: str | None, authorization: str | None
+) -> None:
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        assert request.url == httpx.URL("https://r.jina.ai/https://example.com")
+        assert request.headers["Accept"] == "application/json"
+        assert request.headers.get("Authorization") == authorization
+        return httpx.Response(200, json={"code": 200, "data": {"url": "https://example.com"}})
+
+    with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
+        monkeypatch.setattr(website_service_module, "_jina_http_client", client)
+        assert WebsiteService._get_jinareader_url_data("", "https://example.com", api_key) == {
+            "url": "https://example.com"
+        }
 
 
 def test_get_jinareader_url_data_without_job_id_failure(monkeypatch: pytest.MonkeyPatch) -> None:
