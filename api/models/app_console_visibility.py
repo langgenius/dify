@@ -1,4 +1,4 @@
-"""SQL visibility predicate shared by Console app persistence adapters."""
+"""SQL visibility predicate shared by Console app entrypoints."""
 
 from sqlalchemy import ColumnElement, and_, exists, or_
 

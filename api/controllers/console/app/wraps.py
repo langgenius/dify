@@ -19,8 +19,8 @@ from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import App, AppMode
 from models.agent import AgentScope
+from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus
-from repositories.app.console_visibility import console_visible_condition
 
 __all__ = [
     "get_app_model",

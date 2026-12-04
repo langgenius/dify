@@ -41,13 +41,13 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus, EndUserType, TagType
 from models.evaluation import EvaluationTargetType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site, Tag, TagBinding
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from repositories.app.console_visibility import console_visible_condition
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session

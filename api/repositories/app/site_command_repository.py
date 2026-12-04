@@ -7,9 +7,9 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
+from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus
 from models.model import App, IconType, Site
-from repositories.app.console_visibility import console_visible_condition
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.app_site_service import (
     AppSiteAppNotFoundError,
