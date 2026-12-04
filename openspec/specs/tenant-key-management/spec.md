@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Define the observable behavior of per-tenant key management and credential encryption/decryption in Dify: how deployments configure a key provider, how tenant keys are provisioned and rotated, how secrets are encrypted, decrypted, and masked, what persisted workspace data is encrypted under a tenant's key (as the inventory for key migration), and how self-hosted key resets behave. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
+Define the observable behavior of per-tenant key management and credential encryption/decryption in Dify: how deployments configure a key provider, how tenant keys are provisioned, how secrets are encrypted, decrypted, and masked, what persisted workspace data is encrypted under a tenant's key (as the inventory for key migration), and how self-hosted key resets behave. Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
 
 ## Requirements
 
 ### Requirement: Configure the tenant key provider
 
-The system SHALL select its tenant key provider from the deployment's key-provider setting (`local` by default, or `azure-keyvault`), rejecting any unsupported provider type. When `azure-keyvault` is selected, a vault URL SHALL be required, the default key size SHALL be 2048 bits, and an optional automatic rotation interval SHALL be at least 7 days (with an empty value treated as unset).
+The system SHALL select its tenant key provider from the deployment's key-provider setting (`local` by default, or `azure-keyvault`), rejecting any unsupported provider type. When `azure-keyvault` is selected, a vault URL SHALL be required and the default key size SHALL be 2048 bits.
 
 #### Scenario: Default provider is local
 
@@ -22,16 +22,15 @@ The system SHALL select its tenant key provider from the deployment's key-provid
 - **WHEN** the application resolves the key provider
 - **THEN** it fails with a configuration error
 
-#### Scenario: Azure Key Vault requires a vault URL and valid rotation interval
+#### Scenario: Azure Key Vault requires a vault URL
 
 - **GIVEN** the key-provider setting is `azure-keyvault`
 - **WHEN** the vault URL is missing or empty
 - **THEN** initializing the key provider fails with an error
-- **AND** if a rotation interval is configured, a blank string is treated as unset while a value below 7 days is rejected
 
 ### Requirement: Provision a key for each tenant
 
-When a workspace (tenant) is provisioned or its key is reset, the system SHALL allocate a dedicated encryption key for that tenant and store the resulting public key or key reference on the tenant record. Under `local`, it SHALL generate a 2048-bit RSA key pair and store the private key in the configured storage backend. Under `azure-keyvault`, it SHALL create a tenant-scoped RSA key in the vault with an optional non-expiring rotation policy.
+When a workspace (tenant) is provisioned or its key is reset, the system SHALL allocate a dedicated encryption key for that tenant and store the resulting public key or key reference on the tenant record. Under `local`, it SHALL generate a 2048-bit RSA key pair and store the private key in the configured storage backend. Under `azure-keyvault`, it SHALL create a tenant-scoped RSA key in the vault.
 
 #### Scenario: Local tenant key provisioning
 
@@ -39,21 +38,15 @@ When a workspace (tenant) is provisioned or its key is reset, the system SHALL a
 - **WHEN** a new tenant is provisioned
 - **THEN** a per-tenant 2048-bit RSA key pair is generated, its private key is saved in the configured storage backend, and its public key is stored on the tenant record
 
-#### Scenario: Azure Key Vault tenant key provisioning with rotation
+#### Scenario: Azure Key Vault tenant key provisioning
 
-- **GIVEN** the `azure-keyvault` key provider is active with a 90-day rotation interval
+- **GIVEN** the `azure-keyvault` key provider is active
 - **WHEN** a new tenant is provisioned
-- **THEN** a tenant-scoped RSA key is created in Azure Key Vault with a 90-day rotation policy and no version expiration, and the key reference is stored on the tenant record
-
-#### Scenario: Azure Key Vault tenant key provisioning without rotation
-
-- **GIVEN** the `azure-keyvault` key provider is active with no rotation interval configured
-- **WHEN** a new tenant is provisioned
-- **THEN** a tenant-scoped RSA key is created in Azure Key Vault without configuring an automatic rotation policy
+- **THEN** a tenant-scoped RSA key is created in Azure Key Vault and the key reference is stored on the tenant record
 
 ### Requirement: Encrypt and decrypt tenant secrets
 
-The system SHALL encrypt plaintext secrets for a tenant into non-deterministic ciphertext supporting arbitrary-length UTF-8 strings (including empty strings and special characters), and SHALL recover the exact original plaintext when decrypting for that same tenant. Batch decryption for a tenant SHALL reuse the tenant's key context across items in the batch. Cross-tenant decryption, tampered ciphertext, malformed ciphertext, or a missing tenant/key SHALL fail with an error.
+The system SHALL encrypt plaintext secrets for a tenant into non-deterministic ciphertext supporting arbitrary-length UTF-8 strings (including empty strings and special characters), and SHALL recover the exact original plaintext when decrypting for that same tenant. Batch decryption for a tenant SHALL reuse the tenant's key context across items in the batch. Cross-tenant decryption, tampered ciphertext, malformed ciphertext, or a missing/unavailable key SHALL fail with an error.
 
 #### Scenario: Randomized encryption and arbitrary-length round-trip
 
@@ -73,27 +66,15 @@ The system SHALL encrypt plaintext secrets for a tenant into non-deterministic c
 - **WHEN** decryption is attempted under tenant B's key, or after altering any byte of the ciphertext or authentication tag
 - **THEN** decryption fails with an error and does not return partial or corrupted plaintext
 
-#### Scenario: Missing tenant, missing key, or invalid encoding
+#### Scenario: Missing tenant, missing key, unavailable vault key, or invalid ciphertext
 
-- **GIVEN** a nonexistent tenant, a tenant without a provisioned key reference, a missing private key in storage, or invalid base64 ciphertext
+- **GIVEN** a nonexistent tenant, a tenant without a provisioned key reference, a missing private key in storage, a disabled/deleted vault key, invalid base64, or a truncated/unsupported ciphertext envelope
 - **WHEN** encryption or decryption is attempted
 - **THEN** the operation fails with an error
 
-### Requirement: Preserve decryption across key rotation and legacy formats
+### Requirement: Support legacy local ciphertext format
 
-Under `azure-keyvault`, new encryptions SHALL use the latest key version while existing ciphertexts SHALL remain decryptable after automatic or manual key rotation by resolving the key version that originally encrypted each ciphertext. If a referenced key version is unavailable or disabled in the vault, decryption of that secret SHALL fail cleanly with an error. Under `local`, decryption SHALL continue to accept legacy non-hybrid ciphertexts alongside current hybrid ciphertexts.
-
-#### Scenario: Pre-rotation secrets remain readable after Azure Key Vault rotation
-
-- **GIVEN** a secret encrypted under key version `v1` in Azure Key Vault
-- **WHEN** the tenant's key rotates to a new current version `v2`
-- **THEN** new secrets are encrypted under `v2`, while the `v1` secret still decrypts to its original plaintext
-
-#### Scenario: Unavailable key version or malformed envelope fails cleanly
-
-- **GIVEN** the `azure-keyvault` key provider is active
-- **WHEN** decryption encounters a truncated or unsupported ciphertext envelope, or a key version that has been disabled or deleted in the vault
-- **THEN** decryption fails with an error
+Under `local`, decryption SHALL continue to accept legacy direct-RSA ciphertexts alongside current hybrid ciphertexts.
 
 #### Scenario: Legacy local ciphertext remains decryptable
 
