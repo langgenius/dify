@@ -1,84 +1,167 @@
-"""Unit tests for rag_pipeline_import controller endpoints."""
+"""The pipeline DSL endpoints: admission declarations, payload mapping, status codes and error mapping."""
 
-from __future__ import annotations
-
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from inspect import unwrap
-from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
+from werkzeug.exceptions import UnprocessableEntity
 
+from controllers.common.errors import InvalidArgumentError
+from controllers.common.rbac import DatasetByPipeline, Workspace
 from controllers.common.schema import JsonResponseWithStatus
-from controllers.console import console_ns
+from controllers.console.datasets.error import PipelineNotFoundError as PipelineNotFoundHttpError
+from controllers.console.datasets.rag_pipeline import rag_pipeline_import as module
 from controllers.console.datasets.rag_pipeline.rag_pipeline_import import (
-    IncludeSecretQuery,
     RagPipelineExportApi,
     RagPipelineImportApi,
     RagPipelineImportCheckDependenciesApi,
     RagPipelineImportConfirmApi,
-    RagPipelineImportPayload,
 )
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
-from models.account import Account
-from models.dataset import Pipeline
-from models.engine import db
-from services.enterprise import rbac_service
-from services.entities.dsl_entities import CheckDependenciesResult, ImportStatus
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineImportInfo
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from controllers.console.wraps import RBACPermission
+from machinery.context import RequestContext
+from services.rag_pipeline.dsl.contracts import (
+    ImportCompleted,
+    ImportFailed,
+    ImportMode,
+    ImportPending,
+    ImportPipelineCommand,
+    ImportStatus,
+    PipelineImportResult,
+)
+from services.rag_pipeline.dsl.errors import (
+    PipelineDslDependencyError,
+    PipelineExportError,
+    PipelineNotFoundError,
+)
+from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+
+CONTEXT = RequestContext(
+    request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="workspace-1"
+)
+COMPLETED = ImportCompleted(
+    import_id="import-1",
+    status=ImportStatus.COMPLETED,
+    pipeline_id="pipeline-1",
+    dataset_id="dataset-1",
+    dataset_created=True,
+    imported_dsl_version="0.1.0",
+)
+MISSING_DEPENDENCY = {
+    "type": "marketplace",
+    "value": {"marketplace_plugin_unique_identifier": "langgenius/openai:0.0.1@abc", "version": "0.0.1"},
+    "current_identifier": None,
+}
 
 
-def _account() -> Account:
-    return make_account(name="RAG Import Tester", email="rag-import@example.com")
+@dataclass
+class RecordingImports:
+    result: PipelineImportResult = COMPLETED
+    imports: list[tuple[RequestContext, ImportPipelineCommand]] = field(default_factory=list)
+    confirmations: list[tuple[RequestContext, str]] = field(default_factory=list)
+
+    def import_pipeline(self, context: RequestContext, command: ImportPipelineCommand) -> PipelineImportResult:
+        self.imports.append((context, command))
+        return self.result
+
+    def confirm_import(self, context: RequestContext, import_id: str) -> PipelineImportResult:
+        self.confirmations.append((context, import_id))
+        return self.result
+
+
+@dataclass
+class RecordingExports:
+    document: str = "version: 0.1.0\n"
+    missing: Sequence[Mapping[str, object]] = ()
+    error: Exception | None = None
+    exports: list[tuple[RequestContext, str, bool]] = field(default_factory=list)
+    checks: list[tuple[RequestContext, str]] = field(default_factory=list)
+
+    def export(self, context: RequestContext, pipeline_id: str, *, include_secret: bool) -> str:
+        self.exports.append((context, pipeline_id, include_secret))
+        if self.error is not None:
+            raise self.error
+        return self.document
+
+    def check_dependencies(self, context: RequestContext, pipeline_id: str) -> Sequence[Mapping[str, object]]:
+        self.checks.append((context, pipeline_id))
+        if self.error is not None:
+            raise self.error
+        return self.missing
+
+
+@dataclass(frozen=True)
+class _PipelineDslServices:
+    importing: RecordingImports
+    exporting: RecordingExports
+
+
+@dataclass(frozen=True)
+class _ApplicationServices:
+    pipeline_dsl: _PipelineDslServices
 
 
 @pytest.fixture
-def app() -> Iterator[Flask]:
-    app = Flask(__name__)
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
-    db.init_app(app)
-
-    with app.app_context():
-        yield app
+def app() -> Flask:
+    return Flask("test_rag_pipeline_import")
 
 
-class TestRagPipelineImportApi:
-    def _payload(self, mode: str = "create") -> dict[str, str]:
-        return {
-            "mode": mode,
-            "yaml_content": "content",
-            "name": "Test",
-        }
+@pytest.fixture
+def imports() -> RecordingImports:
+    return RecordingImports()
 
-    def test_post_success_200(self, app: Flask) -> None:
+
+@pytest.fixture
+def exports() -> RecordingExports:
+    return RecordingExports()
+
+
+@pytest.fixture(autouse=True)
+def application_services(monkeypatch: pytest.MonkeyPatch, imports: RecordingImports, exports: RecordingExports) -> None:
+    services = _ApplicationServices(pipeline_dsl=_PipelineDslServices(importing=imports, exporting=exports))
+    monkeypatch.setattr(module, "application_services", lambda: services)
+
+
+class TestAdmission:
+    @pytest.mark.parametrize(
+        ("view", "permission", "locator"),
+        [
+            (RagPipelineImportApi.post, RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace),
+            (RagPipelineImportConfirmApi.post, RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace),
+            (RagPipelineImportCheckDependenciesApi.get, RBACPermission.DATASET_READONLY, DatasetByPipeline),
+            (RagPipelineExportApi.get, RBACPermission.DATASET_IMPORT_EXPORT_DSL, DatasetByPipeline),
+        ],
+    )
+    def test_each_endpoint_keeps_its_permission_and_resource(
+        self, view: Callable[..., object], permission: RBACPermission, locator: type
+    ) -> None:
+        [check] = rbac_checks(view)
+
+        assert check.scene == permission
+        assert isinstance(check.locator, locator)
+
+
+class TestImport:
+    def _post(self, app: Flask, payload: dict[str, object]) -> JsonResponseWithStatus:
         api = RagPipelineImportApi()
-        method = unwrap(api.post)
+        with app.test_request_context("/", method="POST", json=payload):
+            return unwrap(api.post)(api, CONTEXT)
 
-        payload = self._payload()
-        user = _account()
-        result = RagPipelineImportInfo(
-            id="import-1",
-            status=ImportStatus.COMPLETED,
-            pipeline_id="pipeline-1",
-            dataset_id="dataset-1",
-            current_dsl_version="0.1.0",
-            imported_dsl_version="0.1.0",
+    def test_a_completed_import_is_200_with_the_established_body(self, app: Flask, imports: RecordingImports) -> None:
+        response, status = self._post(
+            app,
+            {
+                "mode": "yaml-content",
+                "yaml_content": "version: 0.1.0",
+                "pipeline_id": "pipeline-1",
+                "name": "ignored",
+                "description": "ignored",
+                "icon_type": "ignored",
+                "icon": "ignored",
+                "icon_background": "ignored",
+            },
         )
-
-        service = MagicMock()
-        service.import_rag_pipeline.return_value = result
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, RagPipelineImportPayload(mode="create"), user)
 
         assert status == 200
         assert response == {
@@ -90,313 +173,179 @@ class TestRagPipelineImportApi:
             "imported_dsl_version": "0.1.0",
             "error": "",
         }
-
-    def test_post_failed_400(self, app: Flask) -> None:
-        api = RagPipelineImportApi()
-        method = unwrap(api.post)
-
-        payload = self._payload()
-        user = _account()
-        result = RagPipelineImportInfo(
-            id="import-1",
-            status=ImportStatus.FAILED,
-            current_dsl_version="0.1.0",
-            imported_dsl_version="",
-            error="bad dsl",
-        )
-
-        service = MagicMock()
-        service.import_rag_pipeline.return_value = result
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, RagPipelineImportPayload(mode="create"), user)
-
-        assert status == 400
-        assert response["status"] == "failed"
-        assert response["error"] == "bad dsl"
-        assert response["pipeline_id"] is None
-        assert response["dataset_id"] is None
-
-    def test_post_pending_202(self, app: Flask) -> None:
-        api = RagPipelineImportApi()
-        method = unwrap(api.post)
-
-        payload = self._payload()
-        user = _account()
-        result = RagPipelineImportInfo(
-            id="import-1",
-            status=ImportStatus.PENDING,
-            pipeline_id="pipeline-1",
-            dataset_id="dataset-1",
-            current_dsl_version="0.1.0",
-            imported_dsl_version="0.2.0",
-        )
-
-        service = MagicMock()
-        service.import_rag_pipeline.return_value = result
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, RagPipelineImportPayload(mode="create"), user)
-
-        assert status == 202
-        assert response["status"] == "pending"
-        assert response["pipeline_id"] == "pipeline-1"
-        assert response["dataset_id"] == "dataset-1"
-
-
-class TestRagPipelineImportConfirmApi:
-    def test_confirm_success(self, app: Flask) -> None:
-        api = RagPipelineImportConfirmApi()
-        method = unwrap(api.post)
-
-        user = _account()
-        result = RagPipelineImportInfo(
-            id="import-1",
-            status=ImportStatus.COMPLETED,
-            pipeline_id="pipeline-1",
-            dataset_id="dataset-1",
-            current_dsl_version="0.1.0",
-            imported_dsl_version="0.1.0",
-        )
-
-        service = MagicMock()
-        service.confirm_import.return_value = result
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, user, "import-1")
-
-        assert status == 200
-        assert response["status"] == "completed"
-        assert response["pipeline_id"] == "pipeline-1"
-
-    def test_confirm_failed(self, app: Flask) -> None:
-        api = RagPipelineImportConfirmApi()
-        method = unwrap(api.post)
-
-        user = _account()
-        result = RagPipelineImportInfo(
-            id="import-1",
-            status=ImportStatus.FAILED,
-            current_dsl_version="0.1.0",
-            imported_dsl_version="",
-            error="missing dependency",
-        )
-
-        service = MagicMock()
-        service.confirm_import.return_value = result
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, user, "import-1")
-
-        assert status == 400
-        assert response["status"] == "failed"
-        assert response["error"] == "missing dependency"
-
-
-class TestRagPipelineImportCheckDependenciesApi:
-    def test_get_success(self, app: Flask) -> None:
-        api = RagPipelineImportCheckDependenciesApi()
-        method = unwrap(api.get)
-
-        pipeline = Pipeline(tenant_id="tenant-id", name="Test Pipeline")
-        result = CheckDependenciesResult()
-
-        service = MagicMock()
-        service.check_dependencies.return_value = result
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, pipeline)
-
-        assert status == 200
-        assert response == {"leaked_dependencies": []}
-
-    def test_get_serializes_leaked_dependencies(self, app: Flask) -> None:
-        api = RagPipelineImportCheckDependenciesApi()
-        method = unwrap(api.get)
-
-        pipeline = Pipeline(tenant_id="tenant-id", name="Test Pipeline")
-        dependency = PluginDependency(
-            type=PluginDependencyType.Marketplace,
-            value=PluginDependency.Marketplace(
-                marketplace_plugin_unique_identifier="langgenius/example:0.1.0",
-                version="0.1.0",
-            ),
-            current_identifier="langgenius/example:0.0.1",
-        )
-        service = MagicMock()
-        service.check_dependencies.return_value = CheckDependenciesResult(leaked_dependencies=[dependency])
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, pipeline)
-
-        assert status == 200
-        assert response == {
-            "leaked_dependencies": [
-                {
-                    "type": "marketplace",
-                    "value": {
-                        "marketplace_plugin_unique_identifier": "langgenius/example:0.1.0",
-                        "version": "0.1.0",
-                    },
-                    "current_identifier": "langgenius/example:0.0.1",
-                }
-            ]
-        }
-
-
-class TestRagPipelineExportApi:
-    def test_get_with_include_secret(self, app: Flask) -> None:
-        api = RagPipelineExportApi()
-        method = unwrap(api.get)
-
-        pipeline = Pipeline(tenant_id="tenant-id", name="Test Pipeline")
-        service = MagicMock()
-        service.export_rag_pipeline_dsl.return_value = "yaml: data"
-
-        with (
-            app.test_request_context("/?include_secret=true"),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService",
-                return_value=service,
-            ),
-        ):
-            response, status = method(api, IncludeSecretQuery(), pipeline)
-
-        assert status == 200
-        assert response == {"data": "yaml: data"}
-
-
-@pytest.mark.parametrize("confirm", [False, True])
-@pytest.mark.parametrize(
-    ("import_status", "created", "dataset_id", "rbac_enabled", "commit_fails", "expected_calls"),
-    [
-        (ImportStatus.COMPLETED, True, "dataset-1", True, False, 1),
-        (ImportStatus.COMPLETED_WITH_WARNINGS, True, "dataset-1", True, False, 1),
-        (ImportStatus.COMPLETED, False, "dataset-1", True, False, 0),
-        (ImportStatus.PENDING, True, "dataset-1", True, False, 0),
-        (ImportStatus.FAILED, True, "dataset-1", True, False, 0),
-        (ImportStatus.COMPLETED, True, None, True, False, 0),
-        (ImportStatus.COMPLETED, True, "dataset-1", False, False, 0),
-        (ImportStatus.COMPLETED, True, "dataset-1", True, True, 0),
-    ],
-)
-def test_creator_binding_only_after_successful_new_dataset_commit(
-    app: Flask,
-    config_overrides: Callable[..., None],
-    confirm: bool,
-    import_status: ImportStatus,
-    created: bool,
-    dataset_id: str | None,
-    rbac_enabled: bool,
-    commit_fails: bool,
-    expected_calls: int,
-) -> None:
-    config_overrides(RBAC_ENABLED=rbac_enabled)
-    user = make_account(account_id="creator-1", tenant=make_tenant(tenant_id="tenant-1"))
-    result = RagPipelineImportInfo.model_validate(
-        {
-            "id": "import-1",
-            "status": import_status,
-            "dataset_id": dataset_id,
-            "dataset_created": created,
-        }
-    )
-    service = MagicMock()
-    service.import_rag_pipeline.return_value = result
-    service.confirm_import.return_value = result
-    events: list[str] = []
-    session = Session(db.engine, expire_on_commit=False)
-    commit = session.commit
-    close = session.close
-
-    def commit_session() -> None:
-        if commit_fails:
-            raise RuntimeError("commit failed")
-        commit()
-        events.append("commit")
-
-    def close_session() -> None:
-        close()
-        events.append("close")
-
-    def sync_binding(*_args: object, **_kwargs: object) -> list[object]:
-        events.append("sync")
-        return []
-
-    with (
-        app.test_request_context("/"),
-        patch("controllers.console.datasets.rag_pipeline.rag_pipeline_import.Session", return_value=session),
-        patch(
-            "controllers.console.datasets.rag_pipeline.rag_pipeline_import.RagPipelineDslService", return_value=service
-        ),
-        patch.object(session, "commit", side_effect=commit_session),
-        patch.object(session, "close", side_effect=close_session),
-        patch.object(
-            rbac_service.RBACService.AccessPolicies,
-            "sync_creator_access_policy_member_bindings",
-            side_effect=sync_binding,
-        ) as sync,
-        patch.object(rbac_service.RBACService.DatasetAccess, "replace_whitelist") as replace,
-    ):
-
-        def invoke() -> JsonResponseWithStatus:
-            if confirm:
-                api = RagPipelineImportConfirmApi()
-                return unwrap(api.post)(api, user, "import-1")
-            api = RagPipelineImportApi()
-            return unwrap(api.post)(api, RagPipelineImportPayload(mode="yaml-content"), user)
-
-        if commit_fails:
-            with pytest.raises(RuntimeError, match="commit failed"):
-                invoke()
-        else:
-            response, _ = invoke()
-            assert "dataset_created" not in response
-        assert sync.call_count == expected_calls
-        if expected_calls:
-            assert events == ["commit", "close", "sync"]
-            sync.assert_called_once_with(
-                "tenant-1",
-                "creator-1",
-                resource_type=rbac_service.RBACResourceType.DATASET,
-                resource_id="dataset-1",
+        assert imports.imports == [
+            (
+                CONTEXT,
+                ImportPipelineCommand(
+                    mode=ImportMode.YAML_CONTENT,
+                    yaml_content="version: 0.1.0",
+                    yaml_url=None,
+                    target_pipeline_id="pipeline-1",
+                ),
             )
-        replace.assert_not_called()
+        ]
+
+    def test_a_link_import_passes_the_link(self, app: Flask, imports: RecordingImports) -> None:
+        self._post(app, {"mode": "yaml-url", "yaml_url": "https://example.com/flow.yml"})
+
+        [(_, command)] = imports.imports
+        assert command == ImportPipelineCommand(mode=ImportMode.YAML_URL, yaml_url="https://example.com/flow.yml")
+
+    @pytest.mark.parametrize(
+        ("result", "status", "body"),
+        [
+            pytest.param(
+                ImportCompleted(
+                    import_id="import-1",
+                    status=ImportStatus.COMPLETED_WITH_WARNINGS,
+                    pipeline_id="pipeline-1",
+                    dataset_id="dataset-1",
+                    dataset_created=False,
+                    imported_dsl_version="0.0.9",
+                ),
+                200,
+                {"status": "completed-with-warnings", "imported_dsl_version": "0.0.9", "dataset_id": "dataset-1"},
+                id="warnings",
+            ),
+            pytest.param(
+                ImportPending(import_id="import-1", pipeline_id=None, imported_dsl_version="0.2.0"),
+                202,
+                {"status": "pending", "pipeline_id": None, "dataset_id": None, "imported_dsl_version": "0.2.0"},
+                id="pending",
+            ),
+            pytest.param(
+                ImportFailed(import_id="import-1", error="Pipeline not found"),
+                400,
+                {
+                    "status": "failed",
+                    "pipeline_id": None,
+                    "dataset_id": None,
+                    "imported_dsl_version": "",
+                    "error": "Pipeline not found",
+                },
+                id="failed",
+            ),
+        ],
+    )
+    def test_each_result_has_its_status_code(
+        self, app: Flask, imports: RecordingImports, result: PipelineImportResult, status: int, body: dict[str, object]
+    ) -> None:
+        imports.result = result
+
+        response, served_status = self._post(app, {"mode": "yaml-content", "yaml_content": "x"})
+
+        assert served_status == status
+        assert response.items() >= body.items()
+        assert response["current_dsl_version"] == "0.1.0"
+        assert "dataset_created" not in response
+
+    def test_an_unknown_mode_is_an_invalid_argument(self, app: Flask, imports: RecordingImports) -> None:
+        with pytest.raises(InvalidArgumentError) as error:
+            self._post(app, {"mode": "create"})
+
+        assert error.value.description == "Invalid import_mode: create"
+        assert error.value.code == 400
+        assert imports.imports == []
+
+    def test_a_payload_without_a_mode_is_unprocessable(self, app: Flask, imports: RecordingImports) -> None:
+        with pytest.raises(UnprocessableEntity):
+            self._post(app, {"yaml_content": "x"})
+
+        assert imports.imports == []
+
+
+class TestConfirm:
+    @pytest.mark.parametrize(
+        ("result", "status"),
+        [
+            (COMPLETED, 200),
+            (ImportFailed(import_id="import-1", error="Import information expired or does not exist"), 400),
+        ],
+        ids=["completed", "failed"],
+    )
+    def test_a_confirmation_is_200_or_400(
+        self, imports: RecordingImports, result: PipelineImportResult, status: int
+    ) -> None:
+        imports.result = result
+        api = RagPipelineImportConfirmApi()
+
+        response, served_status = unwrap(api.post)(api, CONTEXT, "import-1")
+
+        assert served_status == status
+        assert response["id"] == "import-1"
+        assert imports.confirmations == [(CONTEXT, "import-1")]
+
+
+class TestCheckDependencies:
+    def test_missing_dependencies_are_listed(self, exports: RecordingExports) -> None:
+        exports.missing = [MISSING_DEPENDENCY]
+        api = RagPipelineImportCheckDependenciesApi()
+
+        response, status = unwrap(api.get)(api, CONTEXT, "pipeline-1")
+
+        assert status == 200
+        assert response == {"leaked_dependencies": [MISSING_DEPENDENCY]}
+        assert exports.checks == [(CONTEXT, "pipeline-1")]
+
+    def test_nothing_missing_is_an_empty_list(self) -> None:
+        api = RagPipelineImportCheckDependenciesApi()
+
+        assert unwrap(api.get)(api, CONTEXT, "pipeline-1") == ({"leaked_dependencies": []}, 200)
+
+    def test_an_unknown_pipeline_is_the_pipeline_not_found_error(self, exports: RecordingExports) -> None:
+        exports.error = PipelineNotFoundError("Pipeline not found")
+        api = RagPipelineImportCheckDependenciesApi()
+
+        with pytest.raises(PipelineNotFoundHttpError) as error:
+            unwrap(api.get)(api, CONTEXT, "pipeline-1")
+
+        assert (error.value.code, error.value.error_code) == (404, "pipeline_not_found")
+
+    def test_an_unreadable_record_is_an_invalid_argument(self, exports: RecordingExports) -> None:
+        exports.error = PipelineDslDependencyError("Invalid dependency information")
+        api = RagPipelineImportCheckDependenciesApi()
+
+        with pytest.raises(InvalidArgumentError) as error:
+            unwrap(api.get)(api, CONTEXT, "pipeline-1")
+
+        assert error.value.description == "Invalid dependency information"
+
+
+class TestExport:
+    def _get(self, app: Flask, query: str = "") -> JsonResponseWithStatus:
+        api = RagPipelineExportApi()
+        with app.test_request_context(f"/{query}", method="GET"):
+            return unwrap(api.get)(api, CONTEXT, "pipeline-1")
+
+    def test_the_document_is_returned_as_data(self, app: Flask, exports: RecordingExports) -> None:
+        assert self._get(app) == ({"data": "version: 0.1.0\n"}, 200)
+        assert exports.exports == [(CONTEXT, "pipeline-1", False)]
+
+    @pytest.mark.parametrize(
+        ("query", "include_secret"), [("?include_secret=true", True), ("?include_secret=1", False)]
+    )
+    def test_only_the_literal_true_includes_secrets(
+        self, app: Flask, exports: RecordingExports, query: str, include_secret: bool
+    ) -> None:
+        self._get(app, query)
+
+        assert exports.exports == [(CONTEXT, "pipeline-1", include_secret)]
+
+    def test_an_unknown_pipeline_is_the_pipeline_not_found_error(self, app: Flask, exports: RecordingExports) -> None:
+        exports.error = PipelineNotFoundError("Pipeline not found")
+
+        with pytest.raises(PipelineNotFoundHttpError):
+            self._get(app)
+
+    @pytest.mark.parametrize(
+        "message", ["Missing dataset for rag pipeline", "Missing draft workflow configuration, please check."]
+    )
+    def test_a_pipeline_that_cannot_be_exported_is_an_invalid_argument(
+        self, app: Flask, exports: RecordingExports, message: str
+    ) -> None:
+        exports.error = PipelineExportError(message)
+
+        with pytest.raises(InvalidArgumentError) as error:
+            self._get(app)
+
+        assert (error.value.code, error.value.error_code, error.value.description) == (400, "invalid_param", message)

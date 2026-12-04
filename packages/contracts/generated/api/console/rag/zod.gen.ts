@@ -35,18 +35,6 @@ export const zSimpleDataResponse = z.object({
 })
 
 /**
- * DatasetNameDuplicateError
- *
- * The dataset name already exists. Please modify your dataset name.
- */
-export const zDatasetNameDuplicateError = zErrorResponse.and(
-  z.object({
-    code: z.literal('dataset_name_duplicate'),
-    status: z.literal(409),
-  }),
-)
-
-/**
  * PipelineTemplateDetailResponse
  */
 export const zPipelineTemplateDetailResponse = z.object({

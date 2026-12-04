@@ -2440,3 +2440,53 @@ forbidden_modules =
     repositories
     werkzeug
 allow_indirect_imports = True
+
+[importlinter:contract:rag-pipeline-dsl-application-boundary]
+name = Pipeline DSL use cases and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.rag_pipeline.dsl
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:rag-pipeline-dsl-domain-privacy]
+name = Other slices reach the pipeline DSL domain through the slice's application contracts
+type = forbidden
+source_modules =
+    controllers
+    core
+    extensions
+    repositories
+    services
+    tasks
+forbidden_modules =
+    domain.rag_pipeline.dsl
+    domain.rag_pipeline.dataset_reference
+    domain.rag_pipeline.errors
+ignore_imports =
+    services.rag_pipeline.dsl.** -> domain.rag_pipeline.**
+    repositories.knowledge.rag_pipeline_repository -> domain.rag_pipeline.dsl
+allow_indirect_imports = True
+
+[importlinter:contract:console-rag-pipeline-dsl-transport-boundary]
+name = Console pipeline DSL import and export reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True

@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any, Protocol, Self
 from uuid import UUID
 
@@ -10,18 +9,10 @@ from core.plugin.entities.plugin import PluginDependency
 from core.tools.entities.tool_entities import EmojiIconDict, WorkflowToolParameterConfiguration
 from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
-
-
-class ImportMode(StrEnum):
-    YAML_CONTENT = "yaml-content"
-    YAML_URL = "yaml-url"
-
-
-class ImportStatus(StrEnum):
-    COMPLETED = "completed"
-    COMPLETED_WITH_WARNINGS = "completed-with-warnings"
-    PENDING = "pending"
-    FAILED = "failed"
+from services.entities.dsl_import_status import (
+    ImportMode,  # noqa: F401  # re-exported for existing importers
+    ImportStatus,
+)
 
 
 class AppImportParams(BaseModel):

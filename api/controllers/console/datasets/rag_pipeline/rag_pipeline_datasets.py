@@ -1,16 +1,11 @@
 from flask_restx import Resource
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
-import services
 from configs import dify_config
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models, register_schema_models
-from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.datasets.error import DatasetNameDuplicateError
 from controllers.console.datasets.permission_keys import get_dataset_permission_keys
-from controllers.console.datasets.rag_pipeline.rag_pipeline_import import RagPipelineImportResponse
 from controllers.console.wraps import (
     account_initialization_required,
     cloud_edition_billing_rate_limit_check,
@@ -24,15 +19,15 @@ from extensions.ext_application_services import application_services
 from fields.dataset_fields import (
     DatasetDetailResponse,
 )
-from libs.external_api import error_responses
+from fields.rag_pipeline_fields import RagPipelineImportResponse
 from libs.helper import dump_response
 from libs.login import login_required
 from machinery.context import RequestContext
 from models import Account
 from models.dataset import DatasetPermissionEnum
 from services.enterprise import rbac_service as enterprise_rbac_service
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineDatasetCreateEntity
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
+from services.rag_pipeline.dsl.contracts import CreateDatasetFromDslCommand, ImportCompleted, PipelineIcon
 from services.rbac import contracts as rbac_contracts
 
 DEFAULT_RAG_PIPELINE_DATASET_ICON = IconInfo(
@@ -53,7 +48,6 @@ register_response_schema_models(console_ns, DatasetDetailResponse, RagPipelineIm
 
 @console_ns.route("/rag/pipeline/dataset")
 class CreateRagPipelineDatasetApi(Resource):
-    @error_responses(DatasetNameDuplicateError)
     @console_ns.expect(console_ns.models[RagPipelineDatasetImportPayload.__name__])
     @console_ns.response(
         201,
@@ -66,37 +60,35 @@ class CreateRagPipelineDatasetApi(Resource):
     @cloud_edition_billing_rate_limit_check("knowledge")
     @with_current_user
     @with_current_tenant_id
-    @with_session
     @model_validate(RagPipelineDatasetImportPayload)
     def post(
         self,
         req_data: RagPipelineDatasetImportPayload,
-        session: Session,
         current_tenant_id: str,
         current_user: Account,
     ) -> JsonResponseWithStatus:
         # The role of the current user in the ta table must be admin, owner, or editor, or dataset_operator
         if not current_user.is_dataset_editor:
             raise Forbidden()
-        rag_pipeline_dataset_create_entity = RagPipelineDatasetCreateEntity(
-            name="",
-            description="",
-            icon_info=req_data.icon_info or DEFAULT_RAG_PIPELINE_DATASET_ICON,
-            permission=DatasetPermissionEnum.ONLY_ME,
-            partial_member_list=None,
-            yaml_content=req_data.yaml_content,
+        icon = req_data.icon_info or DEFAULT_RAG_PIPELINE_DATASET_ICON
+        result = application_services().pipeline_dsl.importing.create_dataset_from_dsl(
+            RequestContext(
+                request_id=get_request_id(),
+                trace_id=get_trace_id(),
+                account_id=current_user.id,
+                active_workspace_id=current_tenant_id,
+            ),
+            CreateDatasetFromDslCommand(
+                yaml_content=req_data.yaml_content,
+                icon=PipelineIcon(
+                    icon=icon.icon,
+                    icon_type=icon.icon_type,
+                    icon_background=icon.icon_background,
+                    icon_url=icon.icon_url,
+                ),
+            ),
         )
-        try:
-            rag_pipeline_dsl_service = RagPipelineDslService(session)
-            import_info = rag_pipeline_dsl_service.create_rag_pipeline_dataset(
-                tenant_id=current_tenant_id,
-                rag_pipeline_dataset_create_entity=rag_pipeline_dataset_create_entity,
-            )
-            dataset_id = import_info["dataset_id"]
-            # Commit before the RBAC sync below, which runs outside this session.
-            session.commit()
-        except services.errors.dataset.DatasetNameDuplicateError as caught_error:
-            raise DatasetNameDuplicateError() from caught_error
+        dataset_id = result.dataset_id if isinstance(result, ImportCompleted) else None
 
         if dify_config.RBAC_ENABLED and dataset_id is not None:
             enterprise_rbac_service.RBACService.DatasetAccess.replace_whitelist(
@@ -112,7 +104,7 @@ class CreateRagPipelineDatasetApi(Resource):
                 dataset_id,
             )
 
-        return dump_response(RagPipelineImportResponse, import_info), 201
+        return RagPipelineImportResponse.from_result(result).model_dump(mode="json"), 201
 
 
 @console_ns.route("/rag/pipeline/empty-dataset")
