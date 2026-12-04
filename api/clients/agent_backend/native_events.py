@@ -1,5 +1,7 @@
 """Nonblocking event pages and exact-run cancellation for Native Calls."""
 
+from uuid import UUID
+
 from dify_agent.client import Client, DifyAgentClientError, DifyAgentHTTPError
 from dify_agent.protocol import CancelRunRequest, RunEventsResponse
 
@@ -21,13 +23,24 @@ class NativeAgentBackendEvents:
         except DifyAgentClientError as exc:
             raise NativeObservationUnavailableError() from exc
 
+    def find_execution(self, idempotency_key: str) -> str | None:
+        """Recover only a retained exact admission. Silence never authorizes a new submission."""
+        try:
+            run_id = self._client.get_run_admission_sync(idempotency_key).run_id
+            UUID(run_id)
+            return run_id
+        except DifyAgentHTTPError as exc:
+            if exc.status_code == 404:
+                return None
+            raise NativeObservationUnavailableError() from exc
+        except (DifyAgentClientError, ValueError) as exc:
+            raise NativeObservationUnavailableError() from exc
+
     def request_stop(self, execution_ref: str) -> bool:
         """Request cancellation. Only a later terminal event confirms the result."""
         try:
             self._client.cancel_run_sync(execution_ref, request=CancelRunRequest(reason="parent_stop_requested"))
             return True
-        except DifyAgentHTTPError as exc:
-            # A terminal may have already won the race. Keep reading its events.
-            return exc.status_code == 409
         except DifyAgentClientError:
+            # A conflict can mean a terminal won, but still isn't a cancellation receipt.
             return False

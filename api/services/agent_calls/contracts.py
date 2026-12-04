@@ -30,6 +30,17 @@ class TargetKind(StrEnum):
     EXTERNAL = "external"
 
 
+def native_call_idempotency_key(target_kind: TargetKind, call_id: str) -> str:
+    """Use the same server-owned identity for a Native submission and read-only recovery."""
+    match target_kind:
+        case TargetKind.DIFY:
+            return f"agent-call-native:{call_id}"
+        case TargetKind.TEMPORARY:
+            return f"agent-call-temporary:{call_id}"
+        case _:
+            raise ValueError("External Calls do not use native admissions")
+
+
 class CallStatus(StrEnum):
     QUEUED = "queued"
     DISPATCHING = "dispatching"
@@ -60,6 +71,7 @@ class DeliveryKind(StrEnum):
     PENDING = "pending"
     ACTIONABLE = "actionable"
     TERMINAL = "terminal"
+    ENDED = "ended"
     CLOSED = "closed"
 
 
@@ -87,6 +99,7 @@ class ParentRegistration:
     deadline_at: datetime
     config: ParentCallConfig | None = None
     dispatch_token: str | None = None
+    app_task_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +194,7 @@ class DispatchInput:
     stop_requested_at: datetime | None
     parent_closed_at: datetime | None
     temporary_configuration: TemporaryCallConfiguration | None = None
+    cancel_dispatched_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +203,8 @@ class TerminalResult:
     status: CallStatus
     output_data: JsonValue = None
     reason: str | None = None
+    confirmation_source: str | None = None
+    execution_state: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +226,13 @@ class CallView:
     delivery_consumed_at: datetime | None
     parent_closed_at: datetime | None
     output_format: OutputFormat | None = None
+    deadline_at: datetime | None = None
+    wait_ended_at: datetime | None = None
+    wait_ended_reason: str | None = None
+    stop_requested_reason: str | None = None
+    stop_confirmed_source: str | None = None
+    last_execution_state: str | None = None
+    cancel_dispatched_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +249,7 @@ class ResultOffer:
     call_id: str
     delivery_token: str
     result: TerminalResult
+    partial_events: tuple[CallMessage, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,6 +271,8 @@ class CallDelivery:
     message: CallMessage | None = None
     offer: ResultOffer | None = None
     consumed: bool = False
+    reason: str | None = None
+    status: CallStatus | None = None
 
 
 class AgentCallError(Exception):

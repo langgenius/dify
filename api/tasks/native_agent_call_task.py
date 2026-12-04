@@ -7,6 +7,7 @@ from celery import Task, shared_task
 from extensions.ext_application_services import application_services
 from services.agent_calls.contracts import TargetKind
 from services.agent_calls.native_execution import NativeBindingPendingError, NativePoll
+from services.agent_calls.scheduling import LOCAL_TARGETS
 
 logger = logging.getLogger(__name__)
 _QUEUE = "conversation"
@@ -14,13 +15,26 @@ _QUEUE = "conversation"
 
 def enqueue_native_call(kind: TargetKind, call_id: str) -> None:
     """Publish after admission commits, keeping the broker payload free of authority."""
-    if kind not in (TargetKind.DIFY, TargetKind.TEMPORARY):
+    if kind not in LOCAL_TARGETS:
         return
+    _wake(call_id)
+
+
+def _wake(call_id: str) -> None:
     try:
         start_native_agent_call.apply_async(args=(call_id,), queue=_QUEUE)
     except Exception:
-        # A keyed admission replay can enqueue the same durable Call.
+        # The database scan recovers the same authority on a later tick.
         logger.warning("Could not enqueue admitted Native Agent Call %s", call_id)
+
+
+@shared_task(ignore_result=True)
+def recover_native_agent_calls() -> None:
+    """Wake a bounded batch whose previous worker delivery is no longer live."""
+    worker = application_services().native_agent_calls
+    if worker is not None:
+        for call_id in worker.due_recovery():
+            _wake(call_id)
 
 
 @shared_task(

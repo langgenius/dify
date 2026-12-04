@@ -1,5 +1,6 @@
 """Private, capability-bound operations for the actual Agent Call Parent."""
 
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import ClassVar
 
@@ -17,8 +18,10 @@ from services.agent_calls.contracts import (
     AgentCallError,
     CallMessage,
     CallNotFoundError,
+    CallView,
     DeliveryKind,
     InvalidAgentCallError,
+    MessageKind,
     OutputFormat,
     ParentScope,
     ResultOffer,
@@ -139,7 +142,7 @@ def _operate_on_call(service: AgentCallService, scope: ParentScope, args: AgentC
         case _Operation.QUERY:
             view = service.get_call(scope, call_id)
             page = service.read_events(scope, call_id, after_sequence=args.after_sequence)
-            return {
+            result: dict[str, object] = {
                 "kind": "call",
                 "call_id": view.call_id,
                 "context_id": view.context_id,
@@ -154,6 +157,9 @@ def _operate_on_call(service: AgentCallService, scope: ParentScope, args: AgentC
                 "next_sequence": page.next_sequence,
                 "has_more": page.has_more,
             }
+            if details := _status_details(view):
+                result["status_details"] = details
+            return result
         case _Operation.WAIT:
             delivery = service.peek_delivery(scope, call_id, after_sequence=args.after_sequence)
             if delivery.offer is not None:
@@ -163,6 +169,12 @@ def _operate_on_call(service: AgentCallService, scope: ParentScope, args: AgentC
             result: dict[str, object] = {"kind": delivery.kind.value, "call_id": call_id}
             if delivery.message is not None:
                 result.update({"sequence": delivery.sequence, "payload": delivery.message.payload})
+            elif delivery.kind == DeliveryKind.ENDED:
+                result.update(
+                    status=delivery.status.value if delivery.status is not None else None,
+                    reason=delivery.reason,
+                    partial_events=_partial_progress(service, scope, call_id),
+                )
             elif delivery.kind == DeliveryKind.PENDING:
                 result["sequence"] = delivery.sequence
             return result
@@ -177,19 +189,55 @@ def _operate_on_call(service: AgentCallService, scope: ParentScope, args: AgentC
             raise InvalidAgentCallError("invalid_operation")
 
 
+def _timestamp(value: datetime | None) -> str | None:
+    """Serialize the database's UTC timestamp when the fact is known."""
+    if value is None:
+        return None
+    utc_value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return utc_value.isoformat()
+
+
+def _status_details(view: CallView) -> dict[str, str]:
+    """Project only known independent lifecycle facts to the matched Parent."""
+    facts = {
+        "deadline_at": _timestamp(view.deadline_at),
+        "wait_ended_at": _timestamp(view.wait_ended_at),
+        "wait_ended_reason": view.wait_ended_reason,
+        "stop_requested_at": _timestamp(view.stop_requested_at),
+        "stop_requested_reason": view.stop_requested_reason,
+        "cancel_dispatched_at": _timestamp(view.cancel_dispatched_at),
+        "stop_confirmed_at": _timestamp(view.stop_confirmed_at),
+        "stop_confirmed_source": view.stop_confirmed_source,
+        "last_execution_state": view.last_execution_state,
+    }
+    return {name: value for name, value in facts.items() if value is not None}
+
+
+def _partial_progress(service: AgentCallService, scope: ParentScope, call_id: str) -> list[dict[str, object]]:
+    """Include the first bounded observed progress page without claiming a successful result."""
+    return [
+        _message(message)
+        for message in service.read_events(scope, call_id).items
+        if message.kind == MessageKind.PROGRESS
+    ]
+
+
 def _message(message: CallMessage) -> dict[str, object]:
     return {"sequence": message.sequence, "kind": message.kind.value, "payload": message.payload}
 
 
 def _offer(offer: ResultOffer) -> dict[str, object]:
+    result: dict[str, object] = {
+        "key": offer.result.key,
+        "status": offer.result.status.value,
+        "output_data": offer.result.output_data,
+        "reason": offer.result.reason,
+    }
+    if offer.partial_events:
+        result["partial_events"] = [_message(message) for message in offer.partial_events]
     return {
         "kind": "terminal",
         "call_id": offer.call_id,
         "delivery_token": offer.delivery_token,
-        "result": {
-            "key": offer.result.key,
-            "status": offer.result.status.value,
-            "output_data": offer.result.output_data,
-            "reason": offer.result.reason,
-        },
+        "result": result,
     }

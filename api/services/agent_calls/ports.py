@@ -17,6 +17,7 @@ from .contracts import (
     ParentRegistration,
     ParentScope,
     PolicyDecision,
+    PrincipalKind,
     QueuedCall,
     ResultOffer,
     Target,
@@ -77,6 +78,17 @@ class CallMaterialAccess(Protocol):
 class AgentCallRepository(Protocol):
     def register_parent(self, registration: ParentRegistration) -> None: ...
     def close_parent(self, scope: ParentScope, now: datetime) -> None: ...
+    def close_app_task(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        task_id: str,
+        principal_kind: PrincipalKind,
+        principal_id: str,
+        now: datetime,
+    ) -> None: ...
+    def close_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str, now: datetime) -> None: ...
     def find_admission(
         self, scope: ParentScope, request: AdmissionRequest, now: datetime
     ) -> AdmissionReceipt | None: ...
@@ -125,7 +137,14 @@ class AgentCallRepository(Protocol):
         self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime
     ) -> None: ...
     def record_uncertain(
-        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        reason: str,
+        now: datetime,
+        *,
+        submission_only: bool = False,
     ) -> None: ...
     def finish_call(
         self, scope: ParentScope, call_id: str, dispatch_token: str, terminal: TerminalResult, now: datetime
@@ -134,4 +153,9 @@ class AgentCallRepository(Protocol):
     def ack_result(
         self, scope: ParentScope, call_id: str, delivery_token: str, checkpoint: str, now: datetime
     ) -> None: ...
-    def request_stop(self, scope: ParentScope, call_id: str, now: datetime) -> tuple[str, ...]: ...
+    def request_stop(
+        self, scope: ParentScope, call_id: str, now: datetime, *, reason: str = "stop_requested"
+    ) -> tuple[str, ...]: ...
+    def record_cancel_dispatched(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, now: datetime
+    ) -> None: ...

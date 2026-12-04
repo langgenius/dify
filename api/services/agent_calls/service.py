@@ -68,6 +68,10 @@ class AgentCallService:
             _validate_id(scope.parent_call_id)
         if registration.dispatch_token is not None:
             _validate_id(registration.dispatch_token)
+        if registration.app_task_id is not None:
+            _validate_id(registration.app_task_id)
+            if scope.surface != ParentSurface.AGENT_APP or scope.parent_call_id is not None:
+                raise InvalidAgentCallError("invalid_parent_task_owner")
         if not isinstance(scope.surface, ParentSurface):
             raise InvalidAgentCallError("invalid_parent_surface")
         match scope.surface:
@@ -83,7 +87,11 @@ class AgentCallService:
             raise InvalidAgentCallError("invalid_parent_deadline")
         self._repository.register_parent(
             ParentRegistration(
-                scope, deadline_at, config=registration.config, dispatch_token=registration.dispatch_token
+                scope,
+                deadline_at,
+                config=registration.config,
+                dispatch_token=registration.dispatch_token,
+                app_task_id=registration.app_task_id,
             )
         )
 
@@ -229,12 +237,23 @@ class AgentCallService:
         _validate_text(execution_ref)
         self._repository.record_started(scope, call_id, dispatch_token, execution_ref, self._now())
 
-    def record_uncertain(self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str) -> None:
-        """Record uncertainty for the fenced attempt without issuing a new dispatch permit."""
+    def record_uncertain(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        reason: str,
+        *,
+        submission_only: bool = False,
+    ) -> None:
+        """Record uncertainty without issuing a new permit or replacing a concurrently confirmed submission."""
         _validate_id(call_id)
         _validate_id(dispatch_token)
         _validate_text(reason, limit=96)
-        self._repository.record_uncertain(scope, call_id, dispatch_token, reason, self._now())
+        if submission_only:
+            self._repository.record_uncertain(scope, call_id, dispatch_token, reason, self._now(), submission_only=True)
+        else:
+            self._repository.record_uncertain(scope, call_id, dispatch_token, reason, self._now())
 
     def finish_call(self, scope: ParentScope, call_id: str, dispatch_token: str, terminal: TerminalResult) -> None:
         """Save one authoritative terminal, retaining it even when the Parent has ended."""
@@ -249,6 +268,10 @@ class AgentCallService:
             raise InvalidAgentCallError("invalid_terminal_status")
         if terminal.reason is not None:
             _validate_text(terminal.reason, limit=96)
+        if terminal.confirmation_source is not None:
+            _validate_text(terminal.confirmation_source, limit=96)
+        if terminal.execution_state is not None:
+            _validate_text(terminal.execution_state, limit=96)
         self._repository.finish_call(scope, call_id, dispatch_token, terminal, self._now())
 
     def offer_result(self, scope: ParentScope, call_id: str) -> ResultOffer | None:
@@ -263,14 +286,54 @@ class AgentCallService:
         _validate_text(checkpoint)
         self._repository.ack_result(scope, call_id, delivery_token, checkpoint, self._now())
 
-    def request_stop(self, scope: ParentScope, call_id: str) -> tuple[str, ...]:
+    def request_stop(self, scope: ParentScope, call_id: str, *, reason: str = "stop_requested") -> tuple[str, ...]:
         """Record stop intent for the owning Parent's authorized Call subtree."""
         _validate_id(call_id)
-        return self._repository.request_stop(scope, call_id, self._now())
+        _validate_text(reason, limit=96)
+        if reason == "stop_requested":
+            return self._repository.request_stop(scope, call_id, self._now())
+        return self._repository.request_stop(scope, call_id, self._now(), reason=reason)
+
+    def record_cancel_dispatched(self, scope: ParentScope, call_id: str, dispatch_token: str) -> None:
+        """Record the transport's acceptance of a matching stop request, before any terminal fact."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        self._repository.record_cancel_dispatched(scope, call_id, dispatch_token, self._now())
 
     def close_parent(self, scope: ParentScope) -> None:
         """End the scoped Parent and stop subsequent offers and supplements."""
         self._repository.close_parent(scope, self._now())
+
+    def close_app_task(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        task_id: str,
+        principal_kind: PrincipalKind,
+        principal_id: str,
+    ) -> None:
+        """Close the exact App task after the application stop endpoint authorizes it."""
+        for value in (tenant_id, app_id, task_id, principal_id):
+            _validate_id(value)
+        if not isinstance(principal_kind, PrincipalKind):
+            raise InvalidAgentCallError("invalid_principal_kind")
+        self._repository.close_app_task(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            task_id=task_id,
+            principal_kind=principal_kind,
+            principal_id=principal_id,
+            now=self._now(),
+        )
+
+    def close_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> None:
+        """Close all top-level Agent Parents belonging to an internally verified Workflow run."""
+        for value in (tenant_id, app_id, workflow_run_id):
+            _validate_id(value)
+        self._repository.close_workflow_run(
+            tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id, now=self._now()
+        )
 
     def _now(self) -> datetime:
         """Read the application clock in the persistence layer's UTC representation."""

@@ -428,6 +428,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 try:
                     create_response = self._agent_backend_client.create_run(runtime_request.request)
                 except AgentBackendError as error:
+                    if runtime_request.delegation is not None:
+                        runtime_request.delegation.close()
                     yield self._failure_event(
                         inputs=inputs,
                         process_data=process_data,
@@ -469,6 +471,10 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                         snapshot=terminal_event.session_snapshot,
                         metadata=metadata,
                     )
+                if runtime_request.delegation is not None and not isinstance(
+                    terminal_event, AgentBackendRunSucceededInternalEvent
+                ):
+                    runtime_request.delegation.close()
                 if exhausted is not None:
                     # Streaming error / unexpected end — surface immediately without
                     # retrying because the failure is transport-level.

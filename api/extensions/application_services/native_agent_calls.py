@@ -1,6 +1,7 @@
 """Compose the actual Native Agent runtime for durable Call work."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -11,6 +12,7 @@ from clients.agent_backend.factory import allocate_execution_binding, create_age
 from clients.agent_backend.native_events import NativeAgentBackendEvents
 from configs import dify_config
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
 from services.agent_calls.contracts import DispatchInput, TargetKind
 from services.agent_calls.native_execution import NativeAgentCallWorker, NativeChildRuntime, NativeTerminal
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
@@ -69,9 +71,17 @@ def build_native_agent_calls(
         policy=policy,
         calls=calls,
     )
+    events = NativeAgentBackendEvents(sdk)
+    scheduling = SqlAlchemyNativeCallScheduling(
+        database_client,
+        submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
+        retry_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+    )
     return NativeAgentCallWorker(
         calls=calls,
         work=registrations,
         runtime=_ChildRuntimes(existing, temporary),
-        events=NativeAgentBackendEvents(sdk),
+        events=events,
+        scheduling=scheduling,
+        find_execution=events.find_execution,
     )

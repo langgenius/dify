@@ -61,6 +61,7 @@ from services.agent_calls.contracts import (
     QueuedCall,
     TargetKind,
     TemporaryCallConfiguration,
+    native_call_idempotency_key,
 )
 from services.agent_calls.native_execution import (
     NativeChildUnavailableError,
@@ -201,7 +202,7 @@ class NativeAgentCallAdapter:
             agent_soul=child.soul,
             conversation_id=child.conversation_id,
             user_query=_task(attempt.input_data),
-            idempotency_key=f"agent-call-native:{attempt.permit.call_id}",
+            idempotency_key=native_call_idempotency_key(attempt.permit.target.kind, attempt.permit.call_id),
             binding_id=child.binding_id,
             backend_binding_ref=child.backend_binding_ref,
             session_snapshot=child.history,

@@ -55,7 +55,13 @@ class AgentCallRuntimeRegistration:
         """Rebuild Native work authority from stored owner rows, never from broker payloads."""
         with self._sessions() as session:
             row = session.execute(
-                select(AgentCallParentRun, AgentCall.status, AgentCall.dispatch_token, AgentCall.execution_ref)
+                select(
+                    AgentCallParentRun,
+                    AgentCall.status,
+                    AgentCall.dispatch_token,
+                    AgentCall.execution_ref,
+                    AgentCall.target_kind,
+                )
                 .join(AgentCall, AgentCall.parent_run_id == AgentCallParentRun.id)
                 .where(
                     AgentCall.id == call_id,
@@ -66,8 +72,10 @@ class AgentCallRuntimeRegistration:
             ).one_or_none()
             if row is None:
                 return None
-            parent, status, token, execution_ref = row
-            return NativeCallWork(_scope_from_row(parent), CallStatus(status), token, execution_ref)
+            parent, status, token, execution_ref, target_kind = row
+            return NativeCallWork(
+                _scope_from_row(parent), CallStatus(status), token, execution_ref, TargetKind(target_kind)
+            )
 
     def get_child_parent(self, call_id: str, native_run_id: str) -> ParentScope | None:
         """Resolve the nested Parent for a confirmed native checkpoint."""

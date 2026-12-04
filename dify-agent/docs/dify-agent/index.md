@@ -101,7 +101,9 @@ server's configured inner-API transport and uses the actual backend run ID.
 
 Only matching waits receive actionable questions. Ready terminals enter the
 next natural model request, sharing one delivery ledger with explicit waits.
-A wait timeout leaves the Call running. A closed Parent cancels the native run
+A wait timeout leaves the Call running. An execution deadline returns an
+`ended` observation for that Call so the Parent can keep working while stop
+confirmation is pending. A closed Parent cancels the native run
 without another model request. Normal completion leaves lifecycle closure to
 the API; native failure/cancellation makes a bounded best-effort close request.
 

@@ -70,7 +70,9 @@ class AgentCallParentRuntime:
             temporary_configuration=temporary_configuration,
             entry_point=_END_USER_ENTRIES.get(context.dify_context.invoke_from),
         )
-        self._calls.register_parent(ParentRegistration(scope, deadline_at, config=config))
+        self._calls.register_parent(
+            ParentRegistration(scope, deadline_at, config=config, app_task_id=context.app_task_id)
+        )
         return scope
 
     def register_workflow(

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Protocol
 
 from dify_agent.protocol import (
@@ -15,10 +15,23 @@ from dify_agent.protocol import (
 
 from libs.datetime_utils import naive_utc_now
 
-from .contracts import AgentCallError, CallStatus, DispatchInput, MessageKind, ParentScope, TerminalResult
+from .contracts import (
+    AgentCallError,
+    CallStatus,
+    DispatchInput,
+    MessageKind,
+    ParentScope,
+    TargetKind,
+    TerminalResult,
+    native_call_idempotency_key,
+)
+from .scheduling import TERMINAL_GRACE, NativeCallScheduling
 from .service import AgentCallService
 
 type NativeTerminal = RunSucceededEvent | RunFailedEvent | RunCancelledEvent
+
+_UNCERTAIN = (CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED)
+_OBSERVABLE = (CallStatus.RUNNING, *_UNCERTAIN)
 
 
 class NativeChildUnavailableError(AgentCallError):
@@ -53,6 +66,7 @@ class NativeCallWork:
     status: CallStatus
     dispatch_token: str | None
     execution_ref: str | None
+    target_kind: TargetKind = TargetKind.DIFY
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,8 +95,6 @@ class NativeRunEvents(Protocol):
 class NativeAgentCallWorker:
     """Use the durable Call claim for submission and native events for outcomes."""
 
-    _TERMINAL_GRACE = timedelta(minutes=1)
-
     def __init__(
         self,
         *,
@@ -91,22 +103,30 @@ class NativeAgentCallWorker:
         runtime: NativeChildRuntime,
         events: NativeRunEvents,
         clock: Callable[[], datetime] = naive_utc_now,
+        scheduling: NativeCallScheduling | None = None,
+        find_execution: Callable[[str], str | None] | None = None,
     ) -> None:
         self._calls = calls
         self._work = work
         self._runtime = runtime
         self._events = events
         self._clock = clock
+        self._scheduling = scheduling
+        self._find_execution = find_execution
+
+    def due_recovery(self) -> tuple[str, ...]:
+        """Find wakeups independently of the previous worker or broker delivery."""
+        return self._scheduling.due(self._clock()) if self._scheduling is not None else ()
 
     def start(self, call_id: str) -> NativePoll | None:
         """Submit at most once. A duplicate delivery may observe an already-started run."""
         work = self._work.get_native_work(call_id)
         if work is None:
             return None
-        if work.status == CallStatus.RUNNING and work.execution_ref is not None:
+        if work.status in _OBSERVABLE and work.execution_ref is not None:
             return NativePoll(call_id)
         if work.status != CallStatus.QUEUED:
-            return None
+            return self._recover_submission(call_id, work)
         permit = self._calls.dispatch(work.scope, call_id)
         if permit is None:
             return None
@@ -122,9 +142,34 @@ class NativeAgentCallWorker:
             return None
         except Exception:
             # A lost create response does not justify a second submission.
-            self._calls.record_uncertain(work.scope, call_id, permit.dispatch_token, "native_submission_unknown")
+            self._calls.record_uncertain(
+                work.scope, call_id, permit.dispatch_token, "native_submission_unknown", submission_only=True
+            )
             return None
         return self.bind_started(call_id, execution_ref)
+
+    def _recover_submission(self, call_id: str, work: NativeCallWork) -> NativePoll | None:
+        """Resolve a fenced missing receipt by looking up its original key without a second submit."""
+        scheduling = self._scheduling
+        if (
+            scheduling is None
+            or self._find_execution is None
+            or work.dispatch_token is None
+            or work.status not in (CallStatus.DISPATCHING, *_UNCERTAIN)
+            or not scheduling.reserve_submission_lookup(call_id, self._clock())
+        ):
+            return None
+        try:
+            execution_ref = self._find_execution(native_call_idempotency_key(work.target_kind, call_id))
+        except NativeObservationUnavailableError:
+            execution_ref = None
+        if execution_ref is not None:
+            return self.bind_started(call_id, execution_ref)
+        if work.status == CallStatus.DISPATCHING:
+            self._calls.record_uncertain(
+                work.scope, call_id, work.dispatch_token, "native_submission_unknown", submission_only=True
+            )
+        return None
 
     def bind_started(self, call_id: str, execution_ref: str) -> NativePoll | None:
         """Replay only the durable binding when the worker already knows the accepted run."""
@@ -132,9 +177,11 @@ class NativeAgentCallWorker:
             work = self._work.get_native_work(call_id)
             if work is None or work.dispatch_token is None:
                 return None
-            if work.status == CallStatus.RUNNING:
-                return NativePoll(call_id) if work.execution_ref == execution_ref else None
-            if work.status != CallStatus.DISPATCHING or work.execution_ref is not None:
+            if work.execution_ref is not None:
+                return (
+                    NativePoll(call_id) if work.status in _OBSERVABLE and work.execution_ref == execution_ref else None
+                )
+            if work.status not in (CallStatus.DISPATCHING, *_UNCERTAIN):
                 return None
             self._calls.record_started(work.scope, call_id, work.dispatch_token, execution_ref)
         except Exception as exc:
@@ -142,31 +189,48 @@ class NativeAgentCallWorker:
         return NativePoll(call_id)
 
     def observe(self, poll: NativePoll) -> NativePoll | None:
-        """Read a single page, recording progress or committing the backend's actual terminal."""
+        """Read one page using the durable cursor and an expiring worker reservation."""
+        scheduling = self._scheduling
+        if scheduling is None:
+            return self._observe(poll)
+        lease = scheduling.claim_observation(poll.call_id, self._clock())
+        if lease is None:
+            return None
+        next_poll = self._observe(NativePoll(lease.call_id, lease.cursor, lease.stop_sent))
+        scheduling.finish_observation(
+            lease,
+            self._clock(),
+            cursor=next_poll.cursor if next_poll is not None else lease.cursor,
+            retry_immediately=next_poll is not None,
+        )
+        return next_poll
+
+    def _observe(self, poll: NativePoll) -> NativePoll | None:
+        """Record actual events; transport acknowledgement never settles cancellation."""
         work = self._work.get_native_work(poll.call_id)
-        if (
-            work is None
-            or work.status != CallStatus.RUNNING
-            or work.execution_ref is None
-            or work.dispatch_token is None
-        ):
+        if work is None or work.status not in _OBSERVABLE or work.execution_ref is None or work.dispatch_token is None:
             return None
         try:
             attempt = self._calls.get_dispatch(work.scope, poll.call_id, work.dispatch_token)
         except AgentCallError:
             return None
+        now = self._clock()
+        if now >= attempt.deadline_at and attempt.stop_requested_at is None and attempt.parent_closed_at is None:
+            self._calls.request_stop(attempt.scope, poll.call_id, reason="deadline_exceeded")
+            attempt = replace(attempt, stop_requested_at=now)
         boundary = min(
             value for value in (attempt.deadline_at, attempt.stop_requested_at, attempt.parent_closed_at) if value
         )
-        now = self._clock()
         try:
             page = self._events.read(work.execution_ref, after=poll.cursor)
         except NativeObservationUnavailableError as exc:
-            if exc.run_missing or now >= boundary + self._TERMINAL_GRACE:
+            if exc.run_missing or now >= boundary + TERMINAL_GRACE:
+                self._cancel_if_needed(attempt, poll, now >= boundary)
                 self._uncertain(attempt, "native_outcome_unavailable")
                 return None
             return self._cancel_if_needed(attempt, poll, now >= boundary)
         if page.run_id != work.execution_ref or any(event.run_id != work.execution_ref for event in page.events):
+            self._cancel_if_needed(attempt, poll, now >= boundary)
             self._uncertain(attempt, "native_execution_mismatch")
             return None
         for event in page.events:
@@ -174,7 +238,7 @@ class NativeAgentCallWorker:
                 try:
                     self._runtime.record_terminal(attempt, event)
                 except NativeObservationUnavailableError:
-                    if now < boundary + self._TERMINAL_GRACE:
+                    if now < boundary + TERMINAL_GRACE:
                         return poll
                     self._uncertain(attempt, "native_checkpoint_unavailable")
                     return None
@@ -193,7 +257,8 @@ class NativeAgentCallWorker:
         # Drain a backlog before losing the opportunity to observe a terminal.
         if page.events:
             return self._cancel_if_needed(attempt, next_poll, now >= boundary)
-        if now >= boundary + self._TERMINAL_GRACE:
+        if now >= boundary + TERMINAL_GRACE:
+            self._cancel_if_needed(attempt, next_poll, True)
             self._uncertain(attempt, "native_terminal_unconfirmed")
             return None
         return self._cancel_if_needed(attempt, next_poll, now >= boundary)
@@ -204,7 +269,10 @@ class NativeAgentCallWorker:
             return poll
         if attempt.stop_requested_at is None:
             self._calls.request_stop(attempt.scope, poll.call_id)
-        return replace(poll, stop_sent=self._events.request_stop(attempt.execution_ref))
+        accepted = self._events.request_stop(attempt.execution_ref)
+        if accepted:
+            self._calls.record_cancel_dispatched(attempt.scope, poll.call_id, attempt.permit.dispatch_token)
+        return replace(poll, stop_sent=accepted)
 
     def _uncertain(self, attempt: DispatchInput, reason: str) -> None:
         self._calls.record_uncertain(attempt.scope, attempt.permit.call_id, attempt.permit.dispatch_token, reason)
@@ -216,5 +284,12 @@ def _terminal(event: NativeTerminal) -> TerminalResult:
     if isinstance(event, RunSucceededEvent):
         return TerminalResult(key, CallStatus.SUCCEEDED, event.data.output)
     if isinstance(event, RunCancelledEvent):
-        return TerminalResult(key, CallStatus.STOPPED, reason="native_cancelled")
-    return TerminalResult(key, CallStatus.FAILED, reason="native_execution_failed")
+        return TerminalResult(
+            key,
+            CallStatus.STOPPED,
+            reason="native_cancelled",
+            confirmation_source="native_run_event",
+            execution_state="cancelled",
+        )
+    reason = f"native_{event.data.error_type.value}" if event.data.error_type is not None else "native_execution_failed"
+    return TerminalResult(key, CallStatus.FAILED, reason=reason)

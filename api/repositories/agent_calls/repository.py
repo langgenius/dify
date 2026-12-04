@@ -13,7 +13,8 @@ replace the current target/material authorization policy or execute dispatches.
 import json
 from collections.abc import Callable
 from copy import deepcopy
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
 
@@ -23,9 +24,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
+from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
+from models.workflow import WorkflowRun
+from repositories.agent_calls.scheduling import acquire_dispatch_capacity, lock_workspace_dispatch, root_can_admit
 from services.agent_calls.contracts import (
     AdmissionDeniedError,
     AdmissionReceipt,
@@ -61,10 +65,12 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     TerminalResult,
 )
+from services.agent_calls.scheduling import DispatchLimits
 
 _KNOWN_TERMINAL = frozenset({CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED, CallStatus.NOT_EXECUTED})
 _ACTIVE = frozenset({CallStatus.QUEUED, CallStatus.DISPATCHING, CallStatus.RUNNING})
 _TEMPORARY_DATA = TypeAdapter(dict[str, JsonValue])
+_PARTIAL_EVENT_LIMIT = 20
 
 
 def _temporary_payload(value: TemporaryCallConfiguration | None, configuration_id: str) -> dict[str, JsonValue] | None:
@@ -386,6 +392,67 @@ def _parent(session: Session, scope: ParentScope, *, lock: bool) -> AgentCallPar
     return parent
 
 
+def _originating_workflow(session: Session, scope: ParentScope) -> tuple[str, str] | None:
+    """Resolve the actual Workflow root for a top-level node or its cross-App native descendants."""
+    if scope.parent_call_id is None:
+        if scope.surface == ParentSurface.WORKFLOW and scope.workflow_run_id is not None:
+            return scope.app_id, scope.workflow_run_id
+        return None
+    origin = session.scalar(
+        select(AgentCallParentRun)
+        .join(
+            AgentCall,
+            and_(
+                AgentCall.parent_run_id == AgentCallParentRun.id,
+                AgentCall.tenant_id == AgentCallParentRun.tenant_id,
+                AgentCall.root_run_id == AgentCallParentRun.root_run_id,
+            ),
+        )
+        .where(
+            AgentCall.id == scope.parent_call_id,
+            AgentCall.target_id == scope.parent_agent_id,
+            AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
+            AgentCallParentRun.tenant_id == scope.tenant_id,
+            AgentCallParentRun.root_run_id == scope.root_run_id,
+            AgentCallParentRun.principal_kind == scope.principal_kind.value,
+            AgentCallParentRun.principal_id == scope.principal_id,
+        )
+    )
+    if origin is None:
+        return None
+    root = _root_parent(session, _scope_from_row(origin))
+    if root is not None and root.surface == ParentSurface.WORKFLOW.value and root.workflow_run_id is not None:
+        return root.app_id, root.workflow_run_id
+    return None
+
+
+def _workflow_root_is_active(session: Session, scope: ParentScope, *, lock: bool) -> bool:
+    """Check the authorized root marker before locking any Parent for admission or dispatch.
+
+    A registered legacy Parent can predate the product's run record. Its own
+    durable deadline and close marker remain authoritative when the run is absent.
+    An actual run that is stopped or closed to Agent Calls cannot admit new work.
+    """
+    owner = _originating_workflow(session, scope)
+    if owner is None:
+        return True
+    app_id, workflow_run_id = owner
+    statement = select(WorkflowRun.status, WorkflowRun.stop_requested_at, WorkflowRun.agent_calls_closed_at).where(
+        WorkflowRun.id == workflow_run_id,
+        WorkflowRun.tenant_id == scope.tenant_id,
+        WorkflowRun.app_id == app_id,
+    )
+    if lock:
+        statement = statement.with_for_update()
+    row = session.execute(statement).one_or_none()
+    return row is None or (
+        row.stop_requested_at is None
+        and row.agent_calls_closed_at is None
+        and row.status
+        in (WorkflowExecutionStatus.SCHEDULED, WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
+    )
+
+
 def _require_active(parent: AgentCallParentRun, now: datetime) -> None:
     if parent.closed_at is not None or _time(now) >= parent.deadline_at:
         raise ParentNotActiveError("parent_not_active")
@@ -482,6 +549,18 @@ def _not_executed(
     _release_context(session, call, context)
 
 
+def _effective_call_deadline(parent: AgentCallParentRun, call: AgentCall) -> datetime:
+    """Use the earlier execution deadline, preserving the root bound on legacy rows."""
+    return min(parent.deadline_at, call.deadline_at) if call.deadline_at is not None else parent.deadline_at
+
+
+def _end_wait(call: AgentCall, reason: str, now: datetime) -> None:
+    """Keep the first local end of waiting independently from actual execution completion."""
+    if call.wait_ended_at is None:
+        call.wait_ended_at = _time(now)
+        call.wait_ended_reason = reason
+
+
 def _view(parent: AgentCallParentRun, call: AgentCall) -> CallView:
     return CallView(
         call.id,
@@ -501,6 +580,13 @@ def _view(parent: AgentCallParentRun, call: AgentCall) -> CallView:
         call.delivery_consumed_at,
         parent.closed_at,
         OutputFormat(call.output_format) if call.output_format is not None else None,
+        deadline_at=_effective_call_deadline(parent, call),
+        wait_ended_at=call.wait_ended_at,
+        wait_ended_reason=call.wait_ended_reason,
+        stop_requested_reason=call.stop_requested_reason,
+        stop_confirmed_source=call.stop_confirmed_source,
+        last_execution_state=call.last_execution_state,
+        cancel_dispatched_at=call.cancel_dispatched_at,
     )
 
 
@@ -582,8 +668,55 @@ def _terminal_offer(call: AgentCall, now: datetime, *, replay: bool) -> ResultOf
     return ResultOffer(
         call.id,
         token,
-        TerminalResult(call.terminal_key, CallStatus(call.status), deepcopy(call.output_data), call.terminal_reason),
+        TerminalResult(
+            call.terminal_key,
+            CallStatus(call.status),
+            deepcopy(call.output_data),
+            call.terminal_reason,
+            confirmation_source=call.stop_confirmed_source,
+        ),
     )
+
+
+def _attach_partial_events(
+    session: Session, tenant_id: str, offers: tuple[ResultOffer, ...]
+) -> tuple[ResultOffer, ...]:
+    """Attach a bounded, ordered progress tail to scoped failure/stopped results in one query."""
+    eligible = tuple(
+        offer.call_id for offer in offers if offer.result.status in (CallStatus.FAILED, CallStatus.STOPPED)
+    )
+    if not eligible:
+        return offers
+    recency = func.row_number().over(partition_by=AgentCallMessage.call_id, order_by=AgentCallMessage.sequence.desc())
+    ranks = (
+        select(AgentCallMessage.id, recency.label("recency"))
+        .join(
+            AgentCall,
+            and_(AgentCall.id == AgentCallMessage.call_id, AgentCall.tenant_id == AgentCallMessage.tenant_id),
+        )
+        .where(
+            AgentCallMessage.tenant_id == tenant_id,
+            AgentCallMessage.call_id.in_(eligible),
+            AgentCallMessage.kind == MessageKind.PROGRESS.value,
+            or_(
+                AgentCallMessage.sequence <= AgentCall.terminal_message_sequence,
+                and_(
+                    AgentCall.terminal_message_sequence.is_(None),
+                    AgentCallMessage.created_at < AgentCall.terminal_at,
+                ),
+            ),
+        )
+        .subquery()
+    )
+    messages: dict[str, list[CallMessage]] = {}
+    for row in session.scalars(
+        select(AgentCallMessage)
+        .join(ranks, ranks.c.id == AgentCallMessage.id)
+        .where(AgentCallMessage.tenant_id == tenant_id, ranks.c.recency <= _PARTIAL_EVENT_LIMIT)
+        .order_by(AgentCallMessage.call_id, AgentCallMessage.sequence)
+    ):
+        messages.setdefault(row.call_id, []).append(_message(row))
+    return tuple(replace(offer, partial_events=tuple(messages.get(offer.call_id, ()))) for offer in offers)
 
 
 def _matches_output_format(value: JsonValue, expected: str | None) -> bool:
@@ -676,10 +809,22 @@ class SqlAlchemyAgentCallRepository:
     """Implement the Call application port with one bounded transaction per operation."""
 
     def __init__(
-        self, session_factory: sessionmaker[Session], *, clock: Callable[[], datetime] = naive_utc_now
+        self,
+        session_factory: sessionmaker[Session],
+        *,
+        clock: Callable[[], datetime] = naive_utc_now,
+        dispatch_limits: Callable[[str], DispatchLimits] | None = None,
+        call_timeout: timedelta = timedelta(minutes=15),
+        submission_lease: timedelta = timedelta(minutes=2),
+        retry_interval: timedelta = timedelta(seconds=5),
     ) -> None:
+        """Use workspace scheduling when the composition root supplies an effective quota policy."""
         self._sessions = session_factory
         self._clock = clock
+        self._dispatch_limits = dispatch_limits
+        self._call_timeout = call_timeout
+        self._submission_lease = submission_lease
+        self._retry_interval = retry_interval
 
     def _now(self, sampled: datetime) -> datetime:
         """Recheck real time after lock waits; deterministic adapters may inject the same clock."""
@@ -696,11 +841,14 @@ class SqlAlchemyAgentCallRepository:
         deadline = _time(registration.deadline_at)
         config = _parent_config_payload(registration.config)
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             existing = session.scalar(select(AgentCallParentRun).where(*_scope_filters(scope)))
             if existing is not None:
-                if existing.deadline_at != deadline or not _same_parent_config(existing.config, config):
-                    raise IdempotencyConflictError("parent_registration_changed")
+                existing = _parent(session, scope, lock=True)
+                self._replay_registration(existing, registration, deadline, config)
                 return
+            if not workflow_active:
+                raise ParentNotActiveError("parent_not_active")
             self._check_parent_link(session, registration)
             try:
                 with session.begin_nested():
@@ -720,13 +868,31 @@ class SqlAlchemyAgentCallRepository:
                             parent_call_id=scope.parent_call_id,
                             deadline_at=deadline,
                             config=config,
+                            app_task_id=registration.app_task_id,
                         )
                     )
                     session.flush()
             except IntegrityError:
                 existing = _parent(session, scope, lock=True)
-                if existing.deadline_at != deadline or not _same_parent_config(existing.config, config):
-                    raise IdempotencyConflictError("parent_registration_changed") from None
+                self._replay_registration(existing, registration, deadline, config)
+
+    @staticmethod
+    def _replay_registration(
+        existing: AgentCallParentRun,
+        registration: ParentRegistration,
+        deadline: datetime,
+        config: dict[str, JsonValue] | None,
+    ) -> None:
+        """Only the same admitted runtime may bind an absent legacy App task reference."""
+        task_id = registration.app_task_id
+        if (
+            existing.deadline_at != deadline
+            or not _same_parent_config(existing.config, config)
+            or (task_id is not None and existing.app_task_id not in (None, task_id))
+        ):
+            raise IdempotencyConflictError("parent_registration_changed")
+        if existing.app_task_id is None and task_id is not None:
+            existing.app_task_id = task_id
 
     def get_parent_config(self, scope: ParentScope) -> ParentCallConfig | None:
         """Read the exact registered Parent's frozen authority; legacy and Temporary children cannot delegate."""
@@ -927,12 +1093,21 @@ class SqlAlchemyAgentCallRepository:
         locks. Busy or rejected admission creates no Call or message.
         """
         with self._sessions.begin() as session:
+            scheduling = self._dispatch_limits is not None
+            workspace_active = not scheduling or lock_workspace_dispatch(session, scope.tenant_id)
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent = _parent(session, scope, lock=True)
             existing = _find_admission(session, scope, request)
             if existing is not None:
                 return _receipt(existing, request)
             now = self._now(now)
+            if not workspace_active:
+                raise AdmissionDeniedError("workspace_unavailable")
+            if not workflow_active:
+                raise ParentNotActiveError("parent_not_active")
             _require_active(parent, now)
+            if scheduling and not root_can_admit(session, parent):
+                raise AdmissionDeniedError("root_call_limit_reached")
             fresh_native = request.target.kind == TargetKind.DIFY and request.previous_call_id is None
             deferred_pin = fresh_native or request.target.kind == TargetKind.EXTERNAL
             if not decision.allowed or (not decision.snapshot_id and not deferred_pin):
@@ -1015,6 +1190,7 @@ class SqlAlchemyAgentCallRepository:
                     status=CallStatus.QUEUED.value,
                     output_format=request.output_format.value if request.output_format is not None else None,
                     created_at=_time(now),
+                    deadline_at=min(_time(now) + self._call_timeout, parent.deadline_at) if scheduling else None,
                 )
             )
             session.flush()
@@ -1029,12 +1205,22 @@ class SqlAlchemyAgentCallRepository:
     def inspect_queued(self, scope: ParentScope, call_id: str, now: datetime) -> QueuedCall | None:
         """Read policy inputs, settling expired/closed queued work before any policy I/O."""
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, call_id, lock=True)
             if call.status != CallStatus.QUEUED:
                 return None
             now = self._now(now)
-            if parent.closed_at is not None or now >= parent.deadline_at or call.stop_requested_at is not None:
+            if (
+                not workflow_active
+                or parent.closed_at is not None
+                or now >= parent.deadline_at
+                or call.stop_requested_at is not None
+            ):
                 _not_executed(session, call, context, "parent_not_active", now)
+                return None
+            if call.deadline_at is not None and now >= call.deadline_at:
+                _end_wait(call, "deadline_exceeded", now)
+                _not_executed(session, call, context, "deadline_exceeded", now)
                 return None
             return _queued(call)
 
@@ -1049,7 +1235,10 @@ class SqlAlchemyAgentCallRepository:
         stop or revocation prevents a permit. No repeated/uncertain dispatch can
         return to queued admission.
         """
+        limits = self._dispatch_limits(scope.tenant_id) if self._dispatch_limits is not None else None
         with self._sessions.begin() as session:
+            workspace_active = limits is None or lock_workspace_dispatch(session, scope.tenant_id)
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, queued.call_id, lock=True)
             if call.status != CallStatus.QUEUED:
                 return None
@@ -1060,7 +1249,11 @@ class SqlAlchemyAgentCallRepository:
                 raise InvalidCallStateError("queued_call_changed")
             reason = (
                 "parent_not_active"
-                if parent.closed_at is not None or _time(now) >= parent.deadline_at
+                if not workflow_active or parent.closed_at is not None or _time(now) >= parent.deadline_at
+                else "workspace_unavailable"
+                if not workspace_active
+                else "deadline_exceeded"
+                if call.deadline_at is not None and _time(now) >= call.deadline_at
                 else "stop_requested"
                 if call.stop_requested_at is not None
                 else decision.reason or "policy_denied"
@@ -1086,6 +1279,19 @@ class SqlAlchemyAgentCallRepository:
             if reason is not None:
                 _not_executed(session, call, context, reason, now)
                 return None
+            if limits is not None and (
+                queued.target.kind not in limits.runnable_kinds
+                or not acquire_dispatch_capacity(
+                    session,
+                    parent,
+                    call,
+                    limits,
+                    _time(now),
+                    submission_lease=self._submission_lease,
+                    retry_interval=self._retry_interval,
+                )
+            ):
+                return None
             assert decision.snapshot_id is not None
             call.snapshot_id = decision.snapshot_id
             if context is not None:
@@ -1104,6 +1310,7 @@ class SqlAlchemyAgentCallRepository:
         need the successor's Context claim. No read allocates a permit or lease.
         """
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, call_id, lock=True)
             _require_dispatch(call, dispatch_token)
             if call.snapshot_id is None:
@@ -1113,7 +1320,12 @@ class SqlAlchemyAgentCallRepository:
                 if context is not None and context.snapshot_id != call.snapshot_id:
                     raise InvalidCallStateError("dispatch_not_active")
             if call.execution_ref is None:
-                _require_active(parent, self._now(now))
+                now = self._now(now)
+                _require_active(parent, now)
+                if not workflow_active or now >= _effective_call_deadline(parent, call):
+                    raise ParentNotActiveError("parent_not_active")
+                if call.dispatch_lease_until is not None and now >= call.dispatch_lease_until:
+                    raise InvalidCallStateError("dispatch_lease_expired")
                 if (
                     call.status != CallStatus.DISPATCHING
                     or call.stop_requested_at is not None
@@ -1139,11 +1351,12 @@ class SqlAlchemyAgentCallRepository:
                 output_format=OutputFormat(call.output_format) if call.output_format is not None else None,
                 previous_call_id=call.previous_call_id,
                 context_generation=call.context_generation,
-                deadline_at=parent.deadline_at,
+                deadline_at=_effective_call_deadline(parent, call),
                 execution_ref=call.execution_ref,
                 stop_requested_at=call.stop_requested_at,
                 parent_closed_at=parent.closed_at,
                 temporary_configuration=inherited,
+                cancel_dispatched_at=call.cancel_dispatched_at,
             )
 
     def reject_dispatch(
@@ -1201,12 +1414,25 @@ class SqlAlchemyAgentCallRepository:
             if not _parent_is_active(parent, now):
                 return CallDelivery(DeliveryKind.CLOSED, call.id, after_sequence)
             if call.terminal_at is not None:
+                offer = _terminal_offer(call, now, replay=True)
+                if offer is not None:
+                    (offer,) = _attach_partial_events(session, scope.tenant_id, (offer,))
                 return CallDelivery(
                     DeliveryKind.TERMINAL,
                     call.id,
                     after_sequence,
-                    offer=_terminal_offer(call, now, replay=True),
+                    offer=offer,
                     consumed=call.delivery_consumed_at is not None,
+                )
+            if call.deadline_at is not None and now >= call.deadline_at:
+                _end_wait(call, "deadline_exceeded", now)
+            if call.wait_ended_at is not None:
+                return CallDelivery(
+                    DeliveryKind.ENDED,
+                    call.id,
+                    after_sequence,
+                    reason=call.wait_ended_reason,
+                    status=CallStatus(call.status),
                 )
             if not _is_feedable(call, context):
                 return CallDelivery(DeliveryKind.PENDING, call.id, after_sequence)
@@ -1254,7 +1480,8 @@ class SqlAlchemyAgentCallRepository:
                     .execution_options(populate_existing=True)
                 )
             )
-            return tuple(offer for call in calls if (offer := _terminal_offer(call, now, replay=True)) is not None)
+            offers = tuple(offer for call in calls if (offer := _terminal_offer(call, now, replay=True)) is not None)
+            return _attach_partial_events(session, scope.tenant_id, offers)
 
     def append_supplement(
         self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue, now: datetime
@@ -1309,20 +1536,32 @@ class SqlAlchemyAgentCallRepository:
             _require_dispatch(call, dispatch_token)
             if call.execution_ref is not None and call.execution_ref != execution_ref:
                 raise IdempotencyConflictError("execution_changed")
+            if call.status == CallStatus.NOT_EXECUTED:
+                raise InvalidCallStateError("dispatch_not_active")
             if call.terminal_at is None:
                 _require_claim(call, context)
+                if call.execution_ref is None:
+                    call.next_poll_at = None
+                call.last_execution_state = CallStatus.RUNNING.value
             call.execution_ref = execution_ref
             if call.status == CallStatus.DISPATCHING:
                 call.status = CallStatus.RUNNING.value
 
     def record_uncertain(
-        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        reason: str,
+        now: datetime,
+        *,
+        submission_only: bool = False,
     ) -> None:
-        """Keep the original dispatch/context fenced; uncertainty is not authoritative completion."""
+        """Keep the original dispatch fenced and only record a lookup miss before its reference is known."""
         with self._sessions.begin() as session:
             _, call, context = _call(session, scope, call_id, lock=True)
             _require_dispatch(call, dispatch_token)
-            if call.terminal_at is None:
+            if call.terminal_at is None and (not submission_only or call.execution_ref is None):
                 _require_claim(call, context)
                 call.status = (
                     CallStatus.STOP_UNCONFIRMED.value
@@ -1330,6 +1569,24 @@ class SqlAlchemyAgentCallRepository:
                     else CallStatus.OUTCOME_UNKNOWN.value
                 )
                 call.terminal_reason = reason
+                _end_wait(call, reason, self._now(now))
+
+    def record_cancel_dispatched(self, scope: ParentScope, call_id: str, dispatch_token: str, now: datetime) -> None:
+        """Persist the transport's own stop receipt on the exact dispatched Call.
+
+        Acceptance of a stop command is independent of authoritative terminal
+        evidence. A late receipt remains attributable after a successor claims
+        the context and must not reopen or reclassify the old Call.
+        """
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.execution_ref is None or call.stop_requested_at is None:
+                raise InvalidCallStateError("stop_dispatch_not_active")
+            if call.terminal_at is None:
+                _require_claim(call, context)
+            if call.cancel_dispatched_at is None:
+                call.cancel_dispatched_at = self._now(now)
 
     def finish_call(
         self, scope: ParentScope, call_id: str, dispatch_token: str, terminal: TerminalResult, now: datetime
@@ -1367,8 +1624,23 @@ class SqlAlchemyAgentCallRepository:
             call.terminal_reason = "output_format_invalid" if format_invalid else terminal.reason
             call.output_data = deepcopy(terminal.output_data)
             call.terminal_at = _time(now)
+            call.last_execution_state = terminal.execution_state or terminal.status.value
+            if call.status in (CallStatus.FAILED, CallStatus.STOPPED):
+                # Pin the partial-result cutoff before late callbacks can append
+                # to retained history. Replays of the same offer cannot expand.
+                call.terminal_message_sequence = (
+                    session.scalar(
+                        select(AgentCallMessage.sequence)
+                        .where(AgentCallMessage.call_id == call.id, AgentCallMessage.tenant_id == call.tenant_id)
+                        .order_by(AgentCallMessage.sequence.desc())
+                        .limit(1)
+                        .with_for_update()
+                    )
+                    or 0
+                )
             if terminal.status == CallStatus.STOPPED:
                 call.stop_confirmed_at = _time(now)
+                call.stop_confirmed_source = terminal.confirmation_source or "runner_terminal"
             _release_context(session, call, context)
 
     def offer_result(self, scope: ParentScope, call_id: str, now: datetime) -> ResultOffer | None:
@@ -1378,7 +1650,11 @@ class SqlAlchemyAgentCallRepository:
             now = self._now(now)
             if not _parent_is_active(parent, now):
                 return None
-            return _terminal_offer(call, now, replay=False)
+            offer = _terminal_offer(call, now, replay=False)
+            if offer is None:
+                return None
+            (offer,) = _attach_partial_events(session, scope.tenant_id, (offer,))
+            return offer
 
     def ack_result(self, scope: ParentScope, call_id: str, delivery_token: str, checkpoint: str, now: datetime) -> None:
         """Acknowledge only the original offer after a trusted Parent checkpoint has persisted.
@@ -1403,7 +1679,7 @@ class SqlAlchemyAgentCallRepository:
             call.delivery_consumed_at = now
 
     def _stop_tree(
-        self, session: Session, scope: ParentScope, calls: tuple[AgentCall, ...], now: datetime
+        self, session: Session, scope: ParentScope, calls: tuple[AgentCall, ...], now: datetime, *, reason: str
     ) -> tuple[str, ...]:
         """Fence a validated subtree, closing each descendant Parent before inspecting its Calls.
 
@@ -1438,7 +1714,11 @@ class SqlAlchemyAgentCallRepository:
                         raise CallNotFoundError("descendant_unavailable")
                     _, call, context = _call(session, _scope_from_row(parent), candidate.id, lock=True)
                     if call.terminal_at is None:
-                        call.stop_requested_at = call.stop_requested_at or now
+                        if call.stop_requested_at is None:
+                            call.stop_requested_at = now
+                            call.stop_requested_reason = reason
+                        if reason == "deadline_exceeded":
+                            _end_wait(call, reason, now)
                         if call.status == CallStatus.QUEUED:
                             _not_executed(session, call, context, "stop_requested", now)
                         affected.append(call.id)
@@ -1474,7 +1754,9 @@ class SqlAlchemyAgentCallRepository:
             frontier = tuple(next_calls)
         return tuple(affected)
 
-    def request_stop(self, scope: ParentScope, call_id: str, now: datetime) -> tuple[str, ...]:
+    def request_stop(
+        self, scope: ParentScope, call_id: str, now: datetime, *, reason: str = "stop_requested"
+    ) -> tuple[str, ...]:
         """Request stop for one owned Call and descendants without touching independent branches.
 
         The operation persists intent only. Queued work becomes Not executed;
@@ -1484,29 +1766,105 @@ class SqlAlchemyAgentCallRepository:
         """
         with self._sessions.begin() as session:
             _, call, _ = _call(session, scope, call_id, lock=True)
-            return self._stop_tree(session, scope, (call,), self._now(now))
+            return self._stop_tree(session, scope, (call,), self._now(now), reason=reason)
+
+    def _close_parent_row(self, session: Session, parent: AgentCallParentRun, now: datetime, *, reason: str) -> None:
+        """Close a locked Parent and all descendants within the same durable transaction."""
+        parent.closed_at = parent.closed_at or now
+        calls = tuple(
+            session.scalars(
+                select(AgentCall)
+                .where(
+                    AgentCall.tenant_id == parent.tenant_id,
+                    AgentCall.root_run_id == parent.root_run_id,
+                    AgentCall.parent_run_id == parent.id,
+                )
+                .order_by(AgentCall.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        self._stop_tree(session, _scope_from_row(parent), calls, now, reason=reason)
 
     def close_parent(self, scope: ParentScope, now: datetime) -> None:
-        """Close admission/delivery and persist descendant stop intents atomically.
-
-        Repetition cannot reopen the Parent or rewrite its close time. Actual
-        executions and late result history remain independently observable.
-        """
+        """Close exact Parent admission and offers. Keep its actual and late terminal facts."""
         with self._sessions.begin() as session:
             parent = _parent(session, scope, lock=True)
-            now = self._now(now)
-            parent.closed_at = parent.closed_at or now
-            calls = tuple(
-                session.scalars(
-                    select(AgentCall)
-                    .where(
-                        AgentCall.tenant_id == scope.tenant_id,
-                        AgentCall.root_run_id == scope.root_run_id,
-                        AgentCall.parent_run_id == parent.id,
-                    )
-                    .order_by(AgentCall.id)
-                    .with_for_update()
-                    .execution_options(populate_existing=True)
+            self._close_parent_row(session, parent, self._now(now), reason="parent_closed")
+
+    def close_app_task(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        task_id: str,
+        principal_kind: PrincipalKind,
+        principal_id: str,
+        now: datetime,
+    ) -> None:
+        """Close only the submitting actor's actual top-level Agent App task.
+
+        The caller must already have admitted the ordinary stop operation. A
+        matching task ID alone never grants access across apps, principals or
+        nested Parents.
+        """
+        with self._sessions.begin() as session:
+            parents = session.scalars(
+                select(AgentCallParentRun)
+                .where(
+                    AgentCallParentRun.tenant_id == tenant_id,
+                    AgentCallParentRun.app_id == app_id,
+                    AgentCallParentRun.app_task_id == task_id,
+                    AgentCallParentRun.principal_kind == principal_kind.value,
+                    AgentCallParentRun.principal_id == principal_id,
+                    AgentCallParentRun.surface == ParentSurface.AGENT_APP.value,
+                    AgentCallParentRun.root_run_id == AgentCallParentRun.id,
+                    AgentCallParentRun.parent_call_id.is_(None),
                 )
+                .order_by(AgentCallParentRun.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+            bound = self._now(now)
+            for parent in parents:
+                self._close_parent_row(session, parent, bound, reason="app_stopped")
+
+    def close_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str, now: datetime) -> None:
+        """Close every top-level Agent Parent in one verified Workflow, then follow only its own edges.
+
+        The actual Workflow row orders this transition against registration.
+        Only trusted Workflow engine events or an admitted Workflow stop call
+        this operation. A Parent capability cannot supply or widen this scope.
+        """
+        with self._sessions.begin() as session:
+            owner = session.scalar(
+                select(WorkflowRun)
+                .where(
+                    WorkflowRun.id == workflow_run_id,
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
-            self._stop_tree(session, scope, calls, now)
+            if owner is None:
+                return
+            bound = self._now(now)
+            if owner.agent_calls_closed_at is None:
+                owner.agent_calls_closed_at = bound
+            parents = session.scalars(
+                select(AgentCallParentRun)
+                .where(
+                    AgentCallParentRun.tenant_id == tenant_id,
+                    AgentCallParentRun.app_id == app_id,
+                    AgentCallParentRun.root_run_id == workflow_run_id,
+                    AgentCallParentRun.workflow_run_id == workflow_run_id,
+                    AgentCallParentRun.surface == ParentSurface.WORKFLOW.value,
+                    AgentCallParentRun.parent_call_id.is_(None),
+                )
+                .order_by(AgentCallParentRun.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+            for parent in parents:
+                self._close_parent_row(session, parent, bound, reason="workflow_ended")

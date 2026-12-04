@@ -163,6 +163,7 @@ from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
 from services.agent_calls.native_execution import NativeAgentCallWorker
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
+from services.agent_calls.scheduling import DispatchLimits
 from services.agent_calls.service import AgentCallService
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
@@ -757,7 +758,13 @@ def build_application_services(
         queries=AppScopedEndUserQueryService(end_users=app_scoped_end_user_repository),
     )
     call_target_store = SQLAlchemyAgentCallTargetStore(session_factory=database_client)
-    call_repository = SqlAlchemyAgentCallRepository(session_factory=database_client)
+    call_repository = SqlAlchemyAgentCallRepository(
+        session_factory=database_client,
+        dispatch_limits=lambda tenant_id: DispatchLimits(FeatureService.get_agent_call_concurrent_limit(tenant_id)),
+        call_timeout=timedelta(seconds=dify_config.AGENT_CALL_EXECUTION_TIMEOUT_SECONDS),
+        submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
+        retry_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+    )
     call_access = RuntimeAgentCallAccess(
         parents=call_repository,
         apps=console_apps,

@@ -30,6 +30,7 @@ from services.agent_calls.contracts import (
     ParentRegistration,
     ParentScope,
     ParentSurface,
+    PrincipalKind,
     TargetKind,
     TemporaryCallConfiguration,
 )
@@ -222,6 +223,34 @@ class AgentCallLaunchGateway:
             ParentRegistration(child_scope, deadline_at, config=config, dispatch_token=permit.dispatch_token)
         )
         return self._build_launch(child_scope)
+
+    def close_app_task(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        task_id: str,
+        principal_kind: PrincipalKind,
+        principal_id: str,
+    ) -> None:
+        """End the exact task only after authorization by the normal App stop entrypoint."""
+        try:
+            self._calls.close_app_task(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                task_id=task_id,
+                principal_kind=principal_kind,
+                principal_id=principal_id,
+            )
+        except Exception:
+            logger.exception("Could not close Agent Calls for App task %s", task_id)
+
+    def close_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> None:
+        """End one internally verified Workflow's descendants before releasing run resources."""
+        try:
+            self._calls.close_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id)
+        except Exception:
+            logger.exception("Could not close Agent Calls for Workflow %s", workflow_run_id)
 
     def settle_child(self, call_id: str, native_run_id: str, snapshot: SessionSnapshot | None) -> None:
         """Settle the actual nested Parent only after its child session is durable."""

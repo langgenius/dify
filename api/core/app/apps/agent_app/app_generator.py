@@ -307,6 +307,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     message_id=message.id,
                     model_name=application_generate_entity.model_conf.model,
                     queue_manager=queue_manager,
+                    app_task_id=application_generate_entity.task_id,
                     files=list(application_generate_entity.files),
                     image_detail_config=image_detail_config,
                     session_scope_snapshot_id=application_generate_entity.agent_session_scope_config_version_id,

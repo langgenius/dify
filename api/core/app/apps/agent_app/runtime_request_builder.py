@@ -103,6 +103,7 @@ class AgentAppRuntimeBuildContext:
     prepare_child_delegation: Callable[[TemporaryCallConfiguration | None], AgentCallLaunch | None] | None = field(
         default=None, repr=False
     )
+    app_task_id: str | None = None
 
 
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition

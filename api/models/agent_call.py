@@ -28,6 +28,7 @@ class AgentCallParentRun(TypeBase, kw_only=True):
         sa.Index("agent_call_parent_native_run_uq", "native_run_id", unique=True),
         sa.Index("agent_call_parent_root_idx", "tenant_id", "root_run_id"),
         sa.Index("agent_call_parent_ancestor_idx", "tenant_id", "parent_call_id"),
+        sa.Index("agent_call_parent_app_task_idx", "tenant_id", "app_id", "app_task_id"),
     )
 
     id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
@@ -46,6 +47,7 @@ class AgentCallParentRun(TypeBase, kw_only=True):
     closed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     config: Mapped[dict[str, JsonValue] | None] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     native_run_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    app_task_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
 
 
 class AgentCallContext(TypeBase, kw_only=True):
@@ -85,6 +87,10 @@ class AgentCall(TypeBase, kw_only=True):
         sa.Index("agent_call_parent_created_idx", "tenant_id", "parent_run_id", "created_at"),
         sa.Index("agent_call_root_created_idx", "tenant_id", "root_run_id", "created_at"),
         sa.Index("agent_call_context_created_idx", "tenant_id", "context_id", "created_at"),
+        sa.Index("agent_call_queue_order_idx", "tenant_id", "status", "created_at", "id"),
+        sa.Index("agent_call_borrower_idx", "tenant_id", "capacity_parent_call_id", "dispatch_lease_until"),
+        sa.Index("agent_call_poll_due_idx", "target_kind", "status", "next_poll_at", "id"),
+        sa.Index("agent_call_dispatch_due_idx", "target_kind", "status", "dispatch_lease_until", "id"),
     )
 
     id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
@@ -107,7 +113,20 @@ class AgentCall(TypeBase, kw_only=True):
     execution_ref: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     stop_requested_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     stop_confirmed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    stop_requested_reason: Mapped[str | None] = mapped_column(sa.String(96), default=None)
+    stop_confirmed_source: Mapped[str | None] = mapped_column(sa.String(96), default=None)
+    last_execution_state: Mapped[str | None] = mapped_column(sa.String(96), default=None)
+    deadline_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    wait_ended_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    wait_ended_reason: Mapped[str | None] = mapped_column(sa.String(96), default=None)
+    dispatch_lease_until: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    capacity_parent_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    next_poll_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    poll_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    event_cursor: Mapped[str | None] = mapped_column(sa.String(255), default=None)
+    cancel_dispatched_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     terminal_key: Mapped[str | None] = mapped_column(sa.String(255), default=None)
+    terminal_message_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
     terminal_fingerprint: Mapped[str | None] = mapped_column(sa.String(64), default=None)
     terminal_reason: Mapped[str | None] = mapped_column(sa.String(96), default=None)
     output_data: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)

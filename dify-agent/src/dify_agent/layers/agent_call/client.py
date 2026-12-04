@@ -65,6 +65,18 @@ class PendingDelivery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class EndedDelivery(BaseModel):
+    """One Call's local wait ended while its execution can still be reconciled."""
+
+    kind: Literal["ended"]
+    call_id: str
+    status: str
+    reason: str
+    partial_events: list[JsonValue] = Field(default_factory=list)
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class ClosedDelivery(BaseModel):
     kind: Literal["closed"]
     call_id: str | None = None
@@ -74,7 +86,8 @@ class ClosedDelivery(BaseModel):
 
 
 Delivery = Annotated[
-    TerminalDelivery | ActionableDelivery | PendingDelivery | ClosedDelivery, Field(discriminator="kind")
+    TerminalDelivery | ActionableDelivery | PendingDelivery | EndedDelivery | ClosedDelivery,
+    Field(discriminator="kind"),
 ]
 DELIVERY_ADAPTER = TypeAdapter(Delivery)
 

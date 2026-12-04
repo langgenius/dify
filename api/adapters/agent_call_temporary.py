@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
-from core.agent.workspace import AgentWorkspaceError, WorkspaceOwnerScope
+from core.agent.workspace import AgentWorkspaceError, AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.workflow.file_reference import build_file_reference
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
@@ -43,6 +43,7 @@ from services.agent_calls.contracts import (
     PrincipalKind,
     QueuedCall,
     TargetKind,
+    native_call_idempotency_key,
 )
 from services.agent_calls.native_execution import (
     NativeChildUnavailableError,
@@ -189,7 +190,7 @@ class TemporaryAgentCallAdapter:
         }:
             raise NativeChildUnavailableError("temporary_child_channel_unavailable")
         request = request.model_copy(deep=True)
-        request.idempotency_key = f"agent-call-temporary:{attempt.permit.call_id}"
+        request.idempotency_key = native_call_idempotency_key(attempt.permit.target.kind, attempt.permit.call_id)
         request.metadata["agent_call"] = {
             "call_id": attempt.permit.call_id,
             "context_id": attempt.permit.context_id,
@@ -301,7 +302,9 @@ class TemporaryAgentCallAdapter:
         except (AgentWorkspaceError, ValueError) as exc:
             raise NativeChildUnavailableError("temporary_workspace_unavailable") from exc
 
-    def _locked_context(self, session: Session, attempt: DispatchInput) -> AgentCallContext | None:
+    def _locked_context(
+        self, session: Session, attempt: DispatchInput
+    ) -> tuple[AgentCallParentRun, AgentCallContext] | None:
         """Lock the original owner chain and accept only the active exact generation."""
         parent = session.scalar(
             select(AgentCallParentRun)
@@ -342,7 +345,7 @@ class TemporaryAgentCallAdapter:
             or call.snapshot_id != attempt.permit.snapshot_id
         ):
             return None
-        return context
+        return parent, context
 
     @staticmethod
     def _material_files(session: Session, attempt: DispatchInput) -> tuple[File, ...]:
@@ -407,8 +410,9 @@ class TemporaryAgentCallAdapter:
             raise NativeObservationUnavailableError() from exc
         fingerprint = sha256(event.model_dump_json(exclude={"created_at"}).encode()).hexdigest()
         with self._sessions.begin() as session:
-            context = self._locked_context(session, attempt)
-            if context is not None:
+            locked = self._locked_context(session, attempt)
+            if locked is not None:
+                parent, context = locked
                 if context.last_checkpoint_call_id == attempt.permit.call_id:
                     if context.native_checkpoint_fingerprint != fingerprint:
                         raise NativeObservationUnavailableError()
@@ -417,13 +421,19 @@ class TemporaryAgentCallAdapter:
                     binding = store.resolve_active_binding_for_scope(
                         scope=_owner(attempt), agent_id=attempt.scope.parent_agent_id
                     )
-                    if binding is None:
+                    if binding is None and parent.closed_at is None:
                         raise NativeObservationUnavailableError()
-                    if event.data.session_snapshot is not None:
-                        store.save_binding_session_snapshot(
-                            tenant_id=attempt.scope.tenant_id,
-                            binding_id=binding.id,
-                            session_snapshot=event.data.session_snapshot.model_dump_json(),
-                        )
+                    if binding is not None and event.data.session_snapshot is not None:
+                        try:
+                            store.save_binding_session_snapshot(
+                                tenant_id=attempt.scope.tenant_id,
+                                binding_id=binding.id,
+                                session_snapshot=event.data.session_snapshot.model_dump_json(),
+                            )
+                        except AgentWorkspaceNotFoundError as exc:
+                            if parent.closed_at is None:
+                                raise NativeObservationUnavailableError() from exc
+                            # Workflow cleanup retired the closed owner's workspace;
+                            # preserve the actual Call terminal without reopening it.
                     context.last_checkpoint_call_id = attempt.permit.call_id
                     context.native_checkpoint_fingerprint = fingerprint
