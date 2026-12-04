@@ -11,8 +11,13 @@ import { authoredComponents, foundationBlocks } from '../mdx/contract'
 import { isKnownInternalHref, markdownHref } from '../site/paths'
 import { loadModuleAttributes } from './api/dify-attributes'
 import { inspectApiReference } from './api/extract'
-import { apiReferenceToMarkdown } from './api/markdown'
-import { expressionProgram, namedImportProgram, valueToEstree } from './estree'
+import {
+  constDeclarationProgram,
+  expressionProgram,
+  namedImportProgram,
+  valueToEstree,
+} from './estree'
+import { foundationSourcePaths } from './foundations/sources'
 import { reportProblem } from './problems'
 import { highlightApiPart } from './syntax-tokens'
 
@@ -20,7 +25,6 @@ type JsxElement = MdxJsxFlowElement | MdxJsxTextElement
 
 type RemarkDocsOptions = {
   contentDir: string
-  output: 'page' | 'markdown'
 }
 
 const componentTemplate = ['Usage guidelines', 'Anatomy', 'Examples', 'Keyboard', 'API reference']
@@ -110,10 +114,6 @@ function readDemoSource(node: MdxJsxFlowElement, src: string, file: VFile) {
   return fs.readFileSync(demoPath, 'utf8').trimEnd()
 }
 
-function demoMarkdown(source: string, src: string) {
-  return `\`\`\`tsx title="${path.basename(src)}"\n${source}\n\`\`\``
-}
-
 function renderDemo(
   node: MdxJsxFlowElement,
   src: string,
@@ -129,6 +129,7 @@ function renderDemo(
       JSON.stringify(demoFile),
       expressionProgram(valueToEstree(demoFile)),
     ),
+    { type: 'mdxJsxAttribute', name: 'source', value: source },
   )
   node.children = [
     { type: 'code', lang: 'tsx', meta: `title="${path.basename(src)}"`, value: source },
@@ -141,18 +142,40 @@ function renderDemo(
   }
 }
 
-function renderApiReference(node: MdxJsxFlowElement, parts: ApiPartView[]) {
-  node.children = parts.flatMap((part): MdxJsxFlowElement['children'] => [
+function renderApiReference(
+  node: MdxJsxFlowElement,
+  parts: ApiPartView[],
+  local: string,
+): RootContent {
+  node.attributes.push(
+    expressionAttribute('parts', local, expressionProgram({ type: 'Identifier', name: local })),
+  )
+  node.children = parts.flatMap((part, index): MdxJsxFlowElement['children'] => [
     { type: 'heading', depth: 3, children: [{ type: 'text', value: part.name }] },
     {
       type: 'mdxJsxFlowElement',
       name: 'ApiPart',
       attributes: [
-        expressionAttribute('part', JSON.stringify(part), expressionProgram(valueToEstree(part))),
+        expressionAttribute(
+          'part',
+          `${local}[${index}]`,
+          expressionProgram({
+            type: 'MemberExpression',
+            object: { type: 'Identifier', name: local },
+            property: { type: 'Literal', value: index },
+            computed: true,
+            optional: false,
+          }),
+        ),
       ],
       children: [],
     },
   ])
+  return {
+    type: 'mdxjsEsm',
+    value: `const ${local} = ${JSON.stringify(parts)}`,
+    data: { estree: constDeclarationProgram(local, parts) },
+  }
 }
 
 function isInternalTarget(contentDir: string, href: string) {
@@ -180,15 +203,11 @@ function readAlert(node: Blockquote) {
   return { type: alertTypes[marker], length: match[0].length }
 }
 
-function renderAlerts(tree: Root, file: VFile, output: RemarkDocsOptions['output']) {
+function renderAlerts(tree: Root) {
   tree.children = tree.children.map((node): RootContent => {
     if (node.type !== 'blockquote') return node
     const alert = readAlert(node)
     if (!alert) return node
-    if (output === 'markdown') {
-      replaceSource(file, node, sourceOf(file, node))
-      return node
-    }
     const [first, ...rest] = node.children
     const children = [...rest]
     if (first?.type === 'paragraph') {
@@ -262,11 +281,11 @@ function rewriteMarkdownLinks(tree: Root, file: VFile) {
   visit(tree, 'link', (node: Link) => {
     const href = markdownHref(node.url)
     if (href === node.url) return
-    replaceSource(file, node, sourceOf(file, node).replace(node.url, href))
+    replaceSource(file, node, sourceOf(file, node).replace(node.url, href), 'markdown')
   })
 }
 
-function remarkDocs({ contentDir, output }: RemarkDocsOptions) {
+function remarkDocs({ contentDir }: RemarkDocsOptions) {
   return async function transform(tree: Root, file: VFile) {
     const relative = path.relative(contentDir, file.path).split(path.sep)
     const [section, slug, fileName] = relative
@@ -308,16 +327,18 @@ function remarkDocs({ contentDir, output }: RemarkDocsOptions) {
 
     if (section === 'components') checkComponentTemplate(tree, file)
 
-    const imports: RootContent[] = []
+    const declarations: RootContent[] = []
+    let demoCount = 0
+    let apiCount = 0
+    let usedFoundation = false
+
     for (const node of tree.children) {
       if (node.type !== 'mdxJsxFlowElement') continue
       const attributes = readStringAttributes(node, file)
       if (node.name === 'Demo' && attributes.src) {
         const source = readDemoSource(node, attributes.src, file)
         file.data._compiler?.addDependency(path.resolve(path.dirname(file.path), attributes.src))
-        replaceSource(file, node, demoMarkdown(source, attributes.src))
-        if (output === 'page')
-          imports.push(renderDemo(node, attributes.src, source, `DocsDemo${imports.length}`, file))
+        declarations.push(renderDemo(node, attributes.src, source, `DocsDemo${demoCount++}`, file))
       }
       if (node.name === 'ApiReference' && attributes.module) {
         const pageAttributes = await loadModuleAttributes(path.dirname(file.path))
@@ -328,29 +349,33 @@ function remarkDocs({ contentDir, output }: RemarkDocsOptions) {
         for (const dependency of dependencies) file.data._compiler?.addDependency(dependency)
         if (pageAttributes.file) file.data._compiler?.addDependency(pageAttributes.file)
         for (const problem of problems) reportProblem(file, problem, node)
-        replaceSource(file, node, apiReferenceToMarkdown(parts))
-        if (output === 'page')
-          renderApiReference(node, await Promise.all(parts.map(highlightApiPart)))
+        declarations.push(
+          renderApiReference(
+            node,
+            await Promise.all(parts.map(highlightApiPart)),
+            `DocsApi${apiCount++}`,
+          ),
+        )
       }
     }
     for (const node of tree.children) {
       if (node.type !== 'mdxJsxFlowElement') continue
       const name = node.name ?? ''
       if (!isFoundationBlock(name)) continue
+      usedFoundation = true
       const block = foundationBlocks[name]
-      const { props, markdown } = block.expand(
-        block.attributes.parse(readStringAttributes(node, file)),
+      const props = block.expand(block.attributes.parse(readStringAttributes(node, file)))
+      node.attributes = Object.entries<JsonValue>(props).map(([key, value]) =>
+        expressionAttribute(key, JSON.stringify(value), expressionProgram(valueToEstree(value))),
       )
-      replaceSource(file, node, markdown)
-      if (output === 'page')
-        node.attributes = Object.entries<JsonValue>(props).map(([key, value]) =>
-          expressionAttribute(key, JSON.stringify(value), expressionProgram(valueToEstree(value))),
-        )
     }
-    renderAlerts(tree, file, output)
-    if (output === 'page') renderKeyboardSection(tree)
-    else rewriteMarkdownLinks(tree, file)
-    tree.children.unshift(...imports)
+    if (usedFoundation) {
+      for (const cssFile of foundationSourcePaths()) file.data._compiler?.addDependency(cssFile)
+    }
+    renderAlerts(tree)
+    renderKeyboardSection(tree)
+    rewriteMarkdownLinks(tree, file)
+    tree.children.unshift(...declarations)
   }
 }
 

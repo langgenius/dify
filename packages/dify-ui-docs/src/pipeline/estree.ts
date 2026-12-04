@@ -29,6 +29,26 @@ function expressionProgram(expression: Expression): Program {
   }
 }
 
+function constDeclarationProgram(name: string, value: JsonValue): Program {
+  return {
+    type: 'Program',
+    sourceType: 'module',
+    body: [
+      {
+        type: 'VariableDeclaration',
+        kind: 'const',
+        declarations: [
+          {
+            type: 'VariableDeclarator',
+            id: { type: 'Identifier', name },
+            init: valueToEstree(value),
+          },
+        ],
+      },
+    ],
+  }
+}
+
 function namedImportProgram(source: string, imported: string, local: string): Program {
   return {
     type: 'Program',
@@ -50,6 +70,6 @@ function namedImportProgram(source: string, imported: string, local: string): Pr
   }
 }
 
-export { expressionProgram, namedImportProgram, valueToEstree }
+export { constDeclarationProgram, expressionProgram, namedImportProgram, valueToEstree }
 
 export type { JsonValue }

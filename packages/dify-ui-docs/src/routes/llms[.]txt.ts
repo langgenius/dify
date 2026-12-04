@@ -1,13 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { renderLlmsIndex } from '../collections/server'
+import { docsLlms } from '../collections/source'
 
 export const Route = createFileRoute('/llms.txt')({
   server: {
     handlers: {
       GET: async () =>
-        new Response(await renderLlmsIndex(), {
-          headers: { 'content-type': 'text/plain; charset=utf-8' },
-        }),
+        (await docsLlms.serve('/llms.txt')) ?? new Response('Not found', { status: 404 }),
     },
   },
 })

@@ -1,7 +1,15 @@
 import type * as React from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { asMarkdown, md } from 'fumadocs-core/server'
 
 type CalloutType = 'note' | 'tip' | 'warning' | 'danger'
+
+const alertMarker: Record<CalloutType, string> = {
+  note: 'NOTE',
+  tip: 'TIP',
+  warning: 'WARNING',
+  danger: 'CAUTION',
+}
 
 const calloutPrefix: Record<CalloutType, string> = {
   note: 'Note:',
@@ -15,6 +23,9 @@ type CalloutProps = React.ComponentProps<'div'> & {
 }
 
 function Callout({ type = 'note', className, children, ...props }: CalloutProps) {
+  const target = asMarkdown()
+  if (target === 'search') return children
+  if (target === 'markdown') return md.linePrefix('> ')`[!${alertMarker[type]}]\n${children}`
   return (
     <div
       role="note"

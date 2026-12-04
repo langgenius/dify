@@ -3,11 +3,11 @@ import type { NavigationEntry } from '../site/navigation'
 import type { SearchIndex, SearchRecord } from './types'
 import fs from 'node:fs'
 import path from 'node:path'
-import { renderPageMarkdown } from '../collections/server'
+import { docsLlms } from '../collections/source'
 import { loadModuleAttributes } from '../pipeline/api/dify-attributes'
 import { extractApiReference } from '../pipeline/api/extract'
 import { navigationEntries } from '../site/navigation'
-import { contentPath, pagePath } from '../site/paths'
+import { contentPath, markdownPath, pagePath } from '../site/paths'
 import { parseMarkdownPage } from './markdown'
 
 const apiReferenceHeading = 'API reference'
@@ -32,7 +32,9 @@ function mdxProse(source: string) {
 
 async function readPageMarkdown(entry: NavigationEntry, source: string) {
   try {
-    return parseMarkdownPage(await renderPageMarkdown(entry))
+    const response = await docsLlms.serve(markdownPath(entry))
+    if (!response) throw new Error(`No processed Markdown for ${markdownPath(entry)}`)
+    return parseMarkdownPage(await response.text())
   } catch (error) {
     console.warn(`[search] ${pagePath(entry)}: indexing the MDX source instead.`, error)
     return parseMarkdownPage(mdxProse(source))

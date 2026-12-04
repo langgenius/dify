@@ -22,7 +22,8 @@ type DemoProps = {
   src: string
   component: React.ComponentType
   file: DemoFile
-  children: React.ReactNode
+  source: string
+  children?: React.ReactNode
 }
 
 type ApiPartProps = {
@@ -40,6 +41,7 @@ type KeyboardKeysProps = {
 
 type ApiReferenceProps = {
   module: string
+  parts: ApiPartView[]
   children: React.ReactNode
 }
 

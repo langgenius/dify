@@ -11,7 +11,15 @@ import type { ShadowToken } from '../pipeline/foundations/shadows'
 import type { ThemeKey, TypeStyle } from '../pipeline/foundations/typography'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { asMarkdown } from 'fumadocs-core/server'
 import * as React from 'react'
+import {
+  colorGroupMarkdown,
+  paletteMarkdown,
+  shadowsMarkdown,
+  themeKeysMarkdown,
+  typeScaleMarkdown,
+} from '../pipeline/foundations/markdown'
 import { CopyButton } from './copy-button'
 import { InlineCode } from './inline-code'
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from './table'
@@ -257,6 +265,7 @@ function UsageLine({ usage }: { usage: string[] }) {
 }
 
 function ColorTokens({ view }: { view: ColorGroupView }) {
+  if (asMarkdown()) return colorGroupMarkdown(view)
   if (view.group === 'product')
     return (
       <div data-block="" className="flex flex-col gap-3">
@@ -289,6 +298,7 @@ function ColorTokens({ view }: { view: ColorGroupView }) {
 }
 
 function ColorPalette({ tokens }: { tokens: PaletteToken[] }) {
+  if (asMarkdown()) return paletteMarkdown(tokens)
   return (
     <div data-block="" className="flex flex-col gap-3">
       <UsageLine usage={['bg-{token}', 'text-{token}', 'border-{token}']} />
@@ -317,6 +327,7 @@ function ColorPalette({ tokens }: { tokens: PaletteToken[] }) {
 }
 
 function TypeScale({ styles }: { styles: TypeStyle[] }) {
+  if (asMarkdown()) return typeScaleMarkdown(styles)
   return (
     <Table>
       <TableHead>
@@ -357,6 +368,7 @@ function TypeScale({ styles }: { styles: TypeStyle[] }) {
 }
 
 function ThemeKeys({ keys }: { keys: ThemeKey[] }) {
+  if (asMarkdown()) return themeKeysMarkdown(keys)
   return (
     <Table>
       <TableHead>
@@ -380,6 +392,7 @@ function ThemeKeys({ keys }: { keys: ThemeKey[] }) {
 }
 
 function ShadowGrid({ shadows }: { shadows: ShadowToken[] }) {
+  if (asMarkdown()) return shadowsMarkdown(shadows)
   return (
     <div data-block="">
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-10">

@@ -2,9 +2,6 @@
   "extends": "@dify/tsconfig/react.json",
   "compilerOptions": {
     "noUncheckedSideEffectImports": true,
-    "paths": {
-      "fumadocs-mdx:collections/*": ["./.source/*"]
-    },
     "types": ["node", "vite/client"]
   },
   "include": [
@@ -12,7 +9,6 @@
     "src/**/*.tsx",
     "content/**/*.ts",
     "content/**/*.tsx",
-    "source.config.ts",
     "vite.config.ts",
     "vitest.setup.ts"
   ],

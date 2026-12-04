@@ -31,7 +31,7 @@ export default defineConfig({
         mdxOptions: {
           rehypeCodeOptions: false,
           remarkImageOptions: false,
-          remarkPlugins: (plugins) => [[remarkDocs, { contentDir, output: 'page' }], ...plugins],
+          remarkPlugins: (plugins) => [[remarkDocs, { contentDir }], ...plugins],
           rehypePlugins: (plugins) => [
             [rehypeCodeFromHighlighter, docsHighlighter, { icon: false }],
             ...plugins,

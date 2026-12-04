@@ -1,5 +1,4 @@
 import type { FoundationSources } from './sources'
-import { markdownTable } from 'fumadocs-core/mdx-plugins/stringifier'
 import { readThemeBlock, readUtilities } from './css'
 import { sourceFiles } from './sources'
 
@@ -94,37 +93,6 @@ function readExtraThemeKeys(sources: FoundationSources): ThemeKey[] {
   )
 }
 
-function code(text: string) {
-  return `\`${text}\``
-}
-
-function typeScaleMarkdown(styles: TypeStyle[]) {
-  return markdownTable([
-    ['Utility', 'Size', 'Weight', 'Line height', 'Transform'],
-    ...styles.map((style) => [
-      code(style.name),
-      style.fontSize,
-      style.fontWeight,
-      style.lineHeight,
-      style.textTransform ?? '—',
-    ]),
-  ])
-}
-
-function themeKeysMarkdown(keys: ThemeKey[]) {
-  return markdownTable([
-    ['Theme key', 'Value'],
-    ...keys.map((key) => [code(`--${key.name}`), code(key.value)]),
-  ])
-}
-
-export {
-  readExtraThemeKeys,
-  readTypeGroup,
-  readTypeScale,
-  themeKeysMarkdown,
-  typeGroupIds,
-  typeScaleMarkdown,
-}
+export { readExtraThemeKeys, readTypeGroup, readTypeScale, typeGroupIds }
 
 export type { ThemeKey, TypeGroupId, TypeStyle }

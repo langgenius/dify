@@ -1,65 +1,73 @@
+import type { ApiPartView } from '../../data/api-reference'
+import { renderToMarkdown } from 'fumadocs-core/server'
+import * as React from 'react'
 import { describe, expect, it } from 'vite-plus/test'
-import { findJsxResidue, llmsFull, llmsIndex, pageMarkdown } from '../llms'
+import { docsComponents } from '../../mdx/components'
 
-const page = {
-  title: 'Button',
-  description: 'A button that triggers an action.',
-  markdownUrl: '/components/button.md',
-  body: '## Usage\n\nUse it.\n\n```tsx\n<Button>Save</Button>\n```',
+const samplePart: ApiPartView = {
+  name: 'Button',
+  description: [[{ type: 'text', value: 'Triggers an action.' }]],
+  props: [
+    {
+      name: 'size',
+      type: "'small' | 'medium'",
+      typeTokens: [{ text: "'small' | 'medium'", color: 'string' }],
+      default: "'medium'",
+      defaultTokens: [{ text: "'medium'", color: 'string' }],
+      description: [[{ type: 'text', value: 'The button size.' }]],
+      required: false,
+      deprecated: false,
+    },
+  ],
+  combinations: [],
+  inherited: null,
+  dataAttributes: [],
+  cssVariables: [],
 }
 
-describe('findJsxResidue', () => {
-  it('ignores JSX inside fenced and inline code', () => {
-    expect(
-      findJsxResidue(
-        'Render `<Button>` like this:\n\n```tsx\nimport { Button } from "x"\n<Button />\n```',
-      ),
-    ).toEqual([])
+describe('asMarkdown() on docs MDX components', () => {
+  it('renders ApiReference to Markdown tables and omits it in search mode', async () => {
+    const element = React.createElement(docsComponents.ApiReference, {
+      parts: [samplePart],
+    })
+    const markdown = await renderToMarkdown(element)
+    expect(markdown).toContain('### Button')
+    expect(markdown).toContain('`size?`')
+    expect(markdown).toContain("`'medium'`")
+    expect(await renderToMarkdown(element, { target: 'search' })).toBe('')
   })
 
-  it('reports components, imports and expressions left in prose', () => {
-    expect(
-      findJsxResidue('<Demo src="./demos/hero.tsx" />\n\nimport { X } from "y"\n\nValue: {count}'),
-    ).toEqual(['<Demo', 'import { X } from "y"', '{ X }', '{count}'])
-  })
-})
-
-describe('pageMarkdown', () => {
-  it('adds the title and description', () => {
-    expect(pageMarkdown(page)).toBe(
-      '# Button\n\n> A button that triggers an action.\n\n## Usage\n\nUse it.\n\n```tsx\n<Button>Save</Button>\n```\n',
+  it('renders Callout as a GFM alert and keeps prose in search mode', async () => {
+    const element = React.createElement(
+      docsComponents.Callout,
+      { type: 'note' },
+      React.createElement('p', null, 'Important detail.'),
     )
+    expect(await renderToMarkdown(element)).toBe('> [!NOTE]\n>\n> Important detail.')
+    expect(await renderToMarkdown(element, { target: 'search' })).toBe('Important detail.')
   })
 
-  it('fails when the body is an unrendered Markdown component', () => {
-    expect(() => pageMarkdown({ ...page, body: '<_markdown />' })).toThrow(/<_markdown/)
+  it('renders KeyboardKeys as inline code combos', async () => {
+    const element = React.createElement(docsComponents.KeyboardKeys, {
+      combos: [['Shift', 'Tab'], ['Enter']],
+    })
+    expect(await renderToMarkdown(element)).toBe('`Shift` + `Tab`, `Enter`')
   })
 
-  it('fails when the body still contains MDX', () => {
-    expect(() => pageMarkdown({ ...page, body: '<ApiReference module="button" />' })).toThrow(
-      /\/components\/button\.md contains MDX that has no Markdown form: <ApiReference/,
+  it('renders Demo as a fenced code block and omits it in search mode', async () => {
+    const element = React.createElement(
+      docsComponents.Demo,
+      {
+        src: './demos/hero.tsx',
+        component: () => null,
+        file: { name: 'hero.tsx', lines: 1 },
+        source: 'export function Hero() { return null }',
+      },
+      null,
     )
-  })
-})
-
-describe('llms files', () => {
-  const sections = [
-    { title: 'Get started', pages: [] },
-    { title: 'Components', pages: [page] },
-  ]
-
-  it('lists pages by section and skips empty sections', () => {
-    expect(llmsIndex(sections)).toContain(
-      '## Components\n\n- [Button](/components/button.md): A button that triggers an action.\n',
+    expect(await renderToMarkdown(element)).toBe(
+      '```tsx title="hero.tsx"\nexport function Hero() { return null }\n```',
     )
-    expect(llmsIndex(sections)).not.toContain('## Get started')
-  })
-
-  it('nests every page under its section and leaves code untouched', () => {
-    const full = llmsFull(sections)
-    expect(full).toContain(
-      '## Components\n\n### Button\n\n> A button that triggers an action.\n\n#### Usage',
-    )
-    expect(full).toContain('```tsx\n<Button>Save</Button>\n```')
+    expect(await renderToMarkdown(element, { target: 'search' })).toBe('')
   })
 })

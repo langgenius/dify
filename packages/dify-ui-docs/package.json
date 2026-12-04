@@ -6,9 +6,8 @@
   "scripts": {
     "build": "vp build",
     "dev": "vp dev",
-    "postinstall": "fumadocs-mdx",
     "test": "vp test run",
-    "type-check": "fumadocs-mdx && tsrs --noEmit"
+    "type-check": "tsrs --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",

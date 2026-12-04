@@ -3,7 +3,9 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { asMarkdown } from 'fumadocs-core/server'
 import * as React from 'react'
+import { apiReferenceToMarkdown } from '../pipeline/api/markdown'
 import { InlineCode, SyntaxCode } from './inline-code'
 import { TextLink } from './link'
 import { RichTextView } from './rich-text'
@@ -335,7 +337,16 @@ function ApiPart({ part }: { part: ApiPartView }) {
   )
 }
 
-function ApiReference({ children }: { children: React.ReactNode }) {
+function ApiReference({
+  parts = [],
+  children,
+}: {
+  parts?: ApiPartView[]
+  children?: React.ReactNode
+}) {
+  const target = asMarkdown()
+  if (target === 'search') return null
+  if (target === 'markdown') return apiReferenceToMarkdown(parts)
   return <React.Fragment>{children}</React.Fragment>
 }
 

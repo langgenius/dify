@@ -1,4 +1,5 @@
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import { asMarkdown } from 'fumadocs-core/server'
 
 const keySymbols: Record<string, { symbol: string; label: string }> = {
   ArrowUp: { symbol: '↑', label: 'Up arrow' },
@@ -21,6 +22,8 @@ function Key({ name }: { name: string }) {
 }
 
 function KeyboardKeys({ combos }: { combos: string[][] }) {
+  if (asMarkdown())
+    return combos.map((combo) => combo.map((key) => `\`${key}\``).join(' + ')).join(', ')
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
       {combos.map((combo, index) => (

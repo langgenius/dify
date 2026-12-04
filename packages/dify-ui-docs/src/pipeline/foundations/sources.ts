@@ -18,6 +18,10 @@ const sourceFiles = {
   utilities: 'styles/utilities.css',
 } as const satisfies Record<keyof FoundationSources, string>
 
+function foundationSourcePaths() {
+  return Object.values(sourceFiles).map((file) => path.join(difyUiSourceRoot, file))
+}
+
 function readFoundationSources(): FoundationSources {
   const read = (file: string) => fs.readFileSync(path.join(difyUiSourceRoot, file), 'utf8')
   return {
@@ -29,6 +33,6 @@ function readFoundationSources(): FoundationSources {
   }
 }
 
-export { readFoundationSources, sourceFiles }
+export { foundationSourcePaths, readFoundationSources, sourceFiles }
 
 export type { FoundationSources }

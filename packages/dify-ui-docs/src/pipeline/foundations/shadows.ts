@@ -1,5 +1,4 @@
 import type { FoundationSources } from './sources'
-import { markdownTable } from 'fumadocs-core/mdx-plugins/stringifier'
 import { readThemeBlock } from './css'
 import { sourceFiles } from './sources'
 
@@ -56,17 +55,6 @@ function readShadowGroup(sources: FoundationSources, group: ShadowGroupId) {
   return shadows
 }
 
-function shadowsMarkdown(shadows: ShadowToken[]) {
-  return markdownTable([
-    ['Utility', 'Value', 'Theme colors'],
-    ...shadows.map((shadow) => [
-      `\`${shadow.name}\``,
-      `\`${shadow.value}\``,
-      shadow.themed ? 'Yes' : 'No',
-    ]),
-  ])
-}
-
-export { readShadowGroup, readShadows, shadowGroupIds, shadowsMarkdown }
+export { readShadowGroup, readShadows, shadowGroupIds }
 
 export type { ShadowGroupId, ShadowToken }

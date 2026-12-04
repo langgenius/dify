@@ -1,5 +1,6 @@
 import type { MDXComponents } from 'mdx/types'
 import type { DemoProps, RenderedComponentProps } from './contract'
+import { asMarkdown } from 'fumadocs-core/server'
 import * as React from 'react'
 import { ApiPart, ApiReference } from '../ui/api-reference'
 import { Callout } from '../ui/callout'
@@ -22,7 +23,10 @@ function MdxCode(props: React.ComponentProps<'code'>) {
   return <InlineCode {...props} />
 }
 
-function MdxDemo({ component: Example, file, children }: DemoProps) {
+function MdxDemo({ component: Example, file, source, children }: DemoProps) {
+  const target = asMarkdown()
+  if (target === 'search') return null
+  if (target === 'markdown') return `\`\`\`tsx title="${file.name}"\n${source}\n\`\`\``
   return (
     <Demo>
       <DemoPreview>

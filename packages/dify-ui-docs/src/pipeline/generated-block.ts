@@ -1,17 +1,12 @@
 import type { z } from 'zod'
 import type { JsonValue } from './estree'
 
-type GeneratedBlockOutput<Props extends Record<string, JsonValue>> = {
-  props: Props
-  markdown: string
-}
-
 type GeneratedBlock<
   Attributes extends z.ZodType<Record<string, string>>,
   Props extends Record<string, JsonValue>,
 > = {
   attributes: Attributes
-  expand: (attributes: z.infer<Attributes>) => GeneratedBlockOutput<Props>
+  expand: (attributes: z.infer<Attributes>) => Props
 }
 
 function defineGeneratedBlock<
