@@ -1,15 +1,21 @@
 import io
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
+from http import HTTPStatus
 from inspect import unwrap
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
-from sqlalchemy.orm import Session
+from flask import Blueprint, Flask
+from flask.testing import FlaskClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
 
+from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.workspace.plugin import (
     ParserAsset,
     ParserAutoUpgradeChange,
@@ -68,8 +74,18 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
+from enums import DeploymentEdition
+from extensions.ext_database import db
+from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from libs.datetime_utils import naive_utc_now
+from libs.external_api import ExternalApi
+from libs.passport import PassportService
+from libs.token import _real_cookie_name, generate_csrf_token
 from models.account import (
     Account,
+    AccountStatus,
+    Tenant,
+    TenantAccountJoin,
     TenantAccountRole,
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
@@ -77,7 +93,9 @@ from models.account import (
     TenantPluginAutoUpgradeStrategySetting,
     TenantPluginDebugPermission,
     TenantPluginInstallPermission,
+    TenantPluginPermission,
 )
+from repositories.account.repository import SQLAlchemyAccountRepository
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
@@ -685,7 +703,7 @@ class TestPluginUninstallApi:
 
 
 class TestPluginChangePermissionApi:
-    def test_change_permission_forbidden(self, app: Flask) -> None:
+    def test_change_permission_forbidden(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangePermissionApi()
         method = unwrap(api.post)
 
@@ -696,45 +714,69 @@ class TestPluginChangePermissionApi:
             "debug_permission": TenantPluginDebugPermission.EVERYONE,
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-        ):
+        with app.test_request_context("/", json=payload):
             with pytest.raises(Forbidden):
-                method(api, ParserPermissionChange(), "t1", user)
+                method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
 
-    def test_change_permission_success(self, app: Flask) -> None:
+        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
+        assert saved is None
+
+    def test_change_permission_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangePermissionApi()
         method = unwrap(api.post)
 
         user = _account()
 
         payload = {
-            "install_permission": TenantPluginInstallPermission.EVERYONE,
-            "debug_permission": TenantPluginDebugPermission.EVERYONE,
+            "install_permission": TenantPluginInstallPermission.ADMINS,
+            "debug_permission": TenantPluginDebugPermission.NOBODY,
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginPermissionService.change_permission", return_value=True),
-        ):
-            result = method(api, ParserPermissionChange(), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
+        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
+        assert saved is not None
+        assert saved.install_permission == TenantPluginInstallPermission.ADMINS
+        assert saved.debug_permission == TenantPluginDebugPermission.NOBODY
 
 
 class TestPluginFetchPermissionApi:
-    def test_fetch_permission_default(self, app: Flask) -> None:
+    def test_fetch_permission_default(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchPermissionApi()
         method = unwrap(api.get)
 
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginPermissionService.get_permission", return_value=None),
-        ):
-            result = method(api, "t1")
+        with app.test_request_context("/"):
+            result = method(api, sqlite_session, "t1")
 
         assert result["install_permission"] == TenantPluginInstallPermission.ADMINS
         assert result["debug_permission"] == TenantPluginDebugPermission.EVERYONE
+
+    def test_fetch_permission_saved_for_tenant(self, app: Flask, sqlite_session: Session) -> None:
+        api = PluginFetchPermissionApi()
+        method = unwrap(api.get)
+        sqlite_session.add_all(
+            [
+                TenantPluginPermission(
+                    tenant_id="t1",
+                    install_permission=TenantPluginInstallPermission.NOBODY,
+                    debug_permission=TenantPluginDebugPermission.ADMINS,
+                ),
+                TenantPluginPermission(
+                    tenant_id="t2",
+                    install_permission=TenantPluginInstallPermission.EVERYONE,
+                    debug_permission=TenantPluginDebugPermission.EVERYONE,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+
+        with app.test_request_context("/"):
+            result = method(api, sqlite_session, "t1")
+
+        assert result["install_permission"] == TenantPluginInstallPermission.NOBODY
+        assert result["debug_permission"] == TenantPluginDebugPermission.ADMINS
 
 
 class TestPluginReadmeApi:
@@ -1296,7 +1338,7 @@ class TestPluginUpgradeFromGithubApi:
 
 
 class TestPluginChangeAutoUpgradeApi:
-    def test_success(self, app: Flask) -> None:
+    def test_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1313,18 +1355,21 @@ class TestPluginChangeAutoUpgradeApi:
             },
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=True
-            ) as change,
-        ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
-        change.assert_called_once()
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+            )
+        )
+        assert saved is not None
+        assert saved.strategy_setting == TenantPluginAutoUpgradeStrategySetting.FIX_ONLY
+        assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.EXCLUDE
 
-    def test_success_with_model_category_auto_upgrade(self, app: Flask) -> None:
+    def test_success_with_model_category_auto_upgrade(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1341,19 +1386,22 @@ class TestPluginChangeAutoUpgradeApi:
             },
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=True
-            ) as change,
-        ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
-        change.assert_called_once()
-        assert change.call_args.kwargs["category"] == TenantPluginAutoUpgradeCategory.MODEL
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.MODEL,
+            )
+        )
+        assert saved is not None
+        assert saved.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
+        assert saved.upgrade_time_of_day == 3600
+        assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.ALL
 
-    def test_auto_upgrade_fail(self, app: Flask) -> None:
+    def test_auto_upgrade_fail(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1374,7 +1422,7 @@ class TestPluginChangeAutoUpgradeApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=False),
         ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is False
 
@@ -1443,21 +1491,26 @@ class TestPluginFetchAutoUpgradeApi:
 
 
 class TestPluginAutoUpgradeExcludePluginApi:
-    def test_success(self, app: Flask) -> None:
+    def test_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginAutoUpgradeExcludePluginApi()
         method = unwrap(api.post)
 
         payload = {"plugin_id": "p", "category": TenantPluginAutoUpgradeCategory.TOOL.value}
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=True),
-        ):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is True
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+            )
+        )
+        assert saved is not None
+        assert saved.exclude_plugins == ["p"]
 
-    def test_fail(self, app: Flask) -> None:
+    def test_fail(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginAutoUpgradeExcludePluginApi()
         method = unwrap(api.post)
 
@@ -1467,6 +1520,203 @@ class TestPluginAutoUpgradeExcludePluginApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=False),
         ):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is False
+
+
+@dataclass(frozen=True)
+class _PluginSessionHarness:
+    client: FlaskClient
+    headers: dict[str, str]
+    tenant_id: str
+    session_factory: sessionmaker[Session]
+
+
+def _make_plugin_session_harness(
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+    *,
+    role: TenantAccountRole = TenantAccountRole.OWNER,
+) -> _PluginSessionHarness:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        RBAC_ENABLED=False,
+        LOGIN_DISABLED=False,
+        SECRET_KEY="plugin-session-http-secret-at-least-32-bytes",
+        CONSOLE_API_URL="https://console.example.test",
+        CONSOLE_WEB_URL="https://console.example.test",
+    )
+    now = naive_utc_now()
+    with sqlite_session_factory.begin() as session:
+        account = Account(
+            email="plugin-owner@example.com",
+            name="Plugin owner",
+            status=AccountStatus.ACTIVE,
+            initialized_at=now,
+        )
+        account.last_active_at = now
+        tenant = Tenant(name="Plugin workspace")
+        session.add_all([account, tenant])
+        session.flush()
+        session.add(
+            TenantAccountJoin(
+                tenant_id=tenant.id,
+                account_id=account.id,
+                role=role,
+                current=True,
+            )
+        )
+        account_id, tenant_id = account.id, tenant.id
+
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
+    bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
+    login_manager = DifyLoginManager()
+    login_manager.request_loader(load_user_from_request)
+    login_manager.unauthorized_handler(unauthorized_handler)
+    login_manager.init_app(app)
+
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
+    api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
+    api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
+    api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
+    app.register_blueprint(blueprint)
+
+    client = app.test_client()
+    csrf_token = generate_csrf_token(account_id)
+    client.set_cookie(_real_cookie_name("csrf_token"), csrf_token)
+    headers = {
+        "Authorization": f"Bearer {PassportService().issue({'user_id': account_id})}",
+        HEADER_NAME_CSRF_TOKEN: csrf_token,
+    }
+    return _PluginSessionHarness(
+        client=client,
+        headers=headers,
+        tenant_id=tenant_id,
+        session_factory=sqlite_session_factory,
+    )
+
+
+class TestPluginSessionRoutes:
+    def test_permission_fetch_and_change_use_request_scoped_sessions(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        default_resp = harness.client.get(
+            "/console/api/workspaces/current/plugin/permission/fetch",
+            headers=harness.headers,
+        )
+        assert default_resp.status_code == HTTPStatus.OK
+        assert default_resp.get_json() == {
+            "install_permission": TenantPluginInstallPermission.ADMINS,
+            "debug_permission": TenantPluginDebugPermission.EVERYONE,
+        }
+        assert not db.session.registry.has()
+
+        change_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change",
+            headers=harness.headers,
+            json={
+                "install_permission": TenantPluginInstallPermission.NOBODY,
+                "debug_permission": TenantPluginDebugPermission.ADMINS,
+            },
+        )
+        assert change_resp.status_code == HTTPStatus.OK
+        assert change_resp.get_json() == {"success": True}
+        assert not db.session.registry.has()
+
+        fetched_resp = harness.client.get(
+            "/console/api/workspaces/current/plugin/permission/fetch",
+            headers=harness.headers,
+        )
+        assert fetched_resp.status_code == HTTPStatus.OK
+        assert fetched_resp.get_json() == {
+            "install_permission": TenantPluginInstallPermission.NOBODY,
+            "debug_permission": TenantPluginDebugPermission.ADMINS,
+        }
+        assert not db.session.registry.has()
+
+    def test_permission_change_rejects_non_admin_without_writing(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory,
+            config_overrides,
+            role=TenantAccountRole.NORMAL,
+        )
+
+        resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change",
+            headers=harness.headers,
+            json={
+                "install_permission": TenantPluginInstallPermission.EVERYONE,
+                "debug_permission": TenantPluginDebugPermission.EVERYONE,
+            },
+        )
+        assert resp.status_code == HTTPStatus.FORBIDDEN
+        assert not db.session.registry.has()
+        with harness.session_factory() as verify_session:
+            assert (
+                verify_session.scalar(
+                    select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == harness.tenant_id)
+                )
+                is None
+            )
+
+    def test_auto_upgrade_change_and_exclude_persist_through_with_session(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        change_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/auto-upgrade/change",
+            headers=harness.headers,
+            json={
+                "category": TenantPluginAutoUpgradeCategory.TOOL.value,
+                "auto_upgrade": {
+                    "strategy_setting": TenantPluginAutoUpgradeStrategySetting.LATEST,
+                    "upgrade_time_of_day": 7200,
+                    "upgrade_mode": TenantPluginAutoUpgradeMode.EXCLUDE,
+                    "exclude_plugins": ["author/alpha"],
+                    "include_plugins": [],
+                },
+            },
+        )
+        assert change_resp.status_code == HTTPStatus.OK
+        assert change_resp.get_json() == {"success": True}
+        assert not db.session.registry.has()
+
+        exclude_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/auto-upgrade/exclude",
+            headers=harness.headers,
+            json={
+                "plugin_id": "author/beta",
+                "category": TenantPluginAutoUpgradeCategory.TOOL.value,
+            },
+        )
+        assert exclude_resp.status_code == HTTPStatus.OK
+        assert exclude_resp.get_json() == {"success": True}
+        assert not db.session.registry.has()
+
+        with harness.session_factory() as verify_session:
+            strategy = verify_session.scalar(
+                select(TenantPluginAutoUpgradeStrategy).where(
+                    TenantPluginAutoUpgradeStrategy.tenant_id == harness.tenant_id,
+                    TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+                )
+            )
+            assert strategy is not None
+            assert strategy.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
+            assert strategy.upgrade_time_of_day == 7200
+            assert strategy.exclude_plugins == ["author/alpha", "author/beta"]
