@@ -293,6 +293,11 @@ class CeleryConfig(DatabaseConfig):
         default=None,
     )
 
+    CELERY_BROKER_SOCKET_TIMEOUT: PositiveFloat | None = Field(
+        default=None,
+        description="Redis/Sentinel broker socket timeout in seconds. Unset uses the transport default.",
+    )
+
     CELERY_USE_SENTINEL: bool | None = Field(
         description="Whether to use Redis Sentinel for high availability.",
         default=False,
