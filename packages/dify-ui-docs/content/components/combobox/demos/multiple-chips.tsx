@@ -31,6 +31,17 @@ const members: Member[] = [
   { value: 'nora', label: 'Nora Park', role: 'Data steward' },
   { value: 'owen', label: 'Owen Reed', role: 'Security reviewer' },
   { value: 'yuki', label: 'Yuki Tanaka', role: 'ML engineer' },
+  { value: 'elena', label: 'Elena Rossi', role: 'Solutions architect' },
+  { value: 'marcus', label: 'Marcus Cole', role: 'Support lead' },
+  { value: 'priya', label: 'Priya Nair', role: 'Product manager' },
+  { value: 'daniel', label: 'Daniel Kim', role: 'Platform engineer' },
+  { value: 'sofia', label: 'Sofia Alvarez', role: 'QA lead' },
+  { value: 'lucas', label: 'Lucas Weber', role: 'Docs maintainer' },
+  { value: 'hannah', label: 'Hannah Lin', role: 'Compliance officer' },
+  { value: 'noah', label: 'Noah Patel', role: 'SRE on-call' },
+  { value: 'chloe', label: 'Chloe Laurent', role: 'Frontend engineer' },
+  { value: 'mateo', label: 'Mateo Silva', role: 'Backend engineer' },
+  { value: 'amara', label: 'Amara Okafor', role: 'Analytics lead' },
 ]
 
 export function ComboboxMultipleChipsDemo() {
@@ -38,7 +49,7 @@ export function ComboboxMultipleChipsDemo() {
   const direction = useDirection()
 
   return (
-    <Field name="reviewers" className="w-80">
+    <Field name="reviewers" className="w-full max-w-80">
       <FieldLabel>Reviewers</FieldLabel>
       <Combobox<Member, true>
         items={members}
@@ -65,7 +76,7 @@ export function ComboboxMultipleChipsDemo() {
                     </ComboboxChip>
                   ))}
                   <ComboboxInput
-                    placeholder={selectedMembers.length > 0 ? '' : 'Add reviewers…'}
+                    placeholder={selectedMembers.length > 0 ? 'Add reviewer…' : 'Search reviewers…'}
                     className="min-w-24 py-0.5"
                   />
                 </ComboboxChips>

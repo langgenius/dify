@@ -5,7 +5,8 @@ description: A closed, scannable list that chooses one or more values without te
 
 import { SelectGroupsDemo } from './demos/groups'
 import { SelectHeroDemo } from './demos/hero'
-import { SelectLabelDemo } from './demos/label'
+import { SelectMultipleDemo } from './demos/multiple'
+import { SelectSizesDemo } from './demos/sizes'
 import { SelectTypedValueDemo } from './demos/typed-value'
 
 <Demo preview={<SelectHeroDemo />}>
@@ -62,12 +63,20 @@ import {
 
 ## Examples
 
-### Visible label and placeholder
+### Multiple selection
 
-`SelectLabel` names the trigger. `SelectValue` shows its `placeholder` until a value is chosen.
+Pass `multiple` to choose more than one option from the list; the popup stays open as you toggle items. Type `SelectValue<Value, true>` to format the read-only array and provide placeholder text when nothing is selected.
 
-<Demo preview={<SelectLabelDemo />}>
-  <include meta='title="label.tsx"'>./demos/label.tsx</include>
+<Demo preview={<SelectMultipleDemo />}>
+  <include meta='title="multiple.tsx"'>./demos/multiple.tsx</include>
+</Demo>
+
+### Sizes
+
+`SelectTrigger` supports `small`, `medium` (default) and `large` sizes.
+
+<Demo preview={<SelectSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
 </Demo>
 
 ### Groups and disabled items

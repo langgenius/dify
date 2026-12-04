@@ -3,9 +3,11 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { asMarkdown } from 'fumadocs-core/server'
 import * as React from 'react'
 import { apiReferenceToMarkdown } from '../pipeline/api/markdown'
+import { CodeBlockPre } from './code-block'
 import { InlineCode, SyntaxCode } from './inline-code'
 import { TextLink } from './link'
 import { RichTextView } from './rich-text'
@@ -32,13 +34,13 @@ function currentHash() {
 }
 
 function useHashMatch(match: (hash: string) => boolean, onMatch: () => void) {
-  const latest = React.useRef({ match, onMatch })
+  const latestRef = React.useRef({ match, onMatch })
   React.useEffect(() => {
-    latest.current = { match, onMatch }
+    latestRef.current = { match, onMatch }
   })
   React.useEffect(() => {
     const check = () => {
-      if (latest.current.match(currentHash())) latest.current.onMatch()
+      if (latestRef.current.match(currentHash())) latestRef.current.onMatch()
     }
     check()
     window.addEventListener('hashchange', check)
@@ -66,9 +68,10 @@ type PropRowsProps = {
   prop: ApiPropView
   hidden?: boolean
   id?: string
+  colSpan: number
 }
 
-function PropRows({ part, prop, hidden, id }: PropRowsProps) {
+function PropRows({ part, prop, hidden, id, colSpan }: PropRowsProps) {
   const anchor = propAnchor(part, prop.name)
   const [open, setOpen] = React.useState(false)
   const triggerRef = React.useRef<HTMLButtonElement>(null)
@@ -129,7 +132,7 @@ function PropRows({ part, prop, hidden, id }: PropRowsProps) {
         </TableCell>
       </TableRow>
       <TableRow className="not-has-data-open:hidden">
-        <TableCell colSpan={4} className="border-t-0 pt-0">
+        <TableCell colSpan={colSpan} className="border-t-0 pt-0">
           <CollapsiblePanel className="h-auto transition-none data-ending-style:h-auto data-starting-style:h-auto">
             <dl className="grid gap-x-6 gap-y-2 rounded-lg bg-background-section px-3 py-2.5 sm:grid-cols-[6rem_minmax(0,1fr)]">
               <dt className="docs-label text-text-tertiary sm:pt-0.5">Description</dt>
@@ -161,7 +164,7 @@ function PropRows({ part, prop, hidden, id }: PropRowsProps) {
   )
 }
 
-function InheritedProps({ part }: { part: ApiPartView }) {
+function InheritedProps({ part, colSpan }: { part: ApiPartView; colSpan: number }) {
   const [open, setOpen] = React.useState(false)
   const groupId = React.useId()
   const inherited = part.inherited
@@ -182,7 +185,7 @@ function InheritedProps({ part }: { part: ApiPartView }) {
     <React.Fragment>
       <TableBody>
         <TableRow>
-          <TableCell colSpan={4} className="py-1.5">
+          <TableCell colSpan={colSpan} className="py-1.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Button
                 variant="ghost"
@@ -205,13 +208,21 @@ function InheritedProps({ part }: { part: ApiPartView }) {
         </TableRow>
       </TableBody>
       {inherited.props.map((prop, index) => (
-        <PropRows key={prop.name} part={part.name} prop={prop} id={ids[index]} hidden={!open} />
+        <PropRows
+          key={prop.name}
+          part={part.name}
+          prop={prop}
+          id={ids[index]}
+          hidden={!open}
+          colSpan={colSpan}
+        />
       ))}
     </React.Fragment>
   )
 }
 
 function PassthroughProps({ part }: { part: ApiPartView }) {
+  const colSpan = useMediaQuery('(width < 40rem)', {}) ? 3 : 4
   const [open, setOpen] = React.useState(false)
   const tableId = React.useId()
   const inherited = part.inherited
@@ -266,7 +277,7 @@ function PassthroughProps({ part }: { part: ApiPartView }) {
             </TableRow>
           </TableHead>
           {inherited.props.map((prop) => (
-            <PropRows key={prop.name} part={part.name} prop={prop} />
+            <PropRows key={prop.name} part={part.name} prop={prop} colSpan={colSpan} />
           ))}
         </Table>
       </div>
@@ -275,6 +286,7 @@ function PassthroughProps({ part }: { part: ApiPartView }) {
 }
 
 function PropsTable({ part }: { part: ApiPartView }) {
+  const colSpan = useMediaQuery('(width < 40rem)', {}) ? 3 : 4
   if (part.props.length === 0 && !part.inherited) return null
   if (part.props.length === 0 && part.inherited) return <PassthroughProps part={part} />
   return (
@@ -299,9 +311,9 @@ function PropsTable({ part }: { part: ApiPartView }) {
         </TableRow>
       </TableHead>
       {part.props.map((prop) => (
-        <PropRows key={prop.name} part={part.name} prop={prop} />
+        <PropRows key={prop.name} part={part.name} prop={prop} colSpan={colSpan} />
       ))}
-      <InheritedProps part={part} />
+      <InheritedProps part={part} colSpan={colSpan} />
     </Table>
   )
 }
@@ -467,11 +479,11 @@ function ApiFunction({ fn }: { fn: ApiFunctionView }) {
           <RichTextView value={fn.description} />
         </div>
       )}
-      <pre className="docs-code overflow-x-auto rounded-xl border border-divider-regular bg-background-section px-4 py-3 text-(--docs-syntax-plain)">
-        <code>
+      <div className="min-w-0 rounded-xl border border-divider-regular bg-background-section">
+        <CodeBlockPre label={`${fn.name} call signatures`}>
           <SyntaxCode tokens={fn.signatureTokens} className="whitespace-pre" />
-        </code>
-      </pre>
+        </CodeBlockPre>
+      </div>
       <EntriesTable
         owner={fn.name}
         caption="Parameters"

@@ -16,20 +16,24 @@ const languages = [
   { label: 'Español', value: 'es-ES' },
   { label: 'Français', value: 'fr-FR' },
   { label: 'Deutsch', value: 'de-DE' },
-]
+] as const
+
+type LanguageCode = (typeof languages)[number]['value']
 
 export function SelectHeroDemo() {
   return (
-    <Select items={languages} defaultValue="en-US">
-      <div className="flex w-64 flex-col gap-1">
+    <Select<LanguageCode> items={languages} defaultValue="en-US">
+      <div className="flex w-full max-w-64 flex-col gap-1">
         <SelectLabel>Response language</SelectLabel>
         <SelectTrigger>
-          <SelectValue />
+          <SelectValue<LanguageCode>
+            render={(props, state) => <span {...props} lang={state.value ?? undefined} />}
+          />
         </SelectTrigger>
       </div>
       <SelectContent>
         {languages.map((language) => (
-          <SelectItem key={language.value} value={language.value}>
+          <SelectItem<LanguageCode> key={language.value} value={language.value}>
             <SelectItemText lang={language.value}>{language.label}</SelectItemText>
             <SelectItemIndicator />
           </SelectItem>

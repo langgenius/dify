@@ -13,7 +13,7 @@ export function DateTimePickerFormDemo() {
   return (
     <form
       aria-label="Schedule batch run"
-      className="flex w-72 flex-col gap-4"
+      className="flex w-full max-w-72 flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
         setSubmitted(JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))))
@@ -28,7 +28,7 @@ export function DateTimePickerFormDemo() {
       >
         <div className="flex flex-col gap-1">
           <DateTimePickerLabel>Batch run starts at (UTC)</DateTimePickerLabel>
-          <DateTimePickerTrigger className="w-60" />
+          <DateTimePickerTrigger className="w-full" />
         </div>
         <DateTimePickerContent />
       </DateTimePicker>
@@ -41,7 +41,12 @@ export function DateTimePickerFormDemo() {
         </Button>
       </div>
       {submitted && (
-        <p className="system-xs-regular break-all text-text-tertiary">Submitted: {submitted}</p>
+        <p
+          aria-live="polite"
+          className="system-xs-regular break-all text-text-tertiary tabular-nums"
+        >
+          Submitted: {submitted}
+        </p>
       )}
     </form>
   )

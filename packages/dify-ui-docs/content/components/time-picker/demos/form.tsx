@@ -16,15 +16,25 @@ export function TimePickerFormDemo() {
 
   return (
     <Form
-      className="flex w-72 flex-col gap-4"
+      aria-label="Workflow schedule"
+      className="flex w-full max-w-72 flex-col gap-4"
       onFormSubmit={(values) => setSubmitted(JSON.stringify(values))}
     >
       <Field name="runAt">
-        <TimePicker required value={runAt} onValueChange={setRunAt}>
+        <TimePicker
+          required
+          value={runAt}
+          onValueChange={(value) => {
+            setRunAt(value)
+            setSubmitted('')
+          }}
+        >
           <TimePickerLabel>Workflow run time</TimePickerLabel>
           <div className="flex items-center gap-1">
-            <TimePickerTrigger className="w-40" />
-            <TimePickerClear aria-label="Clear workflow run time" />
+            <TimePickerTrigger className="w-auto min-w-0 flex-1" />
+            <div className="size-8 shrink-0">
+              <TimePickerClear aria-label="Clear workflow run time" />
+            </div>
           </div>
           <TimePickerContent />
         </TimePicker>
@@ -36,7 +46,7 @@ export function TimePickerFormDemo() {
           Save schedule
         </Button>
       </div>
-      <p className="system-xs-regular break-all text-text-tertiary">
+      <p aria-live="polite" className="system-xs-regular break-all text-text-tertiary tabular-nums">
         Value: {runAt ?? 'null'}
         {submitted && ` · Submitted: ${submitted}`}
       </p>

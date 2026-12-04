@@ -14,14 +14,15 @@ export function DatePickerFormDemo() {
 
   return (
     <Form
-      className="flex w-72 flex-col gap-4"
+      aria-label="Export usage report"
+      className="flex w-full max-w-72 flex-col gap-4"
       onFormSubmit={(values) => setSubmitted(JSON.stringify(values))}
       onReset={() => setSubmitted('')}
     >
       <Field name="reportDate">
         <DatePicker required>
           <DatePickerLabel>Usage report date</DatePickerLabel>
-          <DatePickerTrigger />
+          <DatePickerTrigger className="w-full" />
           <DatePickerContent />
         </DatePicker>
         <FieldDescription>Submitted as YYYY-MM-DD, without a time zone.</FieldDescription>
@@ -36,7 +37,12 @@ export function DatePickerFormDemo() {
         </Button>
       </div>
       {submitted && (
-        <p className="system-xs-regular break-all text-text-tertiary">Submitted: {submitted}</p>
+        <p
+          aria-live="polite"
+          className="system-xs-regular break-all text-text-tertiary tabular-nums"
+        >
+          Submitted: {submitted}
+        </p>
       )}
     </Form>
   )

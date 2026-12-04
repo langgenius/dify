@@ -14,17 +14,34 @@ import {
 } from '@langgenius/dify-ui/autocomplete'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 
-const tags = ['customer-support', 'internal', 'production', 'rag', 'sales', 'translation']
+const tags = [
+  'analytics',
+  'code-review',
+  'compliance',
+  'customer-support',
+  'data-extraction',
+  'document-parser',
+  'internal-ops',
+  'knowledge-base',
+  'onboarding',
+  'production',
+  'rag-qa',
+  'sales-assistant',
+  'staging',
+  'summarization',
+  'ticket-triage',
+  'translation',
+]
 
 export function AutocompleteHeroDemo() {
   return (
-    <Field name="appTag" className="w-72">
+    <Field name="appTag" className="w-full max-w-72">
       <FieldLabel>App tag</FieldLabel>
       <Autocomplete items={tags} openOnInputClick>
         <AutocompleteInputGroup>
           <AutocompleteInput placeholder="Search or create a tag…" />
           <AutocompleteClear />
-          <AutocompleteTrigger />
+          <AutocompleteTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
         </AutocompleteInputGroup>
         <AutocompletePortal>
           <AutocompletePositioner>

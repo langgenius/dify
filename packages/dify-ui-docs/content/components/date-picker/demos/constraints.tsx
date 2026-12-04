@@ -4,6 +4,7 @@ import {
   DatePickerLabel,
   DatePickerTrigger,
 } from '@langgenius/dify-ui/date-picker'
+import * as React from 'react'
 
 function isWeekend(date: string) {
   const year = Number(date.slice(0, 4))
@@ -14,6 +15,8 @@ function isWeekend(date: string) {
 }
 
 export function DatePickerConstraintsDemo() {
+  const hintId = React.useId()
+
   return (
     <DatePicker
       defaultValue="2026-12-07"
@@ -21,9 +24,12 @@ export function DatePickerConstraintsDemo() {
       maxDate="2027-01-31"
       isDateUnavailable={isWeekend}
     >
-      <div className="flex flex-col gap-1">
+      <div className="flex w-full max-w-60 flex-col gap-1">
         <DatePickerLabel>Maintenance date</DatePickerLabel>
-        <DatePickerTrigger className="w-48" />
+        <DatePickerTrigger className="w-full" aria-describedby={hintId} />
+        <p id={hintId} className="system-xs-regular text-text-tertiary">
+          Weekdays only, Dec 2026–Jan 2027.
+        </p>
       </div>
       <DatePickerContent />
     </DatePicker>

@@ -13,7 +13,7 @@ export function DatePickerControlledDemo() {
   const [reason, setReason] = React.useState<DatePickerChangeEventReason | null>(null)
 
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div className="flex w-full max-w-64 flex-col gap-2">
       <DatePicker
         value={expiresOn}
         onValueChange={(value, details) => {
@@ -24,13 +24,15 @@ export function DatePickerControlledDemo() {
         <div className="flex flex-col gap-1">
           <DatePickerLabel>API key expires on</DatePickerLabel>
           <div className="flex items-center gap-1">
-            <DatePickerTrigger className="w-48" />
-            <DatePickerClear aria-label="Clear expiry date" />
+            <DatePickerTrigger className="w-auto min-w-0 flex-1" />
+            <div className="size-8 shrink-0">
+              <DatePickerClear aria-label="Clear expiry date" />
+            </div>
           </div>
         </div>
         <DatePickerContent />
       </DatePicker>
-      <p className="system-xs-regular text-text-tertiary">
+      <p aria-live="polite" className="system-xs-regular text-text-tertiary tabular-nums">
         Value: {expiresOn ?? 'null'}
         {reason && ` · Last change: ${reason}`}
       </p>

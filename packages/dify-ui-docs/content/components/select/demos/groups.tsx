@@ -6,25 +6,41 @@ import {
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
+  SelectLabel,
   SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
 
-const providers = [
+type ModelOption = {
+  label: string
+  value: string
+  disabled?: boolean
+}
+
+const providers: { name: string; models: ModelOption[] }[] = [
   {
     name: 'OpenAI',
     models: [
       { label: 'GPT-5', value: 'gpt-5' },
       { label: 'GPT-5 mini', value: 'gpt-5-mini' },
+      { label: 'o4-mini', value: 'o4-mini' },
     ],
   },
   {
     name: 'Anthropic',
     models: [
-      { label: 'Claude Opus', value: 'claude-opus' },
-      { label: 'Claude Haiku', value: 'claude-haiku', disabled: true },
+      { label: 'Claude Opus 4', value: 'claude-opus-4' },
+      { label: 'Claude Sonnet 4', value: 'claude-sonnet-4' },
+      { label: 'Claude Haiku (deprecated)', value: 'claude-haiku', disabled: true },
+    ],
+  },
+  {
+    name: 'Google',
+    models: [
+      { label: 'Gemini 2.5 Pro', value: 'gemini-2.5-pro' },
+      { label: 'Gemini 2.5 Flash', value: 'gemini-2.5-flash' },
     ],
   },
 ]
@@ -34,9 +50,12 @@ const items = providers.flatMap((provider) => provider.models)
 export function SelectGroupsDemo() {
   return (
     <Select items={items} defaultValue="gpt-5">
-      <SelectTrigger aria-label="Model" className="w-64">
-        <SelectValue />
-      </SelectTrigger>
+      <div className="flex w-full max-w-64 flex-col gap-1">
+        <SelectLabel>Default model</SelectLabel>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+      </div>
       <SelectContent>
         {providers.map((provider, index) => (
           <React.Fragment key={provider.name}>
