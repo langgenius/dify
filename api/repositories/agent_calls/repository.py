@@ -1392,7 +1392,12 @@ class SqlAlchemyAgentCallRepository:
         """Return scoped history after a persistent cursor, including late events after Parent closure."""
         with self._sessions() as session:
             parent, call, context = _call(session, scope, call_id, lock=False)
-            closed = not _parent_is_active(parent, self._now(self._clock())) or not _is_feedable(call, context)
+            now = self._now(self._clock())
+            closed = (
+                not _parent_is_active(parent, now)
+                or now >= _effective_call_deadline(parent, call)
+                or not _is_feedable(call, context)
+            )
             return _event_page(session, call, after_sequence, limit, closed=closed)
 
     def read_supplements(
@@ -1503,11 +1508,7 @@ class SqlAlchemyAgentCallRepository:
                 return replay
             now = self._now(now)
             _require_active(parent, now)
-            if (
-                CallStatus(call.status) not in _ACTIVE
-                or call.terminal_at is not None
-                or call.stop_requested_at is not None
-            ):
+            if now >= _effective_call_deadline(parent, call) or not _is_feedable(call, context):
                 raise InvalidCallStateError("call_no_longer_active")
             _require_claim(call, context)
             return _append_message(session, call, message_key, MessageKind.SUPPLEMENT, payload, now)
